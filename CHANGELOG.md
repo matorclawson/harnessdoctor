@@ -2,6 +2,14 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.4.0 · council candidate · 25 November 2026
+
+- Split host-side tmux, process, usage and Git observations from ENG-UK's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
+- Added owner sign-in, exact Host checks, CSRF-protected forms, ten-minute enrollment tokens, two-sided code comparison and immediate revocation. Ed25519 signatures cover method, route, device ID, timestamp, nonce and body digest.
+- Added a bounded Dostoevsky outbox with ordered batches, persisted acknowledgments, explicit drop counts and restart-safe deduplication. Added server retention, stale collector attention and a privacy-schema regression test.
+- Fixed installer reuse of incomplete releases, invalid or duplicate inventory panes, and omitted session history and chart points on direct HTML loads.
+- Adopted the build host's age-audited lock and an offline-capable verification gate. See DEPLOYMENT.md for operating instructions.
+
 ## 0.3.0 · 25 November 2026
 
 **Human onboarding.** A first live start creates an empty inventory with working thresholds. The monitor prints its /start URL. The browser guide covers installation, choosing Codex or Claude Code, registering a tmux pane and opening the session. Demo and live workspaces are labeled separately. The portable release still runs directly from its extracted directory. The optional per-user installer makes the launcher available from any checkout, installs into a versioned directory without sudo, and separates installed configuration and journals from application files.

@@ -4,6 +4,10 @@ Monitor local sessions running in Codex or Claude Code. A harness is the coding 
 
 Open source under MIT · Dreamhuggers Pte. Ltd., Singapore · [Source repository](https://github.com/rodriveracom/harnessdoctor)
 
+## Run on two hosts
+
+To run the collector on the machine hosting your sessions and the dashboard on another machine, follow [Pair a collector and start the server](DEPLOYMENT.md).
+
 ## Start here
 
 **Try the release.** Extract the runnable ZIP and run `./run -demo`. Open **http://127.0.0.1:8812/start** for the guide, or **/sessions** for the 24-session walkthrough. The runnable ZIP needs no Go or Node installation.

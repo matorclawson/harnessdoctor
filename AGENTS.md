@@ -1,5 +1,7 @@
 # Harnessdoctor for agents
 
+In split deployments, the owner pairs the host once. Run registration on the collector host and read the dashboard on the authenticated server. The signed transport handles retries and acknowledgments. See [split deployment](DEPLOYMENT.md).
+
 Use the local CLI to register a Codex or Claude Code session. A human or host supervisor owns the live monitor process. Keep the monitor and registering client under an account that can see the same tmux server. The installed command is harnessdoctor. For a portable release, use the absolute path to its run launcher for all commands.
 
 1. Run `harnessdoctor discover`. Parse the JSON schema version, supported harnesses and actions. This command also works offline.
