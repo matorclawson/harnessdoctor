@@ -2,6 +2,15 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.4.3 · 25 November 2026
+
+- Owner sign-in and device pairing are one double handshake: `harnessdoctor login https://SERVER` shows a code for the browser, and the browser shows a code for the CLI. The password form, the pairing token and the separate approval step are removed.
+- The first completed handshake claims a server with no owner. Later browsers and devices need a paired CLI, a signed-in browser or the server's recovery key file.
+- The recovery key must be 64 hexadecimal characters and is never typed or sent.
+- `--harness` accepts any name and defaults to `none`.
+- Onboarding on `/start`, in `/api/discovery` and in the README describes the same commands for people and agents.
+- A paired device that has never sent observations is listed as paired and is not reported stale.
+
 ## 0.4.2 · 25 November 2026
 
 - The correct owner key is accepted while wrong keys are throttled, so other callers cannot lock the owner out.

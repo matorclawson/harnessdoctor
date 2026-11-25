@@ -1,27 +1,59 @@
 # Harnessdoctor
 
-Monitor local sessions running in Codex or Claude Code. A harness is the coding tool. A session is one running instance you want to monitor. Open Session overview to see each harness’s activity and inspect sessions that need attention.
+Monitor sessions running in tmux. A session is one running instance you want to monitor. A harness is whatever runs it: a coding tool, your own program or a plain shell. Open Session overview to see activity and inspect sessions that need attention.
 
 Open source under MIT · Dreamhuggers Pte. Ltd., Singapore · [Source repository](https://github.com/rodriveracom/harnessdoctor)
 
 ## Run on two hosts
 
-To run the collector on the machine hosting your sessions and the dashboard on another machine, follow [Pair a collector and start the server](DEPLOYMENT.md).
+The collector runs on the machine hosting your sessions and the dashboard on a server. You need a terminal and a browser, and type every step yourself. To set up the server, follow [Start the server](DEPLOYMENT.md).
+
+1. **Install the CLI** on the machine hosting your sessions, using the executable for its platform (`darwin-arm64`, `linux-arm64` or `linux-amd64`):
+
+   ```sh
+   chmod +x harnessdoctor-0.4.3-collector-darwin-arm64
+   ./harnessdoctor-0.4.3-collector-darwin-arm64 install --collector
+   ```
+
+   Add `~/.local/bin` to your PATH, or use the path the installer prints.
+
+2. **Sign in and pair** with the double handshake:
+
+   ```sh
+   harnessdoctor login https://SERVER
+   ```
+
+   The terminal shows a code. Open `https://SERVER/login`, enter it, then paste the code the page shows back into the terminal. Select **Continue** in the browser.
+
+3. **Send observations.** Leave this running under the account that owns your tmux server:
+
+   ```sh
+   harnessdoctor collector
+   ```
+
+4. **Register each session** from its tmux pane, or add `--pane %N` from another pane:
+
+   ```sh
+   harnessdoctor register --harness none
+   ```
+
+   Replace `none` with the name of whatever runs the session, such as `codex`, `claude-code` or your own. Open **Sessions** on the server.
 
 ## Start here
 
 **Try the release.** Extract the runnable ZIP and run `./run -demo`. Open **http://127.0.0.1:8812/start** for the guide, or **/sessions** for the 24-session walkthrough. The runnable ZIP needs no Go or Node installation.
 
-**Monitor your own work.** From the release directory run `./install`, then use the absolute launcher path printed by the installer, or `harnessdoctor` if your user bin directory is on PATH. Start it without flags for a live monitor. Open **/start**. From the Codex or Claude Code tmux pane, run one of:
+**Monitor your own work.** From the release directory run `./install`, then use the absolute launcher path printed by the installer, or `harnessdoctor` if your user bin directory is on PATH. Start it without flags for a live monitor. Open **/start**. From the session's tmux pane, run:
 
 ```sh
-harnessdoctor register --harness codex
-harnessdoctor register --harness claude-code
+harnessdoctor register --harness none
 ```
+
+Replace `none` with `codex`, `claude-code` or the name of whatever runs the session. Usage tracking reads Codex and Claude Code logs; other sessions are observed through their pane and processes.
 
 Use one command per session. The result contains a session ID and permalink. The running monitor reloads the inventory automatically. Outside the target pane, run `tmux list-panes -a -F '#{pane_id} #{session_name}'` on the same server and supply `--pane %N`. Registration also works before starting the daemon. To use the release without installing, use the absolute path to its `run` launcher consistently for the monitor and client. Installed and portable setups have separate inventories.
 
-**For agents.** Run `harnessdoctor discover` for offline JSON capabilities or GET **/api/discovery** on a running instance. After registering, run `harnessdoctor status --id ID` for the first observed facts. [Agent onboarding](AGENTS.md) includes retries, error handling, custom endpoints and the watch cursor workflow.
+**For scripts and agents (optional).** Run `harnessdoctor discover` for offline JSON capabilities or GET **/api/discovery** on a running instance. After registering, run `harnessdoctor status --id ID` for the first observed facts. [Agent onboarding](AGENTS.md) includes retries, error handling, custom endpoints and the watch cursor workflow.
 
 **From a public source checkout.** Install Go 1.22+, Node 24 and npm, then run `make start`. The target builds the UI and local Go binary, then starts the live monitor. In another terminal use `/absolute/path/to/checkout/run register --harness codex --pane %N`. Source builds use portable paths by default.
 
