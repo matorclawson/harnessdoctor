@@ -230,6 +230,9 @@ func main() {
 	remoteMode := false
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "collector":
+			must(collectorCommand(os.Args[2:]))
+			return
 		case "server":
 			remoteMode = true
 			os.Args = append(os.Args[:1], os.Args[2:]...)

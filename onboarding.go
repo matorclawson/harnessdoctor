@@ -228,6 +228,13 @@ func onboardingCommand(command string, args []string) (any, error) {
 		if !validID(*id) || !validID(*host) {
 			return nil, errors.New("invalid session or host identifier; use --id and --host with letters, digits, dots, hyphens or underscores")
 		}
+		if *conf == "" && os.Getenv("HARNESSDOCTOR_CONFIG_DIR") == "" {
+			if profile, err := profilePath(); err == nil {
+				if _, err = os.Stat(profile); err == nil {
+					*conf = filepath.Join(filepath.Dir(profile), "sessions.json")
+				}
+			}
+		}
 		state, err := registerTarget(inventoryPath(*conf), Target{ID: *id, CLI: cli, Pane: *pane, Host: *host})
 		if err != nil {
 			return nil, err
