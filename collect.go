@@ -173,6 +173,24 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	return exec.CommandContext(c, "tmux", args...).Output()
 }
 func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
+	if sample, ok := ctx.Value(paneKey{}).(paneSample); ok {
+		s.State, s.Rule = "unknown", "pane.unavailable"
+		if !sample.available {
+			return
+		}
+		p := sample.panes[t.Pane]
+		if p == nil {
+			s.State, s.Rule = "gone", "pane.missing"
+			return
+		}
+		s.PID = p.pid
+		if p.dead {
+			s.State, s.Rule = "gone", "pane.dead"
+			return
+		}
+		s.State, s.Rule, s.Hash = p.state, p.rule, p.hash
+		return
+	}
 	p, err := tmux(ctx, "display-message", "-p", "-t", t.Pane, "#{pane_dead} #{pane_pid} #{pane_id}")
 	fields := strings.Fields(string(p))
 	if err != nil || len(fields) != 3 {
@@ -210,7 +228,15 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 	}
 	s.State, s.Rule, s.Hash = r.classify(screen)
 }
-func collect(ctx context.Context, t Target, c Config, r Rules, e *Engine) error {
+
+type observer interface {
+	prior(string) Seat
+	put(context.Context, Seat) error
+	processes() *census
+}
+
+func (e *Engine) processes() *census { return &e.census }
+func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
 	prev := e.prior(t.ID)
 	s := Seat{ID: t.ID, CLI: t.CLI, Host: t.Host, At: now(), Window: t.Window, Usage: prev.Usage}
 	if prev.Window > 0 && t.Window == 0 {
@@ -225,7 +251,7 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e *Engine) error 
 	}
 	s.Mail = mailFor(ctx, c.MailURL, t.ID)
 	paneFacts(ctx, t, r, &s)
-	count, cpu, matched, observed := e.census.sample(ctx, s.PID, t.ProcessName)
+	count, cpu, matched, observed := e.processes().sample(ctx, s.PID, t.ProcessName)
 	s.ProcessCount = count
 	s.CPUTimeMS = cpu
 	if t.ProcessName != "" && observed && !matched {

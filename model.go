@@ -41,6 +41,11 @@ func loadRules(path string) (Rules, error) {
 	if e != nil {
 		return r, e
 	}
+	return decodeRules(b)
+}
+func decodeRules(b []byte) (Rules, error) {
+	var r Rules
+	var e error
 	if e = json.Unmarshal(b, &r); e != nil {
 		return r, e
 	}
@@ -149,14 +154,16 @@ func derive(prev Seat, s Seat, c Config) Seat {
 var part = d.Partition{Topic: "seat-observations"}
 
 type Engine struct {
-	repoFrame  repoFrame
-	repository RepoBoard
-	census     census
-	dir        string
-	mu         sync.RWMutex
-	node       *d.Node
-	seats      map[string]*Detail
-	next       int64
+	checkpointMu sync.Mutex
+	split        bool
+	repoFrame    repoFrame
+	repository   RepoBoard
+	census       census
+	dir          string
+	mu           sync.RWMutex
+	node         *d.Node
+	seats        map[string]*Detail
+	next         int64
 }
 
 func open(dir string) (*Engine, error) {
@@ -208,14 +215,17 @@ func (e *Engine) apply(s Seat, off int64) {
 	e.next = off + 1
 }
 func (e *Engine) put(ctx context.Context, s Seat) error {
+	return e.putID(ctx, s, "")
+}
+func (e *Engine) putID(ctx context.Context, s Seat, id string) error {
 	b, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	rec, err := e.node.Publish(ctx, part.Topic, d.Message{Key: s.ID, Value: b})
-	if err == nil {
+	rec, err := e.node.Publish(ctx, part.Topic, d.Message{Key: s.ID, Value: b, ID: id})
+	if err == nil && rec.Offset >= e.next {
 		e.apply(s, rec.Offset)
 	}
 	return err

@@ -1,0 +1,220 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	d "github.com/rodriveracom/dostoevsky"
+	"sync"
+	"time"
+)
+
+var outPart = d.Partition{Topic: "outbox"}
+
+const outGroup = "delivery"
+
+type entry struct {
+	Event  observation
+	Offset int64
+	File   uint64
+}
+type deliveryCheckpoint struct {
+	Seats map[string]Seat
+	Lost  int64
+}
+
+func frameBytes(r d.Record) int64 {
+	b, _ := json.Marshal(struct{ Record d.Record }{r})
+	return int64(len(b)) + 20
+}
+
+type outbox struct {
+	lost int64
+	sync.Mutex
+	node                     *d.Node
+	first, end, bytes, limit int64
+	oldest                   time.Time
+	age                      time.Duration
+	last, base               map[string]Seat
+	census                   census
+}
+
+func openOutbox(ctx context.Context, path string, limit int64, age time.Duration) (*outbox, error) {
+	if limit < 1 || age <= 0 {
+		return nil, errors.New("positive outbox bounds required")
+	}
+	n, err := d.Open(path, d.Config{Node: "collector", Nodes: []string{"collector"}, Topics: map[string]int{"outbox": 1}})
+	if err != nil {
+		return nil, err
+	}
+	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}}
+	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
+	pos, err := n.Position(ctx, outPart, outGroup)
+	if err != nil {
+		return fail(err)
+	}
+	q.first = pos.Next
+	q.end = q.first
+	if len(pos.State) > 0 {
+		var snapshot deliveryCheckpoint
+		if err = json.Unmarshal(pos.State, &snapshot); err != nil {
+			return fail(err)
+		}
+		q.base = snapshot.Seats
+		q.lost = snapshot.Lost
+		for id, s := range q.base {
+			q.last[id] = s
+		}
+	}
+	for {
+		r, err := n.Read(ctx, outPart, q.end, false)
+		if errors.Is(err, d.ErrEmpty) {
+			break
+		}
+		if err != nil {
+			return fail(err)
+		}
+		var v entry
+		if err = json.Unmarshal(r.Value, &v); err != nil {
+			return fail(err)
+		}
+		applyLocal(q.last, v)
+		if q.end == q.first {
+			q.oldest = r.Time
+		}
+		q.end++
+		q.bytes += frameBytes(r)
+	}
+	if q.first > 0 {
+		if err = n.Retain(ctx, map[d.Partition]int64{outPart: q.first}); err != nil {
+			return fail(err)
+		}
+	}
+	return q, nil
+}
+func applyLocal(m map[string]Seat, v entry) {
+	if v.Event.Session == nil {
+		return
+	}
+	s := *v.Event.Session
+	if s.State == "retired" {
+		delete(m, s.ID)
+		return
+	}
+	s.Usage.Offset = v.Offset
+	s.Usage.File = v.File
+	m[s.ID] = s
+}
+func (q *outbox) processes() *census   { return &q.census }
+func (q *outbox) prior(id string) Seat { q.Lock(); defer q.Unlock(); return q.last[id] }
+func (q *outbox) put(ctx context.Context, s Seat) error {
+	v := entry{Offset: s.Usage.Offset, File: s.Usage.File}
+	s.Usage.Offset = 0
+	s.Usage.File = 0
+	v.Event.Session = &s
+	return q.append(ctx, v)
+}
+func (q *outbox) append(ctx context.Context, v entry) error {
+	if !validateEvent(v.Event) {
+		return errors.New("observation contains an invalid identifier")
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	q.Lock()
+	defer q.Unlock()
+	r, err := q.node.Publish(ctx, outPart.Topic, d.Message{Value: b})
+	if err != nil {
+		return err
+	}
+	if q.first == q.end {
+		q.oldest = r.Time
+	}
+	q.end = r.Offset + 1
+	q.bytes += frameBytes(r)
+	applyLocal(q.last, v)
+	return q.advance(ctx, q.first, true)
+}
+
+// Each checkpoint stores the usage cursors at its floor before any records leave the journal.
+func (q *outbox) advance(ctx context.Context, to int64, expire bool) error {
+	if to > q.end {
+		return errors.New("acknowledgment past end")
+	}
+	if expire && q.bytes <= q.limit && (q.end == q.first || time.Since(q.oldest) <= q.age) {
+		return nil
+	}
+	i := q.first
+	size := q.bytes
+	var base map[string]Seat
+	for i < q.end {
+		r, err := q.node.Read(ctx, outPart, i, false)
+		if err != nil {
+			return err
+		}
+		if i >= to && (!expire || size <= q.limit && time.Since(r.Time) <= q.age) {
+			q.oldest = r.Time
+			break
+		}
+		if base == nil {
+			base = map[string]Seat{}
+			for k, v := range q.base {
+				base[k] = v
+			}
+		}
+		var v entry
+		if err = json.Unmarshal(r.Value, &v); err != nil {
+			return err
+		}
+		applyLocal(base, v)
+		size -= frameBytes(r)
+		i++
+	}
+	if i == q.first {
+		return nil
+	}
+	lost := q.lost
+	if expire {
+		lost += i - q.first
+	} else {
+		lost = 0
+	}
+	b, err := json.Marshal(deliveryCheckpoint{base, lost})
+	if err != nil {
+		return err
+	}
+	if err = q.node.CommitBatch(ctx, outPart, outGroup, q.first, i, b); err != nil {
+		return err
+	}
+	q.lost = lost
+	q.first = i
+	q.bytes = size
+	q.base = base
+	return q.node.Retain(ctx, map[d.Partition]int64{outPart: i})
+}
+func (q *outbox) batch(ctx context.Context, n int) (envelope, error) {
+	q.Lock()
+	defer q.Unlock()
+	if err := q.advance(ctx, q.first, true); err != nil {
+		return envelope{}, err
+	}
+	b := envelope{First: q.first, Floor: q.first, Dropped: q.lost}
+	size := 0
+	for i := q.first; i < q.end && len(b.Events) < n; i++ {
+		r, err := q.node.Read(ctx, outPart, i, false)
+		if err != nil {
+			return b, err
+		}
+		if size+len(r.Value) > 1500<<10 && len(b.Events) > 0 {
+			break
+		}
+		var v entry
+		if err = json.Unmarshal(r.Value, &v); err != nil {
+			return b, err
+		}
+		size += len(r.Value)
+		b.Events = append(b.Events, v.Event)
+	}
+	return b, nil
+}
