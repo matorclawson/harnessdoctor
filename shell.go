@@ -22,6 +22,7 @@ const baseCSS = `button{background:transparent;border:0}
 `
 
 const extraCSS = `
+.runas{font-size:13px;font-weight:600;margin:12px 0 0}
 .public{max-width:46rem;margin:0 auto;padding:24px 16px}
 .steps{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;counter-reset:step}
 .steps li{counter-increment:step;border:1px solid var(--line);border-radius:7px;padding:6px 10px;color:var(--muted);font-size:13px}

@@ -167,7 +167,7 @@ func upgradeCommand(args []string) error {
 	// A sign-in CLI holds owner access, so the server is not trusted to replace it.
 	if _, err = os.Stat(filepath.Join(dir, "owner.json")); err == nil {
 		host, name := reporter()
-		return fmt.Errorf("%s on %s holds your sign-in CLI, which is only updated from a release you verify yourself. Get harnessdoctor-VERSION-collector-%s-%s from the release, compare its SHA256 with the published value, then run: ./FILE install --collector %s", name, host, runtime.GOOS, runtime.GOARCH, replaceFlag)
+		return fmt.Errorf("%s on %s holds your sign-in CLI, which is only updated from a release you verify yourself. Get harnessdoctor-VERSION-collector-%s-%s from the release, compare its SHA256 with the published value, then:\n%s", name, host, runtime.GOOS, runtime.GOARCH, shown(runOwner, "./FILE install --collector "+replaceFlag))
 	}
 	p, err := pairedProfile(dir)
 	if err != nil {
@@ -270,7 +270,7 @@ func upgradeCommand(args []string) error {
 	}
 	fmt.Printf("Upgraded %s to %s. The collector pairing was checked with the server and is kept. Configuration copy: %s\n", version, served.Version, backup)
 	if !restarted {
-		fmt.Println("If a collector is running, stop it and start it again: harnessdoctor collector")
+		fmt.Println("If a collector is running, stop it and start it again:\n" + shown(runSessions, "harnessdoctor collector"))
 	}
 	return nil
 }

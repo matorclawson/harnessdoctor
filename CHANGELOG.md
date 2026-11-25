@@ -7,6 +7,9 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - With no collector paired, signing in opens **Connect your first machine** with its command ready, and the empty pages link to it.
 - The command panels say which account to use.
 - Refusals name the account, the next step and the reason.
+- Every shown command is labelled with the account, the machine and whether it uses sudo.
+- Account commands refuse to run as root, and `collector pair` refuses beside a sign-in CLI.
+- An older collector CLI is asked to update before it can pair, and keeps its slot.
 
 ## 0.4.4 · 25 November 2026
 

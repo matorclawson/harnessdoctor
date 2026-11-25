@@ -212,7 +212,7 @@ func setupCollector(ctx context.Context, path, socket string, out io.Writer) err
 		return fmt.Errorf("could not register tmux sessions: %w", err)
 	}
 	if count == 0 {
-		fmt.Fprintln(out, "No tmux sessions were found. Start them, then register each with: harnessdoctor register")
+		fmt.Fprintln(out, "No tmux sessions were found. Start them, then register each:\n"+shown(runPane, "harnessdoctor register --harness none"))
 	}
 	var options []string
 	if socket != "" {
@@ -233,7 +233,7 @@ func setupCollector(ctx context.Context, path, socket string, out io.Writer) err
 		}
 	}
 	if err = installService(append([]string{binary, "collector"}, options...), path, out); err != nil {
-		return fmt.Errorf("could not start the background service. Run this and leave it open: harnessdoctor collector (%w)", err)
+		return fmt.Errorf("could not start the background service (%w). Run this and leave it open:\n%s", err, shown(runSessions, "harnessdoctor collector"))
 	}
 	if !awaitStatus(ctx, p, 45*time.Second, "live") {
 		return errors.New("the service started but has not reported yet. Check the Devices page; its log is beside the collector profile")

@@ -25,6 +25,7 @@ import (
 const loginUsage = "usage: harnessdoctor login [--slot CODE] [--same-account] [--recovery-key-file FILE] https://SERVER, or harnessdoctor collector pair [--slot CODE] https://SERVER"
 
 type step struct {
+	RunAs   string `json:"run_as"`
 	Title   string `json:"title"`
 	Command string `json:"command"`
 	Note    string `json:"note"`
@@ -36,10 +37,10 @@ const onboardingScope = "Pair the collector in the account that runs your sessio
 // onboardingSteps is the one list of single-user commands for people and agents.
 func onboardingSteps(server string) []step {
 	return []step{
-		{"1. Collector machine: install the CLI", installCommand(server), "Only for a collector, macOS or Linux. The installer verifies its download and offers to add ~/.local/bin to your PATH. Never run this for your own sign-in CLI."},
-		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Run it in the account and tmux server that run your sessions. Enter its code in a signed-in browser and paste the browser code back. It then registers your tmux sessions and starts the collector in the background."},
-		{"3. Add a session later", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
-		{"4. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. First install it from a release whose SHA256 you verify, not from the server. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
+		{runSessions, "1. Collector machine: install the CLI", installCommand(server), "Only for a collector, macOS or Linux. The installer verifies its download and offers to add ~/.local/bin to your PATH. Never run this for your own sign-in CLI."},
+		{runSessions, "2. Pair the collector", "harnessdoctor collector pair " + server, "Run it in the account and tmux server that run your sessions. Enter its code in a signed-in browser and paste the browser code back. It then registers your tmux sessions and starts the collector in the background."},
+		{runPane, "3. Add a session later", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
+		{runOwner, "4. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. First install it from a release whose SHA256 you verify, not from the server. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
 	}
 }
 
@@ -125,9 +126,9 @@ func ownerRefusal(profile, command string) error {
 	var situation string
 	switch {
 	case monitoredAccount(profile):
-		situation = fmt.Sprintf("This is %s on %s, where your sessions run.\nNext: switch to your own account (su - YOUR-ACCOUNT), outside tmux, and run: %s", name, host, command)
+		situation = fmt.Sprintf("This is %s on %s, where your sessions run.\nNext: switch to your own account (su - YOUR-ACCOUNT), outside tmux, then:\n%s", name, host, shown(runOwner, command))
 	case os.Getenv("TMUX") != "" || os.Getenv("TMUX_PANE") != "":
-		situation = fmt.Sprintf("This is a tmux window of %s on %s, where your sessions run.\nNext: open a new Terminal window outside tmux, in your own account, and run: %s", name, host, command)
+		situation = fmt.Sprintf("This is a tmux window of %s on %s, where your sessions run.\nNext: open a new Terminal window outside tmux, in your own account, then:\n%s", name, host, shown(runOwner, command))
 	default:
 		return nil
 	}
@@ -162,12 +163,17 @@ func loginCommand(args []string, telemetry bool) error {
 		}
 		path = filepath.Join(filepath.Dir(path), "owner.json")
 	}
+	if telemetry && !*same {
+		if err = collectorAccountRefusal(filepath.Dir(path), strings.TrimSpace("harnessdoctor collector pair "+strings.Join(args, " "))); err != nil {
+			return err
+		}
+	}
 	ctx := context.Background()
 	if err = loginSlot(ctx, strings.TrimRight(fs.Arg(0), "/"), path, *recovery, *slot, telemetry, os.Stdin, os.Stdout); err != nil || !telemetry {
 		return err
 	}
 	if *manual {
-		fmt.Println("To finish by hand: harnessdoctor collector, then harnessdoctor register in each session.")
+		fmt.Println("To finish by hand:\n" + shown(runSessions, "harnessdoctor collector") + "\nThen, for each session:\n" + shown(runPane, "harnessdoctor register --harness none"))
 		return nil
 	}
 	return setupCollector(ctx, path, *socket, os.Stdout)
@@ -234,7 +240,7 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 	if err != nil {
 		return err
 	}
-	headers := map[string]string{}
+	headers := map[string]string{"HD-Version": version}
 	if slot != "" && public != nil {
 		code := extractCode(slot, 12)
 		if code == "" {
@@ -285,7 +291,7 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 	if err = atomicJSON(path, p); err != nil {
 		return err
 	}
-	next := "After the page shows it, this computer can sign you in: run harnessdoctor login " + server + " the next time a browser needs it."
+	next := "After the page shows it, this computer can sign you in. The next time a browser needs it:\n" + shown(runOwner, "harnessdoctor login "+server)
 	if telemetry {
 		next = ""
 	}
@@ -312,6 +318,8 @@ func nextAction(status int, server string, err error) error {
 		advice = "That command is for a different kind of device. In the browser choose Devices, pick the right kind and run the command it shows."
 	case status == 410:
 		advice = "That request expired. Run the command again."
+	case status == http.StatusUpgradeRequired:
+		advice = "This CLI is older than the server. Update it first:\n" + shown(runSessions, installCommand(server)) + "\nThen run the same command again."
 	case status == 429:
 		advice = "Too many attempts. Wait a minute, then run the command again."
 	default:

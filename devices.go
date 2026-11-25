@@ -29,6 +29,7 @@ type flow struct {
 	message  string
 	received bool
 	first    bool
+	older    string
 }
 
 func scheme(r *http.Request) string {
@@ -105,6 +106,11 @@ type flowView struct {
 	Account  string
 	Install  string
 	Alone    bool
+	Older    string
+	Server   string
+	RunAs    string
+	RunOwner string
+	RunPane  string
 }
 
 // findFlowRequest returns the request that used a flow's slot. The caller holds a.mu.
@@ -129,7 +135,8 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 	p := a.findFlowRequest(fl.id)
 	f.Lock()
 	defer f.Unlock()
-	v.First, v.Alone, v.Account = fl.first, f.collectors() == 0, a.sessionAccount(f)
+	v.First, v.Alone, v.Account, v.Older, v.Server = fl.first, f.collectors() == 0, a.sessionAccount(f), fl.older, version
+	v.RunAs, v.RunOwner, v.RunPane = sessionsLabel(v.Account), runOwner, runPane
 	switch {
 	case fl.device != "":
 		d := f.state.Devices[fl.device]
@@ -163,6 +170,9 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 	default:
 		if s, ok := a.slots[fl.slotKey]; ok && s.expires > now() {
 			v.Key, current = "waiting", 1
+			if fl.older != "" {
+				v.Key = "update"
+			}
 			break
 		}
 		v.Key, current = "failed", 1
@@ -189,16 +199,16 @@ var flowPage = template.Must(template.New("flow").Parse(`<h1>{{if .First}}Connec
 {{if .First}}<p class="reason">A collector is a small program on a machine that runs your sessions: it reports what they are doing to this server and cannot sign anyone in.</p>{{end}}
 <span id="live" data-stream="/devices/events?flow={{.ID}}" data-key="{{.Key}}"></span>
 <ol class="steps">{{range .Steps}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>
-{{if or (eq .Key "waiting") (eq .Key "paste") (eq .Key "approve") (eq .Key "codeb")}}<p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{end}}
+{{if or (eq .Key "waiting") (eq .Key "update") (eq .Key "paste") (eq .Key "approve") (eq .Key "codeb")}}<p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{end}}
 {{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}
 <section class="panel setting">
-{{if eq .Key "waiting"}}<h2>Run this command</h2>{{if eq .Kind "owner"}}<p><strong>Run this in your own account, outside tmux.</strong></p><p>Install or update this CLI only from a release you verify: compare its SHA256 with the published value, then run ./FILE install --collector. Do not use the install command from this server for it.</p>{{else}}<p><strong>Run this as the account that runs your sessions</strong> (the one that owns the tmux sessions){{if .Account}}, for example <strong>{{.Account}}</strong>{{else}}: the account you start your coding tools in{{end}}.</p>{{end}}<div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div>{{if ne .Kind "owner"}}<p>If that machine says harnessdoctor is not found, install it there first, then run the command above:</p><div class="command"><code>{{.Install}}</code><button type="button" class="action quiet" data-copy="{{.Install}}">Copy</button></div>{{end}}<p role="status">Waiting for your terminal…</p>
+{{if or (eq .Key "waiting") (eq .Key "update")}}{{if eq .Kind "owner"}}<h2>Run this command</h2><p><strong>Run this in your own account, outside tmux.</strong></p><p>Install or update this CLI only from a release you verify: compare its SHA256 with the published value. Do not use any command from this server for it.</p><p class="runas">{{.RunOwner}}</p><div class="command"><code>./FILE install --collector</code><button type="button" class="action quiet" data-copy="./FILE install --collector">Copy</button></div><p class="runas">{{.RunOwner}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div>{{else}}{{if .Older}}<p class="alert" role="alert"><strong>Update the CLI first.</strong> The CLI that just tried is {{.Older}}; this server is {{.Server}}. Run step 1, then step 2 again.</p>{{end}}<p><strong>Run this as the account that runs your sessions</strong> (the one that owns the tmux sessions){{if .Account}}, for example <strong>{{.Account}}</strong>{{else}}: the account you start your coding tools in{{end}}.</p><h2>1. Install or update the CLI</h2><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Install}}</code><button type="button" class="action quiet" data-copy="{{.Install}}">Copy</button></div><h2>2. Pair this machine</h2><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div>{{end}}<p role="status">Waiting for your terminal…</p>
 {{else if eq .Key "paste"}}<h2>Terminal connected</h2><p>{{.Host}}</p><form method="post" action="/devices/add/{{.ID}}/code"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Paste the code your terminal shows<input class="code" name="code" required autofocus autocomplete="off" spellcheck="false"></label><button class="action">Check code</button></form>
 {{else if eq .Key "approve"}}<h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p><p>Reported by the terminal: <strong>{{.Host}}</strong></p><p>Allow it only if you started this yourself.</p><form method="post" action="/devices/add/{{.ID}}/allow"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="grant" value="owner">Allow this CLI to sign in browsers</button></form>
 {{else if eq .Key "codeb"}}<h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p><p>Reported by the terminal: <strong>{{.Host}}</strong></p><p>Paste this code into your terminal:</p><p class="bigcode"><strong><code>{{.Code}}</code></strong></p><button type="button" class="action quiet" data-copy="{{.Code}}">Copy code</button><p role="status">This page finishes by itself.</p>
 {{else if eq .Key "finishing"}}<h2>Finishing…</h2><form id="auto" method="post" action="/devices/add/{{.ID}}/finish"><input type="hidden" name="csrf" value="{{.CSRF}}"><noscript><button class="action">Finish pairing</button></noscript></form>
-{{else if eq .Key "data"}}<h2>Paired ✓</h2><p role="status">Waiting for first data from {{.Host}}…</p><p>Your terminal is registering sessions and starting the collector.</p><details><summary>If nothing arrives</summary><p>Check the terminal's last message. To do it by hand, run:</p><div class="command"><code>harnessdoctor collector</code><button type="button" class="action quiet" data-copy="harnessdoctor collector">Copy</button></div><div class="command"><code>harnessdoctor register --harness none</code><button type="button" class="action quiet" data-copy="harnessdoctor register --harness none">Copy</button></div></details>
-{{else if eq .Key "paired"}}<h2>Paired ✓</h2><p>{{.Host}} can now sign you in. Run <code>harnessdoctor login</code> with this server's address whenever you need to.</p>{{if .Alone}}<p><a href="/connect"><strong>Next: connect your first machine</strong></a></p>{{else}}<p><a href="/sessions">View sessions</a></p>{{end}}
+{{else if eq .Key "data"}}<h2>Paired ✓</h2><p role="status">Waiting for first data from {{.Host}}…</p><p>Your terminal is registering sessions and starting the collector.</p><details><summary>If nothing arrives</summary><p>Check the terminal's last message. To do it by hand, run:</p><p class="runas">{{.RunAs}}</p><div class="command"><code>harnessdoctor collector</code><button type="button" class="action quiet" data-copy="harnessdoctor collector">Copy</button></div><p class="runas">{{.RunPane}}</p><div class="command"><code>harnessdoctor register --harness none</code><button type="button" class="action quiet" data-copy="harnessdoctor register --harness none">Copy</button></div></details>
+{{else if eq .Key "paired"}}<h2>Paired ✓</h2><p>{{.Host}} can now sign you in. Whenever a browser needs it, run this command with this server's address.</p><p class="runas">{{.RunOwner}}</p><div class="command"><code>harnessdoctor login https://SERVER</code></div>{{if .Alone}}<p><a href="/connect"><strong>Next: connect your first machine</strong></a></p>{{else}}<p><a href="/sessions">View sessions</a></p>{{end}}
 {{else if eq .Key "failed"}}<h2>Not paired</h2><p>{{if and .Alone (ne .Kind "owner")}}<a href="/connect"><strong>Get a new command</strong></a>{{else}}<a href="/devices">Back to Devices</a>{{end}}</p>
 {{else}}<h2>Paired ✓</h2><p><a href="/sessions">{{.Received}} ✓</a></p>{{end}}
 </section>
@@ -211,14 +221,16 @@ type deviceRow struct {
 }
 
 type devicesView struct {
-	CSRF    string
-	Install string
-	Devices []deviceRow
+	CSRF     string
+	Install  string
+	Devices  []deviceRow
+	RunAs    string
+	RunOwner string
 }
 
 var devicesPage = template.Must(template.New("devices").Parse(`<h1>Devices</h1>
-<section class="panel setting"><h2>Add a device</h2><p>What are you adding?</p><form method="post" action="/devices/add"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="kind" value="collector">Collector on a machine that runs sessions</button> <button class="action quiet" name="kind" value="owner">My own CLI for signing in</button></form><h3>First time on that machine? Choose which kind it is.</h3><p><strong>A collector machine</strong> (macOS or Linux). Install with:</p><div class="command"><code>{{.Install}}</code><button type="button" class="action quiet" data-copy="{{.Install}}">Copy</button></div><p><strong>Your own sign-in CLI.</strong> Do not use any command from this server. Take the CLI from a release, check that its SHA256 matches the published value, then run <code>./FILE install --collector</code>.</p></section>
-<section class="panel setting"><h2>Paired devices</h2>{{range .Devices}}<article><p><strong>{{.Kind}}</strong> · {{.Name}} · {{.Health}}{{if .Version}} · v{{.Version}}{{end}} · <code>{{.ID}}</code></p><p>{{.Processed}}</p>{{if .Stale}}<p class="alert" role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if .Upgrade}}<p class="alert" role="alert">Needs upgrade. On that host run: <code>{{.Upgrade}}</code></p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form>{{end}}</article>{{else}}<p>No devices paired.</p>{{end}}<p>Revoking a device also signs out the browsers it signed in.</p></section>
+<section class="panel setting"><h2>Add a device</h2><p>What are you adding?</p><form method="post" action="/devices/add"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="kind" value="collector">Collector on a machine that runs sessions</button> <button class="action quiet" name="kind" value="owner">My own CLI for signing in</button></form><h3>First time on that machine? Choose which kind it is.</h3><p><strong>A collector machine</strong> (macOS or Linux). Install with:</p><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Install}}</code><button type="button" class="action quiet" data-copy="{{.Install}}">Copy</button></div><p><strong>Your own sign-in CLI.</strong> Do not use any command from this server. Take the CLI from a release, check that its SHA256 matches the published value, then run the command below.</p><p class="runas">{{.RunOwner}}</p><div class="command"><code>./FILE install --collector</code></div></section>
+<section class="panel setting"><h2>Paired devices</h2>{{range .Devices}}<article><p><strong>{{.Kind}}</strong> · {{.Name}} · {{.Health}}{{if .Version}} · v{{.Version}}{{end}} · <code>{{.ID}}</code></p><p>{{.Processed}}</p>{{if .Stale}}<p class="alert" role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if .Upgrade}}<p class="alert" role="alert">Needs upgrade. Update the CLI first:</p><p class="runas">{{$.RunAs}}</p><div class="command"><code>{{.Upgrade}}</code></div>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form>{{end}}</article>{{else}}<p>No devices paired.</p>{{end}}<p>Revoking a device also signs out the browsers it signed in.</p></section>
 <section class="panel setting"><h2>Owner access</h2><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out this browser</button></form><p></p><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere</button></form></section>
 <p><a href="/activity">See all activity</a></p>`))
 
@@ -261,7 +273,7 @@ func (a *access) shellFor(f *fleet, title, chosen string) shellView {
 
 func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf string) {
 	server := scheme(r) + "://" + r.Host
-	v := devicesView{CSRF: csrf, Install: installCommand(server)}
+	v := devicesView{CSRF: csrf, Install: installCommand(server), RunAs: runSessions, RunOwner: runOwner}
 	f.Lock()
 	for _, d := range f.state.Devices {
 		row := deviceRow{ID: d.ID, Kind: "Collector · sends observations", Name: named(d.Host, d.User), Health: d.Health(), Version: d.Version, Processed: plural(int(d.Next), "offset") + " processed · " + plural(int(d.Dropped), "observation") + " lost to retention", Revocable: d.Status != "revoked"}
@@ -270,7 +282,7 @@ func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf 
 		}
 		row.Stale = !d.Owner && row.Health == "stale"
 		if d.Status == "approved" && !d.Owner && outdated(d.Version) {
-			row.Upgrade = installCommand(server) + "   (0.4.4 and later: harnessdoctor upgrade)"
+			row.Upgrade = installCommand(server)
 		}
 		v.Devices = append(v.Devices, row)
 	}

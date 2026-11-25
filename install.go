@@ -195,10 +195,10 @@ func installRelease() error {
 		if restartCollector() {
 			fmt.Println("Restarted the collector service.")
 		}
-		fmt.Printf("Installed %s\nPair this host: %s collector pair https://SERVER\n", target, target)
+		fmt.Printf("Installed %s\nTo pair this machine as a collector:\n%s\n", target, shown(runSessions, target+" collector pair https://SERVER"))
 		return nil
 	}
-	fmt.Printf("Installed %s\nStart the monitor: %s\nOpen %s/start\n", target, target, defaultMonitor)
+	fmt.Printf("Installed %s\nStart the monitor:\n%s\nOpen %s/start\n", target, shown(sessionsLabel(""), target), defaultMonitor)
 	if !strings.Contains(":"+os.Getenv("PATH")+":", ":"+bin+":") {
 		fmt.Printf("Add %s to PATH to use harnessdoctor from any checkout.\n", bin)
 	}

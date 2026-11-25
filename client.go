@@ -142,7 +142,7 @@ func collectorCommand(args []string) error {
 	tmuxSocket = *socket
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return errors.New("pair this collector first: harnessdoctor collector pair https://SERVER")
+		return errors.New("pair this collector first:\n" + shown(runSessions, "harnessdoctor collector pair https://SERVER"))
 	}
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm()&0077 != 0 {

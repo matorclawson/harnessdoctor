@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -107,9 +109,70 @@ func TestRefusalNamesAccountAndNextStep(t *testing.T) {
 	if err == nil {
 		t.Fatal("not refused")
 	}
-	for _, want := range []string{"This is rodbot on ", "where your sessions run", "su - ", "harnessdoctor login http://127.0.0.1:1", "Why:"} {
+	for _, want := range []string{"This is rodbot on ", "where your sessions run", "su - ", "harnessdoctor login http://127.0.0.1:1", "Run as: ", "Why:"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatal("refusal lacks", want, err)
 		}
+	}
+}
+
+func TestOlderCollectorCLIIsAskedToUpdate(t *testing.T) {
+	s := newSite(t)
+	b := s.browser()
+	s.signInWithRecovery(b)
+	flow := b.location("/connect")
+	_, page := b.do("GET", flow, nil)
+	if i, j := strings.Index(page, "1. Install or update the CLI"), strings.Index(page, "harnessdoctor collector pair --slot"); i < 0 || j < i {
+		t.Fatal("install is not shown before pairing")
+	}
+	slot := b.match(page, `--slot ([0-9A-Z-]+) `)
+	body, _ := json.Marshal(map[string]any{"public": publicKey(t), "telemetry": true, "host": "mini", "user": "rodbot"})
+	var out struct{ Request, Code string }
+	for _, old := range []map[string]string{{"HD-Slot": slot}, {"HD-Slot": slot, "HD-Version": "0.4.3"}} {
+		if status, _ := handshakePost(context.Background(), s.url, startPath, body, old, &out); status != 426 {
+			t.Fatal("older CLI accepted", status)
+		}
+	}
+	if _, page = b.do("GET", flow, nil); !strings.Contains(page, "Update the CLI first.") || !strings.Contains(page, "0.4.3") || !strings.Contains(page, "/install.sh") {
+		t.Fatal("page does not ask for the update")
+	}
+	// The same command works once the CLI is current.
+	if status, _, _ := s.startSlot(publicKey(t), slot); status != 200 {
+		t.Fatal("slot was used up", status)
+	}
+}
+
+func TestRootIsRefused(t *testing.T) {
+	for _, args := range [][]string{{"collector", "pair", "https://x"}, {"collector"}, {"register"}, {"login", "https://x"}, {"upgrade"}, {"install", "--collector"}} {
+		err := rootRefusal(0, args)
+		if err == nil || !strings.Contains(err.Error(), "Run as: ") || !strings.Contains(err.Error(), "sudo: no") {
+			t.Fatal(args, err)
+		}
+		if rootRefusal(501, args) != nil {
+			t.Fatal("refused an ordinary account", args)
+		}
+	}
+	for _, args := range [][]string{{"server"}, {"claim"}, {"count-pairings", "/x"}, {"discover"}, {"install"}, nil} {
+		if err := rootRefusal(0, args); err != nil {
+			t.Fatal(args, err)
+		}
+	}
+}
+
+func TestEveryOnboardingCommandIsLabelled(t *testing.T) {
+	for _, v := range onboardingSteps("https://x") {
+		if !strings.HasPrefix(v.RunAs, "Run as: ") || !strings.Contains(v.RunAs, " · Where: ") || !strings.Contains(v.RunAs, " · sudo: ") {
+			t.Fatal(v.Title, v.RunAs)
+		}
+	}
+}
+
+func TestCollectorIsRefusedBesideTheSignInCLI(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "owner.json"), []byte("{}"), 0600)
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	err := loginCommand([]string{"http://127.0.0.1:1"}, true)
+	if err == nil || !strings.Contains(err.Error(), "refusing to pair a collector") || !strings.Contains(err.Error(), runSessions) {
+		t.Fatal(err)
 	}
 }

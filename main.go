@@ -231,6 +231,7 @@ func main() {
 	if len(os.Args) > 1 {
 		first = os.Args[1]
 	}
+	must(rootRefusal(os.Getuid(), os.Args[1:]))
 	switch first {
 	case "discover", "server", "claim", "license", "count-pairings":
 	default:

@@ -7,7 +7,7 @@ server=${1:-}
 server=${server%/}
 case "$server" in
  https://*|http://127.0.0.1:*|http://localhost:*) ;;
- *) echo 'Run: curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER' >&2; exit 1;;
+ *) echo "Run as: the account the CLI is for (sessions' account for a collector) · Where: that machine · sudo: no, do not use sudo" >&2; echo '  curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER' >&2; exit 1;;
 esac
 case "$(uname -s)/$(uname -m)" in
  Darwin/arm64) platform=darwin-arm64;;
@@ -47,5 +47,5 @@ case "$answer" in
   printf '\nexport PATH="%s:$PATH"\n' "$bin" >>"$profile"
   echo "Installed. Open a new Terminal window, then run the command your browser shows under Devices.";;
  *)
-  echo "Installed. Before the next command, run: export PATH=\"$bin:\$PATH\"";;
+  echo "Installed. Before the next command:"; echo "Run as: the same account · Where: this machine · sudo: no, do not use sudo"; echo "  export PATH=\"$bin:\$PATH\"";;
 esac

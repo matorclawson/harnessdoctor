@@ -80,7 +80,7 @@ func migrate(current, legacy string, out io.Writer) error {
 			steps := ""
 			for _, name := range both {
 				older, newer := filepath.Join(legacy, name), filepath.Join(current, name)
-				steps += fmt.Sprintf("\n  %s: keep the copy in the new directory with  mv %q %q\n    or keep the copy in the old directory with  mv %q %q && mv %q %q", name, older, older+".aside", newer, newer+".aside", older, newer)
+				steps += fmt.Sprintf("\n  "+runAs("the account that owns these files", "this machine", false)+"\n  %s: keep the copy in the new directory with  mv %q %q\n    or keep the copy in the old directory with  mv %q %q && mv %q %q", name, older, older+".aside", newer, newer+".aside", older, newer)
 			}
 			return fmt.Errorf("two copies exist in %s and %s, so nothing was moved or replaced. Stop any collector, then for each file choose one:%s\nThen run this command again", current, legacy, steps)
 		}
@@ -131,7 +131,7 @@ func guardSignIn(target string, replace bool, dirs ...string) error {
 	for _, dir := range dirs {
 		if _, err := os.Stat(filepath.Join(dir, "owner.json")); err == nil {
 			host, name := reporter()
-			return fmt.Errorf("%s on %s: %s holds your sign-in CLI, so the installed binary was not replaced. Update it only from a release you verify yourself: compare the file's SHA256 with the published value, then run: ./FILE install --collector %s", name, host, dir, replaceFlag)
+			return fmt.Errorf("%s on %s: %s holds your sign-in CLI, so the installed binary was not replaced. Update it only from a release you verify yourself: compare the file's SHA256 with the published value, then:\n%s", name, host, dir, shown(runOwner, "./FILE install --collector "+replaceFlag))
 		}
 	}
 	return nil
