@@ -1,0 +1,435 @@
+package main
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"html/template"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+// Owner sign-in is a double handshake. The CLI starts a request and shows code A.
+// A browser submits A, is bound to the request and shows code B. The CLI submits
+// B. Only then does the browser get an owner session and a new CLI its device
+// credential. Requests live in memory and codes are never logged.
+
+const (
+	handshakeTTL      = 600
+	handshakeTries    = 5
+	handshakeCapacity = 1024
+	codeAlphabet      = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	startPath         = "/api/handshake/start"
+	finishPath        = "/api/handshake/finish"
+)
+
+type pairing struct {
+	codeA    string
+	codeB    string
+	browser  string
+	approver string
+	signer   string
+	recovery bool
+	public   []byte
+	device   string
+	expires  int64
+	order    int64
+	tries    int
+	done     bool
+}
+
+func newCode(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	for i := range b {
+		b[i] = codeAlphabet[b[i]&31]
+	}
+	return string(b)
+}
+func showCode(s string) string {
+	var groups []string
+	for len(s) > 4 {
+		groups = append(groups, s[:4])
+		s = s[4:]
+	}
+	return strings.Join(append(groups, s), "-")
+}
+
+var codeReplacer = strings.NewReplacer("-", "", " ", "", "O", "0", "I", "1", "L", "1")
+
+func readCode(s string) string { return codeReplacer.Replace(strings.ToUpper(strings.TrimSpace(s))) }
+
+// recoveryMAC proves possession of the recovery key without sending it.
+func recoveryMAC(key [32]byte, stamp, nonce string, body []byte) string {
+	h := hmac.New(sha256.New, key[:])
+	h.Write(signedText("recovery", "POST", startPath, stamp, nonce, body))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// claimed reports whether an owner exists. The caller holds the fleet lock.
+// Devices paired by an earlier release count as proof of an owner.
+func (f *fleet) claimed() bool {
+	if f.state.Claimed > 0 {
+		return true
+	}
+	for _, d := range f.state.Devices {
+		if d.Status == "approved" || d.Status == "revoked" {
+			return true
+		}
+	}
+	return false
+}
+
+// trusted reports whether a request may still be granted. The caller holds a.mu
+// and the fleet lock.
+func (a *access) trusted(p *pairing, f *fleet) bool {
+	switch {
+	case p.recovery:
+		return true
+	case p.signer != "":
+		d := f.state.Devices[p.signer]
+		return d != nil && d.Status == "approved"
+	case p.approver != "":
+		return a.sessions[p.approver] > now()
+	}
+	return !f.claimed()
+}
+
+// expire drops old requests. The caller holds a.mu.
+func (a *access) expire() {
+	for k, p := range a.pending {
+		if p.expires <= now() {
+			delete(a.pending, k)
+		}
+	}
+}
+
+// makeRoom evicts the oldest anonymous request, preferring one no browser has
+// bound. Requests from a paired CLI or the recovery key are never evicted.
+// The caller holds a.mu.
+func (a *access) makeRoom() {
+	if len(a.pending) < handshakeCapacity {
+		return
+	}
+	var victim string
+	var found *pairing
+	for k, p := range a.pending {
+		if p.signer != "" || p.recovery {
+			continue
+		}
+		better := found == nil
+		if !better && (p.browser == "") != (found.browser == "") {
+			better = p.browser == ""
+		} else if !better {
+			better = p.order < found.order
+		}
+		if better {
+			victim, found = k, p
+		}
+	}
+	delete(a.pending, victim)
+}
+
+func (a *access) handshakeAPI(w http.ResponseWriter, r *http.Request, f *fleet) {
+	if r.Method != "POST" || r.URL.RawQuery != "" {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
+	if err != nil {
+		http.Error(w, "request too large", 413)
+		return
+	}
+	switch r.URL.Path {
+	case startPath:
+		a.start(w, r, f, body)
+	case finishPath:
+		a.finish(w, f, body)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []byte) {
+	var in struct{ Public []byte }
+	if strict(body, &in) != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f.Lock()
+	defer f.Unlock()
+	if f.failed {
+		http.Error(w, "collector store needs recovery", 503)
+		return
+	}
+	a.expire()
+	p := &pairing{expires: now() + handshakeTTL}
+	id, proof := r.Header.Get("HD-Device"), r.Header.Get("HD-Recovery")
+	stamp, nonce := r.Header.Get("HD-Time"), r.Header.Get("HD-Nonce")
+	if id != "" || proof != "" {
+		ts, err := strconv.ParseInt(stamp, 10, 64)
+		if err != nil || ts < now()-60 || ts > now()+60 || !noncePattern.MatchString(nonce) {
+			http.Error(w, "invalid credential", 403)
+			return
+		}
+		for n, exp := range a.nonces {
+			if exp < now() {
+				delete(a.nonces, n)
+			}
+		}
+		if _, used := a.nonces[nonce]; used {
+			http.Error(w, "replay", 409)
+			return
+		}
+		if id != "" {
+			d := f.state.Devices[id]
+			sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("HD-Signature"))
+			if d == nil || d.Status != "approved" || !ed25519.Verify(d.Public, signedText(id, "POST", startPath, stamp, nonce, body), sig) {
+				http.Error(w, "invalid credential", 403)
+				return
+			}
+			p.signer, p.device = id, id
+		} else {
+			if !hmac.Equal([]byte(recoveryMAC(a.password, stamp, nonce, body)), []byte(proof)) {
+				http.Error(w, "invalid credential", 403)
+				return
+			}
+			p.recovery = true
+		}
+		a.nonces[nonce] = ts + 60
+	} else {
+		if len(in.Public) != ed25519.PublicKeySize {
+			http.Error(w, "invalid request", 400)
+			return
+		}
+		p.public = in.Public
+		p.device = secret(12)
+		for _, old := range f.state.Devices {
+			if bytes.Equal(old.Public, in.Public) {
+				if old.Status == "revoked" {
+					http.Error(w, "this device credential was revoked", 403)
+					return
+				}
+				p.device = old.ID
+			}
+		}
+	}
+	a.makeRoom()
+	a.sequence++
+	p.order = a.sequence
+	request, code := secret(32), newCode(12)
+	p.codeA = digest([]byte(code))
+	a.pending[digest([]byte(request))] = p
+	jsonOut(w, map[string]any{"request": request, "code": showCode(code), "expires": p.expires})
+}
+
+// finish takes code B from the CLI that holds the request secret, so wrong codes
+// count against that request alone.
+func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
+	var in struct{ Request, Code string }
+	if strict(body, &in) != nil {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.expire()
+	key := digest([]byte(in.Request))
+	p := a.pending[key]
+	if p == nil || p.done {
+		http.Error(w, "request expired or already used", 410)
+		return
+	}
+	if p.codeB == "" {
+		http.Error(w, "enter the CLI code in the browser first", 409)
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(readCode(in.Code)), []byte(p.codeB)) != 1 {
+		p.tries++
+		if p.tries >= handshakeTries {
+			delete(a.pending, key)
+			http.Error(w, "too many wrong codes", 410)
+			return
+		}
+		http.Error(w, "code did not match", 422)
+		return
+	}
+	f.Lock()
+	defer f.Unlock()
+	if f.failed {
+		http.Error(w, "collector store needs recovery", 503)
+		return
+	}
+	if !a.trusted(p, f) {
+		delete(a.pending, key)
+		http.Error(w, "this server already has an owner", 403)
+		return
+	}
+	if p.public != nil {
+		if old := f.state.Devices[p.device]; old != nil {
+			if old.Status == "revoked" {
+				delete(a.pending, key)
+				http.Error(w, "this device credential was revoked", 403)
+				return
+			}
+			old.Status = "approved"
+		} else {
+			f.state.Devices[p.device] = &device{ID: p.device, Status: "approved", Public: p.public, Nonces: map[string]int64{}}
+		}
+	}
+	if f.state.Claimed == 0 {
+		f.state.Claimed = now()
+	}
+	if !f.save(w) {
+		return
+	}
+	p.done = true
+	jsonOut(w, map[string]string{"status": "approved", "id": p.device})
+}
+
+type signInView struct {
+	CSRF    string
+	Server  string
+	Message string
+	Code    string
+	Steps   []step
+}
+
+var signInPage = template.Must(template.New("signin").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Get started · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Code from your CLI <input required name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button>Continue</button></form><p>No code yet? In a terminal, run <code>harnessdoctor login {{.Server}}</code>.</p></section>{{range .Steps}}<section><h2>{{.Title}}</h2><p><code>{{.Command}}</code></p><p>{{.Note}}</p></section>{{end}}</main></html>`))
+
+var confirmPage = template.Must(template.New("confirm").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Confirm sign-in · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Paste this code in your CLI</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><p><strong><code>{{.Code}}</code></strong></p><p>Paste it only into a terminal where you started this sign-in yourself. When the terminal confirms it, continue here.</p><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button>Continue</button></form></section></main></html>`))
+
+func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, message string) {
+	t := a.cookie(w, r, "login")
+	scheme := "http"
+	if secureOwnerCookie(r) {
+		scheme = "https"
+	}
+	server := scheme + "://" + r.Host
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	signInPage.Execute(w, signInView{CSRF: a.mac(t), Server: server, Message: message, Steps: onboardingSteps(server)})
+}
+
+func (a *access) pairCookie(w http.ResponseWriter, r *http.Request, value string, age int) {
+	http.SetCookie(w, &http.Cookie{Name: "hd_pair", Value: value, Path: "/login", MaxAge: age, HttpOnly: true, Secure: secureOwnerCookie(r), SameSite: http.SameSiteStrictMode})
+}
+
+// submitCode binds this browser to the request that issued code A. Code A has 60
+// random bits. Wrong codes are slowed by a shared window that never delays or
+// refuses a correct one.
+func (a *access) submitCode(w http.ResponseWriter, r *http.Request, f *fleet) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	t := a.session(r, "login")
+	if t == "" || !hmac.Equal([]byte(a.mac(t)), []byte(r.FormValue("csrf"))) {
+		a.showSignIn(w, r, 403, "That form expired. Try again.")
+		return
+	}
+	owner := a.session(r, "owner")
+	sum := digest([]byte(readCode(r.FormValue("code"))))
+	a.mu.Lock()
+	a.expire()
+	var p *pairing
+	for _, v := range a.pending {
+		if v.browser == "" && subtle.ConstantTimeCompare([]byte(v.codeA), []byte(sum)) == 1 {
+			p = v
+		}
+	}
+	if p == nil {
+		for len(a.failures) > 0 && a.failures[0] <= now()-60 {
+			a.failures = a.failures[1:]
+		}
+		if len(a.failures) >= 8 {
+			retry := a.failures[0] + 60 - now()
+			a.mu.Unlock()
+			w.Header().Set("Retry-After", strconv.FormatInt(retry, 10))
+			http.Error(w, "try again after the cooldown", 429)
+			return
+		}
+		a.failures = append(a.failures, now())
+		a.mu.Unlock()
+		a.showSignIn(w, r, 403, "That code is wrong, expired or already used.")
+		return
+	}
+	f.Lock()
+	if owner != "" && p.signer == "" && !p.recovery && f.claimed() {
+		p.approver = digest([]byte(owner))
+	}
+	allowed := a.trusted(p, f)
+	f.Unlock()
+	if !allowed {
+		a.mu.Unlock()
+		a.showSignIn(w, r, 403, "This server already has an owner. Start the sign-in from a paired CLI, or approve it from a browser that is already signed in.")
+		return
+	}
+	browser := secret(32)
+	p.browser = digest([]byte(browser))
+	p.codeB = newCode(8)
+	a.mu.Unlock()
+	a.pairCookie(w, r, browser, handshakeTTL)
+	http.Redirect(w, r, "/login/confirm", 303)
+}
+
+func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
+	c, err := r.Cookie("hd_pair")
+	if err != nil {
+		http.Redirect(w, r, "/login", 303)
+		return
+	}
+	owner := a.session(r, "owner")
+	sum := digest([]byte(c.Value))
+	a.mu.Lock()
+	a.expire()
+	var key string
+	var p *pairing
+	for k, v := range a.pending {
+		if v.browser == sum {
+			key, p = k, v
+		}
+	}
+	if p == nil {
+		a.mu.Unlock()
+		a.pairCookie(w, r, "", -1)
+		a.showSignIn(w, r, 410, "That sign-in expired or was cancelled. Start it again from your CLI.")
+		return
+	}
+	if !p.done {
+		code := showCode(p.codeB)
+		a.mu.Unlock()
+		message := ""
+		if r.URL.Query().Get("checked") != "" {
+			message = "Your CLI has not confirmed the code yet."
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		confirmPage.Execute(w, signInView{Code: code, Message: message})
+		return
+	}
+	delete(a.pending, key)
+	allowed := true
+	if p.signer != "" {
+		f.Lock()
+		allowed = a.trusted(p, f)
+		f.Unlock()
+	}
+	a.mu.Unlock()
+	a.pairCookie(w, r, "", -1)
+	if !allowed {
+		a.showSignIn(w, r, 403, "The CLI that started this sign-in was revoked.")
+		return
+	}
+	if owner == "" {
+		a.cookie(w, r, "owner")
+	}
+	http.Redirect(w, r, "/sessions", 303)
+}

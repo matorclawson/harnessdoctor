@@ -172,7 +172,7 @@ func installRelease() error {
 	}
 	switched = true
 	if collector {
-		fmt.Printf("Installed %s\nPair this host: %s collector pair https://SERVER\n", target, target)
+		fmt.Printf("Installed %s\nPair this host: %s login https://SERVER\n", target, target)
 		return nil
 	}
 	fmt.Printf("Installed %s\nStart the monitor: %s\nOpen %s/start\n", target, target, defaultMonitor)

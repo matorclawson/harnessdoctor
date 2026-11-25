@@ -4,7 +4,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -12,11 +11,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
+
+var recoveryKey = regexp.MustCompile("^[0-9a-fA-F]{64}$")
 
 func secret(n int) string {
 	b := make([]byte, n)
@@ -34,6 +36,9 @@ type access struct {
 	password [32]byte
 	enabled  bool
 	key      string
+	pending  map[string]*pairing
+	nonces   map[string]int64
+	sequence int64
 }
 
 func newAccess(bind, names, file string) (*access, error) {
@@ -44,7 +49,7 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32)}
+	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}}
 	for _, s := range []string{"127.0.0.1", "::1", "localhost"} {
 		a.allowed[net.JoinHostPort(s, port)] = true
 	}
@@ -54,8 +59,9 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 			return nil, err
 		}
 		v := strings.TrimSpace(string(b))
-		if len(v) < 16 {
-			return nil, errors.New("owner secret must contain at least 16 characters")
+		// The file is a recovery credential that no person types.
+		if !recoveryKey.MatchString(v) {
+			return nil, errors.New("owner secret must be 64 hexadecimal characters, as written by openssl rand -hex 32")
 		}
 		a.password = sha256.Sum256([]byte(v))
 		a.enabled = true
@@ -131,8 +137,6 @@ func (a *access) session(r *http.Request, kind string) string {
 	return c.Value
 }
 
-var loginPage = template.Must(template.New("login").Parse(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Sign in · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Sign in to Harnessdoctor</h1><form method="post"><input type="hidden" name="csrf" value="{{.}}"><label>Owner access key <input autofocus required type="password" name="secret" autocomplete="current-password"></label><button>Sign in</button></form></main></html>`))
-
 func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.allowed[strings.ToLower(r.Host)] {
@@ -143,47 +147,34 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-store")
-		if a.enabled && r.URL.Path == "/login" {
-			if r.Method == "GET" {
-				t := a.cookie(w, r, "login")
-				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				loginPage.Execute(w, a.mac(t))
+		// These routes are the sign-in itself and carry no fleet data.
+		if a.enabled {
+			signIn := r.URL.Path == "/login" || r.URL.Path == "/login/confirm"
+			handshake := r.URL.Path == startPath || r.URL.Path == finishPath
+			if (signIn || handshake) && f == nil {
+				http.Error(w, "Start harnessdoctor server to sign in.", 409)
 				return
 			}
-			if r.Method != "POST" {
+			switch {
+			case handshake:
+				a.handshakeAPI(w, r, f)
+				return
+			case r.URL.Path == "/login" && r.Method == "POST":
+				a.submitCode(w, r, f)
+				return
+			case r.URL.Path == "/login" && r.Method == "GET":
+				a.showSignIn(w, r, 200, "")
+				return
+			case r.URL.Path == "/login/confirm" && r.Method == "GET":
+				a.confirm(w, r, f)
+				return
+			case signIn:
 				http.Error(w, "method", 405)
 				return
-			}
-			r.Body = http.MaxBytesReader(w, r.Body, 8192)
-			t := a.session(r, "login")
-			sum := sha256.Sum256([]byte(r.FormValue("secret")))
-			if t == "" || !hmac.Equal([]byte(a.mac(t)), []byte(r.FormValue("csrf"))) {
-				http.Error(w, "sign-in failed", 403)
+			case r.URL.Path == "/start" && r.Method == "GET" && a.session(r, "owner") == "":
+				a.showSignIn(w, r, 200, "")
 				return
 			}
-			// The key is checked before the shared throttle, so wrong keys from
-			// other callers cannot lock the owner out. Behind a proxy every
-			// caller has the same address, so the throttle cannot be scoped.
-			if subtle.ConstantTimeCompare(sum[:], a.password[:]) != 1 {
-				a.mu.Lock()
-				for len(a.failures) > 0 && a.failures[0] <= now()-60 {
-					a.failures = a.failures[1:]
-				}
-				if len(a.failures) >= 8 {
-					retry := a.failures[0] + 60 - now()
-					a.mu.Unlock()
-					w.Header().Set("Retry-After", strconv.FormatInt(retry, 10))
-					http.Error(w, "try again after the cooldown", 429)
-					return
-				}
-				a.failures = append(a.failures, now())
-				a.mu.Unlock()
-				http.Error(w, "sign-in failed", 403)
-				return
-			}
-			a.cookie(w, r, "owner")
-			http.Redirect(w, r, "/sessions", 303)
-			return
 		}
 		if f != nil && strings.HasPrefix(r.URL.Path, "/api/collector/") {
 			f.transport(w, r)
@@ -214,6 +205,7 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			a.mu.Lock()
 			if r.URL.Path == "/owner/revoke" {
 				clear(a.sessions)
+				clear(a.pending)
 			} else {
 				delete(a.sessions, digest([]byte(token)))
 			}

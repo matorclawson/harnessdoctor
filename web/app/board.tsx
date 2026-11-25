@@ -273,7 +273,7 @@ export default function Board({initial}:{initial:PageData}) {
             <tbody>{list.map(s => <tr key={s.ID}>
               <td>
                 <a href={sessionURL(s.ID)}>
-                  <span className={"toolmark "+(s.CLI==="Codex"?"codex":"claude")} aria-hidden="true">{s.CLI==="Codex"?<Terminal size={17}/>:<Asterisk size={19}/>}</span><span><strong>{s.ID}</strong><small>{s.CLI} · {s.Host}</small></span>
+                  <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{s.ID}</strong><small>{s.CLI} · {s.Host}</small></span>
                 </a>
                 {checkoutBySession.has(s.ID)&&<a className="rowbranch" title={checkoutBySession.get(s.ID)?.repo+' · '+checkoutBySession.get(s.ID)?.branch} href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{checkoutBySession.get(s.ID)?.branch}</a>}
               </td>

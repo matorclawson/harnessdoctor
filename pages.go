@@ -71,6 +71,8 @@ func band(k string) string {
 	}
 	return "attention"
 }
+func harnessKey(s string) string { return strings.ToLower(strings.ReplaceAll(s, " ", "-")) }
+
 func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat {
 	type checkout struct{ repo, branch string }
 	links := map[string]checkout{}
@@ -90,7 +92,7 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 		if x := q.Get("status"); x != "" && x != "all" && x != state {
 			continue
 		}
-		if x := q.Get("harness"); x != "" && x != "All harnesses" && !strings.EqualFold(strings.ReplaceAll(x, "-", " "), s.CLI) {
+		if x := q.Get("harness"); x != "" && x != "All harnesses" && harnessKey(x) != "all-harnesses" && harnessKey(x) != harnessKey(s.CLI) {
 			continue
 		}
 		l := links[s.ID]

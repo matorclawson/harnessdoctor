@@ -77,7 +77,7 @@ func validateEvent(e observation) bool {
 		if s.State == "retired" {
 			return s.Host == "" && s.CLI == "" && s.Rule == ""
 		}
-		return validID(s.Host) && (s.CLI == "Codex" || s.CLI == "Claude Code") && validID(s.Rule) && validID(s.State)
+		return validID(s.Host) && validHarness(s.CLI) && validID(s.Rule) && validID(s.State)
 	}
 	for _, id := range e.Repository.Unmapped {
 		if !validID(id) {

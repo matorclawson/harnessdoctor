@@ -35,7 +35,7 @@ func seatFixture(i int) Seat {
 func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "secret")
-	os.WriteFile(path, []byte(strings.Repeat("x", 32)), 0600)
+	os.WriteFile(path, []byte(testRecoveryKey), 0600)
 	if _, err := newAccess("0.0.0.0:8812", "", ""); err == nil {
 		t.Fatal("insecure external bind")
 	}
@@ -61,7 +61,7 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 	}
 	reopen()
 	defer func() { e.node.Close() }()
-	for _, p := range strings.Fields("/ /sessions /sessions/job /repositories /repositories/foo/bar /repositories/foo/bar/worktrees/x /settings /attention /start /collectors /mark.svg /api/sessions /api/sessions/job /api/seats /api/seats/job /api/health /api/watch /api/discovery /api/repositories /api/repositories/local") {
+	for _, p := range strings.Fields("/ /sessions /sessions/job /repositories /repositories/foo/bar /repositories/foo/bar/worktrees/x /settings /attention /collectors /mark.svg /api/sessions /api/sessions/job /api/seats /api/seats/job /api/health /api/watch /api/discovery /api/repositories /api/repositories/local") {
 		if w := req(api, "GET", p, nil, nil); w.Code != 401 {
 			t.Fatal(p, w.Code)
 		}
@@ -72,36 +72,43 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 	if w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	w = req(api, "GET", "/login", nil, nil)
-	cookie := w.Result().Cookies()[0]
+	pub, key, _ := ed25519.GenerateKey(rand.Reader)
+	named := func(w *httptest.ResponseRecorder, name string) *http.Cookie {
+		for _, c := range w.Result().Cookies() {
+			if c.Name == name && c.Value != "" {
+				return c
+			}
+		}
+		t.Fatal("missing cookie", name, w.Code, w.Body.String())
+		return nil
+	}
 	form := func(path string, values url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
 		return req(api, "POST", path, []byte(values.Encode()), map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Cookie": cookie.String()})
 	}
-	w = form("/login", url.Values{"csrf": {a.mac(cookie.Value)}, "secret": {strings.Repeat("x", 32)}}, cookie)
-	if w.Code != 303 {
-		t.Fatal(w.Code)
+	body, _ := json.Marshal(map[string]any{"public": pub})
+	w = req(api, "POST", startPath, body, nil)
+	var begun struct{ Request, Code string }
+	json.Unmarshal(w.Body.Bytes(), &begun)
+	login := named(req(api, "GET", "/login", nil, nil), "hd_login")
+	w = form("/login", url.Values{"csrf": {a.mac(login.Value)}, "code": {begun.Code}}, login)
+	bound := named(w, "hd_pair")
+	w = req(api, "GET", "/login/confirm", nil, map[string]string{"Cookie": bound.String()})
+	web := regexp.MustCompile("<strong><code>([0-9A-Z-]+)</code></strong>").FindStringSubmatch(w.Body.String())
+	if len(web) != 2 || len(f.state.Devices) != 0 {
+		t.Fatal("no web code, or paired early", w.Code)
 	}
-	owner := w.Result().Cookies()[0]
-	if w = form("/collectors/token", url.Values{}, owner); w.Code != 403 {
+	body, _ = json.Marshal(map[string]string{"request": begun.Request, "code": web[1]})
+	w = req(api, "POST", finishPath, body, nil)
+	var identity struct{ ID string }
+	json.Unmarshal(w.Body.Bytes(), &identity)
+	if w.Code != 200 || identity.ID == "" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	owner := named(req(api, "GET", "/login/confirm", nil, map[string]string{"Cookie": bound.String()}), "hd_owner")
+	if w = form("/collectors/revoke", url.Values{"id": {identity.ID}}, owner); w.Code != 403 {
 		t.Fatal("csrf", w.Code)
 	}
 	csrf := a.mac(owner.Value)
-	w = form("/collectors/token", url.Values{"csrf": {csrf}}, owner)
-	token := regexp.MustCompile("[0-9a-f]{48}</code>").FindString(w.Body.String())
-	if token == "" {
-		t.Fatal("no token")
-	}
-	pub, key, _ := ed25519.GenerateKey(rand.Reader)
-	body, _ := json.Marshal(map[string]any{"token": strings.TrimSuffix(token, "</code>"), "public": pub})
-	w = req(api, "POST", "/api/collector/pair", body, nil)
-	if w.Code != 200 {
-		t.Fatal(w.Code)
-	}
-	var identity struct{ ID, Code string }
-	json.Unmarshal(w.Body.Bytes(), &identity)
-	if w = req(api, "POST", "/api/collector/pair", body, nil); w.Code != 403 {
-		t.Fatal("token reused")
-	}
 	signed := func(b []byte, ts int64) map[string]string {
 		stamp := strconv.FormatInt(ts, 10)
 		nonce := secret(16)
@@ -130,11 +137,6 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 	defer q.node.Close()
 	batch, _ := q.batch(ctx, 64)
 	body, _ = json.Marshal(batch)
-	w = transport(body, signed(body, now()))
-	if !strings.Contains(w.Body.String(), "pending") || e.next != 0 {
-		t.Fatal("accepted before approval")
-	}
-	form("/collectors/approve", url.Values{"csrf": {csrf}, "id": {identity.ID}}, owner)
 	if w = transport(body, signed(body, now()-61)); w.Code != 403 {
 		t.Fatal("expired", w.Code)
 	}
@@ -283,20 +285,13 @@ func TestHandEditedPanes(t *testing.T) {
 		}
 	}
 }
-func TestTokenExpiryAndUnrecognizedKey(t *testing.T) {
+func TestUnrecognizedKey(t *testing.T) {
 	f, err := openFleet(t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, key, _ := ed25519.GenerateKey(rand.Reader)
-	token := secret(24)
-	f.state.Token = digest([]byte(token))
-	f.state.Expires = now() - 1
-	pair, _ := json.Marshal(map[string]any{"token": token, "public": pub})
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
 	h := http.HandlerFunc(f.transport)
-	if w := req(h, "POST", "/api/collector/pair", pair, nil); w.Code != 403 {
-		t.Fatal("expired token accepted")
-	}
 	body := []byte("{}")
 	stamp := strconv.FormatInt(now(), 10)
 	nonce := secret(16)

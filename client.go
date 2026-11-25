@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
-	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -17,7 +15,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -85,32 +82,11 @@ func serverURL(s string) bool {
 	ip, _ := netip.ParseAddr(u.Hostname())
 	return u.Scheme == "http" && (u.Hostname() == "localhost" || ip.IsLoopback())
 }
-func promptToken(ctx context.Context) (string, error) {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-	if err != nil {
-		return "", errors.New("pairing requires an interactive terminal")
-	}
-	defer tty.Close()
-	stty := func(args ...string) error { cmd := exec.Command("stty", args...); cmd.Stdin = tty; return cmd.Run() }
-	if err = stty("-echo"); err != nil {
-		return "", err
-	}
-	defer func() { stty("echo"); fmt.Fprintln(tty) }()
-	fmt.Fprint(tty, "One-time pairing token: ")
-	type input struct {
-		s   string
-		err error
-	}
-	result := make(chan input, 1)
-	go func() { s, err := bufio.NewReader(io.LimitReader(tty, 1024)).ReadString('\n'); result <- input{s, err} }()
-	select {
-	case v := <-result:
-		return strings.TrimSpace(v.s), v.err
-	case <-ctx.Done():
-		return "", ctx.Err()
-	}
-}
 func collectorCommand(args []string) error {
+	// collector pair is the earlier name of login.
+	if len(args) > 0 && args[0] == "pair" {
+		return loginCommand(args[1:])
+	}
 	path, err := profilePath()
 	if err != nil {
 		return err
@@ -121,57 +97,6 @@ func collectorCommand(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if len(args) > 0 && args[0] == "pair" {
-		if len(args) != 2 || !serverURL(args[1]) {
-			return errors.New("usage: collector pair https://SERVER")
-		}
-		lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0600)
-		if err != nil {
-			return err
-		}
-		defer lock.Close()
-		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-			return err
-		}
-		var existing profile
-		if b, err := os.ReadFile(path); err == nil {
-			if json.Unmarshal(b, &existing) != nil || len(existing.Key) != ed25519.PrivateKeySize || existing.Server != strings.TrimRight(args[1], "/") {
-				return errors.New("existing profile belongs to a different server or is invalid")
-			}
-			var reply struct{ Status string }
-			if err := send(ctx, existing, "/api/collector/status", struct{}{}, &reply); err != nil {
-				return err
-			}
-			if reply.Status != "expired" {
-				return errors.New("collector already paired; use its existing profile")
-			}
-		} else if !os.IsNotExist(err) {
-			return err
-		}
-		token, err := promptToken(ctx)
-		if err != nil {
-			return err
-		}
-		pub, key, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			return err
-		}
-		if existing.ID != "" {
-			key = existing.Key
-			pub = key.Public().(ed25519.PublicKey)
-		}
-		p := profile{Server: strings.TrimRight(args[1], "/"), Key: key}
-		var reply struct{ ID, Code string }
-		if err = send(ctx, p, "/api/collector/pair", map[string]any{"token": token, "public": pub}, &reply); err != nil {
-			return err
-		}
-		p.ID = reply.ID
-		if err = atomicJSON(path, p); err != nil {
-			return err
-		}
-		fmt.Printf("Pending approval · device %s · confirmation %s\nStart harnessdoctor collector to buffer observations.\n", p.ID, reply.Code)
-		return nil
-	}
 	fs := flag.NewFlagSet("collector", flag.ContinueOnError)
 	conf := fs.String("config", "", "local session inventory")
 	limit := fs.Int64("outbox-bytes", 256<<20, "outbox observation budget")
@@ -186,7 +111,7 @@ func collectorCommand(args []string) error {
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return errors.New("pair this collector first")
+		return errors.New("pair this collector first: harnessdoctor login https://SERVER")
 	}
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm()&0077 != 0 {

@@ -9,7 +9,7 @@ import (
 
 func TestExternalTransport(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "key")
-	os.WriteFile(p, []byte("abcdefghijklmnopqrst"), 0600)
+	os.WriteFile(p, []byte(testRecoveryKey), 0600)
 	for _, addr := range []string{"0.0.0.0:8812", "100.64.1.1:8812", "[::]:8812"} {
 		if _, err := newAccess(addr, "", p); err == nil {
 			t.Errorf("plaintext external bind accepted: %s", addr)

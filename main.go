@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.4.2"
+const version = "0.4.3"
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -232,6 +232,9 @@ func main() {
 		case "collector":
 			must(collectorCommand(os.Args[2:]))
 			return
+		case "login":
+			must(loginCommand(os.Args[2:]))
+			return
 		case "server":
 			remoteMode = true
 			os.Args = append(os.Args[:1], os.Args[2:]...)
@@ -252,7 +255,7 @@ func main() {
 		}
 	}
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nAgent commands: discover | register --harness codex|claude-code [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL]")
+		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | collector | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
 		flag.PrintDefaults()
 	}
 
@@ -367,10 +370,14 @@ func main() {
 	}()
 	e.split = remoteMode
 	var fleetServer *fleet
-	if remoteMode {
+	if access.enabled {
+		// A monitor with an owner secret needs the same sign-in records.
 		fleetServer, err = openFleet(*dir, e)
 		must(err)
-		e.fleet = fleetServer
+		fleetServer.signInOnly = !remoteMode
+		if remoteMode {
+			e.fleet = fleetServer
+		}
 	}
 	wg.Add(1)
 	go func() {

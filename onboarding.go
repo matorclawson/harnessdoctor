@@ -46,6 +46,9 @@ func inventoryPath(path string) string {
 	}
 	return sessions
 }
+// A harness is whatever runs a session. Any identifier is accepted.
+func validHarness(s string) bool { return s == "Claude Code" || validID(s) }
+
 func parseInventory(b []byte) (Config, error) {
 	var c Config
 	if err := json.Unmarshal(b, &c); err != nil {
@@ -72,7 +75,7 @@ func parseInventory(b []byte) (Config, error) {
 			return c, fmt.Errorf("session %q needs a unique %%N pane on its host", t.ID)
 		}
 		panes[key] = true
-		if !validID(t.ID) || !validID(t.Host) || seen[t.ID] || t.Pane == "" || (t.CLI != "Claude Code" && t.CLI != "Codex") {
+		if !validID(t.ID) || !validID(t.Host) || seen[t.ID] || t.Pane == "" || !validHarness(t.CLI) {
 			return c, errors.New("invalid session configuration")
 		}
 		seen[t.ID] = true
@@ -181,7 +184,7 @@ func registerTarget(path string, t Target) (string, error) {
 	return state, err
 }
 func discovery() map[string]any {
-	return map[string]any{"product": "harnessdoctor", "version": version, "schema_version": 1, "supported_harnesses": []string{"codex", "claude-code"}, "commands": map[string]string{"start": "./run", "register": "./run register --harness codex", "status": "./run status --id SESSION_ID"}, "http": map[string]string{"onboarding": "/start", "discovery": "/api/discovery", "health": "/api/health", "sessions": "/api/sessions", "session": "/api/sessions/{id}", "watch": "/api/watch?cursor={cursor}", "repositories": "/api/repositories"}, "registration": "local CLI on the host that owns the tmux server"}
+	return map[string]any{"product": "harnessdoctor", "version": version, "schema_version": 1, "supported_harnesses": []string{"codex", "claude-code", "none"}, "other_harnesses": "any identifier", "onboarding": onboardingSteps("https://SERVER"), "commands": map[string]string{"start": "./run", "register": "./run register --harness none", "status": "./run status --id SESSION_ID"}, "http": map[string]string{"onboarding": "/start", "discovery": "/api/discovery", "health": "/api/health", "sessions": "/api/sessions", "session": "/api/sessions/{id}", "watch": "/api/watch?cursor={cursor}", "repositories": "/api/repositories"}, "registration": "local CLI on the host that owns the tmux server"}
 }
 
 func onboardingCommand(command string, args []string) (any, error) {
@@ -194,7 +197,7 @@ func onboardingCommand(command string, args []string) (any, error) {
 		}
 		return discovery(), nil
 	case "register":
-		harness := fs.String("harness", "", "codex or claude-code")
+		harness := fs.String("harness", "none", "codex, claude-code, another name or none")
 		pane := fs.String("pane", os.Getenv("TMUX_PANE"), "tmux pane ID")
 		id := fs.String("id", "", "session ID")
 		host := fs.String("host", "", "host label")
@@ -205,9 +208,13 @@ func onboardingCommand(command string, args []string) (any, error) {
 		if fs.NArg() != 0 {
 			return nil, errors.New("unexpected registration arguments")
 		}
-		cli := map[string]string{"codex": "Codex", "claude-code": "Claude Code"}[strings.ToLower(*harness)]
+		*harness = strings.ToLower(*harness)
+		cli := map[string]string{"codex": "Codex", "claude-code": "Claude Code"}[*harness]
 		if cli == "" {
-			return nil, errors.New("use --harness codex or --harness claude-code")
+			if !validID(*harness) {
+				return nil, errors.New("use --harness with letters, digits, dots, hyphens or underscores, or none")
+			}
+			cli = *harness
 		}
 		if !exactPane.MatchString(*pane) {
 			return nil, errors.New("run inside the harness tmux pane or pass --pane %N from tmux list-panes -a")
@@ -239,7 +246,7 @@ func onboardingCommand(command string, args []string) (any, error) {
 					}
 				}
 			}
-			*id = strings.ToLower(*harness) + "-" + strings.TrimPrefix(*pane, "%") + "-" + namespace
+			*id = *harness + "-" + strings.TrimPrefix(*pane, "%") + "-" + namespace
 			// Re-registration preserves earlier IDs and their saved URLs.
 			if data, err := os.ReadFile(inventoryPath(*conf)); err == nil {
 				if c, err := parseInventory(data); err == nil {
@@ -287,7 +294,7 @@ func onboardingCommand(command string, args []string) (any, error) {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode == 401 {
-			return nil, fmt.Errorf("this monitor requires the owner to sign in at %s/login; status reads the owner API", strings.TrimRight(*base, "/"))
+			return nil, fmt.Errorf("this monitor requires the owner to sign in; run harnessdoctor login %s and use the browser, as status sends no credential", strings.TrimRight(*base, "/"))
 		}
 		if resp.StatusCode != 200 {
 			return nil, fmt.Errorf("monitor returned HTTP %d for %s", resp.StatusCode, path)

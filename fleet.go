@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -32,12 +31,12 @@ type device struct {
 }
 type fleetState struct {
 	Owners  map[string]string
-	Token   string
-	Expires int64
+	Claimed int64
 	Devices map[string]*device
 }
 type fleet struct {
-	failed bool
+	failed     bool
+	signInOnly bool
 	sync.Mutex
 	path  string
 	state fleetState
@@ -116,6 +115,9 @@ func (d *device) Health() string {
 		return "expired"
 	}
 	if d.Status == "approved" {
+		if d.Last == 0 {
+			return "paired"
+		}
 		if now()-d.Last >= 60 {
 			return "stale"
 		}
@@ -124,7 +126,7 @@ func (d *device) Health() string {
 	return d.Status
 }
 
-var ownerPage = template.Must(template.New("fleet").Parse(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Collectors · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/sessions">Sessions</a> / Collectors</nav><h1>Collectors</h1><section><h2>Pair a collector</h2><p>Run <code>harnessdoctor collector pair https://SERVER</code> on the host running your sessions. Enter the one-time token at the prompt.</p><form method="post" action="/collectors/token"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Generate pairing token</button></form>{{if .Token}}<p>Valid for ten minutes · <code>{{.Token}}</code></p>{{end}}</section>{{range .Devices}}<article><h2><code>{{.ID}}</code></h2><p>{{.Health}} · {{.Next}} offsets processed · {{.Dropped}} observations lost to retention</p>{{if eq .Health "stale"}}<p role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if eq .Health "pending"}}<p>Compare this code on the collector before approving: <strong>{{.Code}}</strong></p>{{end}}{{if ne .Status "revoked"}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}{{if eq .Health "pending"}} <form method="post" action="/collectors/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Approve matching code</button></form>{{end}}</article>{{else}}<p>No collectors paired.</p>{{end}}</main></html>`))
+var ownerPage = template.Must(template.New("fleet").Parse(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Collectors · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/sessions">Sessions</a> / Collectors</nav><h1>Collectors</h1><section><h2>Pair a collector</h2><p>Run <code>harnessdoctor login https://SERVER</code> on the host running your sessions. Enter the code it shows on the <a href="/login">sign-in page</a>, then paste the page's code back into the terminal.</p></section>{{range .Devices}}<article><h2><code>{{.ID}}</code></h2><p>{{.Health}} · {{.Next}} offsets processed · {{.Dropped}} observations lost to retention</p>{{if eq .Health "stale"}}<p role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if ne .Status "revoked"}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</article>{{else}}<p>No collectors paired.</p>{{end}}</main></html>`))
 
 func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	f.Lock()
@@ -133,47 +135,28 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
-	token := ""
 	if r.Method == "POST" {
-		switch r.URL.Path {
-		case "/collectors/token":
-			token = secret(24)
-			f.state.Token = digest([]byte(token))
-			f.state.Expires = now() + 600
-		case "/collectors/approve", "/collectors/revoke":
-			d := f.state.Devices[r.FormValue("id")]
-			if d == nil {
-				http.NotFound(w, r)
-				return
-			}
-			if r.URL.Path == "/collectors/approve" {
-				if d.Health() != "pending" {
-					http.Error(w, "collector is not pending", 409)
-					return
-				}
-				d.Status = "approved"
-				d.Last = now()
-			} else {
-				d.Status = "revoked"
-				d.RevokedAt = now()
-			}
-		default:
+		if r.URL.Path != "/collectors/revoke" {
 			http.NotFound(w, r)
 			return
 		}
-		if !f.save(w) {
+		d := f.state.Devices[r.FormValue("id")]
+		if d == nil {
+			http.NotFound(w, r)
 			return
 		}
-		if token == "" {
+		d.Status = "revoked"
+		d.RevokedAt = now()
+		if f.save(w) {
 			http.Redirect(w, r, "/collectors", 303)
-			return
 		}
+		return
 	} else if r.Method != "GET" || r.URL.Path != "/collectors" {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	ownerPage.Execute(w, map[string]any{"CSRF": csrf, "Token": token, "Devices": f.state.Devices})
+	ownerPage.Execute(w, map[string]any{"CSRF": csrf, "Devices": f.state.Devices})
 }
 
 var noncePattern = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -192,30 +175,6 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	defer f.Unlock()
 	if f.failed {
 		http.Error(w, "collector store needs recovery", 503)
-		return
-	}
-	if r.URL.Path == "/api/collector/pair" {
-		var req struct {
-			Token  string
-			Public []byte
-		}
-		if strict(b, &req) != nil || len(req.Public) != ed25519.PublicKeySize || f.state.Expires <= now() || subtle.ConstantTimeCompare([]byte(digest([]byte(req.Token))), []byte(f.state.Token)) != 1 {
-			http.Error(w, "invalid pairing request", 403)
-			return
-		}
-		d := &device{ID: secret(12), Code: secret(4), Status: "pending", Public: req.Public, Nonces: map[string]int64{}}
-		for _, old := range f.state.Devices {
-			if old.Health() == "expired" && bytes.Equal(old.Public, req.Public) {
-				d.ID = old.ID
-				break
-			}
-		}
-		d.PendingUntil = f.state.Expires
-		f.state.Token = ""
-		f.state.Devices[d.ID] = d
-		if f.save(w) {
-			jsonOut(w, map[string]string{"id": d.ID, "code": d.Code, "status": "pending"})
-		}
 		return
 	}
 	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" {
@@ -253,6 +212,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.Status == "pending" {
 		jsonOut(w, map[string]any{"status": "pending", "next": d.Next})
+		return
+	}
+	if f.signInOnly {
+		http.Error(w, "this monitor does not accept collector observations; use harnessdoctor server", 409)
 		return
 	}
 	var batch envelope
