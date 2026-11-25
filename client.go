@@ -83,7 +83,7 @@ func serverURL(s string) bool {
 		return true
 	}
 	ip, _ := netip.ParseAddr(u.Hostname())
-	return u.Scheme == "http" && (u.Hostname() == "localhost" || ip.IsLoopback() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip) || netip.MustParsePrefix("fd7a:115c:a1e0::/48").Contains(ip))
+	return u.Scheme == "http" && (u.Hostname() == "localhost" || ip.IsLoopback())
 }
 func promptToken(ctx context.Context) (string, error) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)

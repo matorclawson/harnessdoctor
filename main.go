@@ -273,11 +273,16 @@ func main() {
 	names := flag.String("allowed-hosts", "", "comma-separated external HTTP Host values")
 	retentionBytes := flag.Int64("journal-bytes", 1<<30, "server observation journal budget")
 	retentionAge := flag.Duration("journal-age", 30*24*time.Hour, "server observation retention")
+	cert := flag.String("tls-cert", "", "PEM certificate chain for direct HTTPS")
+	key := flag.String("tls-key", "", "PEM private key for direct HTTPS")
 	flag.Parse()
+	if (*cert == "") != (*key == "") {
+		must(errors.New("supply both -tls-cert and -tls-key"))
+	}
 	if *retentionBytes <= 0 || *retentionAge <= 0 {
 		must(errors.New("positive retention bounds required"))
 	}
-	access, err := newAccess(*addr, *names, *owner)
+	access, err := listenerAccess(*addr, *names, *owner, *cert != "")
 	must(err)
 	if remoteMode && !access.enabled {
 		must(errors.New("server mode requires -owner-secret-file"))
@@ -411,8 +416,16 @@ func main() {
 	}
 	srv := &http.Server{Addr: *addr, Handler: access.wrap(handler(e, *demo, *web), fleetServer), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 90 * time.Second}
 	go func() { <-ctx.Done(); srv.Close() }()
-	log.Printf("Harnessdoctor %s · open http://%s/start", version, *addr)
-	err = srv.ListenAndServe()
+	scheme := "http"
+	if *cert != "" {
+		scheme = "https"
+	}
+	log.Printf("Harnessdoctor %s · open %s://%s/start", version, scheme, *addr)
+	if *cert != "" {
+		err = srv.ListenAndServeTLS(*cert, *key)
+	} else {
+		err = srv.ListenAndServe()
+	}
 	stop()
 	wg.Wait()
 	if !errors.Is(err, http.ErrServerClosed) {

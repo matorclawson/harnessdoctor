@@ -33,6 +33,9 @@ type access struct {
 }
 
 func newAccess(bind, names, file string) (*access, error) {
+	return listenerAccess(bind, names, file, false)
+}
+func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	host, port, err := net.SplitHostPort(bind)
 	if err != nil {
 		return nil, err
@@ -53,7 +56,11 @@ func newAccess(bind, names, file string) (*access, error) {
 		a.password = sha256.Sum256([]byte(v))
 		a.enabled = true
 	}
-	if !net.ParseIP(host).IsLoopback() && host != "localhost" || names != "" {
+	external := !net.ParseIP(host).IsLoopback() && host != "localhost"
+	if external && !tls {
+		return nil, errors.New("external listener requires -tls-cert and -tls-key; alternatively use loopback behind tailscale serve")
+	}
+	if external || names != "" {
 		if !a.enabled {
 			return nil, errors.New("an external listener or allowed Host requires -owner-secret-file")
 		}
@@ -76,7 +83,11 @@ func (a *access) mac(s string) string {
 func (a *access) cookie(w http.ResponseWriter, r *http.Request, kind string) string {
 	body := fmt.Sprintf("%s.%d.%s", kind, now()+8*3600, secret(24))
 	value := body + "." + a.mac(body)
-	secure := r.TLS != nil || (!strings.HasPrefix(r.Host, "127.0.0.1:") && !strings.HasPrefix(r.Host, "localhost:") && !strings.HasPrefix(r.Host, "[::1]:") && strings.HasSuffix(strings.Split(r.Host, ":")[0], ".ts.net"))
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	secure := r.TLS != nil || (!net.ParseIP(host).IsLoopback() && host != "localhost") || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	http.SetCookie(w, &http.Cookie{Name: "hd_" + kind, Value: value, Path: "/", MaxAge: 8 * 3600, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode})
 	return value
 }
