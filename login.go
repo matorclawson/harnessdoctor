@@ -197,7 +197,7 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 			continue
 		}
 		if status == 409 {
-			fmt.Fprintln(out, "Enter the CLI code in the browser first.")
+			fmt.Fprintln(out, "Finish the approval in the browser first.")
 			continue
 		}
 		if err != nil {

@@ -16,6 +16,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Revoking a device ends the browser sessions it opened.
 - Approving a device never creates an owner session, and pairing completes only while the approving session is active.
 - **Add a device** reserves a place for an enrollment before the CLI starts (`--slot`).
+- The approval page states what a request grants, and pairing an owner CLI takes an explicit choice.
 - The server logs when ownership is claimed, and `/api/health` reports `owned`.
 - A collector can run under its own account: the profile directory is kept private, `--tmux-socket` selects a shared tmux server, and registration keeps a shared inventory's permissions.
 

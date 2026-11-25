@@ -113,6 +113,10 @@ func (b *browser) enter(code string) (int, string) {
 func (b *browser) webCode() string {
 	b.s.t.Helper()
 	_, page := b.do("GET", "/login/confirm", nil)
+	if strings.Contains(page, `name="grant"`) {
+		b.do("POST", "/login/confirm", url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}, "grant": {"owner"}})
+		_, page = b.do("GET", "/login/confirm", nil)
+	}
 	return b.match(page, `<strong><code>([0-9A-Z-]+)</code></strong>`)
 }
 func (b *browser) signedIn() bool {
@@ -877,5 +881,45 @@ func TestSlotRules(t *testing.T) {
 	s.a.mu.Unlock()
 	if status, _ := owner.do("POST", "/collectors/add", url.Values{"csrf": {owner.match(page, `name="csrf" value="([^"]+)"`)}}); status != 429 {
 		t.Fatal("slot over the allocation", status)
+	}
+}
+
+func TestApprovalPageShowsCapability(t *testing.T) {
+	s := newSite(t)
+	owner := s.owner()
+	shows := func(page string, g grant) bool {
+		return strings.Contains(page, "<h2>"+g.Name+"</h2>") && strings.Contains(page, g.Allows)
+	}
+	const codeB = "<strong><code>"
+	_, code := s.start(publicKey(t), true)
+	owner.enter(code)
+	if _, page := owner.do("GET", "/login/confirm", nil); !shows(page, grantCollector) || !strings.Contains(page, codeB) {
+		t.Fatal("collector approval page", page)
+	}
+
+	request, code := s.start(publicKey(t), false)
+	owner.enter(code)
+	if _, page := owner.do("GET", "/login/confirm", nil); !shows(page, grantOwnerCLI) || strings.Contains(page, codeB) {
+		t.Fatal("owner CLI approved without a choice", page)
+	}
+	if status := s.finish(request, "0000-0000"); status != 409 {
+		t.Fatal("unchosen owner CLI advanced", status)
+	}
+	if status, _ := owner.do("POST", "/login/confirm", url.Values{"grant": {"owner"}}); status != 403 {
+		t.Fatal("choice without a form token", status)
+	}
+	web := owner.webCode()
+	if _, page := owner.do("GET", "/login/confirm", nil); !shows(page, grantOwnerCLI) {
+		t.Fatal("capability missing beside the code")
+	}
+	if status := s.finish(request, web); status != 200 {
+		t.Fatal(status)
+	}
+
+	b := s.browser()
+	c := s.terminal("", s.key, false)
+	b.enter(c.codeA)
+	if _, page := b.do("GET", "/login/confirm", nil); !shows(page, grantSignIn) {
+		t.Fatal("sign-in approval page", page)
 	}
 }

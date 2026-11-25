@@ -171,6 +171,9 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			case r.URL.Path == "/login/confirm" && r.Method == "GET":
 				a.confirm(w, r, f)
 				return
+			case r.URL.Path == "/login/confirm" && r.Method == "POST":
+				a.choose(w, r)
+				return
 			case signIn:
 				http.Error(w, "method", 405)
 				return

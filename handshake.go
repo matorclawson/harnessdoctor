@@ -345,7 +345,7 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 		return
 	}
 	if p.codeB == "" {
-		http.Error(w, "enter the CLI code in the browser first", 409)
+		http.Error(w, "finish the approval in the browser first", 409)
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(readCode(in.Code)), []byte(p.codeB)) != 1 {
@@ -396,6 +396,29 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 	jsonOut(w, map[string]string{"status": "approved", "id": p.device})
 }
 
+// grant names what completing a request gives, for the approval page.
+type grant struct{ Name, Allows string }
+
+var (
+	grantCollector = grant{"Collector (telemetry)", "It can send observations about sessions. It cannot sign anyone in."}
+	grantOwnerCLI  = grant{"Owner CLI", "It can sign in browsers with full owner access until you revoke it. It cannot send observations."}
+	grantSignIn    = grant{"Owner sign-in", "This browser receives full owner access for eight hours. No device is paired."}
+)
+
+func (p *pairing) grant() grant {
+	switch {
+	case p.public == nil:
+		return grantSignIn
+	case p.telemetry:
+		return grantCollector
+	}
+	return grantOwnerCLI
+}
+
+// ownerEnrollment reports whether a request pairs an owner CLI, which the owner
+// must choose explicitly before code B exists.
+func (p *pairing) ownerEnrollment() bool { return p.public != nil && !p.telemetry }
+
 type signInView struct {
 	CSRF    string
 	Server  string
@@ -403,11 +426,13 @@ type signInView struct {
 	Code    string
 	Scope   string
 	Steps   []step
+	Grant   grant
+	Choose  bool
 }
 
 var signInPage = template.Must(template.New("signin").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Get started · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Code from your CLI <input required name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button>Continue</button></form><p>With a paired owner CLI, run <code>harnessdoctor login {{.Server}}</code> for a code. The first sign-in on a new server is started by its administrator.</p></section><p role="note">{{.Scope}}</p>{{range .Steps}}<section><h2>{{.Title}}</h2><p><code>{{.Command}}</code></p><p>{{.Note}}</p></section>{{end}}</main></html>`))
 
-var confirmPage = template.Must(template.New("confirm").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Confirm sign-in · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Paste this code in your CLI</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><p><strong><code>{{.Code}}</code></strong></p><p>Paste it only into a terminal where you started this sign-in yourself. When the terminal confirms it, continue here.</p><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button>Continue</button></form></section></main></html>`))
+var confirmPage = template.Must(template.New("confirm").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Confirm sign-in · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>{{if .Choose}}Allow an owner CLI?{{else}}Paste this code in your CLI{{end}}</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p></section>{{if .Choose}}<section><p>Allow it only if you started this yourself. Otherwise close this page and nothing is paired.</p><form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="grant" value="owner">Allow this CLI to sign in browsers</button></form></section>{{else}}<section><p><strong><code>{{.Code}}</code></strong></p><p>Paste it only into a terminal where you started this sign-in yourself. When the terminal confirms it, continue here.</p><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button>Continue</button></form></section>{{end}}</main></html>`))
 
 func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, message string) {
 	t := a.cookie(w, r, "login")
@@ -515,7 +540,9 @@ func (a *access) submitCode(w http.ResponseWriter, r *http.Request, f *fleet) {
 	}
 	browser := secret(32)
 	p.browser = digest([]byte(browser))
-	p.codeB = newCode(8)
+	if !p.ownerEnrollment() {
+		p.codeB = newCode(8)
+	}
 	a.mu.Unlock()
 	a.pairCookie(w, r, browser, handshakeTTL)
 	http.Redirect(w, r, "/login/confirm", 303)
@@ -545,14 +572,18 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	if !p.done {
-		code := showCode(p.codeB)
+		view := signInView{Grant: p.grant(), Choose: p.codeB == ""}
+		if view.Choose {
+			view.CSRF = a.mac(owner)
+		} else {
+			view.Code = showCode(p.codeB)
+		}
 		a.mu.Unlock()
-		message := ""
 		if r.URL.Query().Get("checked") != "" {
-			message = "Your CLI has not confirmed the code yet."
+			view.Message = "Your CLI has not confirmed the code yet."
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		confirmPage.Execute(w, signInView{Code: code, Message: message})
+		confirmPage.Execute(w, view)
 		return
 	}
 	delete(a.pending, key)
@@ -576,6 +607,30 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		a.attribute(a.cookie(w, r, "owner"), p.signer, f)
 	}
 	http.Redirect(w, r, "/sessions", 303)
+}
+
+// choose records the owner's explicit decision to pair an owner CLI. Only the
+// approving session can make it.
+func (a *access) choose(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	owner := a.session(r, "owner")
+	c, err := r.Cookie("hd_pair")
+	if err != nil || owner == "" || r.FormValue("grant") != "owner" || !hmac.Equal([]byte(a.mac(owner)), []byte(r.FormValue("csrf"))) {
+		http.Error(w, "approval refused", 403)
+		return
+	}
+	sum := digest([]byte(c.Value))
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.expire()
+	for _, p := range a.pending {
+		if p.browser == sum && p.codeB == "" && p.ownerEnrollment() && p.approver == digest([]byte(owner)) {
+			p.codeB = newCode(8)
+			http.Redirect(w, r, "/login/confirm", 303)
+			return
+		}
+	}
+	http.Error(w, "approval refused", 403)
 }
 
 // activate finishes an enrollment. It pairs the device only while the approving
