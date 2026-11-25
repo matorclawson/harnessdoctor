@@ -46,6 +46,7 @@ func inventoryPath(path string) string {
 	}
 	return sessions
 }
+
 // A harness is whatever runs a session. Any identifier is accepted.
 func validHarness(s string) bool { return s == "Claude Code" || validID(s) }
 
