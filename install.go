@@ -1,15 +1,20 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func copyTree(source, destination string) error {
@@ -86,36 +91,72 @@ func installRelease() error {
 	target := filepath.Join(bin, "harnessdoctor")
 	if _, err = os.Lstat(target); err == nil {
 		old, e := os.Readlink(target)
-		if e != nil || filepath.Dir(filepath.Dir(old)) != base || filepath.Base(old) != "run" {
+		if e != nil || filepath.Dir(filepath.Dir(old)) != base || (filepath.Base(old) != "run" && filepath.Base(old) != "collector") {
 			return fmt.Errorf("another program owns %s", target)
 		}
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	release := filepath.Join(base, version)
-	if _, err = os.Stat(release); os.IsNotExist(err) {
-		stage, err := os.MkdirTemp(base, ".install-")
+	collector := len(os.Args) == 3 && os.Args[2] == "--collector"
+	if len(os.Args) > 2 && !collector {
+		return errors.New("usage: install [--collector]")
+	}
+	release, err := os.MkdirTemp(base, version+"-")
+	if err != nil {
+		return err
+	}
+	switched := false
+	defer func() {
+		if !switched {
+			os.RemoveAll(release)
+		}
+	}()
+	binary := "bin/harnessdoctor-" + runtime.GOOS + "-" + runtime.GOARCH
+	if _, err = os.Stat(binary); os.IsNotExist(err) {
+		binary = "bin/harnessdoctor"
+	}
+	assets := []string{binary, "run", "config/rules.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses"}
+	launcher := "run"
+	if collector {
+		launcher = "collector"
+		self, err := os.Executable()
 		if err != nil {
 			return err
 		}
-		defer os.RemoveAll(stage)
-		binary := "bin/harnessdoctor-" + runtime.GOOS + "-" + runtime.GOARCH
-		if _, err = os.Stat("web/out/start/index.html"); err != nil {
-			return errors.New("the built UI is required; use the runnable release or make web")
-		}
-		if _, err := os.Stat(binary); os.IsNotExist(err) {
-			binary = "bin/harnessdoctor"
-		}
-		for _, asset := range []string{binary, "web/out", "config/rules.json", "run", "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses"} {
-			if err = copyTree(asset, filepath.Join(stage, asset)); err != nil {
-				return err
-			}
-		}
-		if err = os.Rename(stage, release); err != nil {
+		if err = copyTree(self, filepath.Join(release, launcher)); err != nil {
 			return err
 		}
-	} else if err != nil {
-		return err
+		binary = launcher
+		assets = nil
+	} else {
+		assets = append(assets, "web/out")
+	}
+	for _, asset := range assets {
+		if err = copyTree(asset, filepath.Join(release, asset)); err != nil {
+			return err
+		}
+	}
+	info, err := os.Stat(filepath.Join(release, binary))
+	if err != nil || info.Size() == 0 || info.Mode()&0111 == 0 {
+		return errors.New("invalid collector executable")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	raw, err := exec.CommandContext(ctx, filepath.Join(release, binary), "discover").Output()
+	var identity struct{ Product, Version string }
+	if err != nil || json.Unmarshal(raw, &identity) != nil || identity.Product != "harnessdoctor" || identity.Version != version {
+		return errors.New("staged executable failed its version check")
+	}
+	if !collector {
+		if _, err := loadRules(filepath.Join(release, "config/rules.json")); err != nil {
+			return err
+		}
+		for _, route := range []string{"start", "sessions", "attention", "repositories", "settings", "session-detail", "worktree-detail", "repository-detail"} {
+			page, err := os.ReadFile(filepath.Join(release, "web/out", route, "index.html"))
+			if err != nil || !bytes.Contains(page, []byte("<!--HD_DOCUMENT-->")) {
+				return fmt.Errorf("missing built page %s", route)
+			}
+		}
 	}
 	stage, err := os.MkdirTemp(bin, ".harnessdoctor-")
 	if err != nil {
@@ -123,11 +164,16 @@ func installRelease() error {
 	}
 	defer os.RemoveAll(stage)
 	link := filepath.Join(stage, "launcher")
-	if err = os.Symlink(filepath.Join(release, "run"), link); err != nil {
+	if err = os.Symlink(filepath.Join(release, launcher), link); err != nil {
 		return err
 	}
 	if err = os.Rename(link, target); err != nil {
 		return err
+	}
+	switched = true
+	if collector {
+		fmt.Printf("Installed %s\nPair this host: %s collector pair https://SERVER\n", target, target)
+		return nil
 	}
 	fmt.Printf("Installed %s\nStart the monitor: %s\nOpen %s/start\n", target, target, defaultMonitor)
 	if !strings.Contains(":"+os.Getenv("PATH")+":", ":"+bin+":") {
