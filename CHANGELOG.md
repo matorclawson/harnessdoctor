@@ -2,6 +2,12 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.4.2 · 25 November 2026
+
+- The correct owner key is accepted while wrong keys are throttled, so other callers cannot lock the owner out.
+- Agent instructions describe the HTTP 401 response of an authenticated server and the owner's sign-in route.
+- A recovery that starts partway through a trimmed journal is reported in `/api/health` and on the attention page.
+
 ## 0.4.1 · 25 November 2026
 
 - Direct external listeners require TLS. Loopback behind Tailscale Serve remains the default. External HTTPS sessions use Secure cookies. Owner login is throttled, and the owner can sign out one or all browsers.
