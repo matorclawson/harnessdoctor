@@ -174,6 +174,24 @@ func open(dir string) (*Engine, error) {
 	}
 	en := &Engine{dir: dir, node: n, seats: map[string]*Detail{}}
 	en.restoreCheckpoint()
+	if en.next == 0 {
+		ctx := context.Background()
+		// Discover a retained offset or the end without assuming the old checkpoint exists.
+		hi := int64(1)
+		for {
+			_, err := n.Read(ctx, part, hi, false)
+			if !errors.Is(err, d.ErrExpired) {
+				break
+			}
+			hi *= 2
+		}
+		floor, err := firstKept(ctx, n, part, hi)
+		if err != nil {
+			n.Close()
+			return nil, err
+		}
+		en.next = floor
+	}
 	if err := en.restoreRepos(); err != nil {
 		n.Close()
 		return nil, err

@@ -19,7 +19,7 @@ func firstKept(ctx context.Context, n *d.Node, p d.Partition, end int64) (int64,
 		_, err := n.Read(ctx, p, mid, false)
 		if errors.Is(err, d.ErrExpired) {
 			lo = mid + 1
-		} else if err == nil {
+		} else if err == nil || errors.Is(err, d.ErrEmpty) {
 			hi = mid
 		} else {
 			return 0, err
