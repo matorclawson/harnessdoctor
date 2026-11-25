@@ -140,10 +140,10 @@ cp -R "$tree" "$base/releases/$new"
 chmod -R a+rX,go-w "$base/releases/$new"
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-backup=$base/backups/$old-to-$new-$stamp
 mkdir -p "$base/backups"
 chmod 0700 "$base/backups"
-mkdir "$backup"
+# Unique even when a retry starts within the same second.
+backup=$(mktemp -d "$base/backups/$old-to-$new-$stamp.XXXXXX")
 
 # The record lives in a root-owned directory, never in the service's data.
 record() {

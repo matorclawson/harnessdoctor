@@ -110,10 +110,12 @@ wait_for serving_old
 paired || fail 'collector lost its pairing after a failed switch'
 
 echo '4. upgrade with data present, with a failing metadata write' >&2
-: >"$work/base/state"
+# A directory where the record file belongs makes the write itself fail.
+rm -f "$work/base/state/upgrade.json"
+mkdir -p "$work/base/state/upgrade.json"
 sh "$upgrade" "$work/$name" 2>"$work/record.log" || fail 'upgrade failed'
 grep -q 'record could not be written' "$work/record.log" || fail 'metadata failure not reported'
-rm -f "$work/base/state"
+rmdir "$work/base/state/upgrade.json"
 serving || fail 'new version is not serving'
 curl -s "$url/api/health" | grep -q '"owned":true' || fail 'claim lost'
 paired || fail 'collector lost its pairing'
@@ -138,6 +140,7 @@ BROKEN
 if "$next" "$broken/broken.zip" 2>"$work/rollback.log"; then fail 'broken release was accepted'; fi
 grep -q 'Rolled back' "$work/rollback.log" || fail 'rollback not announced'
 wait_for serving
+grep -q '"rolledBack":true' "$work/base/state/upgrade.json" || fail 'rollback not recorded'
 paired || fail 'collector lost its pairing after rollback'
 [ "$(basename "$(readlink "$work/base/current")")" = "$new" ] || fail 'current points elsewhere'
 echo "PASS $(uname -s): $old to $new; refusal, failed switch, failed record, helper, no-op, rollback; collector stayed paired"
