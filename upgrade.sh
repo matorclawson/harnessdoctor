@@ -73,6 +73,7 @@ if [ -n "$prefix" ]; then
  done
 fi
 [ -z "$hook" ] || trusted_file "$hook"
+case "$data" in /*) ;; *) die "HARNESSDOCTOR_DATA must be an absolute path: $data";; esac
 [ -d "$data" ] && [ ! -L "$data" ] || die "No data directory at $data (or it is a link). Set HARNESSDOCTOR_DATA in $settings."
 [ ! -L "$config" ] || die "$config is a link. Set HARNESSDOCTOR_CONFIG to the real directory."
 [ -L "$base/current" ] || die "No managed installation at $base. Link the running release first: ln -s releases/VERSION $base/current"
@@ -101,33 +102,19 @@ control() {
 version_of() { "$1/run" discover | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 served() { curl -s --max-time 2 "$health/api/version" || true; }
 owned() { curl -s --max-time 2 "$health/api/health" | sed -n 's/.*"owned":true.*/true/p; s/.*"owned":false.*/false/p' | head -n 1; }
-limit=16777216
-# copy_bounded FROM TO: at most limit+1 bytes within five seconds.
-copy_bounded() {
- head -c $((limit + 1)) "$1" >"$2" &
- copier=$!
- waited=0
- while kill -0 "$copier" 2>/dev/null; do
-  waited=$((waited+1))
-  if [ $waited -ge 50 ]; then kill "$copier" 2>/dev/null; wait "$copier" 2>/dev/null; return 1; fi
-  sleep 0.1
- done
- wait "$copier"
-}
-# devices DATA counts approved pairings. The service owns that file, so it must
-# be a regular file of sensible size before a bounded copy of it is taken into
-# the private stage and read there. "unreadable" otherwise.
+# devices counts approved pairings. The service owns that record, so the new
+# release reads it as the account that owns the data directory, never as root.
 devices() {
- record_file=$1/live/collectors.json
- if [ -L "$1/live" ] || [ -L "$record_file" ]; then echo unreadable; return 0; fi
- if [ ! -e "$record_file" ]; then echo 0; return 0; fi
- [ -f "$record_file" ] || { echo unreadable; return 0; }
- if [ "$(uname -s)" = Darwin ]; then size=$(stat -f %z "$record_file"); else size=$(stat -c %s "$record_file"); fi
- [ "${size:-$((limit + 1))}" -le "$limit" ] || { echo unreadable; return 0; }
- rm -f "$stage/count"
- copy_bounded "$record_file" "$stage/count" || { echo unreadable; return 0; }
- [ "$(wc -c <"$stage/count")" -le "$limit" ] || { echo unreadable; return 0; }
- { grep -o '"Status":"approved"' "$stage/count" || true; } | wc -l | tr -d ' '
+ if [ "$(uname -s)" = Darwin ]; then account=$(stat -f %u "$data"); else account=$(stat -c %u "$data"); fi
+ if [ "$account" = "$(id -u)" ]; then
+  counted=$("$base/releases/$new/run" count-pairings "$data") || counted=unreadable
+ elif command -v sudo >/dev/null 2>&1; then
+  counted=$(sudo -n -u "#$account" -- "$base/releases/$new/run" count-pairings "$data") || counted=unreadable
+ else
+  counted=$(runuser -u "$(id -nu "$account")" -- "$base/releases/$new/run" count-pairings "$data") || counted=unreadable
+ fi
+ case "$counted" in ''|*[!0-9]*) counted=unreadable;; esac
+ echo "$counted"
 }
 # listing DIR: owner, group, mode and name of everything inside, and of DIR.
 listing() {
@@ -258,6 +245,9 @@ fi
 before=$(owned)
 [ -n "$before" ] || die "The server at $health is not answering. Fix it before upgrading. Nothing changed."
 
+# A release without this command would treat it as a request to start a monitor.
+"$tree/run" discover | grep -q '"count_pairings":true' || die "Release $new cannot count pairings, so it cannot be checked. Nothing changed."
+
 # 3. Install side by side.
 [ "$new" != "$previous" ] || die "releases/$new is already in use."
 [ ! -L "$base/releases/$new" ] || die "releases/$new is a link. Remove it first."
@@ -344,7 +334,7 @@ recover() {
   sleep 0.5
  done
  # Counted once. No count exists when the failure came before it was taken.
- if [ -n "$count" ] && [ "$(devices "$data")" != "$count" ]; then manual "$old is serving, but its pairings differ from the $count recorded"; return 1; fi
+ if [ -n "$count" ] && [ "$(devices)" != "$count" ]; then manual "$old is serving, but its pairings differ from the $count recorded"; return 1; fi
  if [ "$(readlink "$base/current")" != "releases/$new" ] && [ ! -L "$base/releases/$new" ]; then rm -rf "$base/releases/$new"; fi
  kept_pairings=${count:+" and $count pairings"}
  if [ -n "$had_version" ]; then
@@ -365,7 +355,7 @@ confirm_stopped || die 'The running release could not be confirmed stopped.'
 original=$(listing "$data")
 cp -Rp "$data" "$backup/data"
 [ ! -d "$config" ] || cp -Rp "$config" "$backup/config"
-count=$(devices "$backup/data")
+count=$(devices)
 [ "$count" != unreadable ] || { count=; die 'The pairing record is not a readable regular file.'; }
 [ "$fault" != switch ] || die 'Injected failure while switching.'
 switch "$new"
@@ -378,7 +368,7 @@ until served | grep -q "\"version\":\"$new\"" && [ "$(owned)" = "$before" ]; do
  [ $i -lt 60 ] || die 'The new release failed its health check.'
  sleep 0.5
 done
-[ "$(devices "$data")" = "$count" ] || die 'The new release changed the approved pairings.'
+[ "$(devices)" = "$count" ] || die 'The new release changed the approved pairings.'
 finished=1
 
 # 5. The command for the next upgrade, one rollback release and one backup.

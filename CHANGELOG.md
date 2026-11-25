@@ -13,6 +13,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - The server upgrade requires root, trusts only root-owned settings, rolls back after any failure past the stop and installs the next upgrade command. The sign-in CLI is not self-upgraded.
 - Installing never replaces a sign-in CLI unless `--replace-sign-in-cli` is given.
 - The server upgrade checks that its base directory is protected and that approved pairings are unchanged.
+- The upgrade reads the pairing record as the service account, with `harnessdoctor count-pairings`, following no links.
 - The same version reports success only when it is serving. Two copies of a profile or inventory block the move and any install.
 - A failed rollback stops, deletes nothing and gives the steps. The upgrade checks every path it trusts, repairs its own command and checks restored data ownership.
 - The old config directory becomes a link, so older launchers share one inventory.

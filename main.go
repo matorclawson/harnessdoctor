@@ -232,7 +232,7 @@ func main() {
 		first = os.Args[1]
 	}
 	switch first {
-	case "discover", "server", "claim", "license":
+	case "discover", "server", "claim", "license", "count-pairings":
 	default:
 		// Messages go to stderr so that JSON output stays clean.
 		must(migrateConfig(os.Stderr))
@@ -245,6 +245,9 @@ func main() {
 			return
 		case "upgrade":
 			must(upgradeCommand(os.Args[2:]))
+			return
+		case "count-pairings":
+			must(countCommand(os.Args[2:]))
 			return
 		case "claim":
 			must(claimCommand(os.Args[2:]))

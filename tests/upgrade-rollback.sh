@@ -128,6 +128,23 @@ serving() { curl -s "$url/api/version" | grep -q "\"version\":\"$new\""; }
 upgrade=$work/new/harnessdoctor/upgrade.sh
 serving_old() { curl -s "$url/api/health" | grep -q '"owned":true' && [ "$(basename "$(readlink "$work/base/current")")" = "$old" ]; }
 
+echo '1c. the pairing record is read without following links' >&2
+counter=$work/new/harnessdoctor/run
+probe=$work/probe
+mkdir -p "$probe/live"
+printf '{"Devices":{"a":{"Status":"approved"}}}' >"$probe/live/collectors.json"
+[ "$("$counter" count-pairings "$probe")" = 1 ] || fail 'count of a good record'
+refused() { if "$counter" count-pairings "$probe" >"$work/count.out" 2>"$work/count.log"; then fail "accepted $1"; fi; [ ! -s "$work/count.out" ] || fail "printed a count for $1"; }
+rm "$probe/live/collectors.json"
+if [ "$(uname -s)" = Darwin ]; then ln -s /etc/master.passwd "$probe/live/collectors.json"; else ln -s /etc/shadow "$probe/live/collectors.json"; fi
+refused 'a link to a root-only file'
+rm "$probe/live/collectors.json"
+mkfifo "$probe/live/collectors.json"
+refused 'a FIFO'
+rm "$probe/live/collectors.json"
+dd if=/dev/zero of="$probe/live/collectors.json" bs=1048576 count=17 2>/dev/null
+refused 'an oversized record'
+
 echo '2. unsafe settings are refused' >&2
 chmod 0620 "$work/etc/upgrade.env"
 if sh "$upgrade" "$work/$name" 2>"$work/unsafe.log"; then fail 'group-writable settings accepted'; fi
@@ -233,11 +250,13 @@ echo '5. the installed command: already serving' >&2
 
 echo '6. the installed command: a failed health check rolls back' >&2
 broken=$work/broken
+export REAL_RELEASE="$work/new/harnessdoctor"
 mkdir -p "$broken"
 cp -R "$work/new/harnessdoctor" "$broken/harnessdoctor"
 cat >"$broken/harnessdoctor/run" <<'BROKEN'
 #!/bin/sh
-[ "$1" = discover ] && { echo '{"version":"9.9.9"}'; exit 0; }
+[ "$1" = discover ] && { echo '{"version":"9.9.9","count_pairings":true}'; exit 0; }
+[ "$1" = count-pairings ] && exec "$REAL_RELEASE/run" "$@"
 exit 1
 BROKEN
 (cd "$broken/harnessdoctor" && rm SHA256SUMS && find . -type f ! -name SHA256SUMS -exec sh -c 'if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi' sh {} + >SHA256SUMS)
