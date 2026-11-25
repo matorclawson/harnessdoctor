@@ -50,6 +50,11 @@ type pairing struct {
 	recovery  bool
 	telemetry bool
 	slot      bool
+	view      string
+	flow      string
+	host      string
+	user      string
+	started   int64
 	public    []byte
 	device    string
 	expires   int64
@@ -155,7 +160,16 @@ func (a *access) expire() {
 	}
 	for k, p := range a.pending {
 		if p.expires <= now() {
+			if p.reserved() && !p.done {
+				a.feed.add("A request from " + named(p.host, p.user) + " expired.")
+			}
 			delete(a.pending, k)
+		}
+	}
+	// A finished addition stays visible for a while, then goes.
+	for k, fl := range a.flows {
+		if fl.expires+handshakeTTL <= now() || a.sessions[fl.session] <= now() {
+			delete(a.flows, k)
 		}
 	}
 }
@@ -171,6 +185,8 @@ func (p *pairing) reserved() bool {
 type slot struct {
 	session string
 	expires int64
+	flow    string
+	owner   bool
 }
 
 // full reports whether the reserved allocation, including unused slots, is used
@@ -229,6 +245,8 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 	var in struct {
 		Public    []byte
 		Telemetry bool
+		Host      string
+		User      string
 	}
 	if strict(body, &in) != nil {
 		http.Error(w, "invalid request", 400)
@@ -243,7 +261,7 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 		return
 	}
 	a.expire()
-	p := &pairing{expires: now() + handshakeTTL}
+	p := &pairing{expires: now() + handshakeTTL, started: now(), view: secret(16), host: label(in.Host), user: label(in.User)}
 	id, proof := r.Header.Get("HD-Device"), r.Header.Get("HD-Recovery")
 	stamp, nonce := r.Header.Get("HD-Time"), r.Header.Get("HD-Nonce")
 	if id != "" || proof != "" {
@@ -287,8 +305,13 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 			return
 		}
 		if code := r.Header.Get("HD-Slot"); code != "" {
-			key := digest([]byte(readCode(code)))
-			if _, ok := a.slots[key]; !ok {
+			key := digest([]byte(extractCode(code, 12)))
+			reserved, ok := a.slots[key]
+			if ok && reserved.owner == in.Telemetry {
+				http.Error(w, "that command is for the other kind of device", 409)
+				return
+			}
+			if !ok {
 				// Like code A: wrong slots are slowed, a correct one never is.
 				if !a.countFailure(w) {
 					http.Error(w, "slot is wrong, expired or already used", 403)
@@ -297,6 +320,10 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 			}
 			delete(a.slots, key)
 			p.slot = true
+			p.flow = reserved.flow
+			if fl := a.flows[p.flow]; fl != nil {
+				fl.host = named(p.host, p.user)
+			}
 		}
 		p.public = in.Public
 		p.telemetry = in.Telemetry
@@ -324,7 +351,11 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 	request, code := secret(32), newCode(12)
 	p.codeA = digest([]byte(code))
 	a.pending[digest([]byte(request))] = p
-	jsonOut(w, map[string]any{"request": request, "code": showCode(code), "expires": p.expires})
+	// Anonymous requests stay out of the feed until an owner enters their code.
+	if p.reserved() {
+		a.feed.add("A terminal on " + named(p.host, p.user) + " started a request.")
+	}
+	jsonOut(w, map[string]any{"request": request, "code": showCode(code), "expires": p.expires, "view": p.view})
 }
 
 // finish takes code B from the CLI that holds the request secret, so wrong codes
@@ -366,6 +397,7 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 	}
 	if !a.trusted(p, f) {
 		delete(a.pending, key)
+		a.feed.add("Refused a request from " + named(p.host, p.user) + ": its approval had ended.")
 		http.Error(w, "this sign-in is no longer authorized", 403)
 		return
 	}
@@ -380,7 +412,7 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 			}
 			old.PendingUntil = p.expires
 		} else {
-			f.state.Devices[p.device] = &device{ID: p.device, Status: "pending", PendingUntil: p.expires, Owner: !p.telemetry, Public: p.public, Nonces: map[string]int64{}}
+			f.state.Devices[p.device] = &device{ID: p.device, Status: "pending", PendingUntil: p.expires, Owner: !p.telemetry, Public: p.public, Nonces: map[string]int64{}, Host: p.host, User: p.user}
 		}
 	}
 	if f.state.Claimed == 0 {
@@ -390,8 +422,10 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 		return
 	}
 	p.done = true
+	a.feed.add("Browser code accepted from " + named(p.host, p.user) + ".")
 	if claiming {
 		log.Print("ownership claimed")
+		a.feed.add("Ownership of this server was claimed.")
 	}
 	jsonOut(w, map[string]string{"status": "approved", "id": p.device})
 }
@@ -428,22 +462,89 @@ type signInView struct {
 	Steps   []step
 	Grant   grant
 	Choose  bool
+	Request string
+	Claim   string
+	Key     string
+	Stepper []stepView
 }
 
-var signInPage = template.Must(template.New("signin").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Get started · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Code from your CLI <input required name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button>Continue</button></form><p>With a paired owner CLI, run <code>harnessdoctor login {{.Server}}</code> for a code. The first sign-in on a new server is started by its administrator.</p></section><p role="note">{{.Scope}}</p>{{range .Steps}}<section><h2>{{.Title}}</h2><p><code>{{.Command}}</code></p><p>{{.Note}}</p></section>{{end}}</main></html>`))
+var signInSteps = []string{"Run the command", "Terminal connected", "Paste the code", "Approve", "Signed in"}
 
-var confirmPage = template.Must(template.New("confirm").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Confirm sign-in · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>{{if .Choose}}Allow an owner CLI?{{else}}Paste this code in your CLI{{end}}</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p></section>{{if .Choose}}<section><p>Allow it only if you started this yourself. Otherwise close this page and nothing is paired.</p><form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button name="grant" value="owner">Allow this CLI to sign in browsers</button></form></section>{{else}}<section><p><strong><code>{{.Code}}</code></strong></p><p>Paste it only into a terminal where you started this sign-in yourself. When the terminal confirms it, continue here.</p><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button>Continue</button></form></section>{{end}}</main></html>`))
+var signInPage = template.Must(template.New("signin").Parse(`{{define "stepper"}}<ol class="steps">{{range .}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>{{end}}<h1>{{if .Claim}}Claim this server{{else}}Sign in to Harnessdoctor{{end}}</h1>{{template "stepper" .Stepper}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}{{if .Claim}}<section class="panel setting"><h2>The server terminal is waiting</h2><p>Continue only if you or your administrator just ran harnessdoctor claim.</p><form method="post" action="/login/claim"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="claim" value="{{.Claim}}"><button class="action">Show my code</button></form></section>{{else}}<section class="panel setting"><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Paste the code your terminal shows<input class="code" required autofocus name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="action">Check code</button></form>{{if not .Request}}<p>No code yet? With your own sign-in CLI, run <code>harnessdoctor login {{.Server}}</code>. The first sign-in on a new server is started by its administrator with <code>harnessdoctor claim</code>.</p>{{end}}</section>{{if not .Request}}<p role="note">{{.Scope}}</p>{{range .Steps}}<section class="panel setting"><h2>{{.Title}}</h2><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div><p>{{.Note}}</p></section>{{end}}{{end}}{{end}}`))
+
+var confirmPage = template.Must(template.New("confirm").Parse(`<h1>{{if .Choose}}Allow an owner CLI?{{else}}Paste this code in your CLI{{end}}</h1><span id="live" data-stream="/login/events" data-key="{{.Key}}"></span><ol class="steps">{{range .Stepper}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p>{{if .Server}}<p>Reported by the terminal: <strong>{{.Server}}</strong></p>{{end}}</section>{{if .Choose}}<section class="panel setting"><p>Allow it only if you started this yourself. Otherwise close this page and nothing is paired.</p><form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="grant" value="owner">Allow this CLI to sign in browsers</button></form></section>{{else}}<section class="panel setting"><p class="bigcode"><strong><code>{{.Code}}</code></strong></p><button type="button" class="action quiet" data-copy="{{.Code}}">Copy code</button><p>Paste it only into a terminal where you started this sign-in yourself. This page finishes by itself.</p><noscript><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button class="action">Continue</button></form></noscript></section>{{end}}`))
 
 func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, message string) {
 	t := a.cookie(w, r, "login")
-	scheme := "http"
-	if secureOwnerCookie(r) {
-		scheme = "https"
+	server := scheme(r) + "://" + r.Host
+	view := signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server)}
+	view.Request = label(r.URL.Query().Get("request"))
+	view.Claim = label(r.URL.Query().Get("claim"))
+	current := 0
+	if view.Request != "" {
+		current = 2
 	}
-	server := scheme + "://" + r.Host
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	signInPage.Execute(w, signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server)})
+	view.Stepper = stepper(signInSteps, current, status >= 400)
+	render(w, status, shellView{Title: "Get started"}, signInPage, view)
+}
+
+// claimLink binds the first browser that asks to a recovery request, named by
+// the secret in the link the server terminal printed. The link grants nothing:
+// the terminal still needs the code this browser is shown.
+func (a *access) claimLink(w http.ResponseWriter, r *http.Request, f *fleet) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	t := a.session(r, "login")
+	if t == "" || !hmac.Equal([]byte(a.mac(t)), []byte(r.FormValue("csrf"))) {
+		a.showSignIn(w, r, 403, "That form expired. Open the link again.")
+		return
+	}
+	claim := r.FormValue("claim")
+	a.mu.Lock()
+	a.expire()
+	var p *pairing
+	for _, v := range a.pending {
+		if v.recovery && v.browser == "" && subtle.ConstantTimeCompare([]byte(v.view), []byte(claim)) == 1 {
+			p = v
+		}
+	}
+	if p == nil {
+		a.mu.Unlock()
+		a.showSignIn(w, r, 410, "That link expired or was already opened. Run harnessdoctor claim again and open the new link.")
+		return
+	}
+	browser, status, message := a.bind(f, p, "")
+	a.mu.Unlock()
+	if message != "" {
+		a.showSignIn(w, r, status, message)
+		return
+	}
+	a.pairCookie(w, r, browser, handshakeTTL)
+	http.Redirect(w, r, "/login/confirm", 303)
+}
+
+// loginStream tells the confirmation page when to move on.
+func (a *access) loginStream(w http.ResponseWriter, r *http.Request) {
+	sum := ""
+	if c, err := r.Cookie("hd_pair"); err == nil {
+		sum = digest([]byte(c.Value))
+	}
+	stream(w, r, func() (string, string, bool) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.expire()
+		for _, p := range a.pending {
+			if sum != "" && p.browser == sum {
+				switch {
+				case p.done:
+					return "done", "", false
+				case p.codeB == "":
+					return "approve", "", true
+				}
+				return "codeb", "", true
+			}
+		}
+		return "gone", "", false
+	})
 }
 
 func (a *access) pairCookie(w http.ResponseWriter, r *http.Request, value string, age int) {
@@ -465,29 +566,6 @@ func (a *access) countFailure(w http.ResponseWriter) bool {
 	return false
 }
 
-var slotPage = template.Must(template.New("slot").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Add a device · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/collectors">Collectors</a> / Add a device</nav><h1>Add a device</h1><section><p>Run one of these on the new device within ten minutes. The slot works once and ends if you sign out.</p><p>Collector: <code>harnessdoctor collector pair --slot {{.Code}} {{.Server}}</code></p><p>Your own sign-in CLI: <code>harnessdoctor login --slot {{.Code}} {{.Server}}</code></p><p>Then enter the code the CLI shows on the <a href="/login">sign-in page</a>.</p></section></main></html>`))
-
-// addSlot reserves capacity for an enrollment the signed-in owner is about to
-// start, so that anonymous starts cannot displace it.
-func (a *access) addSlot(w http.ResponseWriter, r *http.Request, owner string) {
-	code := newCode(12)
-	a.mu.Lock()
-	a.expire()
-	if a.full() {
-		a.mu.Unlock()
-		http.Error(w, "too many sign-ins in progress", 429)
-		return
-	}
-	a.slots[digest([]byte(code))] = slot{digest([]byte(owner)), now() + handshakeTTL}
-	a.mu.Unlock()
-	scheme := "http"
-	if secureOwnerCookie(r) {
-		scheme = "https"
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	slotPage.Execute(w, signInView{Code: showCode(code), Server: scheme + "://" + r.Host})
-}
-
 // submitCode binds this browser to the request that issued code A. Code A has 60
 // random bits. Wrong codes are slowed by a shared window that never delays or
 // refuses a correct one.
@@ -499,7 +577,7 @@ func (a *access) submitCode(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	owner := a.session(r, "owner")
-	sum := digest([]byte(readCode(r.FormValue("code"))))
+	sum := digest([]byte(extractCode(r.FormValue("code"), 12)))
 	a.mu.Lock()
 	a.expire()
 	var p *pairing
@@ -512,14 +590,25 @@ func (a *access) submitCode(w http.ResponseWriter, r *http.Request, f *fleet) {
 		limited := a.countFailure(w)
 		a.mu.Unlock()
 		if !limited {
-			a.showSignIn(w, r, 403, "That code is wrong, expired or already used.")
+			a.showSignIn(w, r, 403, "That code is wrong, expired or already used. Run the command in your terminal again and paste the new code.")
 		}
 		return
 	}
-	if owner != "" && !p.reserved() && a.full() {
-		a.mu.Unlock()
-		a.showSignIn(w, r, 429, "Too many sign-ins are in progress. Try again shortly.")
+	browser, status, message := a.bind(f, p, owner)
+	a.mu.Unlock()
+	if message != "" {
+		a.showSignIn(w, r, status, message)
 		return
+	}
+	a.pairCookie(w, r, browser, handshakeTTL)
+	http.Redirect(w, r, "/login/confirm", 303)
+}
+
+// bind attaches a browser to the request whose code A it entered. owner is the
+// browser's session token, if it has one. The caller holds a.mu.
+func (a *access) bind(f *fleet, p *pairing, owner string) (string, int, string) {
+	if owner != "" && !p.reserved() && a.full() {
+		return "", 429, "Too many sign-ins are in progress. Wait a few minutes, then try again."
 	}
 	f.Lock()
 	if owner != "" && p.signer == "" && !p.recovery {
@@ -530,22 +619,19 @@ func (a *access) submitCode(w http.ResponseWriter, r *http.Request, f *fleet) {
 	f.Unlock()
 	if !allowed {
 		p.approver = ""
-		a.mu.Unlock()
-		message := "This server already has an owner. Start the sign-in from your paired owner CLI, or approve it from a browser that is already signed in."
 		if !claimed {
-			message = "This server has no owner yet. The first sign-in is started with the server's recovery key file."
+			return "", 403, "This server has no owner yet. The first sign-in is started with the server's recovery key file: the administrator runs harnessdoctor claim."
 		}
-		a.showSignIn(w, r, 403, message)
-		return
+		return "", 403, "This server already has an owner. Sign in with your own CLI first, or ask the owner to add this device under Devices."
 	}
 	browser := secret(32)
 	p.browser = digest([]byte(browser))
+	a.feed.add("Terminal code entered for " + named(p.host, p.user) + "; approval shown.")
 	if !p.ownerEnrollment() {
 		p.codeB = newCode(8)
+		a.feed.add("Browser code shown for " + named(p.host, p.user) + ".")
 	}
-	a.mu.Unlock()
-	a.pairCookie(w, r, browser, handshakeTTL)
-	http.Redirect(w, r, "/login/confirm", 303)
+	return browser, 303, ""
 }
 
 func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
@@ -572,7 +658,13 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	if !p.done {
-		view := signInView{Grant: p.grant(), Choose: p.codeB == ""}
+		view := signInView{Grant: p.grant(), Choose: p.codeB == "", Key: "codeb", Stepper: stepper(signInSteps, 3, false)}
+		if p.public != nil {
+			view.Server = named(p.host, p.user)
+		}
+		if view.Choose {
+			view.Key = "approve"
+		}
 		if view.Choose {
 			view.CSRF = a.mac(owner)
 		} else {
@@ -582,8 +674,7 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		if r.URL.Query().Get("checked") != "" {
 			view.Message = "Your CLI has not confirmed the code yet."
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		confirmPage.Execute(w, view)
+		render(w, 200, shellView{Title: "Confirm"}, confirmPage, view)
 		return
 	}
 	delete(a.pending, key)
@@ -605,6 +696,7 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 	}
 	if owner == "" {
 		a.attribute(a.cookie(w, r, "owner"), p.signer, f)
+		a.feed.add("A browser signed in as owner.")
 	}
 	http.Redirect(w, r, "/sessions", 303)
 }
@@ -626,6 +718,7 @@ func (a *access) choose(w http.ResponseWriter, r *http.Request) {
 	for _, p := range a.pending {
 		if p.browser == sum && p.codeB == "" && p.ownerEnrollment() && p.approver == digest([]byte(owner)) {
 			p.codeB = newCode(8)
+			a.feed.add("Owner CLI allowed for " + named(p.host, p.user) + "; browser code shown.")
 			http.Redirect(w, r, "/login/confirm", 303)
 			return
 		}
@@ -633,24 +726,10 @@ func (a *access) choose(w http.ResponseWriter, r *http.Request) {
 	http.Error(w, "approval refused", 403)
 }
 
-// activate finishes an enrollment. It pairs the device only while the approving
-// owner session is the one continuing, and never issues a session. The caller
-// holds a.mu, which activate releases.
+// activate finishes an enrollment for the sign-in page. The caller holds a.mu,
+// which activate releases.
 func (a *access) activate(w http.ResponseWriter, r *http.Request, f *fleet, p *pairing, owner string) {
-	f.Lock()
-	live := owner != "" && digest([]byte(owner)) == p.approver && a.sessions[p.approver] > now()
-	d := f.state.Devices[p.device]
-	paired := live && !f.failed && d != nil && d.Status == "pending"
-	saved := true
-	if d != nil && d.Status == "pending" && !f.failed {
-		if paired {
-			d.Status = "approved"
-		} else {
-			d.PendingUntil = 0
-		}
-		saved = f.save(w)
-	}
-	f.Unlock()
+	paired, saved := a.complete(w, f, p, owner)
 	a.mu.Unlock()
 	if !saved {
 		return
@@ -660,5 +739,38 @@ func (a *access) activate(w http.ResponseWriter, r *http.Request, f *fleet, p *p
 		a.showSignIn(w, r, 403, "The sign-in that approved this device has ended, so nothing was paired. Sign in again and restart pairing from the CLI.")
 		return
 	}
-	http.Redirect(w, r, "/sessions", 303)
+	http.Redirect(w, r, "/devices", 303)
+}
+
+// complete pairs an enrolled device only while the approving owner session is the
+// one continuing, and never issues a session. The caller holds a.mu.
+func (a *access) complete(w http.ResponseWriter, f *fleet, p *pairing, owner string) (bool, bool) {
+	f.Lock()
+	defer f.Unlock()
+	live := owner != "" && digest([]byte(owner)) == p.approver && a.sessions[p.approver] > now()
+	d := f.state.Devices[p.device]
+	if d == nil || d.Status != "pending" || f.failed {
+		return false, true
+	}
+	if live {
+		d.Status = "approved"
+	} else {
+		d.PendingUntil = 0
+	}
+	if !f.save(w) {
+		return false, false
+	}
+	if !live {
+		a.feed.add("Refused pairing " + named(p.host, p.user) + ": its approval had ended.")
+		return false, true
+	}
+	if fl := a.flows[p.flow]; fl != nil {
+		fl.device = d.ID
+	}
+	kind := "Collector"
+	if d.Owner {
+		kind = "Owner CLI"
+	}
+	a.feed.add(kind + " paired: " + named(d.Host, d.User) + ".")
+	return true, true
 }

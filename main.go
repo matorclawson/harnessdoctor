@@ -232,6 +232,9 @@ func main() {
 		case "collector":
 			must(collectorCommand(os.Args[2:]))
 			return
+		case "claim":
+			must(claimCommand(os.Args[2:]))
+			return
 		case "login":
 			must(loginCommand(os.Args[2:], false))
 			return

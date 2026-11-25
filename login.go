@@ -108,7 +108,7 @@ func ownerRefusal(profile string) error {
 	default:
 		return nil
 	}
-	return fmt.Errorf("refusing to create or use owner.json: %s, and anything that reads that file becomes the owner; use a terminal outside tmux in an account of your own, or pass --same-account if you alone run programs here", reason)
+	return fmt.Errorf("refusing to create or use owner.json: %s, and anything that reads that file becomes the owner. Open a new Terminal window outside tmux, in an account of your own, and run this command again there. If you alone run programs in this account, add --same-account", reason)
 }
 
 // loginCommand pairs an owner CLI, or with telemetry a collector. They keep
@@ -167,11 +167,11 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 		if err == nil {
 			var old profile
 			if json.Unmarshal(b, &old) != nil || len(old.Key) != ed25519.PrivateKeySize || old.Server != server {
-				return errors.New("existing profile belongs to a different server or is invalid; set HARNESSDOCTOR_CONFIG_DIR to use another")
+				return fmt.Errorf("%s belongs to a different server or is damaged. Move that file aside, then run the command again", path)
 			}
 			var reply struct{ Status string }
 			if err = send(ctx, old, "/api/collector/status", struct{}{}, &reply); err != nil {
-				return fmt.Errorf("the stored credential was not accepted (%w); if this device was revoked, remove %s and pair again", err, path)
+				return fmt.Errorf("the stored credential was not accepted (%w); if this device was revoked, delete %s, then in the browser choose Devices and add it again", err, path)
 			}
 			p = old
 			paired = reply.Status != "pending" && reply.Status != "expired"
@@ -196,13 +196,18 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 	if recovery == "" && !paired {
 		public = p.Key.Public().(ed25519.PublicKey)
 	}
-	body, err := json.Marshal(map[string]any{"public": public, "telemetry": telemetry})
+	host, _ := os.Hostname()
+	body, err := json.Marshal(map[string]any{"public": public, "telemetry": telemetry, "host": host, "user": os.Getenv("USER")})
 	if err != nil {
 		return err
 	}
 	headers := map[string]string{}
 	if slot != "" && public != nil {
-		headers["HD-Slot"] = slot
+		code := extractCode(slot, 12)
+		if code == "" {
+			return errors.New("that is not a slot. In the browser choose Devices, add the device, then copy the whole command it shows")
+		}
+		headers["HD-Slot"] = showCode(code)
 	}
 	if recovery != "" || paired {
 		stamp, nonce := strconv.FormatInt(now(), 10), secret(16)
@@ -219,57 +224,99 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 			headers["HD-Recovery"] = recoveryMAC(sha256.Sum256([]byte(strings.TrimSpace(string(key)))), stamp, nonce, body)
 		}
 	}
-	var begun struct {
-		Request string
-		Code    string
-		Expires int64
+	var begun startReply
+	status, err := handshakePost(ctx, server, startPath, body, headers, &begun)
+	if err != nil {
+		return nextAction(status, server, err)
 	}
-	if _, err = handshakePost(ctx, server, startPath, body, headers, &begun); err != nil {
+	switch {
+	case slot != "":
+		fmt.Fprintln(out, "Go back to the browser page that showed this command and paste this code there.")
+	case paired:
+		fmt.Fprintf(out, "Open this page: %s/login?request=%s\nPaste this code there.\n", server, begun.View)
+	case recovery != "":
+		fmt.Fprintln(out, "Open the server's /login page at the address you normally use and paste this code there.")
+	default:
+		fmt.Fprintf(out, "This pairs this computer. In a browser that is already signed in, open %s/login?request=%s and paste this code there.\n", server, begun.View)
+	}
+	fmt.Fprintf(out, "Code from your CLI: %s\nIt expires in ten minutes.\n", begun.Code)
+	id, err := confirmCodes(ctx, server, begun.Request, in, out)
+	if err != nil {
 		return err
 	}
-	where := "Open: " + server + "/login"
-	if recovery != "" {
-		where = "Open the server's /login page at the address you normally use."
-	} else if !paired {
-		where = "Open " + server + "/login in a browser that is already signed in."
+	if recovery != "" || paired {
+		fmt.Fprintln(out, "Code accepted. The browser signs in by itself. Nothing else to do here.")
+		return nil
 	}
-	fmt.Fprintf(out, "%s\nCode from your CLI: %s\nThe request expires in ten minutes.\n", where, begun.Code)
+	p.ID = id
+	if err = atomicJSON(path, p); err != nil {
+		return err
+	}
+	next := "After the page shows it, this computer can sign you in: run harnessdoctor login " + server + " the next time a browser needs it."
+	if telemetry {
+		next = "Next, start sending observations and leave it running: harnessdoctor collector"
+	}
+	fmt.Fprintf(out, "Code accepted for device %s. The browser page finishes by itself.\n%s\n", p.ID, next)
+	return nil
+}
+
+type startReply struct {
+	Request string
+	Code    string
+	View    string
+	Expires int64
+}
+
+// nextAction turns a refused request into what the person should do now.
+func nextAction(status int, server string, err error) error {
+	var advice string
+	switch {
+	case status == 0:
+		advice = "Could not reach " + server + ". Check the address and your network, then run the command again."
+	case status == 403:
+		advice = "That slot or credential was not accepted. In the browser choose Devices, add the device, then run the new command it shows."
+	case status == 409:
+		advice = "That command is for a different kind of device. In the browser choose Devices, pick the right kind and run the command it shows."
+	case status == 410:
+		advice = "That request expired. Run the command again."
+	case status == 429:
+		advice = "Too many attempts. Wait a minute, then run the command again."
+	default:
+		advice = "The server could not complete the request. Run the command again; if it repeats, ask the administrator to check the server."
+	}
+	return fmt.Errorf("%s (%w)", advice, err)
+}
+
+// confirmCodes reads code B until the server accepts it, and returns the device.
+func confirmCodes(ctx context.Context, server, request string, in io.Reader, out io.Writer) (string, error) {
 	lines := bufio.NewScanner(in)
 	for {
 		fmt.Fprint(out, "Code from the web page: ")
 		if !lines.Scan() {
-			return errors.New("sign-in cancelled before the web code was entered")
+			return "", errors.New("cancelled before the code from the web page was entered; run the command again")
 		}
-		answer, err := json.Marshal(map[string]string{"request": begun.Request, "code": lines.Text()})
+		code := extractCode(lines.Text(), 8)
+		if code == "" {
+			fmt.Fprintln(out, "That is not the code. Copy the code the browser page shows, like ABCD-EFGH, and paste it.")
+			continue
+		}
+		answer, err := json.Marshal(map[string]string{"request": request, "code": code})
 		if err != nil {
-			return err
+			return "", err
 		}
 		var done struct{ Status, ID string }
 		status, err := handshakePost(ctx, server, finishPath, answer, nil, &done)
-		if status == 422 {
-			fmt.Fprintln(out, "That code did not match. Try again.")
+		switch status {
+		case 422:
+			fmt.Fprintln(out, "That code did not match. Copy the code the browser page shows and paste it again.")
 			continue
-		}
-		if status == 409 {
-			fmt.Fprintln(out, "Finish the approval in the browser first.")
+		case 409:
+			fmt.Fprintln(out, "Paste this terminal's code into the browser first, then paste the code it shows.")
 			continue
 		}
 		if err != nil {
-			return err
+			return "", nextAction(status, server, err)
 		}
-		if recovery != "" || paired {
-			fmt.Fprintln(out, "Confirmed. Continue in the browser.")
-			return nil
-		}
-		p.ID = done.ID
-		if err = atomicJSON(path, p); err != nil {
-			return err
-		}
-		next := "After that, run this command again to sign in a browser."
-		if telemetry {
-			next = "After that, run: harnessdoctor collector"
-		}
-		fmt.Fprintf(out, "Confirmed. Select Continue in the browser to finish pairing device %s.\n%s\n", p.ID, next)
-		return nil
+		return done.ID, nil
 	}
 }

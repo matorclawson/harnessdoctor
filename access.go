@@ -7,7 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"html/template"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -41,6 +41,8 @@ type access struct {
 	sequence int64
 	origin   map[string]string
 	slots    map[string]slot
+	flows    map[string]*flow
+	feed     *feed
 }
 
 func newAccess(bind, names, file string) (*access, error) {
@@ -51,7 +53,7 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}}
+	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}, flows: map[string]*flow{}, feed: &feed{}}
 	for _, s := range []string{"127.0.0.1", "::1", "localhost"} {
 		a.allowed[net.JoinHostPort(s, port)] = true
 	}
@@ -141,6 +143,11 @@ func (a *access) session(r *http.Request, kind string) string {
 }
 
 func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
+	if f != nil {
+		f.Lock()
+		f.feed = a.feed
+		f.Unlock()
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !a.allowed[strings.ToLower(r.Host)] {
 			http.Error(w, "unrecognized Host", 403)
@@ -150,6 +157,12 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-store")
+		// The stylesheet carries no data.
+		if r.URL.Path == "/shell.css" && r.Method == "GET" {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			io.WriteString(w, shellCSS())
+			return
+		}
 		// These routes are the sign-in itself and carry no fleet data.
 		if a.enabled {
 			signIn := r.URL.Path == "/login" || r.URL.Path == "/login/confirm"
@@ -159,6 +172,12 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				return
 			}
 			switch {
+			case r.URL.Path == "/login/claim" && r.Method == "POST" && f != nil:
+				a.claimLink(w, r, f)
+				return
+			case r.URL.Path == "/login/events" && r.Method == "GET" && f != nil:
+				a.loginStream(w, r)
+				return
 			case handshake:
 				a.handshakeAPI(w, r, f)
 				return
@@ -210,19 +229,17 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				return
 			}
 		}
-		if a.enabled && r.URL.Path == "/owner/sessions" && r.Method == "GET" {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			ownerSessionsPage.Execute(w, a.mac(token))
-			return
-		}
 		if a.enabled && r.Method == "POST" && (r.URL.Path == "/owner/logout" || r.URL.Path == "/owner/revoke") {
 			a.mu.Lock()
 			if r.URL.Path == "/owner/revoke" {
+				a.feed.add("Signed out everywhere.")
+				clear(a.flows)
 				clear(a.sessions)
 				clear(a.pending)
 				clear(a.origin)
 				clear(a.slots)
 			} else {
+				a.feed.add("A browser signed out.")
 				delete(a.sessions, digest([]byte(token)))
 			}
 			a.mu.Unlock()
@@ -230,17 +247,17 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			http.Redirect(w, r, "/login", 303)
 			return
 		}
-		if r.URL.Path == "/collectors" || strings.HasPrefix(r.URL.Path, "/collectors/") {
+		path := r.URL.Path
+		if path == "/devices" || path == "/activity" || path == "/collectors" || path == "/owner/sessions" || strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/collectors/") {
 			if f == nil {
-				http.Error(w, "Start harnessdoctor server with an owner secret to pair collectors.", 409)
+				http.Error(w, "Start harnessdoctor server with an owner secret to pair devices.", 409)
 				return
 			}
-			if r.Method == "POST" && r.URL.Path == "/collectors/add" {
-				a.addSlot(w, r, token)
+			if a.ownerPages(w, r, f, token) {
 				return
 			}
 			f.owner(w, r, a.mac(token))
-			if r.Method == "POST" && r.URL.Path == "/collectors/revoke" {
+			if r.Method == "POST" && path == "/collectors/revoke" {
 				a.endSessions(r.FormValue("id"))
 			}
 			return
@@ -248,5 +265,3 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		inner.ServeHTTP(w, r)
 	})
 }
-
-var ownerSessionsPage = template.Must(template.New("sessions").Parse(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Owner sessions · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/sessions">Sessions</a> / Owner access</nav><h1>Owner sessions</h1><section><h2>This browser</h2><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.}}"><button>Sign out</button></form></section><section><h2>All browsers</h2><p>End every active owner session, including this one.</p><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.}}"><button>Sign out everywhere</button></form></section></main></html>`))

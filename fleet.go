@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"net/http"
 	"os"
@@ -29,6 +28,8 @@ type device struct {
 	Last, Next, Dropped int64
 	Nonces              map[string]int64
 	Inventory           *localReport
+	Host, User, Version string
+	Seen, Warned        bool
 }
 type fleetState struct {
 	Owners  map[string]string
@@ -42,6 +43,7 @@ type fleet struct {
 	path  string
 	state fleetState
 	e     *Engine
+	feed  *feed
 }
 
 func atomicJSON(path string, v any) error {
@@ -127,8 +129,7 @@ func (d *device) Health() string {
 	return d.Status
 }
 
-var ownerPage = template.Must(template.New("fleet").Parse(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Collectors · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/sessions">Sessions</a> / Collectors</nav><h1>Collectors</h1><section><h2>Pair a device</h2><p>Run <code>harnessdoctor collector pair https://SERVER</code> for a collector, or <code>harnessdoctor login https://SERVER</code> for a CLI of yours that signs in browsers. Enter its code on the <a href="/login">sign-in page</a> while signed in, then paste the page's code back into the terminal. Revoking a device also signs out the browsers it signed in.</p><p>Where others can reach this server, reserve a place before starting the CLI.</p><form method="post" action="/collectors/add"><input type="hidden" name="csrf" value="{{.CSRF}}"><button>Add a device</button></form></section>{{range .Devices}}<article><h2><code>{{.ID}}</code></h2><p>{{if .Owner}}Owner CLI · signs in browsers{{else}}Collector · sends observations{{end}} · {{.Health}} · {{.Next}} offsets processed · {{.Dropped}} observations lost to retention</p>{{if eq .Health "stale"}}<p role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if ne .Status "revoked"}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</article>{{else}}<p>No collectors paired.</p>{{end}}</main></html>`))
-
+// owner handles revocation; the pages themselves are rendered with the shell.
 func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	f.Lock()
 	defer f.Unlock()
@@ -136,28 +137,21 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
-	if r.Method == "POST" {
-		if r.URL.Path != "/collectors/revoke" {
-			http.NotFound(w, r)
-			return
-		}
-		d := f.state.Devices[r.FormValue("id")]
-		if d == nil {
-			http.NotFound(w, r)
-			return
-		}
-		d.Status = "revoked"
-		d.RevokedAt = now()
-		if f.save(w) {
-			http.Redirect(w, r, "/collectors", 303)
-		}
-		return
-	} else if r.Method != "GET" || r.URL.Path != "/collectors" {
+	if r.Method != "POST" || r.URL.Path != "/collectors/revoke" {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	ownerPage.Execute(w, map[string]any{"CSRF": csrf, "Devices": f.state.Devices})
+	d := f.state.Devices[r.FormValue("id")]
+	if d == nil {
+		http.NotFound(w, r)
+		return
+	}
+	d.Status = "revoked"
+	d.RevokedAt = now()
+	if f.save(w) {
+		f.feed.add("Revoked " + named(d.Host, d.User) + ".")
+		http.Redirect(w, r, "/collectors", 303)
+	}
 }
 
 var noncePattern = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -200,6 +194,13 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Nonces[nonce] = ts + 60
+	if v := r.Header.Get("HD-Version"); v != "" {
+		d.Version = label(v)
+	}
+	if d.Status == "approved" && !d.Owner && !d.Warned && outdated(d.Version) {
+		d.Warned = true
+		f.feed.add(named(d.Host, d.User) + " needs an upgrade.")
+	}
 	if !f.save(w) {
 		return
 	}
@@ -272,7 +273,22 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Next++
 	}
+	if d.Last == 0 {
+		f.feed.add("First heartbeat from " + named(d.Host, d.User) + ".")
+	}
 	d.Last = now()
+	if !d.Seen {
+		count := 0
+		for _, owner := range f.state.Owners {
+			if owner == id {
+				count++
+			}
+		}
+		if count > 0 {
+			d.Seen = true
+			f.feed.add(fmt.Sprintf("First sessions received from %s: %d.", named(d.Host, d.User), count))
+		}
+	}
 	if f.save(w) {
 		jsonOut(w, map[string]any{"status": "live", "next": d.Next})
 	}
@@ -281,9 +297,11 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 func (e *Engine) health(demo bool) map[string]any {
 	var stale, conflicts []string
 	var owned bool
+	var colour string
 	if e.fleet != nil {
 		e.fleet.Lock()
 		owned = e.fleet.claimed()
+		colour = e.fleet.status()
 		for _, d := range e.fleet.state.Devices {
 			for sid := range d.Conflicts {
 				conflicts = append(conflicts, sid+" on collector "+d.ID)
@@ -301,6 +319,7 @@ func (e *Engine) health(demo bool) map[string]any {
 	report := map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts, "recovery": recovery}
 	if e.fleet != nil {
 		report["owned"] = owned
+		report["devices"] = colour
 	}
 	return report
 }

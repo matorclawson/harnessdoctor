@@ -53,6 +53,7 @@ func send(ctx context.Context, p profile, path string, in, out any) error {
 		return err
 	}
 	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("HD-Version", version)
 	if p.ID != "" {
 		stamp := strconv.FormatInt(now(), 10)
 		nonce := secret(16)

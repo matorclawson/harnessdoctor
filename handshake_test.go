@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ed25519"
@@ -791,15 +792,32 @@ func TestRefusedEnrollmentCanBeApprovedAgain(t *testing.T) {
 	}
 }
 
-// slot reserves capacity from the Collectors page.
+// slot starts a guided collector addition and returns the slot in its command.
 func (b *browser) slot() string {
 	b.s.t.Helper()
-	_, page := b.do("GET", "/collectors", nil)
-	code, body := b.do("POST", "/collectors/add", url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}})
-	if code != 200 {
-		b.s.t.Fatal("add device", code, body)
+	return b.match(b.add("collector"), `--slot ([0-9A-Z-]+) `)
+}
+
+// add starts a guided addition and returns its page.
+func (b *browser) add(kind string) string {
+	b.s.t.Helper()
+	_, page := b.do("GET", "/devices", nil)
+	form := url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}, "kind": {kind}}
+	r, err := http.NewRequest("POST", b.s.url+"/devices/add", strings.NewReader(form.Encode()))
+	if err != nil {
+		b.s.t.Fatal(err)
 	}
-	return b.match(body, `--slot ([0-9A-Z-]+) `)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := b.c.Do(r)
+	if err != nil {
+		b.s.t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 303 {
+		b.s.t.Fatal("add device", res.StatusCode)
+	}
+	_, page = b.do("GET", res.Header.Get("Location"), nil)
+	return page
 }
 func (s *site) startSlot(public []byte, slot string) (int, string, string) {
 	body, _ := json.Marshal(map[string]any{"public": public, "telemetry": true})
@@ -842,7 +860,7 @@ func TestReservedSlotSurvivesFloodBeforeApproval(t *testing.T) {
 func TestSlotRules(t *testing.T) {
 	s := newSite(t)
 	owner := s.owner()
-	if status, _ := s.browser().do("POST", "/collectors/add", nil); status != 401 {
+	if status, _ := s.browser().do("POST", "/devices/add", nil); status != 401 {
 		t.Fatal("anonymous reserved a slot", status)
 	}
 	slot := owner.slot()
@@ -873,13 +891,13 @@ func TestSlotRules(t *testing.T) {
 		t.Fatal("slot outlived its session", status)
 	}
 	owner = s.owner()
-	_, page := owner.do("GET", "/collectors", nil)
+	_, page := owner.do("GET", "/devices", nil)
 	s.a.mu.Lock()
 	for i := 0; i < handshakeReserved; i++ {
 		s.a.pending[strconv.Itoa(i)] = &pairing{recovery: true, expires: now() + handshakeTTL}
 	}
 	s.a.mu.Unlock()
-	if status, _ := owner.do("POST", "/collectors/add", url.Values{"csrf": {owner.match(page, `name="csrf" value="([^"]+)"`)}}); status != 429 {
+	if status, _ := owner.do("POST", "/devices/add", url.Values{"csrf": {owner.match(page, `name="csrf" value="([^"]+)"`)}, "kind": {"collector"}}); status != 429 {
 		t.Fatal("slot over the allocation", status)
 	}
 }
@@ -975,4 +993,165 @@ func TestOwnerCLIRefusedInMonitoredAccount(t *testing.T) {
 	clean()
 	t.Setenv("TMUX", "/tmp/tmux-0/default,1,0")
 	check("inside tmux")
+}
+
+// The guided page shows the command, waits for that terminal, takes code A on
+// the same page and finishes by itself once the terminal sends code B.
+func TestGuidedAdditionAndFeed(t *testing.T) {
+	s := newSite(t)
+	owner := s.owner()
+	page := owner.add("collector")
+	slot := owner.match(page, `--slot ([0-9A-Z-]+) `)
+	id := owner.match(page, `/devices/events\?flow=([0-9a-f]+)`)
+	here := "/devices/add/" + id
+	if !strings.Contains(page, "Waiting for your terminal") || !strings.Contains(page, `data-key="waiting"`) {
+		t.Fatal("page does not wait", page)
+	}
+	// A whole pasted command works as a slot.
+	status, request, code := s.startSlot(publicKey(t), "harnessdoctor collector pair --slot "+slot+" "+s.url)
+	if status != 200 {
+		t.Fatal(status)
+	}
+	csrf := func() string {
+		_, page = owner.do("GET", here, nil)
+		return owner.match(page, `name="csrf" value="([^"]+)"`)
+	}
+	token := csrf()
+	if !strings.Contains(page, `data-key="paste"`) {
+		t.Fatal("page did not bind to its terminal", page)
+	}
+	owner.do("POST", here+"/code", url.Values{"csrf": {token}, "code": {"0000-0000-0000"}})
+	if _, page = owner.do("GET", here, nil); !strings.Contains(page, "does not match") {
+		t.Fatal("wrong code gave no next action", page)
+	}
+	owner.do("POST", here+"/code", url.Values{"csrf": {token}, "code": {"Code from your CLI: " + code}})
+	csrf()
+	web := owner.match(page, `<strong><code>([0-9A-Z-]+)</code></strong>`)
+	if !strings.Contains(page, "<h2>"+grantCollector.Name+"</h2>") {
+		t.Fatal("grant not shown", page)
+	}
+	if status := s.finish(request, web); status != 200 {
+		t.Fatal(status)
+	}
+	stream, err := owner.c.Get(s.url + "/devices/events?flow=" + id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := bufio.NewReader(stream.Body).ReadString('\n')
+	stream.Body.Close()
+	if err != nil || !strings.Contains(first, `"key":"finishing"`) {
+		t.Fatal("stream did not announce completion", first, err)
+	}
+	token = csrf()
+	if !strings.Contains(page, `id="auto"`) {
+		t.Fatal("page needs a click to finish", page)
+	}
+	owner.do("POST", here+"/finish", url.Values{"csrf": {token}})
+	csrf()
+	if !strings.Contains(page, "Waiting for first data from") {
+		t.Fatal("collector shown done before data", page)
+	}
+	var p *device
+	for _, d := range s.f.state.Devices {
+		p = d
+	}
+	s.f.Lock()
+	s.f.state.Owners["one"] = p.ID
+	p.Last = now()
+	s.f.Unlock()
+	if csrf(); !strings.Contains(page, "1 sessions received") {
+		t.Fatal("first data not shown", page)
+	}
+	_, activity := owner.do("GET", "/activity", nil)
+	for _, want := range []string{"started a request", "Terminal code entered", "Browser code shown", "Browser code accepted", "Collector paired"} {
+		if !strings.Contains(activity, want) {
+			t.Fatal("feed lacks", want)
+		}
+	}
+	// No code, key or token ever reaches the feed.
+	var all strings.Builder
+	for _, e := range s.a.feed.list() {
+		all.WriteString(e.Text)
+	}
+	secrets := []string{slot, code, web, request, testRecoveryKey, token}
+	for k := range s.a.sessions {
+		secrets = append(secrets, k)
+	}
+	for _, secret := range secrets {
+		if strings.Contains(all.String(), secret) || strings.Contains(all.String(), readCode(secret)) {
+			t.Fatal("secret in the feed")
+		}
+	}
+}
+
+func TestSlotKindMustMatch(t *testing.T) {
+	s := newSite(t)
+	slot := s.owner().match(s.owner().add("owner"), `--slot ([0-9A-Z-]+) `)
+	if status, _, _ := s.startSlot(publicKey(t), slot); status != 409 {
+		t.Fatal("collector used an owner CLI slot", status)
+	}
+}
+
+func TestClaimOpensFromOneLink(t *testing.T) {
+	s := newSite(t)
+	r, w := io.Pipe()
+	out := make(lines, 16)
+	done := make(chan error, 1)
+	go func() { done <- claim(context.Background(), s.url, s.key, r, out) }()
+	defer w.Close()
+	b := s.browser()
+	var link string
+	select {
+	case line := <-out:
+		link = b.match(line, `(/login\?claim=[0-9a-f]+)`)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no link")
+	}
+	_, page := b.do("GET", link, nil)
+	if b.signedIn() || strings.Contains(page, "<strong><code>") {
+		t.Fatal("the link alone granted something")
+	}
+	claimed := strings.SplitN(link, "=", 2)[1]
+	form := url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}, "claim": {claimed}}
+	if status, _ := b.do("POST", "/login/claim", form); status != 303 {
+		t.Fatal(status)
+	}
+	other := s.browser()
+	_, page = other.do("GET", link, nil)
+	form.Set("csrf", other.match(page, `name="csrf" value="([^"]+)"`))
+	if status, _ := other.do("POST", "/login/claim", form); status != 410 {
+		t.Fatal("link bound two browsers", status)
+	}
+	if _, err := io.WriteString(w, "code: "+b.webCode()+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("claim did not finish")
+	}
+	if status, _ := b.do("GET", "/login/confirm", nil); status != 303 || !b.signedIn() {
+		t.Fatal("owner not signed in", status)
+	}
+}
+
+func TestPastedTextAndAdvice(t *testing.T) {
+	for in, want := range map[string]string{
+		"abcd-1234-wxyz": "ABCD1234WXYZ",
+		"harnessdoctor collector pair --slot ABCD-1234-WXYZ https://eng-uk-0006-1.tail29b7b0.ts.net:8443": "ABCD1234WXYZ",
+		"Code from your CLI: ABCD-1234-WXYZ": "ABCD1234WXYZ",
+		"nothing here":                       "",
+	} {
+		if got := extractCode(in, 12); got != want {
+			t.Fatal(in, got)
+		}
+	}
+	for status, want := range map[int]string{0: "Could not reach", 403: "choose Devices", 409: "different kind", 410: "Run the command again", 429: "Wait a minute"} {
+		if err := nextAction(status, "https://server", io.EOF); !strings.Contains(err.Error(), want) {
+			t.Fatal(status, err)
+		}
+	}
 }

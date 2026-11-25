@@ -89,7 +89,7 @@ function Meter({ s }: {
     </b>
   </span>;
 }
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{devices?:string;release?:string;upgraded?:string;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name'};
@@ -175,7 +175,7 @@ export default function Board({initial}:{initial:PageData}) {
   });
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Attention queue' : 'Session overview';
-  const link = (key:string,label:string,icon:React.ReactNode,count?:number) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}{label}{count!==undefined&&<b>{count}</b>}</a>;
+  const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
   return <div className="shell">
     <header className="mobilehead">
       <button aria-label="Open navigation" onClick={() => setMobile(!mobile)}>
@@ -186,7 +186,7 @@ export default function Board({initial}:{initial:PageData}) {
       <div className="brand">
         <img src="/mark.svg" alt="" />Harnessdoctor</div>
       <small className="sectionlabel">WORKSPACE</small>
-      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && <><a href="/collectors"><Radio/>Collectors</a><a href="/owner/sessions"><KeyRound/>Owner access</a></>}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}</nav>
+      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{health?.split && link('activity', 'Activity', <Fingerprint/>)}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
         <Radio size={17} />
         <div>
@@ -230,7 +230,7 @@ export default function Board({initial}:{initial:PageData}) {
         </div>
         {focus && health.recovery && <p role="alert">{health.recovery}</p>}
         {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
-        {focus && health.stale?.map(id=><p key={id}><a href="/collectors">Collector {id} missed its heartbeat</a></p>)}
+        {focus && health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}
         {!focus && <div className="overview-panels">
           <section className="monitor-card" aria-label="Sessions grouped by harness">
             <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>
