@@ -366,6 +366,13 @@ func main() {
 			log.Print("projection checkpoint failed")
 		}
 	}()
+	e.split = remoteMode
+	var fleetServer *fleet
+	if remoteMode {
+		fleetServer, err = openFleet(*dir, e)
+		must(err)
+		e.fleet = fleetServer
+	}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -391,12 +398,7 @@ func main() {
 		must(retireMissing(ctx, e, c))
 	}
 
-	e.split = remoteMode
-	var fleetServer *fleet
 	if remoteMode {
-		fleetServer, err = openFleet(*dir, e)
-		e.fleet = fleetServer
-		must(err)
 		wg.Add(1)
 		go func() { defer wg.Done(); fleetServer.repositories(ctx, c) }()
 		if c.AlertURL != "" {

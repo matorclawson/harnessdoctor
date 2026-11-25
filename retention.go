@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	d "github.com/rodriveracom/dostoevsky"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,11 +31,32 @@ func firstKept(ctx context.Context, n *d.Node, p d.Partition, end int64) (int64,
 // Keep the projection anchor and the latest complete sketch frame on disk.
 // Budget pressure trims oldest records across both streams by journal timestamp.
 func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error {
+	// The in-memory Next may have advanced through a partially processed batch.
+	var persisted struct {
+		Devices map[string]struct{ Next int64 }
+	}
+	if f := e.fleet; f != nil {
+		f.Lock()
+		defer f.Unlock()
+		if f.failed {
+			return nil
+		}
+		b, err := os.ReadFile(f.path)
+		if err == nil {
+			if err = json.Unmarshal(b, &persisted); err != nil {
+				return err
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
 	stat, err := os.Stat(filepath.Join(e.dir, "journal.v1"))
 	if err != nil {
 		return err
 	}
-	_, se := e.board()
+	e.mu.RLock()
+	se := e.next
+	e.mu.RUnlock()
 	rp, err := e.node.Position(ctx, repoPartition, repoGroup)
 	if err != nil {
 		return err
@@ -64,6 +88,15 @@ func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error
 			rec, err := e.node.Read(ctx, p, floors[p], false)
 			if err != nil {
 				return err
+			}
+			if p == part && e.fleet != nil && rec.ID != "" {
+				id, off, ok := strings.Cut(rec.ID, "-")
+				offset, err := strconv.ParseInt(off, 10, 64)
+				dev, known := persisted.Devices[id]
+				if !ok || err != nil || !known || offset >= dev.Next {
+					ends[p] = floors[p]
+					continue
+				}
 			}
 			if oldest == nil || rec.Time.Before(oldest.Time) {
 				pick, oldest = p, &rec
