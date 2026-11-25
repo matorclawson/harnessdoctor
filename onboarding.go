@@ -65,7 +65,13 @@ func parseInventory(b []byte) (Config, error) {
 		return c, errors.New("invalid thresholds")
 	}
 	seen := map[string]bool{}
+	panes := map[[2]string]bool{}
 	for _, t := range c.Seats {
+		key := [2]string{t.Host, t.Pane}
+		if !exactPane.MatchString(t.Pane) || panes[key] {
+			return c, fmt.Errorf("session %q needs a unique %%N pane on its host", t.ID)
+		}
+		panes[key] = true
 		if !validID(t.ID) || !validID(t.Host) || seen[t.ID] || t.Pane == "" || (t.CLI != "Claude Code" && t.CLI != "Codex") {
 			return c, errors.New("invalid session configuration")
 		}
@@ -333,6 +339,8 @@ func monitorInventory(ctx context.Context, path string, c Config, initial []byte
 		}
 		cfg, err := parseInventory(b)
 		if err != nil {
+			log.Printf("inventory rejected: %v", err)
+			digest = next
 			continue
 		}
 		stop()
