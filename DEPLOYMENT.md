@@ -13,7 +13,7 @@ mkdir -p "$HOME/.config/harnessdoctor"
   -allowed-hosts eng-uk.example.ts.net
 ```
 
-Replace the example DNS name with ENG-UK's full Tailscale name. In another terminal run `tailscale serve --bg http://127.0.0.1:8812` and open the HTTPS URL it prints. Use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind behind Serve. For direct HTTPS, supply `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector. All non-loopback listeners require TLS, including listeners on tailnet IPs. Restrict access using the tailnet's access controls.
+Replace the example DNS name with ENG-UK's full Tailscale name, and use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind. **Do not open a route to the server yet:** complete [the first claim](#first-claim) on the server host, then run `tailscale serve --bg http://127.0.0.1:8812`. For direct HTTPS, claim on the loopback listener first, then restart with `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector. All non-loopback listeners require TLS, including listeners on tailnet IPs. Restrict access using the tailnet's access controls.
 
 The server uses its local data directory for the journal, projection, collector public keys, approval state and delivery cursors. Configure GitHub CLI read access on this host and optionally configure alertURL and peers in the server inventory. The split server never probes tmux, usage logs or local Git checkouts. Use a separate data directory if also running the portable monitor.
 
@@ -29,21 +29,33 @@ Sign-in and pairing are a double handshake: the CLI shows code A, a browser take
 
 Collectors paired by an earlier release keep sending observations and cannot sign anyone in. Revoking a device on **Collectors** rejects its next request and signs out the browsers it signed in. Devices it did not itself sign in are unaffected, so review the list after revoking an owner CLI. Anything able to read an owner CLI profile (`owner.json`) can become the owner. Anything able to read a collector profile (`collector.json`) can send false observations.
 
-## First sign-in
+## First claim
 
-A new server, or one upgraded from an earlier release, has no owner. Only a request signed with the recovery key file can claim it. The server's administrator starts it on the server host; the owner needs only a browser.
+A new server, or one upgraded from an earlier release, has no owner. Only a request signed with the recovery key file can claim it. Claim it on the server host before opening any route.
 
-1. The administrator runs, as the server's user:
+1. As the server's user, in the release directory:
 
    ```sh
    ./run login --recovery-key-file "$HOME/.config/harnessdoctor/owner.key" http://127.0.0.1:8812
    ```
 
-   The key is read from the file and never sent, shown or typed.
-2. The administrator gives code A to the owner, who enters it at `https://SERVER/login`.
-3. The owner gives code B back, the administrator pastes it into the waiting terminal, and the owner selects **Continue**.
+   The key is read from the file and never sent, shown or typed. The command shows code A and waits.
+2. Complete the browser half at `http://127.0.0.1:8812/login`: enter code A, paste code B into the waiting terminal, then select **Continue**. On a host without a browser, use a second terminal:
 
-Pass the codes directly between those two people. If the page says the code is already used, cancel the command and start again. The server logs `ownership claimed`, and `/api/health` reports `owned`. Before sign-in that route answers HTTP 401 with only the `owned` value.
+   ```sh
+   jar=$(mktemp); base=http://127.0.0.1:8812
+   csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p')
+   curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode "code=CODE_A" -o /dev/null -w '%{http_code}\n' $base/login   # 303
+   curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'   # code B: paste into the first terminal
+   curl -s -c "$jar" -b "$jar" -o /dev/null -w '%{http_code}\n' $base/login/confirm   # 303 after the terminal confirms
+   rm "$jar"
+   ```
+
+3. The server logs `ownership claimed`, and `/api/health` reports `owned`. Before sign-in that route answers HTTP 401 with only the `owned` value. Now open the route.
+
+## Signing in
+
+The owner needs only a browser. To sign in without an owner CLI, the server's administrator runs the command in step 1 again and gives code A to the owner, who enters it at `https://SERVER/login` and gives code B back. The administrator pastes it into the waiting terminal and the owner selects **Continue**. Pass the codes directly between those two people. If the page says the code is already used, cancel the command and start again.
 
 Owner sessions last eight hours and end at a server restart. To sign in again without the administrator, pair an owner CLI on your own computer with `harnessdoctor login https://SERVER` while you are signed in. Running the same command later signs in any browser.
 
