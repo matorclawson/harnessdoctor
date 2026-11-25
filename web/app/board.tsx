@@ -89,7 +89,7 @@ function Meter({ s }: {
     </b>
   </span>;
 }
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name'};
@@ -126,8 +126,8 @@ export default function Board({initial}:{initial:PageData}) {
     const c = new AbortController(); async function run() {
       let cursor: number | undefined=initial.cursor; while (!c.signal.aborted) {
         try {
+          if(initial.health.split || cursor===undefined) setHealth(await get('/api/health', c.signal));
           if (cursor === undefined) {
-            setHealth(await get('/api/health', c.signal));
             const b = await get('/api/sessions', c.signal);
             setSessions(b.sessions);
             cursor = b.cursor;
@@ -186,11 +186,11 @@ export default function Board({initial}:{initial:PageData}) {
       <div className="brand">
         <img src="/mark.svg" alt="" />Harnessdoctor</div>
       <small className="sectionlabel">WORKSPACE</small>
-      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}</nav>
+      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && <a href="/collectors"><Radio/>Collectors</a>}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
         <Radio size={17} />
         <div>
-          <strong>{health.demo ? 'Demo workspace' : 'Local workspace'}</strong>
+          <strong>{health.demo ? 'Demo workspace' : health.split?'Collector workspace':'Local workspace'}</strong>
           <small>Monitor {health.version ? 'v' + health.version : 'unavailable'}</small>
         </div>
       </div>
@@ -203,7 +203,7 @@ export default function Board({initial}:{initial:PageData}) {
         <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
           <i />{status}{health.demo && " · Demo"}</span>
       </header>
-      <div className="content">{route==="start"?<Start demo={health.demo}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline}/>:route === 'settings' ? <>
+      <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline}/>:route === 'settings' ? <>
         <h1>Settings</h1>
         <section className="panel setting">
           <h2>Appearance</h2>
@@ -228,6 +228,7 @@ export default function Board({initial}:{initial:PageData}) {
           <span className="host">
             <Monitor size={15} />{hosts.size} {hosts.size === 1 ? 'host' : 'hosts'}</span>
         </div>
+        {focus && health.stale?.map(id=><p key={id}><a href="/collectors">Collector {id} missed its heartbeat</a></p>)}
         {!focus && <div className="overview-panels">
           <section className="monitor-card" aria-label="Sessions grouped by harness">
             <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>
