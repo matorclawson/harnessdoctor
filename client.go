@@ -133,8 +133,20 @@ func collectorCommand(args []string) error {
 		if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 			return err
 		}
-		if _, err = os.Stat(path); err == nil {
-			return errors.New("a collector is already paired; use its existing profile")
+		var existing profile
+		if b, err := os.ReadFile(path); err == nil {
+			if json.Unmarshal(b, &existing) != nil || len(existing.Key) != ed25519.PrivateKeySize || existing.Server != strings.TrimRight(args[1], "/") {
+				return errors.New("existing profile belongs to a different server or is invalid")
+			}
+			var reply struct{ Status string }
+			if err := send(ctx, existing, "/api/collector/status", struct{}{}, &reply); err != nil {
+				return err
+			}
+			if reply.Status != "expired" {
+				return errors.New("collector already paired; use its existing profile")
+			}
+		} else if !os.IsNotExist(err) {
+			return err
 		}
 		token, err := promptToken(ctx)
 		if err != nil {
@@ -143,6 +155,10 @@ func collectorCommand(args []string) error {
 		pub, key, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			return err
+		}
+		if existing.ID != "" {
+			key = existing.Key
+			pub = key.Public().(ed25519.PublicKey)
 		}
 		p := profile{Server: strings.TrimRight(args[1], "/"), Key: key}
 		var reply struct{ ID, Code string }
