@@ -1073,6 +1073,10 @@ func TestGuidedAdditionAndFeed(t *testing.T) {
 	for _, e := range s.a.feed.list() {
 		all.WriteString(e.Text)
 	}
+	_, devices := owner.do("GET", "/devices", nil)
+	if !strings.Contains(devices, `class="shell server"`) || !strings.Contains(devices, `href="/sessions"`) {
+		t.Fatal("owner page lacks the workspace shell")
+	}
 	secrets := []string{slot, code, web, request, testRecoveryKey, token}
 	for k := range s.a.sessions {
 		secrets = append(secrets, k)
