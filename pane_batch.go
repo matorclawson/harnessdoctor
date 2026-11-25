@@ -39,14 +39,25 @@ func batchPanes(ctx context.Context, targets []Target, r Rules) paneSample {
 		s.panes[f[0]] = &sampledPane{pid: pid, dead: f[1] == "1", visible: true, path: f[3], state: "unknown", rule: "capture.unavailable"}
 	}
 	marker := secret(16)
-	var commands []string
+	var commands, ids []string
 	flush := func() {
 		if len(commands) == 0 {
 			return
 		}
 		out, err := tmux(ctx, commands...)
 		commands = nil
+		chunk := ids
+		ids = nil
 		if err != nil {
+			for _, id := range chunk {
+				if ctx.Err() != nil {
+					return
+				}
+				if raw, err := tmux(ctx, "capture-pane", "-p", "-t", id); err == nil {
+					p := s.panes[id]
+					p.state, p.rule, p.hash = r.classify(raw)
+				}
+			}
 			return
 		}
 		for _, segment := range bytes.Split(out, []byte(marker))[1:] {
@@ -61,6 +72,7 @@ func batchPanes(ctx context.Context, targets []Target, r Rules) paneSample {
 			if len(commands) > 0 {
 				commands = append(commands, ";")
 			}
+			ids = append(ids, t.Pane)
 			commands = append(commands, "display-message", "-p", marker+t.Pane, ";", "capture-pane", "-p", "-t", t.Pane)
 			if len(commands) >= 1024 {
 				flush()
