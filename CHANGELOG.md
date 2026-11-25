@@ -2,6 +2,14 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.4.1 · 25 November 2026
+
+- Direct external listeners require TLS. Loopback behind Tailscale Serve remains the default. External HTTPS sessions use Secure cookies. Owner login is throttled, and the owner can sign out one or all browsers.
+- Pending approvals expire at the original token deadline. Re-pairing an expired device preserves its identity and outbox. Remote status explains when an owner sign-in is needed.
+- Compaction pins collector message identities until the delivery offset is durably acknowledged. If a trimmed store’s projection checkpoint is rejected, the server replays the retained journal from its first available record.
+- Generated session IDs distinguish collectors. Explicit conflicts appear on the attention page while other events in the batch proceed. Session lists, details and watch results show collector staleness and revocation.
+- The collector preserves branch identifiers with punctuation and non-ASCII characters, isolates invalid observations and retries individual panes after a grouped tmux failure.
+
 ## 0.4.0 · council candidate · 25 November 2026
 
 - Split host-side tmux, process, usage and Git observations from ENG-UK's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
