@@ -161,6 +161,8 @@ type Engine struct {
 	repository   RepoBoard
 	census       census
 	floor        int64 // nonzero when history before this offset is missing
+	release      string
+	upgraded     string
 	dir          string
 	mu           sync.RWMutex
 	node         *d.Node

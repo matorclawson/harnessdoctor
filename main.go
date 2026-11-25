@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 
 	"sort"
 	"strconv"
@@ -232,6 +233,9 @@ func main() {
 		case "collector":
 			must(collectorCommand(os.Args[2:]))
 			return
+		case "upgrade":
+			must(upgradeCommand(os.Args[2:]))
+			return
 		case "claim":
 			must(claimCommand(os.Args[2:]))
 			return
@@ -372,6 +376,12 @@ func main() {
 		}
 	}()
 	e.split = remoteMode
+	e.release = releaseChecksum()
+	// The upgrade script records beside the live data directory.
+	if u, ok := readUpgrade(filepath.Dir(*dir)); ok {
+		e.release, e.upgraded = u.SHA256, u.sentence()+" "+time.Unix(u.At, 0).UTC().Format("2006-01-02 15:04 UTC")
+		access.feed.add(e.upgraded)
+	}
 	var fleetServer *fleet
 	if access.enabled {
 		// A monitor with an owner secret needs the same sign-in records.

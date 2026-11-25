@@ -157,6 +157,9 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cache-Control", "no-store")
+		if publicRelease(w, r, f) {
+			return
+		}
 		// The stylesheet carries no data.
 		if r.URL.Path == "/shell.css" && r.Method == "GET" {
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")

@@ -107,6 +107,9 @@ func privateProfile(path string) error {
 }
 func collectorCommand(args []string) error {
 	// collector pair enrolls a credential that only sends observations.
+	if len(args) == 1 && args[0] == "status" {
+		return collectorStatus()
+	}
 	if len(args) > 0 && args[0] == "pair" {
 		return loginCommand(args[1:], true)
 	}

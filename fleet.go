@@ -194,8 +194,11 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Nonces[nonce] = ts + 60
-	if v := r.Header.Get("HD-Version"); v != "" {
-		d.Version = label(v)
+	if v := label(r.Header.Get("HD-Version")); v != "" && v != d.Version {
+		if d.Version != "" {
+			f.feed.add("Upgraded " + d.Version + " → " + v + " on " + named(d.Host, d.User) + ".")
+		}
+		d.Version, d.Warned = v, false
 	}
 	if d.Status == "approved" && !d.Owner && !d.Warned && outdated(d.Version) {
 		d.Warned = true
@@ -317,6 +320,7 @@ func (e *Engine) health(demo bool) map[string]any {
 		recovery = fmt.Sprintf("Recovery started at offset %d; history before it is missing.", e.floor)
 	}
 	report := map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts, "recovery": recovery}
+	report["release"], report["upgraded"] = e.release, e.upgraded
 	if e.fleet != nil {
 		report["owned"] = owned
 		report["devices"] = colour

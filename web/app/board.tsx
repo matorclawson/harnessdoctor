@@ -214,8 +214,10 @@ export default function Board({initial}:{initial:PageData}) {
           })}</div>
         </section>
         <section className="panel setting">
-          <h2>Monitor</h2>
+          <h2>About</h2>
           <p>Version {health.version || '—'} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
+          <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
+          <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
         </section>
       </> : selected ? <>
         <a className="back" href="/sessions">

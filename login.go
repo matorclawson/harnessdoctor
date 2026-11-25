@@ -35,7 +35,7 @@ const onboardingScope = "Pair the collector in the account that runs your sessio
 // onboardingSteps is the one list of single-user commands for people and agents.
 func onboardingSteps(server string) []step {
 	return []step{
-		{"1. Install the CLI", "./harnessdoctor-" + version + "-collector-darwin-arm64 install --collector", "Run this on the machine hosting your sessions, with the executable for its platform (darwin-arm64, linux-arm64 or linux-amd64). Make it executable first with chmod +x. Add ~/.local/bin to your PATH, or use the path the installer prints."},
+		{"1. Install the CLI", installCommand(server), "Run this on the machine you are adding, macOS or Linux. The installer verifies its download and offers to add ~/.local/bin to your PATH."},
 		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Enter its code in a browser that is already signed in, then paste the browser code back into the CLI. This credential only sends observations."},
 		{"3. Send observations", "harnessdoctor collector", "Leave this running."},
 		{"4. Register a session", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},

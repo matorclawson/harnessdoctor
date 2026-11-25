@@ -247,7 +247,7 @@ func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf 
 		}
 		row.Stale = !d.Owner && row.Health == "stale"
 		if d.Status == "approved" && !d.Owner && outdated(d.Version) {
-			row.Upgrade = installCommand(server)
+			row.Upgrade = installCommand(server) + "   (0.4.4 and later: harnessdoctor upgrade)"
 		}
 		v.Devices = append(v.Devices, row)
 	}
