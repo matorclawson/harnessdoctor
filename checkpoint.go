@@ -9,10 +9,12 @@ import (
 )
 
 // A checkpoint accelerates the application projection. The journal remains authoritative.
+// Floor keeps a degraded recovery visible after later restarts.
 type projection struct {
 	Next   int64
 	Anchor [32]byte
 	Seats  map[string]*Detail
+	Floor  int64
 }
 
 func (e *Engine) saveCheckpoint() error {
@@ -26,7 +28,7 @@ func (e *Engine) saveCheckpoint() error {
 	record, err := e.node.Read(context.Background(), part, e.next-1, false)
 	var data []byte
 	if err == nil {
-		data, err = json.Marshal(projection{e.next, sha256.Sum256(record.Value), e.seats})
+		data, err = json.Marshal(projection{e.next, sha256.Sum256(record.Value), e.seats, e.floor})
 	}
 	e.mu.RUnlock()
 	if err != nil {
@@ -69,4 +71,5 @@ func (e *Engine) restoreCheckpoint() {
 	}
 	e.seats = p.Seats
 	e.next = p.Next
+	e.floor = p.Floor
 }

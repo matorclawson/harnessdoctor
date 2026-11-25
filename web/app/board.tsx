@@ -89,7 +89,7 @@ function Meter({ s }: {
     </b>
   </span>;
 }
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name'};
@@ -228,6 +228,7 @@ export default function Board({initial}:{initial:PageData}) {
           <span className="host">
             <Monitor size={15} />{hosts.size} {hosts.size === 1 ? 'host' : 'hosts'}</span>
         </div>
+        {focus && health.recovery && <p role="alert">{health.recovery}</p>}
         {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
         {focus && health.stale?.map(id=><p key={id}><a href="/collectors">Collector {id} missed its heartbeat</a></p>)}
         {!focus && <div className="overview-panels">

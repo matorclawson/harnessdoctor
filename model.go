@@ -160,6 +160,7 @@ type Engine struct {
 	repoFrame    repoFrame
 	repository   RepoBoard
 	census       census
+	floor        int64 // nonzero when history before this offset is missing
 	dir          string
 	mu           sync.RWMutex
 	node         *d.Node
@@ -191,6 +192,7 @@ func open(dir string) (*Engine, error) {
 			return nil, err
 		}
 		en.next = floor
+		en.floor = floor
 	}
 	if err := en.restoreRepos(); err != nil {
 		n.Close()

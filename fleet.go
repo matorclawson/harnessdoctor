@@ -324,7 +324,11 @@ func (e *Engine) health(demo bool) map[string]any {
 		}
 		e.fleet.Unlock()
 	}
-	return map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts}
+	var recovery string
+	if e.floor > 0 {
+		recovery = fmt.Sprintf("Recovery started at offset %d; history before it is missing.", e.floor)
+	}
+	return map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts, "recovery": recovery}
 }
 
 func (e *Engine) showCollectorState(rows []Seat) {
