@@ -37,10 +37,9 @@ const onboardingScope = "Pair the collector in the account that runs your sessio
 func onboardingSteps(server string) []step {
 	return []step{
 		{"1. Install the CLI", installCommand(server), "Run this on the machine you are adding, macOS or Linux. The installer verifies its download and offers to add ~/.local/bin to your PATH."},
-		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Enter its code in a browser that is already signed in, then paste the browser code back into the CLI. This credential only sends observations."},
-		{"3. Send observations", "harnessdoctor collector", "Leave this running."},
-		{"4. Register a session", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
-		{"5. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
+		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Run it in the account and tmux server that run your sessions. Enter its code in a signed-in browser and paste the browser code back. It then registers your tmux sessions and starts the collector in the background."},
+		{"3. Add a session later", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
+		{"4. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
 	}
 }
 
@@ -140,6 +139,8 @@ func loginCommand(args []string, telemetry bool) error {
 	recovery := fs.String("recovery-key-file", "", "server recovery key file, read and never sent")
 	slot := fs.String("slot", "", "code from Add a device on the server's Collectors page")
 	same := fs.Bool("same-account", false, "allow owner.json inside tmux or in a monitored account, only if you alone run programs there")
+	manual := fs.Bool("manual", false, "collector pair: only pair, do not register sessions or start the service")
+	socket := fs.String("tmux-socket", "", "collector pair: socket of the tmux server to monitor")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -159,7 +160,15 @@ func loginCommand(args []string, telemetry bool) error {
 		}
 		path = filepath.Join(filepath.Dir(path), "owner.json")
 	}
-	return loginSlot(context.Background(), strings.TrimRight(fs.Arg(0), "/"), path, *recovery, *slot, telemetry, os.Stdin, os.Stdout)
+	ctx := context.Background()
+	if err = loginSlot(ctx, strings.TrimRight(fs.Arg(0), "/"), path, *recovery, *slot, telemetry, os.Stdin, os.Stdout); err != nil || !telemetry {
+		return err
+	}
+	if *manual {
+		fmt.Println("To finish by hand: harnessdoctor collector, then harnessdoctor register in each session.")
+		return nil
+	}
+	return setupCollector(ctx, path, *socket, os.Stdout)
 }
 
 // login runs the CLI half of the double handshake. A paired owner CLI signs the
@@ -211,7 +220,7 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 		}
 	}
 	if paired && telemetry {
-		fmt.Fprintf(out, "This collector is already paired as device %s. Run: harnessdoctor collector\n", p.ID)
+		fmt.Fprintf(out, "This collector is already paired as device %s.\n", p.ID)
 		return nil
 	}
 	var public []byte
@@ -276,7 +285,7 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 	}
 	next := "After the page shows it, this computer can sign you in: run harnessdoctor login " + server + " the next time a browser needs it."
 	if telemetry {
-		next = "Next, start sending observations and leave it running: harnessdoctor collector"
+		next = ""
 	}
 	fmt.Fprintf(out, "Code accepted for device %s. The browser page finishes by itself.\n%s\n", p.ID, next)
 	return nil

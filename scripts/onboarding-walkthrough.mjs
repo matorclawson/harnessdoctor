@@ -3,21 +3,26 @@
 //   ./run server -data "$(mktemp -d)" -owner-secret-file KEY      # fresh, unclaimed
 //   KEY=KEY BINARY=$PWD/bin/harnessdoctor SCREENSHOT_DIR=shots node scripts/onboarding-walkthrough.mjs
 //
-// Needs Playwright, Chromium and tmux. The browser is only clicked and typed
+// Needs Playwright, Chromium and tmux; it checks them first. The browser is only clicked and typed
 // into; the terminals are the real CLI. It prints clicks and pastes per flow.
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { accessSync, mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
+// Preflight: say what is missing instead of failing partway with a stack trace.
+function need(what, check) {
+  try { return check(); } catch { console.error('Preflight failed: ' + what); process.exit(2); }
+}
+const { chromium } = need('Playwright is not installed (set PLAYWRIGHT_PACKAGE to its path)', () => require(process.env.PLAYWRIGHT_PACKAGE || 'playwright'));
+need('tmux is not on PATH', () => execFileSync('tmux', ['-V']));
+need('set BINARY to the harnessdoctor binary and KEY to the recovery key file', () => { accessSync(process.env.BINARY); accessSync(process.env.KEY); });
 const origin = process.env.DOCTOR_URL || 'http://127.0.0.1:8812';
 const binary = process.env.BINARY;
 const keyFile = process.env.KEY;
 const shots = process.env.SCREENSHOT_DIR || 'shots';
-if (!binary || !keyFile) throw Error('set BINARY and KEY');
 mkdirSync(shots, { recursive: true });
 
 const clean = () => {
@@ -115,7 +120,8 @@ try {
     await capture(flow + '-code');
     current.pastesIntoTerminal++;
     cli.paste(await webCode());
-    if (await cli.done !== 0) throw Error('CLI failed');
+    // collector pair keeps running here as the collector itself.
+    if (flow !== 'collector' && await cli.done !== 0) throw Error('CLI failed');
     await page.getByRole('heading', { name: 'Paired ✓' }).waitFor({ timeout: 15000 });
     return cli;
   }
@@ -123,18 +129,21 @@ try {
   await capture('owner-cli-paired');
   end();
 
-  const host = clean();
-  await add('collector', 'Collector on a machine that runs sessions', host);
-  await page.getByText('Waiting for first data from').waitFor();
-  await capture('collector-waiting-for-data');
+  // The collector pair command registers the running sessions and starts the
+  // collector. In the foreground mode it stays attached instead of installing a service.
+  const host = { ...clean(), HARNESSDOCTOR_SERVICE: 'foreground' };
   execFileSync('tmux', ['new-session', '-d', '-s', 'walk'], { env: host });
-  current.pastesIntoTerminal += 2; // collector, then register
-  const collector = terminal(['collector'], host);
-  execFileSync(binary, ['register', '--pane', '%0'], { env: host });
-  await page.getByText(/sessions received ✓/).waitFor({ timeout: 90000 });
+  const collector = await add('collector', 'Collector on a machine that runs sessions', host);
+  await collector.read(/Collector running, (\d+ sessions?)/);
+  await page.getByText(/sessions? received ✓/).waitFor({ timeout: 90000 });
   await capture('collector-first-data');
   end();
+  // A fresh collector must not report a live session as stopped.
+  await page.goto(origin + '/sessions');
+  await page.getByText('Session overview').first().waitFor();
+  if (await page.getByText('Process stopped').count()) errors.push('a live session is shown as stopped');
   collector.child.kill();
+  execFileSync('tmux', ['kill-server'], { env: host });
 
   await page.goto(origin + '/activity');
   await capture('activity');

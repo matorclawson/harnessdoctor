@@ -74,7 +74,7 @@ In the signed-in browser open **Devices**. Each page there is a guide: it shows 
 1. On a new machine, run the install command from **Devices** (`curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`). It verifies the download against SHA256SUMS and offers to add `~/.local/bin` to your PATH.
 2. Choose **Collector** (in the account that runs your sessions) or **My own CLI** (outside tmux, in your own account), and run the command shown.
 3. Paste the terminal's code on that page and the page's code into the terminal. For your own CLI, select **Allow** first.
-4. For a collector, run `harnessdoctor collector` and leave it running, then `harnessdoctor register --harness NAME` in each session's pane. The page finishes when the first sessions arrive.
+4. `collector pair` then registers the active pane of each tmux session, installs and starts a LaunchAgent or systemd user service, and prints `Collector running, N sessions`. An existing service file is kept. Run it inside the tmux server you want monitored, or pass `--tmux-socket PATH`. `--manual` only pairs. On Linux, enable lingering (`loginctl enable-linger`) to keep the service after logout. The page finishes when the first sessions arrive.
 
 `login` refuses to create or use `owner.json` inside tmux, or in an account that holds a collector profile or registered sessions; `--same-account` overrides this if you alone run programs there. `collector --tmux-socket PATH` optionally selects a tmux server by its socket.
 
