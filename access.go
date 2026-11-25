@@ -161,24 +161,26 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				http.Error(w, "sign-in failed", 403)
 				return
 			}
-			a.mu.Lock()
-			for len(a.failures) > 0 && a.failures[0] <= now()-60 {
-				a.failures = a.failures[1:]
-			}
-			if len(a.failures) >= 8 {
-				retry := a.failures[0] + 60 - now()
-				a.mu.Unlock()
-				w.Header().Set("Retry-After", strconv.FormatInt(retry, 10))
-				http.Error(w, "try again after the cooldown", 429)
-				return
-			}
+			// The key is checked before the shared throttle, so wrong keys from
+			// other callers cannot lock the owner out. Behind a proxy every
+			// caller has the same address, so the throttle cannot be scoped.
 			if subtle.ConstantTimeCompare(sum[:], a.password[:]) != 1 {
+				a.mu.Lock()
+				for len(a.failures) > 0 && a.failures[0] <= now()-60 {
+					a.failures = a.failures[1:]
+				}
+				if len(a.failures) >= 8 {
+					retry := a.failures[0] + 60 - now()
+					a.mu.Unlock()
+					w.Header().Set("Retry-After", strconv.FormatInt(retry, 10))
+					http.Error(w, "try again after the cooldown", 429)
+					return
+				}
 				a.failures = append(a.failures, now())
 				a.mu.Unlock()
 				http.Error(w, "sign-in failed", 403)
 				return
 			}
-			a.mu.Unlock()
 			a.cookie(w, r, "owner")
 			http.Redirect(w, r, "/sessions", 303)
 			return

@@ -44,3 +44,38 @@ func TestOwnerThrottleLogoutRevocation(t *testing.T) {
 		t.Error("missing throttling", w.Code)
 	}
 }
+
+func TestWrongKeyFloodDoesNotLockOutOwner(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "key")
+	os.WriteFile(p, []byte(strings.Repeat("x", 32)), 0600)
+	a, err := newAccess("localhost:8812", "", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := a.wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), nil)
+	login := func(secret string) *httptest.ResponseRecorder {
+		c := req(api, "GET", "/login", nil, nil).Result().Cookies()[0]
+		return req(api, "POST", "/login", []byte(url.Values{"csrf": {a.mac(c.Value)}, "secret": {secret}}.Encode()), map[string]string{"Cookie": c.String(), "Content-Type": "application/x-www-form-urlencoded"})
+	}
+	for i := 0; i < 100; i++ {
+		want := 403
+		if i >= 8 {
+			want = 429
+		}
+		if w := login("wrong"); w.Code != want {
+			t.Fatal("wrong key", i, w.Code)
+		}
+	}
+	w := login(strings.Repeat("x", 32))
+	if w.Code != 303 || len(w.Result().Cookies()) != 1 {
+		t.Fatal("owner locked out", w.Code)
+	}
+	cookie := map[string]string{"Cookie": w.Result().Cookies()[0].String()}
+	if got := req(api, "GET", "/api/health", nil, cookie).Code; got != 200 {
+		t.Fatal("owner session rejected", got)
+	}
+	// A successful owner sign-in does not reopen the window for wrong keys.
+	if w = login("wrong"); w.Code != 429 || w.Header().Get("Retry-After") == "" {
+		t.Fatal("wrong keys no longer throttled", w.Code)
+	}
+}
