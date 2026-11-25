@@ -30,6 +30,7 @@ type device struct {
 	Inventory           *localReport
 	Host, User, Version string
 	Seen, Warned        bool
+	Flow                string
 }
 type fleetState struct {
 	Owners  map[string]string
@@ -149,7 +150,7 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	d.Status = "revoked"
 	d.RevokedAt = now()
 	if f.save(w) {
-		f.feed.add("Revoked " + named(d.Host, d.User) + ".")
+		d.record(f.feed, "Revoked")
 		http.Redirect(w, r, "/collectors", 303)
 	}
 }
@@ -199,13 +200,13 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := label(r.Header.Get("HD-Version")); v != "" && v != d.Version {
 		if d.Version != "" {
-			f.feed.add("Upgraded " + d.Version + " → " + v + " on " + named(d.Host, d.User) + ".")
+			d.record(f.feed, "Upgraded "+d.Version+" → "+v)
 		}
 		d.Version, d.Warned = v, false
 	}
 	if d.Status == "approved" && !d.Owner && !d.Warned && outdated(d.Version) {
 		d.Warned = true
-		f.feed.add(named(d.Host, d.User) + " needs an upgrade.")
+		d.record(f.feed, "Needs an upgrade")
 	}
 	if !f.save(w) {
 		return
@@ -280,7 +281,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		d.Next++
 	}
 	if d.Last == 0 {
-		f.feed.add("First heartbeat from " + named(d.Host, d.User) + ".")
+		d.record(f.feed, "Collector is running")
 	}
 	d.Last = now()
 	if !d.Seen {
@@ -292,7 +293,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		}
 		if count > 0 {
 			d.Seen = true
-			f.feed.add(fmt.Sprintf("First sessions received from %s: %d.", named(d.Host, d.User), count))
+			d.record(f.feed, "First data: "+plural(count, "session"))
 		}
 	}
 	if f.save(w) {

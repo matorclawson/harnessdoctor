@@ -36,8 +36,15 @@ input.code{display:block;width:100%;max-width:26rem;padding:10px;margin:8px 0;bo
 .dot.green{background:#508a68}.dot.amber{background:#d9922e}.dot.red{background:#c0392b}
 .navlink span{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .navlink svg,.mobilehead img{flex:0 0 auto}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-left:auto;flex-shrink:0}
+.dot.green{background:#508a68}.dot.amber{background:#d9922e}.dot.red{background:#c0392b}
 .alert{background:var(--attbg);color:var(--attfg);border-radius:7px;padding:10px 12px}
-@media(max-width:800px){.shell.server>aside{display:block;position:static;height:auto;padding:6px 10px;border-right:0;border-bottom:1px solid var(--line)}.shell.server .brand,.shell.server .sectionlabel{display:none}.shell.server nav{display:flex;gap:4px;overflow-x:auto}.shell.server .navlink{width:auto;flex:0 0 auto;padding:8px 10px}.shell.server .dot{margin-left:6px}}
+.scrim[hidden]{display:none}
+.top svg{width:14px;height:14px}.sidefoot svg{width:17px;height:17px}.mobilehead svg{width:22px;height:22px}
+.top svg,.sidefoot svg,.mobilehead svg,.navlink svg{fill:none;stroke:currentColor}
+.public .brand{padding:0;margin-bottom:12px}.public .brand svg{width:32px;height:32px}
+.public h1{margin-left:0}
+.feed details{width:100%}.feed summary{cursor:pointer}.feed ol{list-style:none;margin:6px 0 0;padding:0 0 0 12px}
 `
 
 // shellCSS is the app stylesheet without its build-time directives.
@@ -56,27 +63,34 @@ func shellCSS() string {
 }
 
 type shellView struct {
-	Title  string
-	Chosen string
-	Dot    string
-	Signed bool
-	Body   template.HTML
+	Title   string
+	Chosen  string
+	Dot     string
+	Badge   int
+	Version string
+	Signed  bool
+	Body    template.HTML
 }
 
 const liveScript = `<script>
 (function(){
 var live=document.getElementById('live');
+var menu=document.getElementById('menu'),aside=document.getElementById('aside'),scrim=document.getElementById('scrim');
+function drawer(on){aside.classList.toggle('open',on);scrim.hidden=!on}
+if(menu){menu.onclick=function(){drawer(!aside.classList.contains('open'))};scrim.onclick=function(){drawer(false)}}
 function tick(){var t=document.getElementById('timer');if(!t)return;var n=Math.floor(Date.now()/1000);var left=Number(t.dataset.expires)-n;t.textContent='Elapsed '+Math.max(0,n-Number(t.dataset.started))+' s'+(left>0?' · expires in '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):' · expired')}
 tick();setInterval(tick,1000);
 document.querySelectorAll('[data-copy]').forEach(function(b){b.onclick=function(){navigator.clipboard.writeText(b.dataset.copy).then(function(){b.textContent='Copied'})}});
 var auto=document.getElementById('auto');if(auto){auto.submit();return}
 if(!live)return;
 var source=new EventSource(live.dataset.stream);
-source.onmessage=function(e){var d=JSON.parse(e.data);var f=document.getElementById('feed');if(f&&d.feed)f.innerHTML=d.feed;if(d.key!==live.dataset.key){source.close();location.reload()}};
+source.onmessage=function(e){var d=JSON.parse(e.data);var f=document.getElementById('feed');if(f&&d.feed){var open=Array.from(f.querySelectorAll('details[open]')).map(function(x){return x.dataset.group});f.innerHTML=d.feed;f.querySelectorAll('details').forEach(function(x){if(open.indexOf(x.dataset.group)>=0)x.open=true})}if(d.key!==live.dataset.key){source.close();location.reload()}};
 })();
 </script>`
 
-var shellPage = template.Must(template.New("shell").Parse(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}} · Harnessdoctor</title><link rel="stylesheet" href="/shell.css"></head><body>{{if .Signed}}<div class="shell server"><header class="mobilehead">Harnessdoctor</header><aside><div class="brand">Harnessdoctor</div><small class="sectionlabel">WORKSPACE</small><nav aria-label="Workspace"><a class="navlink" href="/sessions"><span>Session overview</span></a><a class="navlink" href="/attention"><span>Attention queue</span></a><a class="navlink" href="/repositories"><span>Repositories</span></a><a class="navlink {{if eq .Chosen "devices"}}chosen{{end}}" href="/devices"><span>Devices</span>{{if .Dot}}<i class="dot {{.Dot}}" title="Device status: {{.Dot}}"></i>{{end}}</a><a class="navlink {{if eq .Chosen "activity"}}chosen{{end}}" href="/activity"><span>Activity</span></a><a class="navlink" href="/settings"><span>Settings</span></a><a class="navlink" href="/start"><span>Get started</span></a></nav></aside><main><header class="top"><span>Workspace › {{.Title}}</span></header><div class="content">{{.Body}}</div></main></div>{{else}}<main class="public"><div class="brand">Harnessdoctor</div>{{.Body}}</main>{{end}}` + liveScript + `</body></html>`))
+// The markup mirrors web/app/board.tsx; icons come from the same package
+// through the sprite the web build writes.
+var shellPage = template.Must(template.New("shell").Parse(`{{define "icon"}}<svg viewBox="0 0 24 24" aria-hidden="true"><use href="/nav-icons.svg#{{.}}"></use></svg>{{end}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{.Title}} · Harnessdoctor</title><link rel="stylesheet" href="/shell.css"></head><body>{{if .Signed}}<div class="shell"><header class="mobilehead"><button id="menu" aria-label="Open navigation">{{template "icon" "menu"}}</button><img src="/mark.svg" alt="">Harnessdoctor</header><button id="scrim" class="scrim" aria-label="Close navigation" hidden></button><aside id="aside"><div class="brand"><img src="/mark.svg" alt="">Harnessdoctor</div><small class="sectionlabel">WORKSPACE</small><nav><a class="navlink" href="/sessions">{{template "icon" "layers"}}<span>Session overview</span></a><a class="navlink" href="/attention">{{template "icon" "activity"}}<span>Attention queue</span><b>{{.Badge}}</b></a><a class="navlink" href="/repositories">{{template "icon" "repositories"}}<span>Repositories</span></a><a class="navlink {{if eq .Chosen "devices"}}chosen{{end}}" href="/devices">{{template "icon" "devices"}}<span>Devices</span>{{if .Dot}}<i class="dot {{.Dot}}" title="Device status: {{.Dot}}"></i>{{end}}</a><a class="navlink {{if eq .Chosen "activity"}}chosen{{end}}" href="/activity">{{template "icon" "feed"}}<span>Activity</span></a><a class="navlink" href="/settings">{{template "icon" "settings"}}<span>Settings</span></a><a class="navlink" href="/start">{{template "icon" "terminal"}}<span>Get started</span></a></nav><div class="sidefoot">{{template "icon" "devices"}}<div><strong>Collector workspace</strong><small>Monitor v{{.Version}}</small></div></div></aside><main><header class="top"><span>{{template "icon" "house"}} Workspace {{template "icon" "chevron"}} <strong>{{.Title}}</strong></span></header><div class="content">{{.Body}}</div></main></div>{{else}}<main class="public"><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#253c38"/><path d="M6 21h7l4-10 5 18 4-10h8" fill="none" stroke="#ffc36b" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Harnessdoctor</div>{{.Body}}</main>{{end}}` + liveScript + `</body></html>`))
 
 // render writes one page inside the shell. body is a template over data.
 func render(w http.ResponseWriter, status int, view shellView, body *template.Template, data any) {

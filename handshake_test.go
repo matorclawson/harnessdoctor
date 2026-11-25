@@ -1027,7 +1027,7 @@ func TestGuidedAdditionAndFeed(t *testing.T) {
 	owner.do("POST", here+"/code", url.Values{"csrf": {token}, "code": {"Code from your CLI: " + code}})
 	// A collector has no Allow step: code B follows, on a page without a form.
 	_, page = owner.do("GET", here, nil)
-	if strings.Contains(page, ">Approve</li>") || strings.Contains(page, `name="grant"`) || !strings.Contains(page, `<li class="current">Paired</li>`) {
+	if strings.Contains(page, ">Approve</li>") || strings.Contains(page, `name="grant"`) || !strings.Contains(page, `<li class="current">Paste into your terminal</li>`) {
 		t.Fatal("collector stepper", page)
 	}
 	web := owner.match(page, `<strong><code>([0-9A-Z-]+)</code></strong>`)
@@ -1063,11 +1063,11 @@ func TestGuidedAdditionAndFeed(t *testing.T) {
 	s.f.state.Owners["one"] = p.ID
 	p.Last = now()
 	s.f.Unlock()
-	if _, page = owner.do("GET", here, nil); !strings.Contains(page, "1 sessions received") {
+	if _, page = owner.do("GET", here, nil); !strings.Contains(page, "1 session received") {
 		t.Fatal("first data not shown", page)
 	}
 	_, activity := owner.do("GET", "/activity", nil)
-	for _, want := range []string{"started a request", "Terminal code entered", "Browser code shown", "Browser code accepted", "Collector paired"} {
+	for _, want := range []string{"Asked to pair as a collector", "You confirmed the code", "Waiting for the code in your terminal", "Your terminal accepted the code", "Collector paired", "<details"} {
 		if !strings.Contains(activity, want) {
 			t.Fatal("feed lacks", want)
 		}
@@ -1078,7 +1078,7 @@ func TestGuidedAdditionAndFeed(t *testing.T) {
 		all.WriteString(e.Text)
 	}
 	_, devices := owner.do("GET", "/devices", nil)
-	if !strings.Contains(devices, `class="shell server"`) || !strings.Contains(devices, `href="/sessions"`) {
+	if !strings.Contains(devices, `class="sidefoot"`) || !strings.Contains(devices, `href="/sessions"`) {
 		t.Fatal("owner page lacks the workspace shell")
 	}
 	secrets := []string{slot, code, web, request, testRecoveryKey, token}
@@ -1190,7 +1190,7 @@ func TestOwnerCLIAdditionHasAllowStep(t *testing.T) {
 	}
 	owner.do("POST", here+"/allow", url.Values{"csrf": {token}, "grant": {"owner"}})
 	_, page = owner.do("GET", here, nil)
-	if !strings.Contains(page, `<li class="current">Paired</li>`) || !strings.Contains(page, "<strong><code>") {
+	if !strings.Contains(page, `<li class="current">Paste into your terminal</li>`) || !strings.Contains(page, "<strong><code>") {
 		t.Fatal("no code after allowing", page)
 	}
 }
@@ -1206,7 +1206,7 @@ func TestCLIAlwaysReportsHostAndUser(t *testing.T) {
 	s := newSite(t)
 	s.pair(s.owner(), true)
 	for _, e := range s.a.feed.list() {
-		if strings.Contains(e.Text, "an unnamed device") {
+		if strings.Contains(e.Text+e.Title, "an unnamed device") {
 			t.Fatal("real CLI left the device unnamed", e.Text)
 		}
 	}

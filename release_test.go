@@ -78,7 +78,7 @@ func TestFirstDataShowsInFeed(t *testing.T) {
 	for _, e := range s.a.feed.list() {
 		all.WriteString(e.Text + "\n")
 	}
-	if !strings.Contains(all.String(), "First heartbeat") || !strings.Contains(all.String(), "First sessions received") {
+	if !strings.Contains(all.String(), "Collector is running") || !strings.Contains(all.String(), "First data: 1 session\n") {
 		t.Fatal(all.String())
 	}
 }

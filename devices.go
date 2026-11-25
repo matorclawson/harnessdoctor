@@ -79,24 +79,27 @@ func stepper(names []string, current int, failed bool) []stepView {
 }
 
 // Only an owner CLI has an Allow step; a collector goes from code to paired.
-var collectorSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste the code", "Paired", "First data received"}
-var ownerSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste the code", "Approve", "Paired"}
+// The current step names what is still to do; a result is marked only once it
+// has happened.
+var collectorSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste its code here", "Paste into your terminal", "Paired", "First data received"}
+var ownerSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste its code here", "Approve", "Paste into your terminal", "Paired"}
 
 type flowView struct {
-	ID      string
-	CSRF    string
-	Kind    string
-	Key     string
-	Steps   []stepView
-	Started int64
-	Expires int64
-	Command string
-	Host    string
-	Code    string
-	Grant   grant
-	Message string
-	Count   int
-	Feed    template.HTML
+	ID       string
+	CSRF     string
+	Kind     string
+	Key      string
+	Steps    []stepView
+	Started  int64
+	Expires  int64
+	Command  string
+	Host     string
+	Code     string
+	Grant    grant
+	Message  string
+	Count    int
+	Received string
+	Feed     template.HTML
 }
 
 // findFlowRequest returns the request that used a flow's slot. The caller holds a.mu.
@@ -112,10 +115,10 @@ func (a *access) findFlowRequest(id string) *pairing {
 // flowState describes where a guided addition stands. The caller holds a.mu.
 func (a *access) flowState(fl *flow, f *fleet) flowView {
 	v := flowView{ID: fl.id, Kind: "collector", Started: fl.started, Expires: fl.expires, Message: fl.message, Host: fl.host}
-	names, paired := collectorSteps, 4
+	names, paired := collectorSteps, 5
 	v.Grant = grantCollector
 	if fl.owner {
-		names, paired, v.Kind, v.Grant = ownerSteps, 5, "owner", grantOwnerCLI
+		names, paired, v.Kind, v.Grant = ownerSteps, 6, "owner", grantOwnerCLI
 	}
 	current := 0
 	p := a.findFlowRequest(fl.id)
@@ -147,7 +150,7 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 		case p.codeB == "":
 			v.Key, current = "approve", 4
 		case !p.done:
-			v.Key, current, v.Code = "codeb", paired, showCode(p.codeB)
+			v.Key, current, v.Code = "codeb", paired-1, showCode(p.codeB)
 		default:
 			v.Key, current = "finishing", paired
 		}
@@ -161,17 +164,18 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 			v.Message = "This request expired or was cancelled. Choose Devices, add the device again and run the new command."
 		}
 	}
+	v.Received = plural(v.Count, "session") + " received"
 	v.Steps = stepper(names, current, v.Key == "failed")
 	return v
 }
 
 var feedList = template.Must(template.New("feed").Funcs(template.FuncMap{
 	"clock": func(at int64) string { return time.Unix(at, 0).UTC().Format("15:04:05 UTC") },
-}).Parse(`{{range .}}<li><time>{{clock .At}}</time><span>{{.Text}}</span></li>{{else}}<li>No activity yet.</li>{{end}}`))
+}).Parse(`{{range .}}{{if .ID}}<li><details data-group="{{.ID}}"><summary><time>{{clock .Latest.At}}</time> <strong>{{.Title}}</strong> · {{.Latest.Text}}</summary><ol>{{range .Events}}<li><time>{{clock .At}}</time><span>{{.Text}}</span></li>{{end}}</ol></details></li>{{else}}{{range .Events}}<li><time>{{clock .At}}</time><span>{{.Text}}</span></li>{{end}}{{end}}{{else}}<li>No activity yet.</li>{{end}}`))
 
 func (a *access) feedHTML() template.HTML {
 	var out bytes.Buffer
-	feedList.Execute(&out, a.feed.list())
+	feedList.Execute(&out, a.feed.groups())
 	return template.HTML(out.String())
 }
 
@@ -189,13 +193,13 @@ var flowPage = template.Must(template.New("flow").Parse(`<h1>Add {{if eq .Kind "
 {{else if eq .Key "data"}}<h2>Paired ✓</h2><p role="status">Waiting for first data from {{.Host}}…</p><p>If the collector is not running yet, start it and leave it running:</p><div class="command"><code>harnessdoctor collector</code><button type="button" class="action quiet" data-copy="harnessdoctor collector">Copy</button></div><p>Then register each session in its tmux pane:</p><div class="command"><code>harnessdoctor register --harness none</code><button type="button" class="action quiet" data-copy="harnessdoctor register --harness none">Copy</button></div>
 {{else if eq .Key "paired"}}<h2>Paired ✓</h2><p>{{.Host}} can now sign you in. Run <code>harnessdoctor login</code> with this server's address whenever you need to.</p><p><a href="/sessions">View sessions</a></p>
 {{else if eq .Key "failed"}}<h2>Not paired</h2><p><a href="/devices">Back to Devices</a></p>
-{{else}}<h2>Paired ✓</h2><p><a href="/sessions">{{.Count}} sessions received ✓</a></p>{{end}}
+{{else}}<h2>Paired ✓</h2><p><a href="/sessions">{{.Received}} ✓</a></p>{{end}}
 </section>
 <section class="panel setting"><h2>Activity</h2><ul class="feed" id="feed">{{.Feed}}</ul></section>`))
 
 type deviceRow struct {
 	ID, Kind, Name, Health, Version, Upgrade string
-	Next, Dropped                            int64
+	Processed                                string
 	Revocable, Stale                         bool
 }
 
@@ -207,7 +211,7 @@ type devicesView struct {
 
 var devicesPage = template.Must(template.New("devices").Parse(`<h1>Devices</h1>
 <section class="panel setting"><h2>Add a device</h2><p>What are you adding?</p><form method="post" action="/devices/add"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="kind" value="collector">Collector on a machine that runs sessions</button> <button class="action quiet" name="kind" value="owner">My own CLI for signing in</button></form><p>First time on that machine? Install the CLI there (macOS or Linux):</p><div class="command"><code>{{.Install}}</code><button type="button" class="action quiet" data-copy="{{.Install}}">Copy</button></div></section>
-<section class="panel setting"><h2>Paired devices</h2>{{range .Devices}}<article><p><strong>{{.Kind}}</strong> · {{.Name}} · {{.Health}}{{if .Version}} · v{{.Version}}{{end}} · <code>{{.ID}}</code></p><p>{{.Next}} offsets processed · {{.Dropped}} observations lost to retention</p>{{if .Stale}}<p class="alert" role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if .Upgrade}}<p class="alert" role="alert">Needs upgrade. On that host run: <code>{{.Upgrade}}</code></p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form>{{end}}</article>{{else}}<p>No devices paired.</p>{{end}}<p>Revoking a device also signs out the browsers it signed in.</p></section>
+<section class="panel setting"><h2>Paired devices</h2>{{range .Devices}}<article><p><strong>{{.Kind}}</strong> · {{.Name}} · {{.Health}}{{if .Version}} · v{{.Version}}{{end}} · <code>{{.ID}}</code></p><p>{{.Processed}}</p>{{if .Stale}}<p class="alert" role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if .Upgrade}}<p class="alert" role="alert">Needs upgrade. On that host run: <code>{{.Upgrade}}</code></p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form>{{end}}</article>{{else}}<p>No devices paired.</p>{{end}}<p>Revoking a device also signs out the browsers it signed in.</p></section>
 <section class="panel setting"><h2>Owner access</h2><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out this browser</button></form><p></p><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere</button></form></section>
 <p><a href="/activity">See all activity</a></p>`))
 
@@ -232,9 +236,20 @@ func (f *fleet) status() string {
 }
 
 func (a *access) shellFor(f *fleet, title, chosen string) shellView {
+	view := shellView{Title: title, Chosen: chosen, Signed: true, Version: version}
+	// The board takes the fleet lock itself.
+	if f.e != nil {
+		rows, _ := f.e.board()
+		for _, s := range rows {
+			if band(s.State) == "attention" {
+				view.Badge++
+			}
+		}
+	}
 	f.Lock()
 	defer f.Unlock()
-	return shellView{Title: title, Chosen: chosen, Signed: true, Dot: f.status()}
+	view.Dot = f.status()
+	return view
 }
 
 func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf string) {
@@ -242,7 +257,7 @@ func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf 
 	v := devicesView{CSRF: csrf, Install: installCommand(server)}
 	f.Lock()
 	for _, d := range f.state.Devices {
-		row := deviceRow{ID: d.ID, Kind: "Collector · sends observations", Name: named(d.Host, d.User), Health: d.Health(), Version: d.Version, Next: d.Next, Dropped: d.Dropped, Revocable: d.Status != "revoked"}
+		row := deviceRow{ID: d.ID, Kind: "Collector · sends observations", Name: named(d.Host, d.User), Health: d.Health(), Version: d.Version, Processed: plural(int(d.Next), "offset") + " processed · " + plural(int(d.Dropped), "observation") + " lost to retention", Revocable: d.Status != "revoked"}
 		if d.Owner {
 			row.Kind = "Owner CLI · signs in browsers"
 		}
@@ -340,7 +355,7 @@ func (a *access) flowAction(w http.ResponseWriter, r *http.Request, f *fleet, id
 		}
 	case action == "allow" && p != nil && p.codeB == "" && p.browser != "" && p.ownerEnrollment() && r.FormValue("grant") == "owner" && p.approver == digest([]byte(token)):
 		p.codeB = newCode(8)
-		a.feed.add("Owner CLI allowed for " + named(p.host, p.user) + "; browser code shown.")
+		p.record(a.feed, "You allowed it to sign in browsers")
 	case action == "finish" && p != nil && p.done:
 		a.dropPending(p)
 		paired, saved := a.complete(w, f, p, token)

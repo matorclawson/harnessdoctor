@@ -236,7 +236,7 @@ export default function Board({initial}:{initial:PageData}) {
         {!focus && <div className="overview-panels">
           <section className="monitor-card" aria-label="Sessions grouped by harness">
             <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>
-            <div className="total"><strong>{sessions.length}</strong><span>monitored sessions</span></div>
+            <div className="total"><strong>{sessions.length}</strong><span>monitored session{sessions.length===1?'':'s'}</span></div>
             <div className="harness-grid">{[...new Set(sessions.map(s=>s.CLI))].sort().map(tool=>{
               const group=sessions.filter(s=>s.CLI===tool).sort((a,b)=>a.ID.localeCompare(b.ID));
               return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={band(s.State)} title={s.ID+' · '+names[s.State]} aria-label={s.ID+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
@@ -249,7 +249,7 @@ export default function Board({initial}:{initial:PageData}) {
         </div>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
-          <span>{subset.length} sessions</span>
+          <span>{subset.length} session{subset.length===1?'':'s'}</span>
         </div>
         <div className="controls">
           <label className="search">

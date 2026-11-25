@@ -7,7 +7,7 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "build": "next build --webpack",
+    "build": "next build --webpack && node nav-icons.mjs",
     "typecheck": "tsc --noEmit",
     "prebuild": "node brand/theme.mjs --check"
   },

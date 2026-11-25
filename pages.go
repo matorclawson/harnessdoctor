@@ -134,6 +134,7 @@ var snapshotTemplate = template.Must(template.New("document").Funcs(template.Fun
 		}
 		return time.Unix(n, 0).UTC().Format("2006-01-02 15:04 UTC")
 	},
+	"plural": plural,
 	"branch": func(s string) string {
 		if s == "" {
 			return "Detached HEAD"
@@ -242,7 +243,7 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 
 func pageRoutes(m *http.ServeMux, e *Engine, demo bool, web string) {
 	files := http.FileServer(http.Dir(web))
-	for _, p := range []string{"/_next/static/", "/fonts/", "/brand/", "/mark.svg"} {
+	for _, p := range []string{"/_next/static/", "/fonts/", "/brand/", "/mark.svg", "/nav-icons.svg"} {
 		m.Handle("GET "+p, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, "/") {
 				http.NotFound(w, r)

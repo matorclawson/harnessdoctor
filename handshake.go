@@ -161,7 +161,7 @@ func (a *access) expire() {
 	for k, p := range a.pending {
 		if p.expires <= now() {
 			if p.reserved() && !p.done {
-				a.feed.add("A request from " + named(p.host, p.user) + " expired.")
+				p.record(a.feed, "Expired before it finished")
 			}
 			delete(a.pending, k)
 		}
@@ -353,7 +353,7 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 	a.pending[digest([]byte(request))] = p
 	// Anonymous requests stay out of the feed until an owner enters their code.
 	if p.reserved() {
-		a.feed.add("A terminal on " + named(p.host, p.user) + " started a request.")
+		p.record(a.feed, p.asks())
 	}
 	jsonOut(w, map[string]any{"request": request, "code": showCode(code), "expires": p.expires, "view": p.view})
 }
@@ -397,7 +397,7 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 	}
 	if !a.trusted(p, f) {
 		delete(a.pending, key)
-		a.feed.add("Refused a request from " + named(p.host, p.user) + ": its approval had ended.")
+		p.record(a.feed, "Refused: the approval had ended")
 		http.Error(w, "this sign-in is no longer authorized", 403)
 		return
 	}
@@ -422,7 +422,7 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 		return
 	}
 	p.done = true
-	a.feed.add("Browser code accepted from " + named(p.host, p.user) + ".")
+	p.record(a.feed, "Your terminal accepted the code")
 	if claiming {
 		log.Print("ownership claimed")
 		a.feed.add("Ownership of this server was claimed.")
@@ -470,18 +470,18 @@ type signInView struct {
 	Expires int64
 }
 
-var signInSteps = []string{"Run the command", "Terminal connected", "Paste the code", "Signed in"}
+var signInSteps = []string{"Run the command", "Terminal connected", "Paste its code here", "Paste into your terminal", "Signed in"}
 
 // confirmSteps is the stepper beside code B, or beside the Allow button. Only
 // an owner CLI enrollment has an Approve step.
 func confirmSteps(p *pairing) []stepView {
-	switch {
-	case p.public == nil:
+	if p.public == nil {
 		return stepper(signInSteps, 3, false)
-	case p.telemetry:
-		return stepper([]string{"Run the command", "Terminal connected", "Paste the code", "Paired"}, 3, false)
 	}
-	names := []string{"Run the command", "Terminal connected", "Paste the code", "Approve", "Paired"}
+	if p.telemetry {
+		return stepper([]string{"Run the command", "Terminal connected", "Paste its code here", "Paste into your terminal", "Paired"}, 3, false)
+	}
+	names := []string{"Run the command", "Terminal connected", "Paste its code here", "Approve", "Paste into your terminal", "Paired"}
 	if p.codeB == "" {
 		return stepper(names, 3, false)
 	}
@@ -644,10 +644,14 @@ func (a *access) bind(f *fleet, p *pairing, owner string) (string, int, string) 
 	}
 	browser := secret(32)
 	p.browser = digest([]byte(browser))
-	a.feed.add("Terminal code entered for " + named(p.host, p.user) + "; approval shown.")
+	if p.recovery {
+		p.record(a.feed, "Opened in a browser")
+	} else {
+		p.record(a.feed, "You confirmed the code")
+	}
 	if !p.ownerEnrollment() {
 		p.codeB = newCode(8)
-		a.feed.add("Browser code shown for " + named(p.host, p.user) + ".")
+		p.record(a.feed, "Waiting for the code in your terminal")
 	}
 	return browser, 303, ""
 }
@@ -736,7 +740,7 @@ func (a *access) choose(w http.ResponseWriter, r *http.Request) {
 	for _, p := range a.pending {
 		if p.browser == sum && p.codeB == "" && p.ownerEnrollment() && p.approver == digest([]byte(owner)) {
 			p.codeB = newCode(8)
-			a.feed.add("Owner CLI allowed for " + named(p.host, p.user) + "; browser code shown.")
+			p.record(a.feed, "You allowed it to sign in browsers")
 			http.Redirect(w, r, "/login/confirm", 303)
 			return
 		}
@@ -779,16 +783,17 @@ func (a *access) complete(w http.ResponseWriter, f *fleet, p *pairing, owner str
 		return false, false
 	}
 	if !live {
-		a.feed.add("Refused pairing " + named(p.host, p.user) + ": its approval had ended.")
+		p.record(a.feed, "Refused: the approval had ended")
 		return false, true
 	}
 	if fl := a.flows[p.flow]; fl != nil {
 		fl.device = d.ID
 	}
-	kind := "Collector"
+	kind := "Collector paired"
 	if d.Owner {
-		kind = "Owner CLI"
+		kind = "Sign-in CLI paired"
 	}
-	a.feed.add(kind + " paired: " + named(d.Host, d.User) + ".")
+	d.Flow = p.view
+	d.record(a.feed, kind)
 	return true, true
 }
