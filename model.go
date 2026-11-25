@@ -155,6 +155,7 @@ var part = d.Partition{Topic: "seat-observations"}
 
 type Engine struct {
 	checkpointMu sync.Mutex
+	fleet        *fleet
 	split        bool
 	repoFrame    repoFrame
 	repository   RepoBoard

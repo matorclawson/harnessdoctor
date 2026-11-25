@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -40,7 +40,7 @@ func handler(e *Engine, demo bool, web string) http.Handler {
 		jsonOut(w, inventory)
 	})
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		jsonOut(w, map[string]any{"version": version, "demo": demo})
+		jsonOut(w, e.health(demo))
 	})
 	for _, name := range []string{"sessions", "seats"} {
 		resource := name
@@ -79,6 +79,10 @@ func handler(e *Engine, demo bool, web string) http.Handler {
 			rec, err := e.node.Read(ctx, part, i, len(changes) == 0)
 			if errors.Is(err, d.ErrEmpty) || errors.Is(err, context.DeadlineExceeded) {
 				break
+			}
+			if errors.Is(err, d.ErrExpired) {
+				http.Error(w, "expired cursor; reload sessions", 410)
+				return
 			}
 			if err != nil {
 				http.Error(w, "stream unavailable", 503)
@@ -154,7 +158,26 @@ func seed(ctx context.Context, e *Engine) error {
 func watchAlerts(ctx context.Context, e *Engine, c Config) {
 	p := d.Partition{Topic: "seat-alerts"}
 	sent := map[string]int64{}
-	var i int64
+	pos, err := e.node.Position(ctx, p, "alert-retention")
+	if err != nil {
+		return
+	}
+	i := pos.Next
+	if len(pos.State) > 0 && json.Unmarshal(pos.State, &sent) != nil {
+		return
+	}
+	remember := func(next int64) bool {
+		state, err := json.Marshal(sent)
+		if err != nil {
+			return false
+		}
+		if err = e.node.CommitBatch(ctx, p, "alert-retention", i, next, state); err != nil {
+			return false
+		}
+		i = next
+		return true
+	}
+	start := i
 	for {
 		r, err := e.node.Read(ctx, p, i, false)
 		if errors.Is(err, d.ErrEmpty) {
@@ -169,6 +192,13 @@ func watchAlerts(ctx context.Context, e *Engine, c Config) {
 		}
 		sent[r.Key] = since
 		i++
+	}
+	if i > start {
+		end := i
+		i = start
+		if !remember(end) {
+			return
+		}
 	}
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -187,15 +217,25 @@ func watchAlerts(ctx context.Context, e *Engine, c Config) {
 				continue
 			}
 			b, _ := json.Marshal(s.Since)
-			if _, err := e.node.Publish(ctx, p.Topic, d.Message{Key: s.ID, Value: b}); err == nil {
+			if rec, err := e.node.Publish(ctx, p.Topic, d.Message{Key: s.ID, Value: b}); err == nil {
 				sent[s.ID] = s.Since
+				if !remember(rec.Offset + 1) {
+					return
+				}
 			}
 		}
 	}
 }
 func main() {
+	remoteMode := false
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "server":
+			remoteMode = true
+			os.Args = append(os.Args[:1], os.Args[2:]...)
+		case "license":
+			fmt.Print(binaryNotices)
+			return
 		case "install":
 			must(installRelease())
 			return
@@ -226,7 +266,19 @@ func main() {
 	rp := flag.String("rules", "config/rules.json", "versioned rules")
 	board := flag.String("board", "", "terminal board daemon URL")
 	boardSort := flag.String("sort", "priority", "terminal sort: priority, context, age or name")
+	owner := flag.String("owner-secret-file", "", "file containing owner access key")
+	names := flag.String("allowed-hosts", "", "comma-separated external HTTP Host values")
+	retentionBytes := flag.Int64("journal-bytes", 1<<30, "server observation journal budget")
+	retentionAge := flag.Duration("journal-age", 30*24*time.Hour, "server observation retention")
 	flag.Parse()
+	if *retentionBytes <= 0 || *retentionAge <= 0 {
+		must(errors.New("positive retention bounds required"))
+	}
+	access, err := newAccess(*addr, *names, *owner)
+	must(err)
+	if remoteMode && !access.enabled {
+		must(errors.New("server mode requires -owner-secret-file"))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *board != "" {
@@ -274,8 +326,11 @@ func main() {
 	var wg sync.WaitGroup
 	var initial []byte
 	var c Config
-	r, err := loadRules(*rp)
-	must(err)
+	var r Rules
+	if !remoteMode {
+		r, err = loadRules(*rp)
+		must(err)
+	}
 	if *demo {
 		*dir += "/demo"
 	} else {
@@ -313,17 +368,34 @@ func main() {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
+				if !*demo {
+					if err := e.trim(ctx, *retentionBytes, *retentionAge); err != nil && ctx.Err() == nil {
+						log.Print("journal retention failed: ", err)
+					}
+				}
 				if err := e.saveCheckpoint(); err != nil {
 					log.Print("projection checkpoint failed")
 				}
 			}
 		}
 	}()
-	if !*demo {
+	if !*demo && !remoteMode {
 		must(retireMissing(ctx, e, c))
 	}
 
-	if *demo {
+	e.split = remoteMode
+	var fleetServer *fleet
+	if remoteMode {
+		fleetServer, err = openFleet(*dir, e)
+		e.fleet = fleetServer
+		must(err)
+		wg.Add(1)
+		go func() { defer wg.Done(); fleetServer.repositories(ctx, c) }()
+		if c.AlertURL != "" {
+			wg.Add(1)
+			go func() { defer wg.Done(); watchAlerts(ctx, e, c) }()
+		}
+	} else if *demo {
 		if e.next < int64(len(states)*12) {
 			must(seed(ctx, e))
 		}
@@ -334,7 +406,7 @@ func main() {
 		wg.Add(1)
 		go func() { defer wg.Done(); monitorInventory(ctx, *conf, c, initial, e, r) }()
 	}
-	srv := &http.Server{Addr: *addr, Handler: handler(e, *demo, *web), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: *addr, Handler: access.wrap(handler(e, *demo, *web), fleetServer), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 90 * time.Second}
 	go func() { <-ctx.Done(); srv.Close() }()
 	log.Printf("Harnessdoctor %s · open http://%s/start", version, *addr)
 	err = srv.ListenAndServe()

@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"regexp"
+	"sort"
 	"strings"
+	"time"
 )
 
 type localRepo struct {
@@ -88,4 +91,101 @@ func (b envelope) validate() error {
 		}
 	}
 	return nil
+}
+
+// Called with the fleet lock. Device snapshots are immutable after validation.
+func (f *fleet) merged(at int64) RepoBoard {
+	reports := map[string]*localReport{}
+	for k, d := range f.state.Devices {
+		if d.Status == "approved" && d.Inventory != nil {
+			reports[k] = d.Inventory
+		}
+	}
+	keys := make([]string, 0, len(reports))
+	for k := range reports {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	b := RepoBoard{At: now()}
+	by := map[string]*RepoFact{}
+	for _, k := range keys {
+		report := reports[k]
+		b.Unmapped = append(b.Unmapped, report.Unmapped...)
+		for _, r := range report.Repos {
+			v := by[r.ID]
+			if v == nil {
+				v = &RepoFact{ID: r.ID, Name: r.ID}
+				if slugRE.MatchString(r.ID) {
+					v.Slug = r.ID
+				}
+				by[r.ID] = v
+			}
+			v.Trees = append(v.Trees, r.Trees...)
+			if r.Head.At > v.LocalHead.At {
+				v.LocalHead = r.Head
+			}
+		}
+	}
+	previous := f.e.repoSnapshot()
+
+	for _, v := range by {
+		v.GitHubStatus = "Awaiting GitHub scan"
+		v.PeerCoverage = "unknown"
+		for _, p := range previous.Repos {
+			if p.ID == v.ID {
+				v.PeerWorktrees = p.PeerWorktrees
+				v.PeerCoverage = p.PeerCoverage
+				v.Remote = p.Remote
+				v.GitHubStatus = p.GitHubStatus
+				break
+			}
+		}
+		b.Repos = append(b.Repos, *v)
+	}
+	sort.Slice(b.Repos, func(i, j int) bool { return b.Repos[i].ID < b.Repos[j].ID })
+	b.At = at
+	return b
+}
+func (f *fleet) repositories(ctx context.Context, c Config) {
+	for ctx.Err() == nil {
+		previous := f.e.repoSnapshot()
+		facts := map[string]RepoFact{}
+		counts, coverage := peerCounts(ctx, c.Peers)
+		for _, r := range previous.Repos {
+			remote, status := readRemote(ctx, r)
+			if remote != nil {
+				r.Remote = remote
+			}
+			r.GitHubStatus = status
+			r.PeerCoverage = coverage
+			r.PeerWorktrees = nil
+			if counts != nil && r.Slug != "" {
+				n := counts[r.Slug]
+				r.PeerWorktrees = &n
+			}
+			facts[r.ID] = r
+		}
+		f.Lock()
+		b := f.merged(now())
+		for i, r := range b.Repos {
+			if v, ok := facts[r.ID]; ok {
+				b.Repos[i].Remote = v.Remote
+				b.Repos[i].GitHubStatus = v.GitHubStatus
+				b.Repos[i].PeerCoverage = v.PeerCoverage
+				b.Repos[i].PeerWorktrees = v.PeerWorktrees
+			}
+		}
+		b.History = repoChanges(f.e.repoSnapshot(), b)
+		if ctx.Err() == nil {
+			if err := f.e.publishRepos(ctx, b); err != nil {
+				println("repository projection write failed")
+			}
+		}
+		f.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+	}
 }

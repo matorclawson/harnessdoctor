@@ -16,6 +16,8 @@ type projection struct {
 }
 
 func (e *Engine) saveCheckpoint() error {
+	e.checkpointMu.Lock()
+	defer e.checkpointMu.Unlock()
 	e.mu.RLock()
 	if e.next == 0 {
 		e.mu.RUnlock()

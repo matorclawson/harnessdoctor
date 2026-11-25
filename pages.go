@@ -154,7 +154,7 @@ func (e *Engine) detailCopy(id string) *sessionDocument {
 }
 func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 	v := pageView{Query: r.URL.Query()}
-	v.Health = map[string]any{"version": version, "demo": demo}
+	v.Health = e.health(demo)
 	v.Repos = e.repoSnapshot()
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	switch {

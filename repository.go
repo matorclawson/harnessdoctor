@@ -83,9 +83,10 @@ var repoPartition = d.Partition{Topic: "repository-observations"}
 const repoGroup = "repository-board-v1"
 
 type repoFrame struct {
-	Board     RepoBoard
-	Day       string
-	Registers map[string][]byte
+	CollectorOffsets map[string]int64
+	Board            RepoBoard
+	Day              string
+	Registers        map[string][]byte
 }
 
 func (e *Engine) restoreFrame(data []byte) error {
@@ -132,6 +133,19 @@ func (e *Engine) repoSnapshot() RepoBoard { e.mu.RLock(); defer e.mu.RUnlock(); 
 
 // Snapshots are immutable after publish. The checkpoint holds the next offset.
 func (e *Engine) publishRepos(ctx context.Context, b RepoBoard) error {
+	return e.publishRepoObservation(ctx, b, "", 0)
+}
+func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device string, offset int64) error {
+	offsets := map[string]int64{}
+	for k, v := range e.repoFrame.CollectorOffsets {
+		offsets[k] = v
+	}
+	if device != "" {
+		if n, ok := offsets[device]; ok && n >= offset {
+			return nil
+		}
+		offsets[device] = offset
+	}
 	day := time.Unix(b.At, 0).UTC().Format("2006-01-02")
 	regs := map[string][]byte{}
 	if e.repoFrame.Day == day {
@@ -155,7 +169,7 @@ func (e *Engine) publishRepos(ctx context.Context, b RepoBoard) error {
 		r.ObservedTips = int64(math.Round(h.Estimate()))
 		regs[r.ID], _ = h.MarshalBinary()
 	}
-	frame := repoFrame{Board: b, Day: day, Registers: regs}
+	frame := repoFrame{Board: b, Day: day, Registers: regs, CollectorOffsets: offsets}
 	data, err := json.Marshal(frame)
 	if err != nil {
 		return err
@@ -256,6 +270,7 @@ func collectLocal(ctx context.Context, targets []Target) ([]RepoFact, []string) 
 	}
 	groups := map[string]map[string]*checkout{}
 	var unmapped []string
+	resolved := map[string][]string{}
 	for _, t := range targets {
 		path := t.Checkout
 		if path == "" {
@@ -268,13 +283,20 @@ func collectLocal(ctx context.Context, targets []Target) ([]RepoFact, []string) 
 			unmapped = append(unmapped, t.ID)
 			continue
 		}
-		v, err := gitRead(ctx, path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
-		parts := strings.Split(v, "\n")
-		if err != nil || len(parts) != 2 {
+		pair, done := resolved[path]
+		if !done {
+			v, err := gitRead(ctx, path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+			parts := strings.Split(v, "\n")
+			if err == nil && len(parts) == 2 {
+				pair = []string{canonical(parts[0]), canonical(parts[1])}
+			}
+			resolved[path] = pair
+		}
+		if len(pair) != 2 {
 			unmapped = append(unmapped, t.ID)
 			continue
 		}
-		root, common := canonical(parts[0]), canonical(parts[1])
+		root, common := pair[0], pair[1]
 		if groups[common] == nil {
 			groups[common] = map[string]*checkout{}
 		}
