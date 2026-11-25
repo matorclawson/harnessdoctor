@@ -65,6 +65,7 @@ try {
     const res=await direct.goto(origin+path);
     if(res.status()!==200||await direct.locator('h1').count()!==1)throw Error('missing HTML '+path);
     if(heading&&await direct.locator('h1').textContent()!==heading)throw Error('wrong HTML '+path);
+    if(path==='/sessions/api-refactor'){const d=JSON.parse(await direct.locator('#hd-data').textContent());if(!d.detail.History.length||!d.detail.Points.length)throw Error('missing session history in initial HTML')}
     if(path.includes('/worktrees/')&&!await direct.getByRole('heading',{name:'Checkout commit'}).count())throw Error('missing checkout HTML');
   }
   for(const path of ['/unrecognized','/sessions/no-such-session','/repositories/example/missing','/repositories/example/storefront/worktrees/missing','/session-detail','/api/no-such-resource']){

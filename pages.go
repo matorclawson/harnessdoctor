@@ -148,8 +148,8 @@ func (e *Engine) detailCopy(id string) *sessionDocument {
 		return nil
 	}
 	v := sessionDocument{Session: d.Seat}
-	v.Points = append([]Point(nil), v.Points...)
-	v.History = append([]Transition(nil), v.History...)
+	v.Points = append([]Point(nil), d.Points...)
+	v.History = append([]Transition(nil), d.History...)
 	return &v
 }
 func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {

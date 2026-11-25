@@ -47,6 +47,10 @@ func TestDedicatedDocuments(t *testing.T) {
 		if len(match) != 2 || !json.Valid([]byte(match[1])) {
 			t.Fatalf("invalid snapshot for %s", c.path)
 		}
+		if c.path == sessionPath("api-refactor") && (!strings.Contains(match[1], `"History":[{`) || !strings.Contains(match[1], `"Points":[{`)) {
+			t.Fatal("detail lost observation history")
+		}
+
 	}
 	for _, path := range []string{"/whatever", "/session-detail", "/api/no-resource", "/sessions/missing", repoPath(repo.ID) + "/worktrees/missing"} {
 		rr := httptest.NewRecorder()
