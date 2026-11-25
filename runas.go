@@ -11,11 +11,11 @@ import (
 // machine and whether sudo.
 
 func runAs(who, where string, sudo bool) string {
-	answer := "no, do not use sudo"
+	answer := "No sudo"
 	if sudo {
-		answer = "yes"
+		answer = "Needs sudo"
 	}
-	return "Run as: " + who + " · Where: " + where + " · sudo: " + answer
+	return "Run as: " + who + " · On: " + where + " · " + answer
 }
 
 var (
@@ -24,12 +24,12 @@ var (
 	runPane     = runAs("your sessions' account, in the session's tmux pane", "the machine that runs the sessions", false)
 )
 
-// sessionsLabel names a known account as the example.
-func sessionsLabel(account string) string {
-	if account == "" {
+// sessionsLabel names the account and machine when they are known.
+func sessionsLabel(host, name string) string {
+	if name == "" || host == "" {
 		return runSessions
 	}
-	return runAs("your sessions' account (e.g. "+account+")", "the machine that runs the sessions", false)
+	return runAs(name+" (your sessions' account)", host, false)
 }
 
 // shown puts the label directly above a command printed by the CLI.

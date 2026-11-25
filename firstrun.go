@@ -55,19 +55,19 @@ func (a *access) connect(w http.ResponseWriter, r *http.Request, f *fleet, token
 	a.newFlow(w, r, f, token, false)
 }
 
-// sessionAccount names an account that has collected or asked to, as an example.
+// sessionAccount is a machine and account that have collected or asked to.
 // Anonymous requests are not used: their text is anyone's. The caller holds a.mu
 // and the fleet lock.
-func (a *access) sessionAccount(f *fleet) string {
+func (a *access) sessionAccount(f *fleet) (string, string) {
 	for _, p := range a.pending {
 		if p.reserved() && p.public != nil && p.telemetry && p.user != "" {
-			return named(p.host, p.user)
+			return p.host, p.user
 		}
 	}
 	for _, d := range f.state.Devices {
 		if !d.Owner && d.User != "" {
-			return named(d.Host, d.User)
+			return d.Host, d.User
 		}
 	}
-	return ""
+	return "", ""
 }

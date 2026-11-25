@@ -10,6 +10,10 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Every shown command is labelled with the account, the machine and whether it uses sudo.
 - Account commands refuse to run as root, and `collector pair` refuses beside a sign-in CLI.
 - An older collector CLI is asked to update before it can pair, and keeps its slot.
+- Devices is a short list in plain words with one **Add a device** button; expired and revoked devices are folded away.
+- `harnessdoctor collector start` runs the service for an existing pairing without pairing again.
+- `collector pair` sets a revoked credential aside by itself and pairs again.
+- The installer prints the real server address and says what an existing pairing needs.
 
 ## 0.4.4 · 25 November 2026
 

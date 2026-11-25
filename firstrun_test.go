@@ -145,7 +145,7 @@ func TestOlderCollectorCLIIsAskedToUpdate(t *testing.T) {
 func TestRootIsRefused(t *testing.T) {
 	for _, args := range [][]string{{"collector", "pair", "https://x"}, {"collector"}, {"register"}, {"login", "https://x"}, {"upgrade"}, {"install", "--collector"}} {
 		err := rootRefusal(0, args)
-		if err == nil || !strings.Contains(err.Error(), "Run as: ") || !strings.Contains(err.Error(), "sudo: no") {
+		if err == nil || !strings.Contains(err.Error(), "Run as: ") || !strings.Contains(err.Error(), "No sudo") {
 			t.Fatal(args, err)
 		}
 		if rootRefusal(501, args) != nil {
@@ -161,7 +161,7 @@ func TestRootIsRefused(t *testing.T) {
 
 func TestEveryOnboardingCommandIsLabelled(t *testing.T) {
 	for _, v := range onboardingSteps("https://x") {
-		if !strings.HasPrefix(v.RunAs, "Run as: ") || !strings.Contains(v.RunAs, " · Where: ") || !strings.Contains(v.RunAs, " · sudo: ") {
+		if !strings.HasPrefix(v.RunAs, "Run as: ") || !strings.Contains(v.RunAs, " · On: ") || !strings.Contains(v.RunAs, "sudo") {
 			t.Fatal(v.Title, v.RunAs)
 		}
 	}

@@ -23,6 +23,27 @@ const baseCSS = `button{background:transparent;border:0}
 
 const extraCSS = `
 .runas{font-size:13px;font-weight:600;margin:12px 0 0}
+.cmdblock{border:1px solid var(--line);border-radius:7px;overflow:hidden;margin:10px 0;background:var(--surface)}
+.cmdblock .runas{margin:0;padding:7px 12px;background:var(--side);border-bottom:1px solid var(--line);font:600 12px var(--font-mono);color:var(--muted)}
+.cmdblock .command{margin:0;border:0;border-radius:0;background:var(--surface);align-items:flex-start}
+.cmdblock .command code{white-space:pre-wrap;overflow-wrap:anywhere;overflow-x:visible;font-size:13px;line-height:1.6}
+.command mark{background:var(--workbg);color:var(--workfg);border-radius:3px;padding:0 2px}
+.step{border-top:1px solid var(--line);margin-top:18px;padding-top:6px}
+a.action{display:inline-block;text-decoration:none}
+table.devices{width:100%;border-collapse:collapse;font-size:14px}
+.devices th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:6px 8px}
+.devices td{border-top:1px solid var(--line);padding:10px 8px;vertical-align:top}
+.devices tr.note td{border-top:0;padding-top:0}
+.state{display:inline-block;border-radius:7px;padding:2px 8px;background:var(--side)}
+.state.good{background:var(--workbg);color:var(--workfg)}
+.state.bad{background:var(--attbg);color:var(--attfg)}
+.menu summary{cursor:pointer;list-style:none;padding:0 8px;font-weight:700}
+.menu summary::-webkit-details-marker{display:none}
+.menu div{margin-top:6px;font-size:13px;overflow-wrap:anywhere}
+.inactive{margin-top:14px}.inactive>summary{cursor:pointer;color:var(--muted)}
+.quietbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:18px;font-size:13px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:700px){.devices thead{display:none}.devices,.devices tbody,.devices tr,.devices td{display:block;width:100%}.devices tr{border-top:1px solid var(--line);padding:8px 0}.devices tr.note{border-top:0}.devices td{border:0;padding:3px 0}.devices td[data-label]::before{content:attr(data-label) ": ";color:var(--muted);font-size:12px}}
 .public{max-width:46rem;margin:0 auto;padding:24px 16px}
 .steps{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;counter-reset:step}
 .steps li{counter-increment:step;border:1px solid var(--line);border-radius:7px;padding:6px 10px;color:var(--muted);font-size:13px}
@@ -31,7 +52,7 @@ const extraCSS = `
 .steps li.done:after{content:" ✓"}
 .steps li.current{border-color:var(--teal);color:var(--ink);font-weight:650}
 .steps li.failed{background:var(--attbg);color:var(--attfg)}
-.bigcode{display:block;font:600 34px var(--font-mono);letter-spacing:.08em;margin:12px 0;overflow-wrap:anywhere}
+.bigcode{display:block;border:2px solid var(--line);border-radius:9px;background:var(--surface);padding:14px 18px;width:fit-content;max-width:100%;font:600 34px var(--font-mono);letter-spacing:.08em;margin:12px 0;overflow-wrap:anywhere}
 .action{background:var(--ink);color:var(--paper);border:0;border-radius:7px;padding:9px 14px}
 .action.quiet{background:var(--side);color:var(--ink);border:1px solid var(--line)}
 input.code{display:block;width:100%;max-width:26rem;padding:10px;margin:8px 0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:18px var(--font-mono)}

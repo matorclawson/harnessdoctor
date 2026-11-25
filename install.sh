@@ -7,7 +7,7 @@ server=${1:-}
 server=${server%/}
 case "$server" in
  https://*|http://127.0.0.1:*|http://localhost:*) ;;
- *) echo "Run as: the account the CLI is for (sessions' account for a collector) · Where: that machine · sudo: no, do not use sudo" >&2; echo '  curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER' >&2; exit 1;;
+ *) echo "Run as: the account the CLI is for (sessions' account for a collector) · On: that machine · No sudo" >&2; echo '  curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER' >&2; exit 1;;
 esac
 case "$(uname -s)/$(uname -m)" in
  Darwin/arm64) platform=darwin-arm64;;
@@ -27,10 +27,10 @@ if [ -z "$want" ] || [ "$want" != "$got" ]; then
  exit 1
 fi
 chmod 0755 "$work/harnessdoctor"
-"$work/harnessdoctor" install --collector
+HARNESSDOCTOR_SERVER="$server" "$work/harnessdoctor" install --collector
 bin=${HARNESSDOCTOR_BIN_DIR:-$HOME/.local/bin}
 case ":$PATH:" in
- *":$bin:"*) echo 'Installed. Next, run the command your browser shows under Devices.'; exit 0;;
+ *":$bin:"*) exit 0;;
 esac
 case "${SHELL:-}" in
  */zsh) profile=$HOME/.zshrc;;
@@ -45,7 +45,7 @@ fi
 case "$answer" in
  y|Y|yes)
   printf '\nexport PATH="%s:$PATH"\n' "$bin" >>"$profile"
-  echo "Installed. Open a new Terminal window, then run the command your browser shows under Devices.";;
+  echo "PATH updated. Open a new Terminal window before the next command.";;
  *)
-  echo "Installed. Before the next command:"; echo "Run as: the same account · Where: this machine · sudo: no, do not use sudo"; echo "  export PATH=\"$bin:\$PATH\"";;
+  echo "Before the next command:"; echo "Run as: the same account · On: this machine · No sudo"; echo "  export PATH=\"$bin:\$PATH\"";;
 esac

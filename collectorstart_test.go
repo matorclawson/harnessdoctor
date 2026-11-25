@@ -1,0 +1,87 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestInstallSaysWhatToDoNext(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	path, p := s.pair(b, true)
+	dir := filepath.Dir(path)
+	if err := os.Rename(path, filepath.Join(dir, "collector.json")); err != nil {
+		t.Fatal(err)
+	}
+	next := func(server string) string {
+		var out bytes.Buffer
+		installNextSteps(&out, dir, server, "/bin/hd", false)
+		return out.String()
+	}
+	if got := next(s.url); !strings.Contains(got, "existing pairing") || !strings.Contains(got, "/bin/hd collector start") || strings.Contains(got, "SERVER") {
+		t.Fatal(got)
+	}
+	s.revoke(b, p.ID)
+	if got := next(s.url); !strings.Contains(got, "no longer accepts it (revoked)") || !strings.Contains(got, s.url+"/devices/add") {
+		t.Fatal(got)
+	}
+	dir = t.TempDir()
+	if got := next(s.url); !strings.Contains(got, "/bin/hd collector pair "+s.url) {
+		t.Fatal(got)
+	}
+	if got := next(""); strings.Contains(got, "SERVER") || !strings.Contains(got, "open Devices") {
+		t.Fatal(got)
+	}
+}
+
+func TestPairSetsAsideARevokedCredential(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	path, old := s.pair(b, true)
+	s.revoke(b, old.ID)
+	c := s.terminal(path, "", true)
+	s.signIn(c, b)
+	kept, _ := filepath.Glob(path + ".revoked-*")
+	fresh, ok := readProfile(path)
+	if len(kept) != 1 || !ok || fresh.ID == old.ID {
+		t.Fatal("not replaced", kept, fresh.ID)
+	}
+	if before, ok := readProfile(kept[0]); !ok || before.ID != old.ID {
+		t.Fatal("old credential not kept")
+	}
+}
+
+func TestCollectorStartNeedsAPairing(t *testing.T) {
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", t.TempDir())
+	if err := collectorStart(nil, io.Discard); err == nil || !strings.Contains(err.Error(), "no collector pairing") {
+		t.Fatal(err)
+	}
+}
+
+func TestDevicesListIsPlain(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	s.pair(b, true)
+	s.f.Lock()
+	s.f.state.Devices["0123456789abcdef"] = &device{ID: "0123456789abcdef", Status: "pending", PendingUntil: now() - 1}
+	s.f.state.Devices["fedcba9876543210"] = &device{ID: "fedcba9876543210", Status: "approved"}
+	s.f.Unlock()
+	_, page := b.do("GET", "/devices", nil)
+	for _, want := range []string{`href="/devices/add">Add a device`, "Show 1 inactive device", "Expired", "Unnamed device (update its CLI to show a name)", "Last seen", "/install.sh"} {
+		if !strings.Contains(page, want) {
+			t.Fatal("devices page lacks", want)
+		}
+	}
+	for _, never := range []string{"offset", "retention", "an unnamed device", "SERVER"} {
+		if strings.Contains(page, never) {
+			t.Fatal("devices page shows", never)
+		}
+	}
+	if _, choose := b.do("GET", "/devices/add", nil); !strings.Contains(choose, "Collector on a machine that runs sessions") || strings.Contains(choose, "install.sh") {
+		t.Fatal("choice page", choose)
+	}
+}

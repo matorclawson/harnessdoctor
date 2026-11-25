@@ -138,6 +138,16 @@ Signing in while no collector is paired opens **Connect your first machine** wit
 
 `login` refuses to create or use `owner.json` inside tmux, or in an account that holds a collector profile or registered sessions; `--same-account` overrides this if you alone run programs there. `collector --tmux-socket PATH` optionally selects a tmux server by its socket.
 
+A pairing outlives upgrades. To start the background service for one without pairing again:
+
+**Run as:** your sessions' account (e.g. `rodbot`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+```sh
+harnessdoctor collector start
+```
+
+If the server has revoked or forgotten the stored credential, `collector pair` renames it to `collector.json.revoked-TIME` and pairs again; the signed-in owner still approves.
+
 ## Install the server so it can be upgraded
 
 Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, and point the service file at `/opt/harnessdoctor/current/run server ...`. Set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`, owned by root and not writable by others. The upgrade refuses a service file that does not run `current`.

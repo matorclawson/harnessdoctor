@@ -209,14 +209,22 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 				return fmt.Errorf("%s belongs to a different server or is damaged. Move that file aside, then run the command again", path)
 			}
 			var reply struct{ Status string }
-			if err = send(ctx, old, "/api/collector/status", struct{}{}, &reply); err != nil {
-				return fmt.Errorf("the stored credential was not accepted (%w); if this device was revoked, delete %s, then in the browser choose Devices and add it again", err, path)
-			}
-			p = old
-			paired = reply.Status != "pending" && reply.Status != "expired"
-			if !paired && !telemetry {
-				// Only an unfinished collector resumes with its key.
-				p = profile{Server: server}
+			switch err = send(ctx, old, "/api/collector/status", struct{}{}, &reply); {
+			case telemetry && goneCredential(err) != "":
+				// A dead collector credential is replaced. Pairing again still
+				// needs the signed-in owner.
+				if err = setAside(path, goneCredential(err), out); err != nil {
+					return err
+				}
+			case err != nil:
+				return fmt.Errorf("the stored credential was not accepted (%w). Check the network and this machine's clock; if this device was revoked, in the browser choose Devices to see it", err)
+			default:
+				p = old
+				paired = reply.Status != "pending" && reply.Status != "expired"
+				if !paired && !telemetry {
+					// Only an unfinished collector resumes with its key.
+					p = profile{Server: server}
+				}
 			}
 		} else if !os.IsNotExist(err) {
 			return err

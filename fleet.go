@@ -181,6 +181,14 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	d := f.state.Devices[id]
 	ts, err := strconv.ParseInt(stamp, 10, 64)
 	sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("HD-Signature"))
+	// Say when no later request can succeed, so that pairing can replace the
+	// credential by itself. A stale clock or bad signature says nothing.
+	switch {
+	case d == nil:
+		w.Header().Set(credentialHeader, "unknown")
+	case d.Status == "revoked":
+		w.Header().Set(credentialHeader, "revoked")
+	}
 	if err != nil || ts < now()-60 || ts > now()+60 || !noncePattern.MatchString(nonce) || d == nil || d.Status == "revoked" || !ed25519.Verify(d.Public, signedText(id, r.Method, r.URL.Path, stamp, nonce, b), sig) {
 		http.Error(w, "invalid collector credentials", 403)
 		return

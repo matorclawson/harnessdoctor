@@ -18,7 +18,7 @@ if [ -n "$prefix" ]; then
  helper=$prefix/bin/harnessdoctor-upgrade
  fault=${HARNESSDOCTOR_TEST_FAIL:-}
 else
- [ "$(id -u)" = 0 ] || die "Run as: an administrator, with sudo · Where: the server · sudo: yes
+ [ "$(id -u)" = 0 ] || die "Run as: an administrator · On: the server · Needs sudo
   sudo $0 RELEASE.zip"
  trusted=0
  settings=/etc/harnessdoctor/upgrade.env
@@ -195,7 +195,7 @@ if [ $# -ge 1 ]; then
  digest=$want
 else
  tree=$(cd "$(dirname "$0")" && pwd)
- [ -f "$tree/SHA256SUMS" ] || die 'Run as: an administrator, with sudo · Where: the server · sudo: yes
+ [ -f "$tree/SHA256SUMS" ] || die 'Run as: an administrator · On: the server · Needs sudo
   sudo harnessdoctor-upgrade RELEASE.zip'
  digest=$(sum "$tree/SHA256SUMS"); digest=${digest%% *}
 fi
@@ -229,8 +229,8 @@ if [ "$new" = "$old" ]; then
    echo "  1. If an earlier run printed ROLLBACK FAILED, follow the steps it printed first." >&2
    echo "  2. Check which release is selected: readlink $base/current" >&2
    if [ -n "$hook" ]; then echo "  3. Start the service: $hook start" >&2
-   elif [ "$(uname -s)" = Darwin ]; then echo "  3. Start the service:" >&2; echo "   Run as: an administrator, with sudo · Where: the server · sudo: yes" >&2; echo "     sudo launchctl bootstrap system $unit" >&2
-   else echo "  3. Start the service:" >&2; echo "   Run as: an administrator, with sudo · Where: the server · sudo: yes" >&2; echo "     sudo systemctl start $service" >&2; fi
+   elif [ "$(uname -s)" = Darwin ]; then echo "  3. Start the service:" >&2; echo "   Run as: an administrator · On: the server · Needs sudo" >&2; echo "     sudo launchctl bootstrap system $unit" >&2
+   else echo "  3. Start the service:" >&2; echo "   Run as: an administrator · On: the server · Needs sudo" >&2; echo "     sudo systemctl start $service" >&2; fi
    echo "  4. Check $health/api/version, then run this command again." >&2
    exit 1
   fi
@@ -281,7 +281,7 @@ manual() {
  echo "ROLLBACK FAILED: $1." >&2
  echo "Nothing was deleted. As $(who), finish by hand:" >&2
  echo "  1. Stop the service $service and confirm that nothing answers at $health." >&2
- echo "  Run as: an administrator, with sudo · Where: the server · sudo: yes (for steps 1 to 4)" >&2
+ echo "  Run as: an administrator · On: the server · Needs sudo (for steps 1 to 4)" >&2
  echo "  2. sudo ln -sfn releases/$previous $base/current    then: readlink $base/current" >&2
  if [ -n "$started" ] && [ ! -d "$backup/failed-data" ]; then
   echo "  3. sudo mv $data $backup/failed-data && sudo cp -Rp $backup/data $data" >&2
@@ -387,7 +387,7 @@ done
 echo "Upgraded $old to $new. Checked: the version is serving, ownership is $before as before, and $count approved device pairings are on record as before. Browsers sign in again."
 if [ -n "$helper_failed" ]; then
  echo "The upgrade is done, but $helper could not be replaced. Fix that path, then:" >&2
- echo "Run as: an administrator, with sudo · Where: the server · sudo: yes" >&2
+ echo "Run as: an administrator · On: the server · Needs sudo" >&2
  echo "  sudo sh $base/current/upgrade.sh RELEASE.zip" >&2
  exit 1
 fi
