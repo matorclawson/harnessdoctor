@@ -25,6 +25,10 @@ import (
 // A request is authorized by one of three proofs: the recovery key file, a CLI
 // the owner paired, or a signed-in owner entering code A. The first owner needs
 // the recovery key. A collector credential only sends observations.
+//
+// Enrolling a device never signs a browser in. The device stays pending until
+// the approving owner session itself continues. Only a recovery or owner CLI
+// sign-in issues an owner session, and each such session records its origin.
 
 const (
 	handshakeTTL      = 600
@@ -34,6 +38,7 @@ const (
 	codeAlphabet      = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 	startPath         = "/api/handshake/start"
 	finishPath        = "/api/handshake/finish"
+	recoveryOrigin    = "recovery key"
 )
 
 type pairing struct {
@@ -108,12 +113,17 @@ func (a *access) trusted(p *pairing, f *fleet) bool {
 	return false
 }
 
-// attribute records which owner CLI opened a session, so that revoking the CLI
-// ends it. A revocation that raced the sign-in ends it here.
+// attribute records what opened a session: the recovery key when id is empty,
+// else an owner CLI, so that revoking the CLI ends it. A revocation that raced
+// the sign-in ends it here.
 func (a *access) attribute(token, id string, f *fleet) {
 	key := digest([]byte(token))
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if id == "" {
+		a.origin[key] = recoveryOrigin
+		return
+	}
 	a.origin[key] = id
 	f.Lock()
 	defer f.Unlock()
@@ -332,16 +342,17 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 		return
 	}
 	claiming := !f.claimed()
+	// An enrolled device stays pending until the approving browser continues.
 	if p.public != nil {
 		if old := f.state.Devices[p.device]; old != nil {
-			if old.Status != "pending" || !p.telemetry {
+			if old.Status != "pending" || old.Owner || !p.telemetry {
 				delete(a.pending, key)
 				http.Error(w, "this device key is already in use or revoked", 403)
 				return
 			}
-			old.Status = "approved"
+			old.PendingUntil = p.expires
 		} else {
-			f.state.Devices[p.device] = &device{ID: p.device, Status: "approved", Owner: !p.telemetry, Public: p.public, Nonces: map[string]int64{}}
+			f.state.Devices[p.device] = &device{ID: p.device, Status: "pending", PendingUntil: p.expires, Owner: !p.telemetry, Public: p.public, Nonces: map[string]int64{}}
 		}
 	}
 	if f.state.Claimed == 0 {
@@ -487,6 +498,10 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	delete(a.pending, key)
+	if p.public != nil {
+		a.activate(w, r, f, p, owner)
+		return
+	}
 	allowed := true
 	if p.signer != "" {
 		f.Lock()
@@ -500,10 +515,37 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	if owner == "" {
-		token := a.cookie(w, r, "owner")
-		if p.signer != "" {
-			a.attribute(token, p.signer, f)
+		a.attribute(a.cookie(w, r, "owner"), p.signer, f)
+	}
+	http.Redirect(w, r, "/sessions", 303)
+}
+
+// activate finishes an enrollment. It pairs the device only while the approving
+// owner session is the one continuing, and never issues a session. The caller
+// holds a.mu, which activate releases.
+func (a *access) activate(w http.ResponseWriter, r *http.Request, f *fleet, p *pairing, owner string) {
+	f.Lock()
+	live := owner != "" && digest([]byte(owner)) == p.approver && a.sessions[p.approver] > now()
+	d := f.state.Devices[p.device]
+	paired := live && !f.failed && d != nil && d.Status == "pending"
+	saved := true
+	if d != nil && d.Status == "pending" && !f.failed {
+		if paired {
+			d.Status = "approved"
+		} else {
+			d.PendingUntil = 0
 		}
+		saved = f.save(w)
+	}
+	f.Unlock()
+	a.mu.Unlock()
+	if !saved {
+		return
+	}
+	a.pairCookie(w, r, "", -1)
+	if !paired {
+		a.showSignIn(w, r, 403, "The sign-in that approved this device has ended, so nothing was paired. Sign in again and restart pairing from the CLI.")
+		return
 	}
 	http.Redirect(w, r, "/sessions", 303)
 }
