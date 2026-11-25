@@ -285,7 +285,7 @@ func TestOnboardingWithCLIAndBrowser(t *testing.T) {
 		t.Fatal("start page needs no sign-in", code)
 	}
 	if !strings.Contains(page, onboardingScope) || discovery()["onboarding_scope"] != onboardingScope {
-		t.Fatal("shared-seat warning missing")
+		t.Fatal("credential scope missing")
 	}
 	listed := discovery()["onboarding"].([]step)
 	shown := onboardingSteps(s.url)
@@ -921,5 +921,33 @@ func TestApprovalPageShowsCapability(t *testing.T) {
 	b.enter(c.codeA)
 	if _, page := b.do("GET", "/login/confirm", nil); !shows(page, grantSignIn) {
 		t.Fatal("sign-in approval page", page)
+	}
+}
+
+func TestOwnerCLIRefusedInMonitoredAccount(t *testing.T) {
+	const server = "http://127.0.0.1:1"
+	refused := func(args ...string) bool {
+		err := loginCommand(append(args, server), false)
+		return err != nil && strings.Contains(err.Error(), "owner.json and become the owner")
+	}
+	for _, file := range []string{"collector.json", "sessions.json"} {
+		dir := t.TempDir()
+		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+		if refused() {
+			t.Fatal("an unmonitored account was refused")
+		}
+		content := []byte("{}")
+		if file == "sessions.json" {
+			content = bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[{"id":"one","host":"mac","cli":"none","pane":"%1"}]`), 1)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), content, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if !refused() {
+			t.Fatal("owner CLI allowed beside", file)
+		}
+		if refused("--same-account") || refused("--recovery-key-file", filepath.Join(dir, "missing")) {
+			t.Fatal("override or recovery refused beside", file)
+		}
 	}
 }

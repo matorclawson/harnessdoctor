@@ -8,7 +8,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Collector credentials (`collector pair`), including those from 0.4.2, only send observations. Owner CLI credentials (`login`) only sign in browsers. A signed-in owner approves either.
 - Claiming a server needs a signature from its recovery key file. An upgraded server starts unowned.
 - Authorized sign-in requests have their own bounded allocation and are not evicted.
-- Single-user onboarding and the shared-seat setup are separate.
+- Onboarding says which credential is safe where. `login` refuses an account with a collector or registered sessions unless `--same-account` is given.
 - The recovery key must be 64 hexadecimal characters and is never typed or sent.
 - `--harness` accepts any name and defaults to `none`.
 - Onboarding on `/start`, in `/api/discovery` and in the README describes the same commands for people and agents.
@@ -18,7 +18,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - **Add a device** reserves a place for an enrollment before the CLI starts (`--slot`).
 - The approval page states what a request grants, and pairing an owner CLI takes an explicit choice.
 - The server logs when ownership is claimed, and `/api/health` reports `owned`.
-- A collector can run under its own account: the profile directory is kept private, `--tmux-socket` selects a shared tmux server, and registration keeps a shared inventory's permissions.
+- The profile directory is kept private, `--tmux-socket` optionally selects a tmux server, and registration keeps an inventory's permissions.
 
 ## 0.4.2 · 25 November 2026
 

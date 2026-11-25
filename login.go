@@ -21,7 +21,7 @@ import (
 	"syscall"
 )
 
-const loginUsage = "usage: harnessdoctor login [--slot CODE] [--recovery-key-file FILE] https://SERVER, or harnessdoctor collector pair [--slot CODE] https://SERVER"
+const loginUsage = "usage: harnessdoctor login [--slot CODE] [--same-account] [--recovery-key-file FILE] https://SERVER, or harnessdoctor collector pair [--slot CODE] https://SERVER"
 
 type step struct {
 	Title   string `json:"title"`
@@ -30,7 +30,7 @@ type step struct {
 }
 
 // onboardingScope comes before the steps wherever they are shown.
-const onboardingScope = "These steps are for a machine where only you run programs under your account. If agents or other people share the account that runs your sessions, stop here and follow the shared-seat setup in DEPLOYMENT.md before pairing anything."
+const onboardingScope = "Pair the collector in the account that runs your sessions: it only sends observations, so programs there could at most send false ones. Keep the sign-in CLI in an account of your own that no agent or other person uses, because whoever can read its owner.json becomes the owner."
 
 // onboardingSteps is the one list of single-user commands for people and agents.
 func onboardingSteps(server string) []step {
@@ -39,7 +39,7 @@ func onboardingSteps(server string) []step {
 		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Enter its code in a browser that is already signed in, then paste the browser code back into the CLI. This credential only sends observations."},
 		{"3. Send observations", "harnessdoctor collector", "Leave this running."},
 		{"4. Register a session", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
-		{"5. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Approve it in a signed-in browser, then run it again whenever you need to sign in. Keep it on your own computer, never under an account that agents use."},
+		{"5. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Run it in your own account, never one that agents use. If that account also runs your monitored sessions and you alone use it, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
 	}
 }
 
@@ -64,12 +64,30 @@ func handshakePost(ctx context.Context, server, path string, body []byte, header
 	return 200, json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(out)
 }
 
+// monitoredAccount reports whether this account runs a collector or registered
+// sessions. profile is the collector profile path. This guards against mistakes;
+// it cannot stop a program from choosing another config directory.
+func monitoredAccount(profile string) bool {
+	if _, err := os.Stat(profile); err == nil {
+		return true
+	}
+	for _, path := range []string{filepath.Join(filepath.Dir(profile), "sessions.json"), inventoryPath("")} {
+		if b, err := os.ReadFile(path); err == nil {
+			if c, err := parseInventory(b); err == nil && len(c.Seats) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // loginCommand pairs an owner CLI, or with telemetry a collector. They keep
 // separate credentials.
 func loginCommand(args []string, telemetry bool) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	recovery := fs.String("recovery-key-file", "", "server recovery key file, read and never sent")
 	slot := fs.String("slot", "", "code from Add a device on the server's Collectors page")
+	same := fs.Bool("same-account", false, "keep owner.json in an account that runs monitored sessions, only if you alone use it")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -81,6 +99,10 @@ func loginCommand(args []string, telemetry bool) error {
 		return err
 	}
 	if !telemetry {
+		// The recovery path stores nothing, so it needs no guard.
+		if *recovery == "" && !*same && monitoredAccount(path) {
+			return errors.New("this account runs a collector or monitored sessions, and anything in it could read owner.json and become the owner; sign in from an account of your own, or pass --same-account if you alone run programs here")
+		}
 		path = filepath.Join(filepath.Dir(path), "owner.json")
 	}
 	return loginSlot(context.Background(), strings.TrimRight(fs.Arg(0), "/"), path, *recovery, *slot, telemetry, os.Stdin, os.Stdout)

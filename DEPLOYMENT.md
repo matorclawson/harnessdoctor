@@ -63,49 +63,34 @@ The owner needs only a browser. To sign in without an owner CLI, the server's ad
 
 Owner sessions last eight hours and end at a server restart. To sign in again without the administrator, pair an owner CLI on your own computer with `harnessdoctor login https://SERVER` while you are signed in. Running the same command later signs in any browser.
 
-## Single-user quick start
+## Which credential is safe where
 
-Use this only when you alone run programs under your account. Otherwise follow the shared-seat setup.
+| File | Keep it in | If a program there reads it |
+|---|---|---|
+| `collector.json` | The account that runs your sessions | It can send false observations. This risk is accepted. |
+| `owner.json` | Your own account on your own computer. Never a seat or service account | It becomes the owner |
+| Recovery key | The server's service user | It becomes the owner |
+
+## Set up the collector
+
+Run the collector in the account that owns the tmux sessions it observes.
 
 1. Copy the collector executable for the host running your sessions. Give it execute permission and run `./harnessdoctor-0.4.3-collector-darwin-arm64 install --collector` on Apple silicon. The full release also supports `./install --collector`. Use the installed command printed by the installer or add its directory to PATH. Linux ARM64 and AMD64 are also supported.
-2. Run `harnessdoctor collector pair https://eng-uk.example.ts.net`. Enter its code at `/login` in a signed-in browser, paste the page's code back, then select **Continue**. The profile holds the server URL, device ID and a locally generated private key. On macOS the standalone collector uses the user Application Support directory, on Linux the XDG config directory. HARNESSDOCTOR_CONFIG_DIR overrides both.
+2. In a signed-in browser, select **Add a device** on **Collectors**. Run `harnessdoctor collector pair --slot CODE https://eng-uk.example.ts.net`. Enter its code at `/login`, check that the page says **Collector (telemetry)**, paste the page's code back, then select **Continue**. The profile holds the server URL, device ID and a locally generated private key. On macOS the standalone collector uses the user Application Support directory, on Linux the XDG config directory. HARNESSDOCTOR_CONFIG_DIR overrides both.
 3. Run `harnessdoctor collector` under the same account and tmux server as your sessions. In a session's pane, run `harnessdoctor register --harness none`, replacing `none` with the name of whatever runs it. An explicit pane and stable ID can also be supplied. Generated IDs include a collector or host namespace. Re-registering an existing pane preserves its ID. An explicit ID conflict appears on the attention page and other observations in its batch continue. A replacement device may take over an ID after the original device is revoked. The collector rereads the local inventory. Use matching `--config` arguments when supplying a custom inventory.
 
-A revoked collector keeps buffering within its retention budget. Preserve its profile and outbox when investigating, and enroll a replacement under a separate config directory.
+A revoked collector keeps buffering within its retention budget. Preserve its profile and outbox when investigating, and enroll a replacement under a separate config directory. `--tmux-socket PATH` optionally selects a tmux server by its socket. tmux refuses a read-only client the commands the collector needs, so do not rely on read-only sharing with another account.
 
-## Shared-seat setup (macOS)
+## Set up your sign-in CLI
 
-Use this when agents or other people share the account running the sessions. Set the account and inventory boundary **before pairing anything**. Here the collector runs as `harnessdoctor` and sessions run as the session account. Pair no owner CLI under either account.
+Do this by hand, with no agent, on your own computer and account.
 
-An administrator performs these steps. The tmux sharing in step 3 has not yet been verified on a real host.
+1. Install the CLI as above.
+2. In a signed-in browser, select **Add a device**, then run `harnessdoctor login --slot CODE https://eng-uk.example.ts.net`.
+3. Enter its code at `/login`, select **Allow this CLI to sign in browsers**, paste the page's code back, then select **Continue**.
+4. Run `harnessdoctor login https://eng-uk.example.ts.net` whenever you need to sign in a browser.
 
-1. Create the `harnessdoctor` user with a home directory. The session account must not be able to run commands as that user or as root without a password.
-2. Install the collector as that user: `sudo -H -u harnessdoctor ./harnessdoctor-0.4.3-collector-darwin-arm64 install --collector`.
-3. Share the session account's tmux server **read-only**. As the session account, with `-L NAME` for a named server:
-
-   ```sh
-   tmux -L NAME server-access -a -r harnessdoctor
-   tmux -L NAME server-access -l
-   ```
-
-   The list must show `harnessdoctor` as read-only (`R`). Never grant `-w`. The user also needs filesystem permission to search the socket's directory and to open the socket; those only allow connecting, and tmux still enforces read-only. Reapply after a restart clears `/private/tmp`. Then prove that the user can run what the collector runs: `list-panes -a`, `display-message -p` and `capture-pane -p`. If tmux refuses any of them to a read-only client, stop. Do not grant write access.
-4. Create an inventory the session account writes and the collector reads:
-
-   ```sh
-   sudo install -d -o SESSION_ACCOUNT -m 0755 /Users/Shared/harnessdoctor
-   ```
-
-   As the session account, register each session with `--config /Users/Shared/harnessdoctor/sessions.json`. Make the file readable once with `chmod 0644`; registration keeps its permissions.
-5. Now pair: `sudo -H -u harnessdoctor /Users/harnessdoctor/.local/bin/harnessdoctor collector pair https://SERVER`, approved in a signed-in browser. Keep `-H`: without it the profile is written under the caller's home. The CLI keeps the profile directory at 0700 and refuses a profile other accounts can read.
-6. Start the collector from a LaunchDaemon with `UserName` set to `harnessdoctor`, `HARNESSDOCTOR_CONFIG_DIR` set to the directory in that user's home that holds the profile, and a `PATH` containing tmux:
-
-   ```sh
-   harnessdoctor collector --config /Users/Shared/harnessdoctor/sessions.json --tmux-socket /private/tmp/tmux-UID/NAME
-   ```
-
-7. Revoke any device previously paired from the session account, then delete its profile. Deleting the file alone does not revoke copies.
-
-Limits under a separate account: usage logs private to the session account stay unread, so token usage is blank. Git refuses repositories owned by another user, so repository views are empty. **Do not add `safe.directory` exceptions for this user:** a monitored repository's Git configuration could then run commands as the collector and read its profile.
+`login` refuses to create or use `owner.json` in an account that has a collector profile or registered sessions. If you alone run programs in that account and accept that they can read the file, add `--same-account`.
 
 ## Delivery and operations
 
