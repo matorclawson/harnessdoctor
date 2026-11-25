@@ -32,9 +32,27 @@ kept() {
 }
 safe() { [ -f "$1" ] && [ ! -L "$1" ] && kept "$1"; }
 safe_dir() { [ -d "$1" ] && [ ! -L "$1" ] && kept "$1"; }
+who() { if [ "$trusted" = 0 ]; then echo root; else echo you; fi; }
+# trusted_dir DIR: DIR itself is not a link, and DIR and every directory above it
+# are owned by the trusted account and not writable by others. A test run stops
+# at its prefix.
+trusted_dir() {
+ [ -d "$1" ] && [ ! -L "$1" ] || die "Refusing $1: not a directory, or a link."
+ walk=$(cd "$1" && pwd -P)
+ while :; do
+  safe_dir "$walk" || die "Refusing $1: $walk must be owned by $(who) and not writable by group or others."
+  [ "$walk" != / ] && [ "$walk" != "$prefix" ] || break
+  walk=$(dirname "$walk")
+ done
+}
+trusted_file() {
+ safe "$1" || die "Refusing $1: it must be a regular file owned by $(who), not writable by group or others."
+ trusted_dir "$(dirname "$1")"
+}
+[ -z "$prefix" ] || prefix=$(cd "$prefix" && pwd -P)
 unset HARNESSDOCTOR_BASE HARNESSDOCTOR_DATA HARNESSDOCTOR_CONFIG HARNESSDOCTOR_HEALTH HARNESSDOCTOR_SERVICE HARNESSDOCTOR_SERVICE_CMD HARNESSDOCTOR_UNIT
 if [ -e "$settings" ] || [ -L "$settings" ]; then
- safe "$settings" || die "Refusing $settings: it must be a regular file owned by $([ "$trusted" = 0 ] && echo root || echo you), not writable by group or others."
+ trusted_file "$settings"
  . "$settings"
 fi
 base=${HARNESSDOCTOR_BASE:-/opt/harnessdoctor}
@@ -54,17 +72,22 @@ if [ -n "$prefix" ]; then
   case "$path" in "$prefix"/*) ;; *) die "A test run keeps every path under $prefix: $path";; esac
  done
 fi
-[ -z "$hook" ] || safe "$hook" || die "Refusing the service command $hook: wrong owner or writable by others."
+[ -z "$hook" ] || trusted_file "$hook"
 [ -d "$data" ] && [ ! -L "$data" ] || die "No data directory at $data (or it is a link). Set HARNESSDOCTOR_DATA in $settings."
 [ ! -L "$config" ] || die "$config is a link. Set HARNESSDOCTOR_CONFIG to the real directory."
 [ -L "$base/current" ] || die "No managed installation at $base. Link the running release first: ln -s releases/VERSION $base/current"
 # The releases, the switch and the record are only as safe as their directory.
-for path in "$base" "$base/releases"; do
- safe_dir "$path" || die "Refusing $path: it must be a directory owned by $([ "$trusted" = 0 ] && echo root || echo you), not writable by group or others."
+trusted_dir "$base"
+trusted_dir "$base/releases"
+for path in "$base/state" "$base/backups"; do
+ [ ! -e "$path" ] && [ ! -L "$path" ] || trusted_dir "$path"
 done
-[ ! -e "$base/state" ] && [ ! -L "$base/state" ] || safe_dir "$base/state" || die "Refusing $base/state: wrong owner, writable by others or not a directory."
+mkdir -p "$(dirname "$helper")"
+trusted_dir "$(dirname "$helper")"
 # Switching the link only upgrades a service that runs through it.
-[ -f "$unit" ] && grep -Fq "$base/current/" "$unit" || die "The service file $unit does not run $base/current/run. Nothing changed."
+[ -f "$unit" ] || die "No service file at $unit. Set HARNESSDOCTOR_UNIT in $settings."
+trusted_file "$unit"
+grep -Fq "$base/current/" "$unit" || die "The service file $unit does not run $base/current/run. Nothing changed."
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$@"; }; else sum() { shasum -a 256 "$@"; }; fi
 semver() { printf '%s\n' "$1" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?'; }
 
@@ -78,13 +101,59 @@ control() {
 version_of() { "$1/run" discover | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 served() { curl -s --max-time 2 "$health/api/version" || true; }
 owned() { curl -s --max-time 2 "$health/api/health" | sed -n 's/.*"owned":true.*/true/p; s/.*"owned":false.*/false/p' | head -n 1; }
-# devices counts the approved pairings the server has on record.
-devices() { { grep -o '"Status":"approved"' "$data/live/collectors.json" 2>/dev/null || true; } | wc -l | tr -d ' '; }
+# devices DATA counts approved pairings. The service owns that file, so it is
+# only copied (never opened where it lies) into the private stage, and read
+# there if it is a regular file of sensible size. "unreadable" otherwise.
+devices() {
+ record_file=$1/live/collectors.json
+ if [ -L "$1/live" ] || [ -L "$record_file" ]; then echo unreadable; return 0; fi
+ if [ ! -e "$record_file" ]; then echo 0; return 0; fi
+ [ -f "$record_file" ] || { echo unreadable; return 0; }
+ rm -rf "$stage/count"
+ cp -R "$record_file" "$stage/count" || { echo unreadable; return 0; }
+ if [ ! -f "$stage/count" ] || [ -L "$stage/count" ] || [ "$(wc -c <"$stage/count")" -gt 16777216 ]; then echo unreadable; return 0; fi
+ { grep -o '"Status":"approved"' "$stage/count" || true; } | wc -l | tr -d ' '
+}
+# listing DIR: owner, group, mode and name of everything inside, and of DIR.
+listing() {
+ (cd "$1" && if [ "$(uname -s)" = Darwin ]; then find . -exec stat -f '%u %g %Lp %N' {} +; else find . -exec stat -c '%u %g %a %n' {} +; fi) | LC_ALL=C sort
+}
+answering() { curl -s --max-time 2 -o /dev/null "$health/api/health"; }
+# confirm_stopped: the service manager and the port both say it is gone.
+confirm_stopped() {
+ n=0
+ while :; do
+  gone=1
+  ! answering || gone=
+  if [ -z "$hook" ]; then
+   if [ "$(uname -s)" = Darwin ]; then ! launchctl print "system/$service" >/dev/null 2>&1 || gone=
+   else ! systemctl is-active --quiet "$service" || gone=; fi
+  fi
+  [ -z "$gone" ] || return 0
+  n=$((n+1))
+  [ $n -lt 40 ] || return 1
+  sleep 0.5
+ done
+}
+# place FROM TO: rename onto TO, never into a directory that TO links to.
+place() {
+ if [ "$(uname -s)" = Darwin ]; then mv -h "$1" "$2"; else mv -T "$1" "$2"; fi
+}
 switch() {
  rm -f "$base/current.next" || return 1
  ln -s "releases/$1" "$base/current.next" || return 1
  if [ "$(uname -s)" = Darwin ]; then mv -fh "$base/current.next" "$base/current"; else mv -fT "$base/current.next" "$base/current"; fi
 }
+
+# The next upgrade's command is staged beside the old one and renamed over it,
+# so the old one stays until the new one is complete.
+install_helper() {
+ [ "$fault" != helper ] || return 1
+ [ ! -d "$helper" ] || return 1
+ temporary=$(mktemp "$helper.XXXXXX") || return 1
+ cp "$base/current/upgrade.sh" "$temporary" && chmod 0755 "$temporary" && mv -f "$temporary" "$helper" || { rm -f "$temporary"; return 1; }
+}
+helper_ok() { [ -x "$helper" ] && cmp -s "$base/current/upgrade.sh" "$helper"; }
 
 mkdir "$base/upgrade.lock" 2>/dev/null || die "Another upgrade holds $base/upgrade.lock."
 stage=
@@ -136,7 +205,15 @@ semver "$old" || die "Cannot read the version in $base/current."
 previous=$(basename "$(readlink "$base/current")")
 semver "$previous" || die "$base/current must link to releases/VERSION."
 [ -d "$base/releases/$previous" ] && [ ! -L "$base/releases/$previous" ] || die "releases/$previous is not a directory."
-if [ "$new" = "$old" ]; then echo "Already serving $new. Nothing changed."; exit 0; fi
+if [ "$new" = "$old" ]; then
+ if [ -f "$base/current/upgrade.sh" ] && ! helper_ok; then
+  install_helper || die "Already serving $new, but $helper could not be installed. Fix that path and run this again."
+  echo "Already serving $new. Repaired $helper."
+ else
+  echo "Already serving $new. Nothing changed."
+ fi
+ exit 0
+fi
 before=$(owned)
 [ -n "$before" ] || die "The server at $health is not answering. Fix it before upgrading. Nothing changed."
 
@@ -150,6 +227,7 @@ chmod -R a+rX,go-w "$base/releases/$new"
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$base/backups"
 chmod 0700 "$base/backups"
+trusted_dir "$base/backups"
 # Unique even when a retry starts within the same second.
 backup=$(mktemp -d "$base/backups/$old-to-$new-$stamp.XXXXXX")
 
@@ -165,42 +243,96 @@ record() {
 }
 note() { record "$1" 2>/dev/null || echo 'Warning: the upgrade record could not be written.' >&2; }
 
+# manual WHY: recovery could not be completed. Nothing is deleted.
+manual() {
+ echo "ROLLBACK FAILED: $1." >&2
+ echo "Nothing was deleted. As $(who), finish by hand:" >&2
+ echo "  1. Stop the service $service and confirm that nothing answers at $health." >&2
+ echo "  2. ln -sfn releases/$previous $base/current    then: readlink $base/current" >&2
+ if [ -n "$started" ] && [ ! -d "$backup/failed-data" ]; then
+  echo "  3. mv $data $backup/failed-data && cp -Rp $backup/data $data" >&2
+ elif [ -n "$started" ]; then
+  echo "  3. The changed data is in $backup/failed-data. Make $data an exact copy (cp -Rp) of $backup/data." >&2
+ else
+  echo "  3. The data was not changed." >&2
+ fi
+ echo "  4. Start the service and check $health/api/health." >&2
+ echo "Backup: $backup. The new release stays in $base/releases/$new." >&2
+ return 1
+}
+
 recover() {
  echo "The upgrade failed. Rolling back to $old." >&2
+ # Live data is only touched once the candidate is confirmed stopped.
  if [ -n "$started" ]; then
   control stop
-  # Only a release that ran can have changed the data.
-  if mv "$data" "$backup/failed-data" && mkdir "$data" && cp -Rp "$backup/data/." "$data/"; then :; else
-   echo "Data could not be restored. The copy is $backup/data; restore it by hand before starting." >&2
+  if [ "$fault" = recover-stop ] || ! confirm_stopped; then manual 'the new release could not be confirmed stopped'; return 1; fi
+ fi
+ if [ "$fault" = recover-switch ] || ! switch "$previous" || [ "$(readlink "$base/current")" != "releases/$previous" ]; then
+  manual "$base/current could not be pointed back at releases/$previous"
+  return 1
+ fi
+ if [ -n "$started" ]; then
+  # The copy is prepared in the private stage, keeping owners and modes, and
+  # then moved into place without following anything at the destination.
+  if ! { mv "$data" "$backup/failed-data" && cp -Rp "$backup/data" "$stage/restore" && place "$stage/restore" "$data"; }; then
+   manual 'the data could not be restored'
+   return 1
+  fi
+  # The service account must find its directory and files as it left them.
+  if [ "$(listing "$data")" != "$original" ]; then
+   manual "the restored data's owner or mode differs from the original"
    return 1
   fi
  fi
- switch "$previous"
- [ -L "$base/releases/$new" ] || rm -rf "$base/releases/$new"
  note true
- control start || { echo "Rollback could not start the service. Start it by hand." >&2; return 1; }
+ if ! control start; then manual 'the previous release could not be started'; return 1; fi
  i=0
- while [ -z "$(owned)" ]; do
+ while :; do
+  report=$(served)
+  if [ -n "$had_version" ]; then
+   case "$report" in *"\"version\":\"$old\""*) version_ok=1;; *) version_ok=;; esac
+  else
+   # That release has no version route: the link was checked above.
+   case "$report" in *"\"version\":\"$new\""*) version_ok=;; *) version_ok=1;; esac
+  fi
+  [ "$(owned)" = "$before" ] || version_ok=
+  # No count exists when the failure came before it was taken.
+  [ -z "$count" ] || [ "$(devices "$data")" = "$count" ] || version_ok=
+  [ -z "$version_ok" ] || break
   i=$((i+1))
-  [ $i -lt 60 ] || { echo "Rolled back to $old, but it is not answering. Check the service." >&2; return 1; }
+  if [ $i -ge 60 ]; then manual "$old is not serving with the claim and its pairings"; return 1; fi
   sleep 0.5
  done
- echo "Rolled back to $old; it is serving again." >&2
+ if [ "$(readlink "$base/current")" != "releases/$new" ] && [ ! -L "$base/releases/$new" ]; then rm -rf "$base/releases/$new"; fi
+ kept_pairings=${count:+" and $count pairings"}
+ if [ -n "$had_version" ]; then
+  echo "Rolled back to $old; it is serving, with the claim$kept_pairings." >&2
+ else
+  echo "Rolled back to $old; it answers with the claim$kept_pairings (that release reports no version)." >&2
+ fi
 }
 
 # 4. Stop, back up privately, switch, start and check.
+had_version=
+case "$(served)" in *"\"version\":\"$old\""*) had_version=1;; esac
+count=
+original=
 stopped=1
 control stop
-count=$(devices)
+confirm_stopped || die 'The running release could not be confirmed stopped.'
+original=$(listing "$data")
 cp -Rp "$data" "$backup/data"
 [ ! -d "$config" ] || cp -Rp "$config" "$backup/config"
+count=$(devices "$backup/data")
+[ "$count" != unreadable ] || { count=; die 'The pairing record is not a readable regular file.'; }
 [ "$fault" != switch ] || die 'Injected failure while switching.'
 switch "$new"
 note false
 started=1
 control start
 i=0
-until served | grep -q "\"version\":\"$new\"" && [ "$(owned)" = "$before" ] && [ "$(devices)" = "$count" ]; do
+until served | grep -q "\"version\":\"$new\"" && [ "$(owned)" = "$before" ] && [ "$(devices "$data")" = "$count" ]; do
  i=$((i+1))
  [ $i -lt 60 ] || die 'The new release failed its health check.'
  sleep 0.5
@@ -208,10 +340,8 @@ done
 finished=1
 
 # 5. The command for the next upgrade, one rollback release and one backup.
-mkdir -p "$(dirname "$helper")"
-rm -f "$helper"
-cp "$base/releases/$new/upgrade.sh" "$helper"
-chmod 0755 "$helper"
+helper_failed=
+install_helper || helper_failed=1
 for release in "$base"/releases/*; do
  name=$(basename "$release")
  if semver "$name" && [ -d "$release" ] && [ ! -L "$release" ] && [ "$name" != "$new" ] && [ "$name" != "$previous" ]; then rm -rf "$release"; fi
@@ -220,3 +350,7 @@ for kept in "$base"/backups/*; do
  if [ -d "$kept" ] && [ ! -L "$kept" ] && [ "$kept" != "$backup" ]; then rm -rf "$kept"; fi
 done
 echo "Upgraded $old to $new. Checked: the version is serving, ownership is $before as before, and $count approved device pairings are on record as before. Browsers sign in again."
+if [ -n "$helper_failed" ]; then
+ echo "The upgrade is done, but $helper could not be replaced. Fix that path, then run: sudo sh $base/current/upgrade.sh RELEASE.zip" >&2
+ exit 1
+fi

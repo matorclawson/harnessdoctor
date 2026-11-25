@@ -13,6 +13,8 @@
 # a release that has that launcher (0.4.3). Real root and service managers are
 # not covered.
 set -eu
+umask 022
+for tool in curl unzip zip tmux; do command -v "$tool" >/dev/null 2>&1 || { echo "upgrade-rollback.sh needs $tool" >&2; exit 2; }; done
 [ $# = 2 ] && [ -f "$1" ] && [ -f "$2" ] || { echo 'usage: upgrade-rollback.sh PREVIOUS.zip CANDIDATE.zip' >&2; exit 2; }
 previous=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 candidate=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
@@ -22,7 +24,9 @@ url=http://127.0.0.1:$port
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$@"; }; else sum() { shasum -a 256 "$@"; }; fi
 fail() { echo "FAIL: $*" >&2; tail -n 20 "$work"/*.log >&2 2>/dev/null || true; exit 1; }
 running=
-stop_all() { [ -z "$running" ] || kill "$running" 2>/dev/null || true; [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work"; }
+# tmux sockets need a short path.
+sockets=$(mktemp -d /tmp/hdt.XXXXXX)
+stop_all() { [ -z "$running" ] || kill "$running" 2>/dev/null || true; env TMUX_TMPDIR="$sockets" TMUX= tmux kill-server 2>/dev/null || true; [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work" "$sockets"; }
 trap stop_all EXIT
 
 work=$(cd "$work" && pwd -P)
@@ -31,7 +35,7 @@ chmod 0755 "$work/base" "$work/base/releases"
 # A second person's account: its own HOME and tmux directory, no other settings.
 cat >"$work/full" <<FULL
 #!/bin/sh
-exec env HOME="$work/home" TMUX_TMPDIR="$work/home" XDG_CONFIG_HOME= XDG_DATA_HOME= HARNESSDOCTOR_CONFIG_DIR= HARNESSDOCTOR_DATA_DIR= HARNESSDOCTOR_BIN_DIR= HARNESSDOCTOR_NO_PATH_PROMPT=1 TMUX= TMUX_PANE= "\$@"
+exec env HOME="$work/home" TMUX_TMPDIR="$sockets" XDG_CONFIG_HOME= XDG_DATA_HOME= HARNESSDOCTOR_CONFIG_DIR= HARNESSDOCTOR_DATA_DIR= HARNESSDOCTOR_BIN_DIR= HARNESSDOCTOR_NO_PATH_PROMPT=1 TMUX= TMUX_PANE= "\$@"
 FULL
 chmod 0755 "$work/full"
 od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$work/config/owner.key"
@@ -102,6 +106,7 @@ identity=$(sum "$work/collector/collector.json")
 echo '1b. pair a collector with the full launcher and leave it running' >&2
 "$work/full" sh "$work/old/harnessdoctor/install" >"$work/install.log" 2>&1 || fail 'full install failed'
 launcher=$work/home/.local/bin/harnessdoctor
+old_run=$(readlink "$launcher")
 old_config=$work/home/.config/harnessdoctor
 handshake "$work/full.log" "$work/full" "$launcher" collector pair "$url"
 [ -f "$old_config/collector.json" ] || fail 'the full launcher did not keep its profile where expected'
@@ -133,6 +138,13 @@ if sh "$upgrade" "$work/$name" 2>"$work/unsafe-base.log"; then fail 'group-writa
 grep -q 'Refusing' "$work/unsafe-base.log" || fail 'no refusal for the base directory'
 chmod 0755 "$work/base"
 
+mkdir -p "$work/base/backups"
+chmod 0777 "$work/base/backups"
+if sh "$upgrade" "$work/$name" 2>"$work/unsafe-backups.log"; then fail 'writable backup directory accepted'; fi
+grep -q 'Refusing' "$work/unsafe-backups.log" || fail 'no refusal for the backup directory'
+chmod 0700 "$work/base/backups"
+serving_old || fail 'a refusal changed something'
+
 echo '3. a failed link switch restarts the previous release' >&2
 if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" "$work/$name" 2>"$work/switch.log"; then fail 'injected switch failure ignored'; fi
 grep -q "Rolled back to $old" "$work/switch.log" || fail 'switch failure not rolled back'
@@ -154,20 +166,43 @@ paired || fail 'collector lost its pairing'
 next=$work/bin/harnessdoctor-upgrade
 [ -x "$next" ] || fail 'the command for the next upgrade was not installed'
 
+echo '4a. a missing or broken upgrade command is repaired' >&2
+echo broken >"$next"
+sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'broken helper not repaired'
+rm -f "$next"
+sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'missing helper not repaired'
+[ -x "$next" ] && cmp -s "$next" "$work/base/current/upgrade.sh" || fail 'helper still wrong'
+
 echo '4b. install the new CLI over the full launcher, with its collector running' >&2
 "$work/full" sh -c "curl -fsS '$url/install.sh' | sh -s -- '$url'" >"$work/cli.log" 2>&1 || fail 'install from the server failed'
 if [ "$(uname -s)" = Darwin ]; then
  new_config="$work/home/Library/Application Support/harnessdoctor"
- [ -L "$old_config/collector.json" ] || fail 'the profile was not moved'
+ [ -L "$old_config" ] || fail 'the profile was not moved'
 else
  new_config=$old_config
 fi
 [ -f "$new_config/collector.json" ] && [ "$(sum <"$new_config/collector.json")" = "$full_identity" ] || fail 'full-launcher pairing lost'
 [ -f "$new_config/sessions.json" ] && [ "$(sum <"$new_config/sessions.json")" = "$full_inventory" ] || fail 'full-launcher inventory lost'
+[ "$(uname -s)" != Darwin ] || [ -L "$old_config" ] || fail 'the old config directory is not a link'
 case "$(readlink "$launcher")" in */collector) ;; *) fail 'the launcher was not replaced';; esac
 kill -0 "$running" 2>/dev/null || fail 'the running collector stopped during the move'
 live() { "$work/full" "$launcher" collector status | grep -qx live; }
 wait_for live
+kill "$running" 2>/dev/null || true
+wait "$running" 2>/dev/null || true
+running=
+
+echo '4c. a registration through the old launcher reaches the new collector' >&2
+mkdir -p "$work/oldbin"
+ln -s "$old_run" "$work/oldbin/harnessdoctor"
+"$work/full" tmux new-session -d -s old 'sleep 600'
+pane=$("$work/full" tmux list-panes -a -F '#{pane_id}' | head -n 1)
+"$work/full" "$work/oldbin/harnessdoctor" register --harness codex --pane "$pane" --id from-old --host full-host >"$work/register.log" 2>&1 || fail 'old launcher could not register'
+grep -q 'from-old' "$new_config/sessions.json" || fail 'the old launcher wrote a separate inventory'
+"$work/full" "$launcher" collector >"$work/newcollector.log" 2>&1 &
+running=$!
+handshake "$work/relogin.log" "$work/base/current/run" login --recovery-key-file "$work/config/owner.key" "$url"
+wait_for sh -c "curl -s -b '$jar' '$url/api/sessions' | grep -q from-old"
 kill "$running" 2>/dev/null || true
 running=
 
@@ -185,10 +220,21 @@ exit 1
 BROKEN
 (cd "$broken/harnessdoctor" && rm SHA256SUMS && find . -type f ! -name SHA256SUMS -exec sh -c 'if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi' sh {} + >SHA256SUMS)
 (cd "$broken" && zip -q -r broken.zip harnessdoctor && sum broken.zip >SHA256SUMS)
+# A recovery that cannot restore the link stops, deletes nothing and says how to finish.
+if HARNESSDOCTOR_TEST_FAIL=recover-switch "$next" "$broken/broken.zip" 2>"$work/stuck.log"; then fail 'broken release was accepted'; fi
+grep -q 'ROLLBACK FAILED' "$work/stuck.log" || fail 'failed recovery not announced'
+grep -q 'Rolled back' "$work/stuck.log" && fail 'a failed recovery claimed success'
+[ -d "$work/base/releases/9.9.9" ] && [ "$(readlink "$work/base/current")" = releases/9.9.9 ] || fail 'failed recovery deleted the release in use'
+# Finish by hand, as it said. The new release never served, so the data is intact.
+"$work/service" stop
+ln -sfn "releases/$new" "$work/base/current"
+"$work/service" start
+wait_for serving
+
 if "$next" "$broken/broken.zip" 2>"$work/rollback.log"; then fail 'broken release was accepted'; fi
 grep -q 'Rolled back' "$work/rollback.log" || fail 'rollback not announced'
 wait_for serving
 grep -q '"rolledBack":true' "$work/base/state/upgrade.json" || fail 'rollback not recorded'
 paired || fail 'collector lost its pairing after rollback'
 [ "$(basename "$(readlink "$work/base/current")")" = "$new" ] || fail 'current points elsewhere'
-echo "PASS $(uname -s): $old to $new; refusal, failed switch, failed record, helper, no-op, rollback; collector stayed paired; full-launcher profile and inventory survived"
+echo "PASS $(uname -s): $old to $new; refusal, failed switch, failed record, helper, no-op, rollback; collector stayed paired; full-launcher profile and inventory survived; helper repair and failed recovery"

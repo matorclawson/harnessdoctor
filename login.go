@@ -31,15 +31,15 @@ type step struct {
 }
 
 // onboardingScope comes before the steps wherever they are shown.
-const onboardingScope = "Pair the collector in the account that runs your sessions: it only sends observations, so programs there could at most send false ones. Keep the sign-in CLI in an account of your own that no agent or other person uses, because whoever can read its owner.json becomes the owner."
+const onboardingScope = "Pair the collector in the account that runs your sessions: it only sends observations, so programs there could at most send false ones. Keep the sign-in CLI in an account of your own that no agent or other person uses, because whoever can read its owner.json becomes the owner. First choose what you are setting up: a collector follows steps 1 to 3. Your own sign-in CLI is never installed from the server: take it from a release whose SHA256 you verify, then follow step 4."
 
 // onboardingSteps is the one list of single-user commands for people and agents.
 func onboardingSteps(server string) []step {
 	return []step{
-		{"1. Install the CLI", installCommand(server), "Run this on the machine you are adding, macOS or Linux. The installer verifies its download and offers to add ~/.local/bin to your PATH."},
+		{"1. Collector machine: install the CLI", installCommand(server), "Only for a collector, macOS or Linux. The installer verifies its download and offers to add ~/.local/bin to your PATH. Never run this for your own sign-in CLI."},
 		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Run it in the account and tmux server that run your sessions. Enter its code in a signed-in browser and paste the browser code back. It then registers your tmux sessions and starts the collector in the background."},
 		{"3. Add a session later", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
-		{"4. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Install it from a release whose SHA256 you verify, not from the server. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
+		{"4. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. First install it from a release whose SHA256 you verify, not from the server. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
 	}
 }
 

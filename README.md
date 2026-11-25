@@ -12,7 +12,7 @@ The collector runs on the machine hosting your sessions and the dashboard on a s
 
 Sign in to your server and open **Devices**. The page guides each step and shows one command at a time:
 
-1. **Install the CLI** on the new machine: `curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`.
+1. **First choose.** For a collector machine, install with `curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`. For your own sign-in CLI, use no command from the server: install a release file whose SHA256 you verify, with `./FILE install --collector`.
 2. Choose what you are adding and **run the command shown**.
 3. **Paste the terminal's code** on the page, then the page's code into the terminal.
 4. A collector command then registers your running tmux sessions and starts the collector in the background. Add a later session with `harnessdoctor register --harness none` in its pane; replace `none` with `codex`, `claude-code` or your own.

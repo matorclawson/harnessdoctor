@@ -71,7 +71,9 @@ An earlier draft ran the collector under a separate account with read-only tmux 
 
 In the signed-in browser open **Devices**. Each page there is a guide: it shows the install command, then one command for the device, waits for that terminal, takes its code and finishes by itself.
 
-1. On a new machine, run the install command from **Devices** (`curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`). It verifies the download against SHA256SUMS and offers to add `~/.local/bin` to your PATH.
+1. First decide which you are setting up, then install:
+   - **A collector machine:** run the install command from **Devices** (`curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`). It verifies the download against SHA256SUMS and offers to add `~/.local/bin` to your PATH.
+   - **Your own sign-in CLI:** use no command from the server. Take the CLI from a release, check that its SHA256 matches the published value, then run `./FILE install --collector`.
 2. Choose **Collector** (in the account that runs your sessions) or **My own CLI** (outside tmux, in your own account), and run the command shown.
 3. Paste the terminal's code on that page and the page's code into the terminal. For your own CLI, select **Allow** first.
 4. `collector pair` then registers the active pane of each tmux session, installs and starts a LaunchAgent or systemd user service, and prints `Collector running, N sessions`. An existing service file is kept. Run it inside the tmux server you want monitored, or pass `--tmux-socket PATH`. `--manual` only pairs. On Linux, enable lingering (`loginctl enable-linger`) to keep the service after logout. The page finishes when the first sessions arrive.
@@ -81,6 +83,8 @@ In the signed-in browser open **Devices**. Each page there is a guide: it shows 
 ## Install the server so it can be upgraded
 
 Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, and point the service file at `/opt/harnessdoctor/current/run server ...`. Set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`, owned by root and not writable by others. The upgrade refuses a service file that does not run `current`.
+
+Every path the upgrade trusts must be owned by root and not writable by group or others, together with every directory above it: `upgrade.env`, the service file, the service command if any, `BASE`, `BASE/releases`, `BASE/state`, `BASE/backups` and the directory of `harnessdoctor-upgrade`. `BASE` and these directories must not be links. The data directory belongs to the service account. If a rollback cannot finish, the script says `ROLLBACK FAILED`, deletes nothing and prints the remaining steps.
 
 ## Upgrade
 

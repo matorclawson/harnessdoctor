@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Every launcher keeps profiles and the installed inventory in one place, the
@@ -27,50 +28,73 @@ func configDirs() (string, string, error) {
 	return filepath.Join(user, "harnessdoctor"), filepath.Join(legacy, "harnessdoctor"), nil
 }
 
-// migrate moves files from the old location and leaves a link behind, so that a
-// collector still running, or an older launcher, resolves the old path to the
-// moved file. It never overwrites: where both have a file, the current one is
-// used and the old one is left and reported.
+// managed are the files that must exist in only one place.
+func managed(name string) bool {
+	return name == "collector.json" || name == "owner.json" || name == "sessions.json" || strings.HasPrefix(name, "outbox-")
+}
+
+// migrate makes the old directory a link to the current one, so that old and
+// new launchers, and a collector still running, share the same files and locks.
+// It never overwrites: where both directories hold a managed file, nothing
+// moves and the person is told.
 func migrate(current, legacy string, out io.Writer) error {
 	if current == legacy {
 		return nil
 	}
-	names := []string{"collector.json", "owner.json", "sessions.json"}
-	outboxes, err := filepath.Glob(filepath.Join(legacy, "outbox-*"))
+	info, err := os.Lstat(legacy)
+	if os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	for _, path := range outboxes {
-		names = append(names, filepath.Base(path))
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil
 	}
-	for _, name := range names {
-		from, to := filepath.Join(legacy, name), filepath.Join(current, name)
-		info, err := os.Lstat(from)
-		if os.IsNotExist(err) {
-			continue
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", legacy)
+	}
+	if err = os.MkdirAll(filepath.Dir(current), 0700); err != nil {
+		return err
+	}
+	if _, err = os.Lstat(current); os.IsNotExist(err) {
+		// The whole directory moves in one step.
+		if err = os.Rename(legacy, current); err != nil {
+			return fmt.Errorf("could not move %s to %s: %w", legacy, current, err)
 		}
+	} else if err != nil {
+		return err
+	} else {
+		entries, err := os.ReadDir(legacy)
 		if err != nil {
 			return err
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			// Already moved.
-			continue
+		for _, entry := range entries {
+			if _, err = os.Lstat(filepath.Join(current, entry.Name())); err == nil && managed(entry.Name()) {
+				fmt.Fprintf(out, "%s and %s both hold %s. Nothing was moved: older commands still use %s. Remove the copy you do not want.\n", current, legacy, entry.Name(), legacy)
+				return nil
+			}
 		}
-		if _, err := os.Lstat(to); err == nil {
-			fmt.Fprintf(out, "Using %s. An older copy remains at %s.\n", to, from)
-			continue
+		for _, entry := range entries {
+			from, to := filepath.Join(legacy, entry.Name()), filepath.Join(current, entry.Name())
+			if _, err = os.Lstat(to); err == nil {
+				// A lock or log that both have: the current one stays.
+				err = os.RemoveAll(from)
+			} else {
+				err = os.Rename(from, to)
+			}
+			if err != nil {
+				return fmt.Errorf("could not move %s: %w", from, err)
+			}
 		}
-		if err := os.MkdirAll(current, 0700); err != nil {
-			return err
+		if err = os.Remove(legacy); err != nil {
+			return fmt.Errorf("%s changed while it was being moved; run the command again: %w", legacy, err)
 		}
-		if err := os.Rename(from, to); err != nil {
-			return fmt.Errorf("could not move %s to %s: %w", from, to, err)
-		}
-		if err := os.Symlink(to, from); err != nil {
-			return fmt.Errorf("moved %s but could not link the old path to it: %w", to, err)
-		}
-		fmt.Fprintf(out, "Moved %s to %s.\n", from, to)
 	}
+	if err = os.Symlink(current, legacy); err != nil {
+		return fmt.Errorf("moved to %s but could not link %s to it: %w", current, legacy, err)
+	}
+	fmt.Fprintf(out, "Moved %s to %s and linked the old path to it.\n", legacy, current)
 	return nil
 }
 

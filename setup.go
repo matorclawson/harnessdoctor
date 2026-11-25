@@ -120,6 +120,12 @@ func systemdUnit(args []string, env map[string]string) string {
 	return unit + "ExecStart=" + strings.Join(command, " ") + "\nRestart=always\nRestartSec=15\n\n[Install]\nWantedBy=default.target\n"
 }
 
+// serviceEnv names the profile directory outright: a service manager does not
+// have the shell's XDG_CONFIG_HOME or other settings that led there.
+func serviceEnv(profile string) map[string]string {
+	return map[string]string{"PATH": os.Getenv("PATH"), "HARNESSDOCTOR_CONFIG_DIR": filepath.Dir(profile)}
+}
+
 // installService writes the service once and (re)starts it. A service file that
 // already exists is kept, because an administrator may have adapted it.
 func installService(args []string, profile string, out io.Writer) error {
@@ -127,7 +133,7 @@ func installService(args []string, profile string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	env := map[string]string{"PATH": os.Getenv("PATH"), "HARNESSDOCTOR_CONFIG_DIR": os.Getenv("HARNESSDOCTOR_CONFIG_DIR")}
+	env := serviceEnv(profile)
 	path := filepath.Join(home, ".config", "systemd", "user", unitName)
 	content := systemdUnit(args, env)
 	if runtime.GOOS == "darwin" {

@@ -58,3 +58,19 @@ func TestServiceDefinitions(t *testing.T) {
 		t.Fatal(unit)
 	}
 }
+
+func TestServiceNamesTheProfileDirectory(t *testing.T) {
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, err := profilePath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := serviceEnv(path)["HARNESSDOCTOR_CONFIG_DIR"]; got != filepath.Dir(path) {
+		t.Fatal("service would look elsewhere", got)
+	}
+	if unit := systemdUnit([]string{"x"}, serviceEnv(path)); !strings.Contains(unit, "HARNESSDOCTOR_CONFIG_DIR="+filepath.Dir(path)) {
+		t.Fatal(unit)
+	}
+}

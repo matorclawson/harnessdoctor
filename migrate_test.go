@@ -9,27 +9,37 @@ import (
 )
 
 // A collector paired through the full launcher, and an owner-only install, keep
-// their credentials when the location changes. Nothing is overwritten.
+// their credentials, and the old path becomes a link to the new directory.
 func TestProfilesMoveToOneLocation(t *testing.T) {
 	for _, files := range [][]string{{"collector.json", "sessions.json"}, {"owner.json"}} {
-		legacy, current := t.TempDir(), filepath.Join(t.TempDir(), "harnessdoctor")
-		for _, name := range files {
-			os.WriteFile(filepath.Join(legacy, name), []byte(name), 0600)
-		}
-		if err := migrate(current, legacy, io.Discard); err != nil {
-			t.Fatal(err)
-		}
-		for _, name := range files {
-			b, err := os.ReadFile(filepath.Join(current, name))
-			if err != nil || string(b) != name {
-				t.Fatal("lost", name, err)
+		for _, exists := range []bool{false, true} {
+			legacy := filepath.Join(t.TempDir(), "old")
+			current := filepath.Join(t.TempDir(), "harnessdoctor")
+			os.Mkdir(legacy, 0700)
+			if exists {
+				os.Mkdir(current, 0700)
+				os.WriteFile(filepath.Join(current, "collector.log"), []byte("kept"), 0600)
+				os.WriteFile(filepath.Join(legacy, "collector.log"), []byte("old"), 0600)
 			}
-			if info, err := os.Lstat(filepath.Join(legacy, name)); err != nil || info.Mode()&os.ModeSymlink == 0 {
-				t.Fatal("old path is not a link", name, err)
+			for _, name := range files {
+				os.WriteFile(filepath.Join(legacy, name), []byte(name), 0600)
 			}
-		}
-		if pairings(current) == "" {
-			t.Fatal("pairing not reported")
+			for i := 0; i < 2; i++ {
+				if err := migrate(current, legacy, io.Discard); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if info, err := os.Lstat(legacy); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatal("old directory is not a link", err)
+			}
+			for _, name := range files {
+				if b, err := os.ReadFile(filepath.Join(current, name)); err != nil || string(b) != name {
+					t.Fatal("lost", name, err)
+				}
+			}
+			if pairings(current) == "" {
+				t.Fatal("pairing not reported")
+			}
 		}
 	}
 	legacy, current := t.TempDir(), t.TempDir()
@@ -39,8 +49,35 @@ func TestProfilesMoveToOneLocation(t *testing.T) {
 	if err := migrate(current, legacy, &out); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(current, "collector.json")); string(b) != "new" || !strings.Contains(out.String(), "older copy remains") {
+	a, _ := os.ReadFile(filepath.Join(current, "collector.json"))
+	b, _ := os.ReadFile(filepath.Join(legacy, "collector.json"))
+	if string(a) != "new" || string(b) != "old" || !strings.Contains(out.String(), "Nothing was moved") {
 		t.Fatal("overwrote or stayed silent", out.String())
+	}
+}
+
+// An older launcher keeps registering after the move, through the same file and
+// lock that the new collector reads.
+func TestOldLauncherEditsTheSameInventory(t *testing.T) {
+	legacy := filepath.Join(t.TempDir(), "old")
+	current := filepath.Join(t.TempDir(), "harnessdoctor")
+	os.Mkdir(legacy, 0700)
+	if _, err := registerTarget(filepath.Join(legacy, "sessions.json"), Target{ID: "before", Host: "mac", CLI: "Codex", Pane: "%1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(current, legacy, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registerTarget(filepath.Join(legacy, "sessions.json"), Target{ID: "after", Host: "mac", CLI: "Codex", Pane: "%2"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(current, "sessions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := parseInventory(b)
+	if err != nil || len(c.Seats) != 2 {
+		t.Fatal("inventories diverged", c, err)
 	}
 }
 
@@ -56,14 +93,15 @@ func TestOwnerCLIIsNotSelfUpgraded(t *testing.T) {
 
 // A collector running across the move keeps writing through its old paths.
 func TestRunningCollectorResolvesMovedOutbox(t *testing.T) {
-	legacy, current := t.TempDir(), filepath.Join(t.TempDir(), "harnessdoctor")
+	legacy := filepath.Join(t.TempDir(), "old")
+	current := filepath.Join(t.TempDir(), "harnessdoctor")
 	old := filepath.Join(legacy, "outbox-device")
-	os.Mkdir(old, 0700)
+	if err := os.MkdirAll(old, 0700); err != nil {
+		t.Fatal(err)
+	}
 	os.WriteFile(filepath.Join(old, "journal"), []byte("one"), 0600)
-	for i := 0; i < 2; i++ {
-		if err := migrate(current, legacy, io.Discard); err != nil {
-			t.Fatal(err)
-		}
+	if err := migrate(current, legacy, io.Discard); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(old, "compacted"), []byte("two"), 0600); err != nil {
 		t.Fatal(err)

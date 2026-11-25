@@ -16,6 +16,11 @@ var appCSS string
 //go:embed web/brand/theme.css
 var themeCSS string
 
+// baseCSS stands in for the part of the app's Tailwind reset these pages need;
+// without it buttons keep the browser's grey.
+const baseCSS = `button{background:transparent;border:0}
+`
+
 const extraCSS = `
 .public{max-width:46rem;margin:0 auto;padding:24px 16px}
 .steps{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;counter-reset:step}
@@ -44,12 +49,21 @@ input.code{display:block;width:100%;max-width:26rem;padding:10px;margin:8px 0;bo
 .top svg,.sidefoot svg,.mobilehead svg,.navlink svg{fill:none;stroke:currentColor}
 .public .brand{padding:0;margin-bottom:12px}.public .brand svg{width:32px;height:32px}
 .public h1{margin-left:0}
-.feed details{width:100%}.feed summary{cursor:pointer}.feed ol{list-style:none;margin:6px 0 0;padding:0 0 0 12px}
+.mobilehead button{width:36px;height:36px;display:grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
+@media(min-width:1024px){.steps{flex-wrap:nowrap;gap:6px}.steps li{flex:1 1 0;min-width:0;padding:6px 8px;font-size:12px;line-height:1.3}}
+@media(max-width:1023px){.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
+.feed details{width:100%}.feed ol{list-style:none;margin:6px 0 0;padding:0}
+.feed summary{cursor:pointer;display:flex;gap:12px;list-style:none}
+.feed summary::-webkit-details-marker{display:none}
+.feed summary::before{content:"▸";width:6px;flex:0 0 6px}
+.feed details[open]>summary::before{content:"▾"}
+.feed li.plain,.feed ol li{padding-left:18px}
 `
 
 // shellCSS is the app stylesheet without its build-time directives.
 func shellCSS() string {
 	var out strings.Builder
+	out.WriteString(baseCSS)
 	for _, sheet := range []string{themeCSS, appCSS} {
 		for _, line := range strings.Split(sheet, "\n") {
 			if strings.HasPrefix(line, "@import") {

@@ -67,6 +67,21 @@ async function capture(name) {
     for (const scheme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: scheme });
+      // Let the resized page repaint; an immediate shot can repeat stale tiles.
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await page.waitForTimeout(200);
+      const faults = await page.evaluate(() => {
+        const out = [];
+        const shown = e => e && getComputedStyle(e).display !== 'none';
+        if (!document.querySelector('.shell')) return out;
+        if (document.querySelectorAll('header.top').length !== 1) out.push('breadcrumb count');
+        if (document.querySelectorAll('.sidefoot').length !== 1) out.push('sidebar footer count');
+        if (innerWidth > 800 && shown(document.querySelector('.mobilehead'))) out.push('mobile header at desktop width');
+        const steps = [...document.querySelectorAll('.steps li')];
+        if (innerWidth >= 1024 && new Set(steps.map(e => e.offsetTop)).size > 1) out.push('stepper wraps');
+        return out;
+      });
+      for (const fault of faults) errors.push(`${fault} on ${name} at ${width}`);
       await page.screenshot({ path: join(shots, `${name}-${width}-${scheme}.png`), fullPage: true });
       if (!await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)) errors.push(`overflow on ${name} at ${width}`);
     }
