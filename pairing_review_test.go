@@ -10,8 +10,8 @@ func TestAbandonedPairingKeepsIdentity(t *testing.T) {
 	s := newSite(t)
 	pub := publicKey(t)
 	s.f.state.Devices["old"] = &device{ID: "old", Status: "pending", Public: pub}
-	request, code := s.start(pub)
-	b := s.browser()
+	b := s.owner()
+	request, code := s.start(pub, true)
 	b.enter(code)
 	if status := s.finish(request, b.webCode()); status != 200 {
 		t.Fatal(status)

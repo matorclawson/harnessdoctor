@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -85,26 +86,55 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 	form := func(path string, values url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
 		return req(api, "POST", path, []byte(values.Encode()), map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Cookie": cookie.String()})
 	}
-	body, _ := json.Marshal(map[string]any{"public": pub})
-	w = req(api, "POST", startPath, body, nil)
+	// The first sign-in is signed with the recovery key file.
+	body := []byte(`{"public":null}`)
+	stamp, nonce := strconv.FormatInt(now(), 10), secret(16)
+	proof := recoveryMAC(sha256.Sum256([]byte(testRecoveryKey)), stamp, nonce, body)
+	w = req(api, "POST", startPath, body, map[string]string{"HD-Recovery": proof, "HD-Time": stamp, "HD-Nonce": nonce})
 	var begun struct{ Request, Code string }
 	json.Unmarshal(w.Body.Bytes(), &begun)
-	login := named(req(api, "GET", "/login", nil, nil), "hd_login")
-	w = form("/login", url.Values{"csrf": {a.mac(login.Value)}, "code": {begun.Code}}, login)
-	bound := named(w, "hd_pair")
-	w = req(api, "GET", "/login/confirm", nil, map[string]string{"Cookie": bound.String()})
-	web := regexp.MustCompile("<strong><code>([0-9A-Z-]+)</code></strong>").FindStringSubmatch(w.Body.String())
-	if len(web) != 2 || len(f.state.Devices) != 0 {
-		t.Fatal("no web code, or paired early", w.Code)
+	// handshake plays the browser and CLI halves; owner is nil until claimed.
+	handshake := func(owner *http.Cookie) (string, *http.Cookie) {
+		login := named(req(api, "GET", "/login", nil, nil), "hd_login")
+		cookies := login.String()
+		if owner != nil {
+			cookies += "; " + owner.String()
+		}
+		answer := url.Values{"csrf": {a.mac(login.Value)}, "code": {begun.Code}}.Encode()
+		w := req(api, "POST", "/login", []byte(answer), map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Cookie": cookies})
+		bound := named(w, "hd_pair").String()
+		if owner != nil {
+			bound += "; " + owner.String()
+		}
+		w = req(api, "GET", "/login/confirm", nil, map[string]string{"Cookie": bound})
+		web := regexp.MustCompile("<strong><code>([0-9A-Z-]+)</code></strong>").FindStringSubmatch(w.Body.String())
+		if len(web) != 2 {
+			t.Fatal("no web code", w.Code)
+		}
+		finish, _ := json.Marshal(map[string]string{"request": begun.Request, "code": web[1]})
+		w = req(api, "POST", finishPath, finish, nil)
+		var identity struct{ ID string }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &identity) != nil {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		w = req(api, "GET", "/login/confirm", nil, map[string]string{"Cookie": bound})
+		if owner == nil {
+			owner = named(w, "hd_owner")
+		}
+		return identity.ID, owner
 	}
-	body, _ = json.Marshal(map[string]string{"request": begun.Request, "code": web[1]})
-	w = req(api, "POST", finishPath, body, nil)
+	_, owner := handshake(nil)
+	body, _ = json.Marshal(map[string]any{"public": pub, "telemetry": true})
+	w = req(api, "POST", startPath, body, nil)
+	json.Unmarshal(w.Body.Bytes(), &begun)
+	if len(f.state.Devices) != 0 {
+		t.Fatal("paired early")
+	}
 	var identity struct{ ID string }
-	json.Unmarshal(w.Body.Bytes(), &identity)
-	if w.Code != 200 || identity.ID == "" {
-		t.Fatal(w.Code, w.Body.String())
+	identity.ID, _ = handshake(owner)
+	if identity.ID == "" {
+		t.Fatal("collector not paired")
 	}
-	owner := named(req(api, "GET", "/login/confirm", nil, map[string]string{"Cookie": bound.String()}), "hd_owner")
 	if w = form("/collectors/revoke", url.Values{"id": {identity.ID}}, owner); w.Code != 403 {
 		t.Fatal("csrf", w.Code)
 	}

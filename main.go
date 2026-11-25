@@ -233,7 +233,7 @@ func main() {
 			must(collectorCommand(os.Args[2:]))
 			return
 		case "login":
-			must(loginCommand(os.Args[2:]))
+			must(loginCommand(os.Args[2:], false))
 			return
 		case "server":
 			remoteMode = true

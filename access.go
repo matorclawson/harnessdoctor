@@ -39,6 +39,7 @@ type access struct {
 	pending  map[string]*pairing
 	nonces   map[string]int64
 	sequence int64
+	origin   map[string]string
 }
 
 func newAccess(bind, names, file string) (*access, error) {
@@ -49,7 +50,7 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}}
+	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}}
 	for _, s := range []string{"127.0.0.1", "::1", "localhost"} {
 		a.allowed[net.JoinHostPort(s, port)] = true
 	}
@@ -105,6 +106,7 @@ func (a *access) cookie(w http.ResponseWriter, r *http.Request, kind string) str
 		for k, exp := range a.sessions {
 			if exp <= now() {
 				delete(a.sessions, k)
+				delete(a.origin, k)
 			}
 		}
 		a.sessions[digest([]byte(value))] = now() + 8*3600
@@ -214,6 +216,7 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			if r.URL.Path == "/owner/revoke" {
 				clear(a.sessions)
 				clear(a.pending)
+				clear(a.origin)
 			} else {
 				delete(a.sessions, digest([]byte(token)))
 			}
@@ -228,6 +231,9 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				return
 			}
 			f.owner(w, r, a.mac(token))
+			if r.Method == "POST" && r.URL.Path == "/collectors/revoke" {
+				a.endSessions(r.FormValue("id"))
+			}
 			return
 		}
 		inner.ServeHTTP(w, r)

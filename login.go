@@ -15,12 +15,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 )
 
-const loginUsage = "usage: harnessdoctor login [--recovery-key-file FILE] https://SERVER"
+const loginUsage = "usage: harnessdoctor login [--recovery-key-file FILE] https://SERVER, or harnessdoctor collector pair https://SERVER"
 
 type step struct {
 	Title   string `json:"title"`
@@ -59,25 +60,31 @@ func handshakePost(ctx context.Context, server, path string, body []byte, header
 	return 200, json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(out)
 }
 
-func loginCommand(args []string) error {
+// loginCommand pairs an owner CLI, or with telemetry a collector. They keep
+// separate credentials.
+func loginCommand(args []string, telemetry bool) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	recovery := fs.String("recovery-key-file", "", "server recovery key file, read and never sent")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 || !serverURL(fs.Arg(0)) {
+	if fs.NArg() != 1 || !serverURL(fs.Arg(0)) || telemetry && *recovery != "" {
 		return errors.New(loginUsage)
 	}
 	path, err := profilePath()
 	if err != nil {
 		return err
 	}
-	return login(context.Background(), strings.TrimRight(fs.Arg(0), "/"), path, *recovery, os.Stdin, os.Stdout)
+	if !telemetry {
+		path = filepath.Join(filepath.Dir(path), "owner.json")
+	}
+	return login(context.Background(), strings.TrimRight(fs.Arg(0), "/"), path, *recovery, telemetry, os.Stdin, os.Stdout)
 }
 
-// login runs the CLI half of the double handshake. A paired CLI signs the request
-// and keeps its credential. A new CLI receives one when the handshake completes.
-func login(ctx context.Context, server, path, recovery string, in io.Reader, out io.Writer) error {
+// login runs the CLI half of the double handshake. A paired owner CLI signs the
+// request to sign in a browser. A new device receives its credential when a
+// signed-in owner completes the handshake.
+func login(ctx context.Context, server, path, recovery string, telemetry bool, in io.Reader, out io.Writer) error {
 	p := profile{Server: server}
 	paired := false
 	if recovery == "" {
@@ -100,7 +107,7 @@ func login(ctx context.Context, server, path, recovery string, in io.Reader, out
 			}
 			var reply struct{ Status string }
 			if err = send(ctx, old, "/api/collector/status", struct{}{}, &reply); err != nil {
-				return fmt.Errorf("the stored credential was not accepted (%w); if this device was revoked, set HARNESSDOCTOR_CONFIG_DIR to a new directory", err)
+				return fmt.Errorf("the stored credential was not accepted (%w); if this device was revoked, remove %s and pair again", err, path)
 			}
 			p = old
 			paired = reply.Status != "pending" && reply.Status != "expired"
@@ -113,11 +120,15 @@ func login(ctx context.Context, server, path, recovery string, in io.Reader, out
 			}
 		}
 	}
+	if paired && telemetry {
+		fmt.Fprintf(out, "This collector is already paired as device %s. Run: harnessdoctor collector\n", p.ID)
+		return nil
+	}
 	var public []byte
 	if recovery == "" && !paired {
 		public = p.Key.Public().(ed25519.PublicKey)
 	}
-	body, err := json.Marshal(map[string]any{"public": public})
+	body, err := json.Marshal(map[string]any{"public": public, "telemetry": telemetry})
 	if err != nil {
 		return err
 	}
@@ -145,7 +156,13 @@ func login(ctx context.Context, server, path, recovery string, in io.Reader, out
 	if _, err = handshakePost(ctx, server, startPath, body, headers, &begun); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Open: %s/login\nCode from your CLI: %s\nThe request expires in ten minutes.\n", server, begun.Code)
+	where := "Open: " + server + "/login"
+	if recovery != "" {
+		where = "Open the server's /login page at the address you normally use."
+	} else if !paired {
+		where = "Open " + server + "/login in a browser that is already signed in."
+	}
+	fmt.Fprintf(out, "%s\nCode from your CLI: %s\nThe request expires in ten minutes.\n", where, begun.Code)
 	lines := bufio.NewScanner(in)
 	for {
 		fmt.Fprint(out, "Code from the web page: ")
@@ -177,7 +194,11 @@ func login(ctx context.Context, server, path, recovery string, in io.Reader, out
 		if err = atomicJSON(path, p); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "Confirmed. Continue in the browser.\nThis CLI is paired as device %s. Run: harnessdoctor collector\n", p.ID)
+		next := "Run this command again to sign in another browser."
+		if telemetry {
+			next = "Run: harnessdoctor collector"
+		}
+		fmt.Fprintf(out, "Confirmed. Continue in the browser.\nPaired as device %s. %s\n", p.ID, next)
 		return nil
 	}
 }

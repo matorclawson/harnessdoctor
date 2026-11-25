@@ -25,6 +25,7 @@ type device struct {
 	ID, Code, Status    string
 	PendingUntil        int64
 	Public              []byte
+	Owner               bool
 	Last, Next, Dropped int64
 	Nonces              map[string]int64
 	Inventory           *localReport
@@ -126,7 +127,7 @@ func (d *device) Health() string {
 	return d.Status
 }
 
-var ownerPage = template.Must(template.New("fleet").Parse(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Collectors · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/sessions">Sessions</a> / Collectors</nav><h1>Collectors</h1><section><h2>Pair a collector</h2><p>Run <code>harnessdoctor login https://SERVER</code> on the host running your sessions. Enter the code it shows on the <a href="/login">sign-in page</a>, then paste the page's code back into the terminal.</p></section>{{range .Devices}}<article><h2><code>{{.ID}}</code></h2><p>{{.Health}} · {{.Next}} offsets processed · {{.Dropped}} observations lost to retention</p>{{if eq .Health "stale"}}<p role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if ne .Status "revoked"}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</article>{{else}}<p>No collectors paired.</p>{{end}}</main></html>`))
+var ownerPage = template.Must(template.New("fleet").Parse(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Collectors · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/sessions">Sessions</a> / Collectors</nav><h1>Collectors</h1><section><h2>Pair a device</h2><p>Run <code>harnessdoctor collector pair https://SERVER</code> for a collector, or <code>harnessdoctor login https://SERVER</code> for a CLI of yours that signs in browsers. Enter its code on the <a href="/login">sign-in page</a> while signed in, then paste the page's code back into the terminal. Revoking a device also signs out the browsers it signed in.</p></section>{{range .Devices}}<article><h2><code>{{.ID}}</code></h2><p>{{if .Owner}}Owner CLI · signs in browsers{{else}}Collector · sends observations{{end}} · {{.Health}} · {{.Next}} offsets processed · {{.Dropped}} observations lost to retention</p>{{if eq .Health "stale"}}<p role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if ne .Status "revoked"}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button>Revoke</button></form>{{end}}</article>{{else}}<p>No collectors paired.</p>{{end}}</main></html>`))
 
 func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	f.Lock()
@@ -212,6 +213,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.Status == "pending" {
 		jsonOut(w, map[string]any{"status": "pending", "next": d.Next})
+		return
+	}
+	if d.Owner {
+		http.Error(w, "an owner CLI credential cannot send observations", 403)
 		return
 	}
 	if f.signInOnly {

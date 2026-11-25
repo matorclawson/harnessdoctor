@@ -105,9 +105,9 @@ func privateProfile(path string) error {
 	return nil
 }
 func collectorCommand(args []string) error {
-	// collector pair is the earlier name of login.
+	// collector pair enrolls a credential that only sends observations.
 	if len(args) > 0 && args[0] == "pair" {
-		return loginCommand(args[1:])
+		return loginCommand(args[1:], true)
 	}
 	path, err := profilePath()
 	if err != nil {
@@ -135,7 +135,7 @@ func collectorCommand(args []string) error {
 	tmuxSocket = *socket
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return errors.New("pair this collector first: harnessdoctor login https://SERVER")
+		return errors.New("pair this collector first: harnessdoctor collector pair https://SERVER")
 	}
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm()&0077 != 0 {

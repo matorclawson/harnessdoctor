@@ -21,6 +21,10 @@ import (
 // A browser submits A, is bound to the request and shows code B. The CLI submits
 // B. Only then does the browser get an owner session and a new CLI its device
 // credential. Requests live in memory and codes are never logged.
+//
+// A request is authorized by one of three proofs: the recovery key file, a CLI
+// the owner paired, or a signed-in owner entering code A. The first owner needs
+// the recovery key. A collector credential only sends observations.
 
 const (
 	handshakeTTL      = 600
@@ -32,18 +36,19 @@ const (
 )
 
 type pairing struct {
-	codeA    string
-	codeB    string
-	browser  string
-	approver string
-	signer   string
-	recovery bool
-	public   []byte
-	device   string
-	expires  int64
-	order    int64
-	tries    int
-	done     bool
+	codeA     string
+	codeB     string
+	browser   string
+	approver  string
+	signer    string
+	recovery  bool
+	telemetry bool
+	public    []byte
+	device    string
+	expires   int64
+	order     int64
+	tries     int
+	done      bool
 }
 
 func newCode(n int) string {
@@ -77,17 +82,13 @@ func recoveryMAC(key [32]byte, stamp, nonce string, body []byte) string {
 }
 
 // claimed reports whether an owner exists. The caller holds the fleet lock.
-// Devices paired by an earlier release count as proof of an owner.
-func (f *fleet) claimed() bool {
-	if f.state.Claimed > 0 {
-		return true
-	}
-	for _, d := range f.state.Devices {
-		if d.Status == "approved" || d.Status == "revoked" {
-			return true
-		}
-	}
-	return false
+// Devices paired by an earlier release only send observations and prove nothing.
+func (f *fleet) claimed() bool { return f.state.Claimed > 0 }
+
+// signsIn reports whether a device is an owner CLI. The caller holds the fleet lock.
+func (f *fleet) signsIn(id string) bool {
+	d := f.state.Devices[id]
+	return d != nil && d.Status == "approved" && d.Owner
 }
 
 // trusted reports whether a request may still be granted. The caller holds a.mu
@@ -96,13 +97,40 @@ func (a *access) trusted(p *pairing, f *fleet) bool {
 	switch {
 	case p.recovery:
 		return true
+	case !f.claimed():
+		return false
 	case p.signer != "":
-		d := f.state.Devices[p.signer]
-		return d != nil && d.Status == "approved"
+		return f.signsIn(p.signer)
 	case p.approver != "":
 		return a.sessions[p.approver] > now()
 	}
-	return !f.claimed()
+	return false
+}
+
+// attribute records which owner CLI opened a session, so that revoking the CLI
+// ends it. A revocation that raced the sign-in ends it here.
+func (a *access) attribute(token, id string, f *fleet) {
+	key := digest([]byte(token))
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.origin[key] = id
+	f.Lock()
+	defer f.Unlock()
+	if !f.signsIn(id) {
+		delete(a.sessions, key)
+	}
+}
+
+// endSessions signs out every browser a device signed in.
+func (a *access) endSessions(id string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for key, from := range a.origin {
+		if from == id {
+			delete(a.sessions, key)
+			delete(a.origin, key)
+		}
+	}
 }
 
 // expire drops old requests. The caller holds a.mu.
@@ -161,7 +189,10 @@ func (a *access) handshakeAPI(w http.ResponseWriter, r *http.Request, f *fleet) 
 }
 
 func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []byte) {
-	var in struct{ Public []byte }
+	var in struct {
+		Public    []byte
+		Telemetry bool
+	}
 	if strict(body, &in) != nil {
 		http.Error(w, "invalid request", 400)
 		return
@@ -179,6 +210,10 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 	id, proof := r.Header.Get("HD-Device"), r.Header.Get("HD-Recovery")
 	stamp, nonce := r.Header.Get("HD-Time"), r.Header.Get("HD-Nonce")
 	if id != "" || proof != "" {
+		if len(in.Public) != 0 || in.Telemetry {
+			http.Error(w, "a signed request cannot enroll a device", 400)
+			return
+		}
 		ts, err := strconv.ParseInt(stamp, 10, 64)
 		if err != nil || ts < now()-60 || ts > now()+60 || !noncePattern.MatchString(nonce) {
 			http.Error(w, "invalid credential", 403)
@@ -196,7 +231,7 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 		if id != "" {
 			d := f.state.Devices[id]
 			sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("HD-Signature"))
-			if d == nil || d.Status != "approved" || !ed25519.Verify(d.Public, signedText(id, "POST", startPath, stamp, nonce, body), sig) {
+			if !f.signsIn(id) || !ed25519.Verify(d.Public, signedText(id, "POST", startPath, stamp, nonce, body), sig) {
 				http.Error(w, "invalid credential", 403)
 				return
 			}
@@ -215,11 +250,14 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 			return
 		}
 		p.public = in.Public
+		p.telemetry = in.Telemetry
 		p.device = secret(12)
 		for _, old := range f.state.Devices {
 			if bytes.Equal(old.Public, in.Public) {
-				if old.Status == "revoked" {
-					http.Error(w, "this device credential was revoked", 403)
+				// Only an unfinished collector enrollment resumes. A paired key
+				// never gains another capability.
+				if old.Status != "pending" || !in.Telemetry {
+					http.Error(w, "this device key is already in use or revoked", 403)
 					return
 				}
 				p.device = old.ID
@@ -274,20 +312,20 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 	}
 	if !a.trusted(p, f) {
 		delete(a.pending, key)
-		http.Error(w, "this server already has an owner", 403)
+		http.Error(w, "this sign-in is no longer authorized", 403)
 		return
 	}
 	claiming := !f.claimed()
 	if p.public != nil {
 		if old := f.state.Devices[p.device]; old != nil {
-			if old.Status == "revoked" {
+			if old.Status != "pending" || !p.telemetry {
 				delete(a.pending, key)
-				http.Error(w, "this device credential was revoked", 403)
+				http.Error(w, "this device key is already in use or revoked", 403)
 				return
 			}
 			old.Status = "approved"
 		} else {
-			f.state.Devices[p.device] = &device{ID: p.device, Status: "approved", Public: p.public, Nonces: map[string]int64{}}
+			f.state.Devices[p.device] = &device{ID: p.device, Status: "approved", Owner: !p.telemetry, Public: p.public, Nonces: map[string]int64{}}
 		}
 	}
 	if f.state.Claimed == 0 {
@@ -368,14 +406,20 @@ func (a *access) submitCode(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	f.Lock()
-	if owner != "" && p.signer == "" && !p.recovery && f.claimed() {
+	if owner != "" && p.signer == "" && !p.recovery {
 		p.approver = digest([]byte(owner))
 	}
 	allowed := a.trusted(p, f)
+	claimed := f.claimed()
 	f.Unlock()
 	if !allowed {
+		p.approver = ""
 		a.mu.Unlock()
-		a.showSignIn(w, r, 403, "This server already has an owner. Start the sign-in from a paired CLI, or approve it from a browser that is already signed in.")
+		message := "This server already has an owner. Start the sign-in from your paired owner CLI, or approve it from a browser that is already signed in."
+		if !claimed {
+			message = "This server has no owner yet. The first sign-in is started with the server's recovery key file."
+		}
+		a.showSignIn(w, r, 403, message)
 		return
 	}
 	browser := secret(32)
@@ -424,7 +468,7 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 	allowed := true
 	if p.signer != "" {
 		f.Lock()
-		allowed = a.trusted(p, f)
+		allowed = f.signsIn(p.signer)
 		f.Unlock()
 	}
 	a.mu.Unlock()
@@ -434,7 +478,10 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	if owner == "" {
-		a.cookie(w, r, "owner")
+		token := a.cookie(w, r, "owner")
+		if p.signer != "" {
+			a.attribute(token, p.signer, f)
+		}
 	}
 	http.Redirect(w, r, "/sessions", 303)
 }

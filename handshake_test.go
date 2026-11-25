@@ -119,9 +119,10 @@ func (b *browser) signedIn() bool {
 	return code == 200
 }
 
-func (s *site) start(public []byte) (string, string) {
+// start begins an anonymous enrollment of an owner CLI, or of a collector.
+func (s *site) start(public []byte, telemetry bool) (string, string) {
 	s.t.Helper()
-	body, _ := json.Marshal(map[string]any{"public": public})
+	body, _ := json.Marshal(map[string]any{"public": public, "telemetry": telemetry})
 	var out struct{ Request, Code string }
 	if _, err := handshakePost(context.Background(), s.url, startPath, body, nil, &out); err != nil {
 		s.t.Fatal(err)
@@ -159,12 +160,12 @@ type terminal struct {
 }
 
 // terminal runs the real CLI sign-in and returns once it shows code A.
-func (s *site) terminal(profile, recovery string) *terminal {
+func (s *site) terminal(profile, recovery string, telemetry bool) *terminal {
 	s.t.Helper()
 	r, w := io.Pipe()
 	c := &terminal{t: s.t, in: w, out: make(lines, 64), done: make(chan error, 1)}
 	go func() {
-		err := login(context.Background(), s.url, profile, recovery, r, c.out)
+		err := login(context.Background(), s.url, profile, recovery, telemetry, r, c.out)
 		r.Close()
 		c.done <- err
 	}()
@@ -211,12 +212,70 @@ func (s *site) signIn(c *terminal, b *browser) {
 	}
 }
 
+// owner returns a browser signed in with the recovery key file. The first call
+// on a site claims ownership.
+func (s *site) owner() *browser {
+	s.t.Helper()
+	b := s.browser()
+	s.signIn(s.terminal("", s.key, false), b)
+	return b
+}
+
+// pair enrolls a device, approved by a signed-in browser.
+func (s *site) pair(b *browser, telemetry bool) (string, profile) {
+	s.t.Helper()
+	path := filepath.Join(s.t.TempDir(), "device.json")
+	s.signIn(s.terminal(path, "", telemetry), b)
+	var p profile
+	saved, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(saved, &p) != nil || s.f.state.Devices[p.ID] == nil {
+		s.t.Fatal("device not paired", err)
+	}
+	return path, p
+}
+
+// signedStart asks to sign in a browser with a device credential.
+func (s *site) signedStart(p profile) int {
+	s.t.Helper()
+	body, _ := json.Marshal(map[string]any{"public": nil})
+	stamp, nonce := strconv.FormatInt(now(), 10), secret(16)
+	signature := ed25519.Sign(p.Key, signedText(p.ID, "POST", startPath, stamp, nonce, body))
+	headers := map[string]string{"HD-Device": p.ID, "HD-Time": stamp, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(signature)}
+	var out struct {
+		Request, Code string
+		Expires       int64
+	}
+	status, _ := handshakePost(context.Background(), s.url, startPath, body, headers, &out)
+	return status
+}
+
+func (s *site) observe(p profile, seat Seat) int {
+	s.t.Helper()
+	body, _ := json.Marshal(envelope{Events: []observation{{Session: &seat}}})
+	stamp, nonce := strconv.FormatInt(now(), 10), secret(16)
+	signature := ed25519.Sign(p.Key, signedText(p.ID, "POST", "/api/collector/batch", stamp, nonce, body))
+	headers := map[string]string{"HD-Device": p.ID, "HD-Time": stamp, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(signature)}
+	var reply struct {
+		Status string
+		Next   int64
+	}
+	status, _ := handshakePost(context.Background(), s.url, "/api/collector/batch", body, headers, &reply)
+	return status
+}
+
+func (s *site) revoke(b *browser, id string) {
+	s.t.Helper()
+	_, page := b.do("GET", "/collectors", nil)
+	if code, body := b.do("POST", "/collectors/revoke", url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}, "id": {id}}); code != 303 {
+		s.t.Fatal("revoke", code, body)
+	}
+}
+
 // Onboarding from nothing with only the CLI and a browser, for a harness this
 // release has never heard of.
 func TestOnboardingWithCLIAndBrowser(t *testing.T) {
 	s := newSite(t)
-	b := s.browser()
-	code, page := b.do("GET", "/start", nil)
+	code, page := s.browser().do("GET", "/start", nil)
 	if code != 200 || !strings.Contains(page, "Code from your CLI") {
 		t.Fatal("start page needs no sign-in", code)
 	}
@@ -230,26 +289,19 @@ func TestOnboardingWithCLIAndBrowser(t *testing.T) {
 			t.Fatal("command differs between start page and discovery", v.Command)
 		}
 	}
-	if b.signedIn() {
-		t.Fatal("signed in before the handshake")
-	}
-	dir := t.TempDir()
-	path := filepath.Join(dir, "collector.json")
-	c := s.terminal(path, "")
-	s.signIn(c, b)
+	b := s.owner()
+	path, p := s.pair(b, true)
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal("profile not private", err)
 	}
-	var p profile
-	saved, _ := os.ReadFile(path)
-	if err = json.Unmarshal(saved, &p); err != nil || s.f.state.Devices[p.ID] == nil || s.f.state.Devices[p.ID].Health() != "paired" {
-		t.Fatal("CLI not paired", err)
+	if d := s.f.state.Devices[p.ID]; d.Owner || d.Health() != "paired" {
+		t.Fatal("collector enrolled with the wrong capability")
 	}
 
+	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\necho %1\n"), 0700)
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
-	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
 	inventory := filepath.Join(dir, "sessions.json")
 	for _, harness := range [][]string{{"--harness", "my-shell"}, {}} {
 		os.Remove(inventory)
@@ -258,7 +310,7 @@ func TestOnboardingWithCLIAndBrowser(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		saved, _ = os.ReadFile(inventory)
+		saved, _ := os.ReadFile(inventory)
 		config, err := parseInventory(saved)
 		if err != nil || len(config.Seats) != 1 || config.Seats[0].ID != v.(map[string]string)["id"] {
 			t.Fatal(config, err)
@@ -273,94 +325,176 @@ func TestOnboardingWithCLIAndBrowser(t *testing.T) {
 			t.Fatal("harness filter hides", target.CLI)
 		}
 	}
-
 	seat := Seat{ID: "plain", Host: "laptop", CLI: "none", State: "unknown", Rule: "screen.unrecognized", At: now()}
-	body, _ := json.Marshal(envelope{Events: []observation{{Session: &seat}}})
-	stamp, nonce := strconv.FormatInt(now(), 10), secret(16)
-	signature := ed25519.Sign(p.Key, signedText(p.ID, "POST", "/api/collector/batch", stamp, nonce, body))
-	var reply struct {
-		Status string
-		Next   int64
-	}
-	headers := map[string]string{"HD-Device": p.ID, "HD-Time": stamp, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(signature)}
-	if _, err = handshakePost(context.Background(), s.url, "/api/collector/batch", body, headers, &reply); err != nil || s.e.prior("plain").CLI != "none" {
-		t.Fatal("session did not reach the fleet", err)
+	if status := s.observe(p, seat); status != 200 || s.e.prior("plain").CLI != "none" {
+		t.Fatal("session did not reach the fleet", status)
 	}
 }
 
-func TestSecondClaimantRefused(t *testing.T) {
+func TestFirstClaimNeedsRecoveryProof(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
 	s := newSite(t)
-	// Two anonymous requests bound before either completes: only one can claim.
-	first, firstCode := s.start(publicKey(t))
-	second, secondCode := s.start(publicKey(t))
-	owner, stranger := s.browser(), s.browser()
-	if code, _ := owner.enter(firstCode); code != 303 {
-		t.Fatal(code)
+	// A device from an earlier release, and one that claims to be an owner CLI,
+	// prove nothing while there is no owner.
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if code, _ := stranger.enter(secondCode); code != 303 {
-		t.Fatal(code)
+	s.f.state.Devices["early"] = &device{ID: "early", Status: "approved", Owner: true, Public: pub, Nonces: map[string]int64{}}
+	anonymous := s.browser()
+	if code, body := anonymous.do("GET", "/api/health", nil); code != 401 || !strings.Contains(body, `"owned":false`) {
+		t.Fatal("unowned server", code, body)
 	}
-	a, b := owner.webCode(), stranger.webCode()
-	if code := s.finish(first, a); code != 200 {
-		t.Fatal("first claim", code)
+	for _, telemetry := range []bool{false, true} {
+		request, code := s.start(publicKey(t), telemetry)
+		if status, page := anonymous.enter(code); status != 403 || !strings.Contains(page, "no owner yet") {
+			t.Fatal("claim without proof", status)
+		}
+		if status := s.finish(request, "0000-0000"); status != 409 {
+			t.Fatal("unauthorized request advanced", status)
+		}
 	}
-	if code := s.finish(second, b); code != 403 {
-		t.Fatal("second claim", code)
+	c := s.terminal(filepath.Join(t.TempDir(), "owner.json"), "", false)
+	if status, _ := anonymous.enter(c.codeA); status != 403 || len(s.a.sessions) != 0 {
+		t.Fatal("first use claimed the server", status)
 	}
-	if code, _ := owner.do("GET", "/login/confirm", nil); code != 303 || !owner.signedIn() {
-		t.Fatal("owner not signed in", code)
+	early := filepath.Join(t.TempDir(), "owner.json")
+	if err = atomicJSON(early, profile{Server: s.url, ID: "early", Key: key}); err != nil {
+		t.Fatal(err)
 	}
-	stranger.do("GET", "/login/confirm", nil)
-	if stranger.signedIn() || len(s.f.state.Devices) != 1 {
-		t.Fatal("second claimant gained access")
+	c = s.terminal(early, "", false)
+	if status, _ := anonymous.enter(c.codeA); status != 403 || anonymous.signedIn() {
+		t.Fatal("device credential claimed the server", status)
 	}
-	// A later unpaired CLI is refused for an anonymous browser, and the owner's
-	// signed-in browser can still approve the same code.
-	c := s.terminal(filepath.Join(t.TempDir(), "collector.json"), "")
+	b := s.owner()
+	if code, body := b.do("GET", "/api/health", nil); code != 200 || !strings.Contains(body, `"owned":true`) {
+		t.Fatal("owned server", code, body)
+	}
+	s.owner()
+	if n := strings.Count(logged.String(), "ownership claimed"); n != 1 {
+		t.Fatal("claim logged", n)
+	}
+}
+
+func TestLaterClaimantRefused(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	stranger := s.browser()
+	c := s.terminal(filepath.Join(t.TempDir(), "owner.json"), "", false)
 	if code, page := stranger.enter(c.codeA); code != 403 || !strings.Contains(page, "already has an owner") {
 		t.Fatal("anonymous approval", code)
 	}
-	s.signIn(c, owner)
-	if len(s.f.state.Devices) != 2 {
+	if stranger.signedIn() || len(s.f.state.Devices) != 0 {
+		t.Fatal("stranger gained access")
+	}
+	// The refusal leaves the request for the signed-in owner to approve.
+	s.signIn(c, b)
+	if len(s.f.state.Devices) != 1 {
 		t.Fatal("approved device missing")
 	}
 }
 
-func TestPairedCLISignsInNewBrowser(t *testing.T) {
+func TestTelemetryCredentialCannotSignIn(t *testing.T) {
 	s := newSite(t)
-	path := filepath.Join(t.TempDir(), "collector.json")
-	s.signIn(s.terminal(path, ""), s.browser())
+	b := s.owner()
+	path, p := s.pair(b, true)
+	if status := s.signedStart(p); status != 403 {
+		t.Fatal("collector started a sign-in", status)
+	}
+	if err := login(context.Background(), s.url, path, "", false, strings.NewReader(""), io.Discard); err == nil {
+		t.Fatal("collector profile used as an owner CLI")
+	}
+	// A credential migrated from 0.4.2 has no owner capability and keeps delivering.
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old device
+	if err = json.Unmarshal([]byte(`{"ID":"old","Status":"approved"}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	old.Public, old.Nonces = pub, map[string]int64{}
+	s.f.state.Devices["old"] = &old
+	migrated := profile{ID: "old", Key: key}
+	if status := s.signedStart(migrated); status != 403 {
+		t.Fatal("migrated credential started a sign-in", status)
+	}
+	seat := Seat{ID: "kept", Host: "mac", CLI: "none", State: "unknown", Rule: "screen.unrecognized", At: now()}
+	if status := s.observe(migrated, seat); status != 200 {
+		t.Fatal("migrated collector refused", status)
+	}
+	// A paired collector key cannot be re-enrolled as an owner CLI.
+	body, _ := json.Marshal(map[string]any{"public": p.Key.Public(), "telemetry": false})
+	var out struct{ Request, Code string }
+	if status, _ := handshakePost(context.Background(), s.url, startPath, body, nil, &out); status != 403 {
+		t.Fatal("collector key gained a capability", status)
+	}
+	_, owner := s.pair(b, false)
+	if status := s.signedStart(owner); status != 200 {
+		t.Fatal("owner CLI refused", status)
+	}
+	if status := s.observe(owner, seat); status != 403 {
+		t.Fatal("owner CLI sent observations", status)
+	}
+}
+
+func TestPairedOwnerCLISignsInNewBrowser(t *testing.T) {
+	s := newSite(t)
+	path, _ := s.pair(s.owner(), false)
 	before, _ := os.ReadFile(path)
-	s.signIn(s.terminal(path, ""), s.browser())
+	s.signIn(s.terminal(path, "", false), s.browser())
 	after, _ := os.ReadFile(path)
 	if len(s.f.state.Devices) != 1 || string(before) != string(after) {
 		t.Fatal("paired CLI changed identity")
 	}
-	for _, d := range s.f.state.Devices {
-		d.Status = "revoked"
+}
+
+func TestRevokingDeviceEndsItsSessions(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	path, p := s.pair(b, false)
+	opened := s.browser()
+	s.signIn(s.terminal(path, "", false), opened)
+	pending := s.terminal(path, "", false)
+	late := s.browser()
+	if code, _ := late.enter(pending.codeA); code != 303 {
+		t.Fatal(code)
 	}
-	if err := login(context.Background(), s.url, path, "", strings.NewReader(""), io.Discard); err == nil {
-		t.Fatal("revoked device started a sign-in")
+	web := late.webCode()
+	s.revoke(b, p.ID)
+	if opened.signedIn() {
+		t.Fatal("session survived its device")
+	}
+	if !b.signedIn() {
+		t.Fatal("an unrelated session ended")
+	}
+	if err := pending.paste(web); err == nil || late.signedIn() {
+		t.Fatal("pending sign-in survived its device")
+	}
+	if status := s.signedStart(p); status != 403 {
+		t.Fatal("revoked device started a sign-in", status)
 	}
 }
 
 func TestRecoveryKeySignsInWithoutTyping(t *testing.T) {
 	s := newSite(t)
-	s.signIn(s.terminal(filepath.Join(t.TempDir(), "collector.json"), ""), s.browser())
-	unused := filepath.Join(t.TempDir(), "collector.json")
-	s.signIn(s.terminal(unused, s.key), s.browser())
-	if _, err := os.Stat(unused); !os.IsNotExist(err) || len(s.f.state.Devices) != 1 {
+	s.owner()
+	s.owner()
+	if len(s.f.state.Devices) != 0 {
 		t.Fatal("recovery enrolled a device")
 	}
 	wrong := filepath.Join(t.TempDir(), "wrong.key")
 	os.WriteFile(wrong, []byte(strings.Repeat("b2", 32)), 0600)
-	if err := login(context.Background(), s.url, unused, wrong, strings.NewReader(""), io.Discard); err == nil {
+	if err := login(context.Background(), s.url, "", wrong, false, strings.NewReader(""), io.Discard); err == nil {
 		t.Fatal("wrong recovery key accepted")
 	}
 }
 
 func TestExpiredAndReusedCodes(t *testing.T) {
 	s := newSite(t)
+	owner := s.owner()
 	expire := func() {
 		s.a.mu.Lock()
 		for _, p := range s.a.pending {
@@ -368,44 +502,39 @@ func TestExpiredAndReusedCodes(t *testing.T) {
 		}
 		s.a.mu.Unlock()
 	}
-	_, code := s.start(publicKey(t))
+	_, code := s.start(publicKey(t), false)
 	expire()
-	if status, _ := s.browser().enter(code); status != 403 {
+	if status, _ := owner.enter(code); status != 403 {
 		t.Fatal("expired CLI code", status)
 	}
-	request, code := s.start(publicKey(t))
-	b := s.browser()
-	b.enter(code)
-	web := b.webCode()
+	request, code := s.start(publicKey(t), false)
+	owner.enter(code)
+	web := owner.webCode()
 	expire()
 	if status := s.finish(request, web); status != 410 {
 		t.Fatal("expired web code", status)
 	}
-	if status, _ := b.do("GET", "/login/confirm", nil); status != 410 || b.signedIn() {
+	if status, _ := owner.do("GET", "/login/confirm", nil); status != 410 {
 		t.Fatal("expired browser binding", status)
 	}
 
-	request, code = s.start(publicKey(t))
-	b = s.browser()
-	b.enter(code)
+	request, code = s.start(publicKey(t), false)
+	owner.enter(code)
 	if status, _ := s.browser().enter(code); status != 403 {
 		t.Fatal("CLI code reused", status)
 	}
-	web = b.webCode()
+	web = owner.webCode()
 	if status := s.finish(request, web); status != 200 {
 		t.Fatal(status)
 	}
 	if status := s.finish(request, web); status != 410 {
 		t.Fatal("web code reused", status)
 	}
-	b.do("GET", "/login/confirm", nil)
-	if !b.signedIn() || len(s.a.sessions) != 1 {
-		t.Fatal("expected one owner session")
-	}
 }
 
 func TestWrongCodesThrottledWithoutLockout(t *testing.T) {
 	s := newSite(t)
+	owner, second := s.owner(), s.owner()
 	noisy := s.browser()
 	for i := 0; i < 40; i++ {
 		want := 403
@@ -416,12 +545,11 @@ func TestWrongCodesThrottledWithoutLockout(t *testing.T) {
 			t.Fatal("wrong CLI code", i, status)
 		}
 	}
-	request, code := s.start(publicKey(t))
-	b := s.browser()
-	if status, _ := b.enter(strings.ToLower(code)); status != 303 {
+	request, code := s.start(publicKey(t), false)
+	if status, _ := owner.enter(strings.ToLower(code)); status != 303 {
 		t.Fatal("correct CLI code locked out", status)
 	}
-	web := b.webCode()
+	web := owner.webCode()
 	for i := 1; i < handshakeTries; i++ {
 		if status := s.finish(request, "0000-0000"); status != 422 {
 			t.Fatal("wrong web code", i, status)
@@ -431,13 +559,11 @@ func TestWrongCodesThrottledWithoutLockout(t *testing.T) {
 		t.Fatal("correct web code refused", status)
 	}
 
-	s = newSite(t)
-	request, code = s.start(publicKey(t))
-	other, otherCode := s.start(publicKey(t))
-	b, c := s.browser(), s.browser()
-	b.enter(code)
-	c.enter(otherCode)
-	web = b.webCode()
+	request, code = s.start(publicKey(t), false)
+	other, otherCode := s.start(publicKey(t), false)
+	owner.enter(code)
+	second.enter(otherCode)
+	web = owner.webCode()
 	for i := 1; i < handshakeTries; i++ {
 		s.finish(request, "0000-0000")
 	}
@@ -447,7 +573,7 @@ func TestWrongCodesThrottledWithoutLockout(t *testing.T) {
 	if status := s.finish(request, web); status != 410 {
 		t.Fatal("invalidated request granted", status)
 	}
-	if status := s.finish(other, c.webCode()); status != 200 {
+	if status := s.finish(other, second.webCode()); status != 200 {
 		t.Fatal("another request was affected", status)
 	}
 }
@@ -467,10 +593,7 @@ func TestStartFloodKeepsPairedCLI(t *testing.T) {
 
 func TestSessionRevocation(t *testing.T) {
 	s := newSite(t)
-	path := filepath.Join(t.TempDir(), "collector.json")
-	first, second := s.browser(), s.browser()
-	s.signIn(s.terminal(path, ""), first)
-	s.signIn(s.terminal(path, ""), second)
+	first, second := s.owner(), s.owner()
 	post := func(b *browser, action string) {
 		_, page := b.do("GET", "/owner/sessions", nil)
 		b.do("POST", action, url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}})
@@ -480,8 +603,8 @@ func TestSessionRevocation(t *testing.T) {
 		t.Fatal("sign-out did not end just its session")
 	}
 	// Sign out everywhere also cancels a handshake still in flight.
-	s.signIn(s.terminal(path, ""), first)
-	request, code := s.start(publicKey(t))
+	first = s.owner()
+	request, code := s.start(publicKey(t), false)
 	second.enter(code)
 	web := second.webCode()
 	post(first, "/owner/revoke")
@@ -500,29 +623,6 @@ func TestRecoveryKeyFormat(t *testing.T) {
 		if _, err := newAccess("127.0.0.1:8812", "", p); err == nil {
 			t.Error("accepted", v)
 		}
-	}
-}
-
-func TestOwnershipIsLoggedAndReported(t *testing.T) {
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	defer log.SetOutput(os.Stderr)
-	s := newSite(t)
-	b := s.browser()
-	if code, body := b.do("GET", "/api/health", nil); code != 401 || !strings.Contains(body, `"owned":false`) {
-		t.Fatal("unowned server", code, body)
-	}
-	path := filepath.Join(t.TempDir(), "collector.json")
-	s.signIn(s.terminal(path, ""), b)
-	if code, body := b.do("GET", "/api/health", nil); code != 200 || !strings.Contains(body, `"owned":true`) {
-		t.Fatal("owned server", code, body)
-	}
-	if code, body := s.browser().do("GET", "/api/health", nil); code != 401 || !strings.Contains(body, `"owned":true`) {
-		t.Fatal("anonymous view of an owned server", code, body)
-	}
-	s.signIn(s.terminal(path, ""), s.browser())
-	if n := strings.Count(logged.String(), "ownership claimed"); n != 1 {
-		t.Fatal("claim logged", n)
 	}
 }
 
