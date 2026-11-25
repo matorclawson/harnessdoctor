@@ -14,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,6 +27,9 @@ func secret(n int) string {
 }
 
 type access struct {
+	mu       sync.Mutex
+	sessions map[string]int64
+	failures []int64
 	allowed  map[string]bool
 	password [32]byte
 	enabled  bool
@@ -40,7 +44,7 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &access{allowed: map[string]bool{}, key: secret(32)}
+	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32)}
 	for _, s := range []string{"127.0.0.1", "::1", "localhost"} {
 		a.allowed[net.JoinHostPort(s, port)] = true
 	}
@@ -80,15 +84,27 @@ func (a *access) mac(s string) string {
 	h.Write([]byte(s))
 	return hex.EncodeToString(h.Sum(nil))
 }
-func (a *access) cookie(w http.ResponseWriter, r *http.Request, kind string) string {
-	body := fmt.Sprintf("%s.%d.%s", kind, now()+8*3600, secret(24))
-	value := body + "." + a.mac(body)
+func secureOwnerCookie(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.Host)
 	if err != nil {
 		host = r.Host
 	}
-	secure := r.TLS != nil || (!net.ParseIP(host).IsLoopback() && host != "localhost") || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(w, &http.Cookie{Name: "hd_" + kind, Value: value, Path: "/", MaxAge: 8 * 3600, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode})
+	return r.TLS != nil || (!net.ParseIP(host).IsLoopback() && host != "localhost") || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+func (a *access) cookie(w http.ResponseWriter, r *http.Request, kind string) string {
+	body := fmt.Sprintf("%s.%d.%s", kind, now()+8*3600, secret(24))
+	value := body + "." + a.mac(body)
+	if kind == "owner" {
+		a.mu.Lock()
+		for k, exp := range a.sessions {
+			if exp <= now() {
+				delete(a.sessions, k)
+			}
+		}
+		a.sessions[digest([]byte(value))] = now() + 8*3600
+		a.mu.Unlock()
+	}
+	http.SetCookie(w, &http.Cookie{Name: "hd_" + kind, Value: value, Path: "/", MaxAge: 8 * 3600, HttpOnly: true, Secure: secureOwnerCookie(r), SameSite: http.SameSiteStrictMode})
 	return value
 }
 func (a *access) session(r *http.Request, kind string) string {
@@ -103,6 +119,14 @@ func (a *access) session(r *http.Request, kind string) string {
 	exp, err := strconv.ParseInt(p[1], 10, 64)
 	if err != nil || exp < time.Now().Unix() || !hmac.Equal([]byte(a.mac(strings.Join(p[:3], "."))), []byte(p[3])) {
 		return ""
+	}
+	if kind == "owner" {
+		a.mu.Lock()
+		exp := a.sessions[digest([]byte(c.Value))]
+		a.mu.Unlock()
+		if exp <= now() {
+			return ""
+		}
 	}
 	return c.Value
 }
@@ -133,10 +157,28 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			r.Body = http.MaxBytesReader(w, r.Body, 8192)
 			t := a.session(r, "login")
 			sum := sha256.Sum256([]byte(r.FormValue("secret")))
-			if t == "" || !hmac.Equal([]byte(a.mac(t)), []byte(r.FormValue("csrf"))) || subtle.ConstantTimeCompare(sum[:], a.password[:]) != 1 {
+			if t == "" || !hmac.Equal([]byte(a.mac(t)), []byte(r.FormValue("csrf"))) {
 				http.Error(w, "sign-in failed", 403)
 				return
 			}
+			a.mu.Lock()
+			for len(a.failures) > 0 && a.failures[0] <= now()-60 {
+				a.failures = a.failures[1:]
+			}
+			if len(a.failures) >= 8 {
+				retry := a.failures[0] + 60 - now()
+				a.mu.Unlock()
+				w.Header().Set("Retry-After", strconv.FormatInt(retry, 10))
+				http.Error(w, "try again after the cooldown", 429)
+				return
+			}
+			if subtle.ConstantTimeCompare(sum[:], a.password[:]) != 1 {
+				a.failures = append(a.failures, now())
+				a.mu.Unlock()
+				http.Error(w, "sign-in failed", 403)
+				return
+			}
+			a.mu.Unlock()
 			a.cookie(w, r, "owner")
 			http.Redirect(w, r, "/sessions", 303)
 			return
@@ -161,6 +203,23 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				return
 			}
 		}
+		if a.enabled && r.URL.Path == "/owner/sessions" && r.Method == "GET" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			ownerSessionsPage.Execute(w, a.mac(token))
+			return
+		}
+		if a.enabled && r.Method == "POST" && (r.URL.Path == "/owner/logout" || r.URL.Path == "/owner/revoke") {
+			a.mu.Lock()
+			if r.URL.Path == "/owner/revoke" {
+				clear(a.sessions)
+			} else {
+				delete(a.sessions, digest([]byte(token)))
+			}
+			a.mu.Unlock()
+			http.SetCookie(w, &http.Cookie{Name: "hd_owner", Path: "/", MaxAge: -1, Secure: secureOwnerCookie(r), HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(w, r, "/login", 303)
+			return
+		}
 		if r.URL.Path == "/collectors" || strings.HasPrefix(r.URL.Path, "/collectors/") {
 			if f == nil {
 				http.Error(w, "Start harnessdoctor server with an owner secret to pair collectors.", 409)
@@ -172,3 +231,5 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		inner.ServeHTTP(w, r)
 	})
 }
+
+var ownerSessionsPage = template.Must(template.New("sessions").Parse(`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><title>Owner sessions · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/sessions">Sessions</a> / Owner access</nav><h1>Owner sessions</h1><section><h2>This browser</h2><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.}}"><button>Sign out</button></form></section><section><h2>All browsers</h2><p>End every active owner session, including this one.</p><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.}}"><button>Sign out everywhere</button></form></section></main></html>`))

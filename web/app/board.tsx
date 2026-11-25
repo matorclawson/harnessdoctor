@@ -186,7 +186,7 @@ export default function Board({initial}:{initial:PageData}) {
       <div className="brand">
         <img src="/mark.svg" alt="" />Harnessdoctor</div>
       <small className="sectionlabel">WORKSPACE</small>
-      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && <a href="/collectors"><Radio/>Collectors</a>}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}</nav>
+      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && <><a href="/collectors"><Radio/>Collectors</a><a href="/owner/sessions"><KeyRound/>Owner access</a></>}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
         <Radio size={17} />
         <div>
