@@ -83,13 +83,11 @@ func verified(ctx context.Context, server, platform string) ([]byte, error) {
 
 func pairedProfile(dir string) (profile, error) {
 	var p profile
-	for _, name := range []string{"collector.json", "owner.json"} {
-		b, err := os.ReadFile(filepath.Join(dir, name))
-		if err == nil && json.Unmarshal(b, &p) == nil && serverURL(p.Server) {
-			return p, nil
-		}
+	b, err := os.ReadFile(filepath.Join(dir, "collector.json"))
+	if err == nil && json.Unmarshal(b, &p) == nil && serverURL(p.Server) {
+		return p, nil
 	}
-	return p, errors.New("this CLI is not paired. Install it from the server instead: see Devices in the browser")
+	return p, errors.New("this machine has no collector pairing. Install from the server instead: see Devices in the browser")
 }
 
 // backupConfig copies the profiles and inventory, keeping only this one copy.
@@ -155,6 +153,10 @@ func upgradeCommand(args []string) error {
 		return err
 	}
 	dir := filepath.Dir(path)
+	// A sign-in CLI holds owner access, so the server is not trusted to replace it.
+	if _, err = os.Stat(filepath.Join(dir, "owner.json")); err == nil {
+		return fmt.Errorf("this computer holds your sign-in CLI, which is only updated from a release you verify yourself. Get harnessdoctor-VERSION-collector-%s-%s from the release, compare its SHA256 with the published value, then run: ./FILE install --collector", runtime.GOOS, runtime.GOARCH)
+	}
 	p, err := pairedProfile(dir)
 	if err != nil {
 		return err
@@ -232,7 +234,18 @@ func upgradeCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	releases := filepath.Dir(filepath.Dir(current))
+	// Only the installer's own release directory is ever pruned.
+	data := os.Getenv("XDG_DATA_HOME")
+	if data == "" {
+		data = filepath.Join(home, ".local", "share")
+	}
+	releases, err := filepath.Abs(filepath.Join(data, "harnessdoctor", "releases"))
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(filepath.Dir(current)) != releases {
+		return errors.New("upgraded, but older releases were not removed: the installed link points somewhere unexpected")
+	}
 	entries, err := os.ReadDir(releases)
 	if err != nil {
 		return err
@@ -243,7 +256,7 @@ func upgradeCommand(args []string) error {
 			os.RemoveAll(kept)
 		}
 	}
-	fmt.Printf("Upgraded %s to %s. Pairing and sessions are kept. Configuration copy: %s\n", version, served.Version, backup)
+	fmt.Printf("Upgraded %s to %s. The collector pairing was checked with the server and is kept. Configuration copy: %s\n", version, served.Version, backup)
 	if !restarted {
 		fmt.Println("If a collector is running, stop it and start it again: harnessdoctor collector")
 	}

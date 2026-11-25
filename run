@@ -3,7 +3,11 @@ set -eu
 entry=$0
 if [ "$(basename "$entry")" = harnessdoctor ] && [ -L "$entry" ]; then
  entry=$(readlink "$entry")
- export HARNESSDOCTOR_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/harnessdoctor"
+ # One config location for every launcher; the command moves older files there.
+ case "$(uname -s)" in
+  Darwin) export HARNESSDOCTOR_CONFIG_DIR="$HOME/Library/Application Support/harnessdoctor";;
+  *) export HARNESSDOCTOR_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/harnessdoctor";;
+ esac
  export HARNESSDOCTOR_DATA_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/harnessdoctor"
 fi
 cd "$(dirname "$entry")"

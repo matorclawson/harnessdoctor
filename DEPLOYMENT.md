@@ -27,11 +27,11 @@ Sign-in and pairing are a double handshake: the CLI shows code A, a browser take
 | Owner CLI | `login`, approved in a signed-in browser | Sign in browsers | Send observations |
 | Recovery key file | The server's administrator | Claim a new server and sign in a browser | Pair a device |
 
-Collectors paired by an earlier release keep sending observations and cannot sign anyone in. The page beside code B says what the request grants: a collector, an owner CLI or a sign-in of that browser. For an owner CLI it first asks you to allow it, and shows no code until you do. Approving a device never signs a browser in. The device is paired when the approving browser selects **Continue** while its owner session is still active; if that session ended, nothing is paired.
+Collectors paired by an earlier release keep sending observations and cannot sign anyone in. The page beside code B says what the request grants: a collector, an owner CLI or a sign-in of that browser. For an owner CLI it first asks you to allow it, and shows no code until you do. Approving a device never signs a browser in. The page finishes by itself, and the device is paired only while the approving owner session is still active; if that session ended, nothing is paired.
 
-Anyone who can reach the server can start anonymous requests, and a flood can push an unapproved one out. To prevent that, select **Add a device** on **Collectors** first and pass the code it shows as `--slot CODE` to `collector pair` or `login`. A slot works once, lasts ten minutes and ends if you sign out. It reserves a place only: you still enter code A.
+Anyone who can reach the server can start anonymous requests, and a flood can push an unapproved one out. To prevent that, select **Add a device** on **Devices** first and pass the code it shows as `--slot CODE` to `collector pair` or `login`. A slot works once, lasts ten minutes and ends if you sign out. It reserves a place only: you still enter code A.
 
-Revoking a device on **Collectors** rejects its next request and signs out the browsers it signed in. Devices it did not itself sign in are unaffected, so review the list after revoking an owner CLI. Anything able to read an owner CLI profile (`owner.json`) can become the owner. Anything able to read a collector profile (`collector.json`) can send false observations.
+Revoking a device on **Devices** rejects its next request and signs out the browsers it signed in. Devices it did not itself sign in are unaffected, so review the list after revoking an owner CLI. Anything able to read an owner CLI profile (`owner.json`) can become the owner. Anything able to read a collector profile (`collector.json`) can send false observations.
 
 ## First claim
 
@@ -80,12 +80,12 @@ In the signed-in browser open **Devices**. Each page there is a guide: it shows 
 
 ## Install the server so it can be upgraded
 
-Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, point the service at `/opt/harnessdoctor/current/run server ...`, and set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`.
+Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, and point the service file at `/opt/harnessdoctor/current/run server ...`. Set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`, owned by root and not writable by others. The upgrade refuses a service file that does not run `current`.
 
 ## Upgrade
 
 Server: `sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip` (SHA256SUMS beside it); it backs up, checks health and rolls back by itself.
-Collector or sign-in CLI: `harnessdoctor upgrade`. Pairings and the claim are kept.
+Collector: `harnessdoctor upgrade`; its pairing is checked and kept. Sign-in CLI: only from a release whose SHA256 you verify yourself, then `./FILE install --collector`; the server is not trusted to replace it.
 
 ## Delivery and operations
 

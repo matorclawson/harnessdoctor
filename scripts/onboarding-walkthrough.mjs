@@ -30,8 +30,8 @@ const clean = () => {
   return { PATH: process.env.PATH, HOME: home, USER: 'walkthrough', HARNESSDOCTOR_CONFIG_DIR: join(home, 'config'), TMUX_TMPDIR: home };
 };
 const children = [];
-function terminal(args, env) {
-  const child = spawn(binary, args, { env });
+function terminal(args, env, program = binary) {
+  const child = spawn(program, args, { env });
   children.push(child);
   let output = '';
   child.stdout.on('data', d => { output += d; });
@@ -94,7 +94,7 @@ try {
   end();
 
   // 2. Add an owner CLI. 3. Add a collector.
-  async function add(flow, choice, env) {
+  async function add(flow, choice, env, program = binary) {
     begin(flow);
     await page.goto(origin + '/devices');
     await capture(flow + '-devices');
@@ -104,7 +104,7 @@ try {
     const command = (await page.locator('.command code').first().innerText()).trim().split(/\s+/);
     if (command[0] !== 'harnessdoctor') throw Error('unexpected command ' + command.join(' '));
     current.pastesIntoTerminal++; // the one command
-    const cli = terminal(command.slice(1), env);
+    const cli = terminal(command.slice(1), env, program);
     const code = await cli.read(/Code from your CLI: ([0-9A-Z-]+)/);
     await page.locator('input[name=code]').waitFor();
     await capture(flow + '-connected');
@@ -131,9 +131,14 @@ try {
 
   // The collector pair command registers the running sessions and starts the
   // collector. In the foreground mode it stays attached instead of installing a service.
-  const host = { ...clean(), HARNESSDOCTOR_SERVICE: 'foreground' };
+  // Install as a person would, then pair with the installed command. The server
+  // must run from a packaged release so that it can serve the download.
+  const host = { ...clean(), HARNESSDOCTOR_SERVICE: 'foreground', HARNESSDOCTOR_NO_PATH_PROMPT: '1' };
+  delete host.HARNESSDOCTOR_CONFIG_DIR;
+  execFileSync('sh', ['-c', `curl -fsSL ${origin}/install.sh | sh -s -- ${origin}`], { env: host });
+  const installed = join(host.HOME, '.local', 'bin', 'harnessdoctor');
   execFileSync('tmux', ['new-session', '-d', '-s', 'walk'], { env: host });
-  const collector = await add('collector', 'Collector on a machine that runs sessions', host);
+  const collector = await add('collector', 'Collector on a machine that runs sessions', host, installed);
   await collector.read(/Collector running, (\d+ sessions?)/);
   await page.getByText(/sessions? received ✓/).waitFor({ timeout: 90000 });
   await capture('collector-first-data');
@@ -142,6 +147,9 @@ try {
   await page.goto(origin + '/sessions');
   await page.getByText('Session overview').first().waitFor();
   if (await page.getByText('Process stopped').count()) errors.push('a live session is shown as stopped');
+  // Same version: the upgrade must find the pairing and change nothing.
+  const upgrade = execFileSync(installed, ['upgrade'], { env: host }).toString();
+  if (!upgrade.includes('already serving')) errors.push('upgrade: ' + upgrade);
   collector.child.kill();
   execFileSync('tmux', ['kill-server'], { env: host });
 

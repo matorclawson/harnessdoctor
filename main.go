@@ -227,6 +227,16 @@ func watchAlerts(ctx context.Context, e *Engine, c Config) {
 	}
 }
 func main() {
+	first := ""
+	if len(os.Args) > 1 {
+		first = os.Args[1]
+	}
+	switch first {
+	case "discover", "server", "claim", "license":
+	default:
+		// Messages go to stderr so that JSON output stays clean.
+		must(migrateConfig(os.Stderr))
+	}
 	remoteMode := false
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -377,8 +387,8 @@ func main() {
 	}()
 	e.split = remoteMode
 	e.release = releaseChecksum()
-	// The upgrade script records beside the live data directory.
-	if u, ok := readUpgrade(filepath.Dir(*dir)); ok {
+	// The upgrade script records in a root-owned directory beside the releases.
+	if u, ok := readUpgrade(filepath.Join(releaseDir, "..", "..", "state")); ok {
 		e.release, e.upgraded = u.SHA256, u.sentence()+" "+time.Unix(u.At, 0).UTC().Format("2006-01-02 15:04 UTC")
 		access.feed.add(e.upgraded)
 	}

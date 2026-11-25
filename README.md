@@ -17,7 +17,7 @@ Sign in to your server and open **Devices**. The page guides each step and shows
 3. **Paste the terminal's code** on the page, then the page's code into the terminal.
 4. A collector command then registers your running tmux sessions and starts the collector in the background. Add a later session with `harnessdoctor register --harness none` in its pane; replace `none` with `codex`, `claude-code` or your own.
 
-To upgrade a paired machine later, run `harnessdoctor upgrade`.
+To upgrade a collector later, run `harnessdoctor upgrade`. Update your sign-in CLI only from a release whose SHA256 you verify yourself.
 
 ## Start here
 

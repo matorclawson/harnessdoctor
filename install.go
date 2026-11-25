@@ -171,6 +171,16 @@ func installRelease() error {
 		return err
 	}
 	switched = true
+	if current, _, err := configDirs(); err == nil {
+		if chosen := os.Getenv("HARNESSDOCTOR_CONFIG_DIR"); chosen != "" {
+			current = chosen
+		}
+		if found := pairings(current); found != "" {
+			fmt.Printf("Existing %s pairing found in %s.\n", found, current)
+		} else {
+			fmt.Println("No pairing here yet.")
+		}
+	}
 	if collector {
 		fmt.Printf("Installed %s\nPair this host: %s collector pair https://SERVER\n", target, target)
 		return nil

@@ -38,7 +38,7 @@ case "${SHELL:-}" in
  *) profile=$HOME/.profile;;
 esac
 answer=
-if (exec </dev/tty) 2>/dev/null; then
+if [ -z "${HARNESSDOCTOR_NO_PATH_PROMPT:-}" ] && (exec </dev/tty) 2>/dev/null; then
  printf 'Add %s to your PATH in %s? [y/N] ' "$bin" "$profile" >/dev/tty
  read -r answer </dev/tty || answer=
 fi

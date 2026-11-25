@@ -1,8 +1,12 @@
 #!/bin/sh
-# Prove the server upgrade on macOS and Linux, without root or a service manager:
+# Prove the server upgrade on macOS and Linux, without root:
 #   sh tests/upgrade-rollback.sh PREVIOUS.zip CANDIDATE.zip
-# Covers: upgrade with data present, "already serving", a failed health check
-# that rolls back, and a collector staying paired. Each zip is a packaged release.
+# Uses the documented explicit-base settings file and a real launchd plist or
+# systemd unit under a temporary prefix; a script stands in for the service
+# manager. Covers: refusal of unsafe settings, a failed link switch, a failed
+# metadata write, an upgrade with data present, the installed helper for the
+# next run, "already serving", a failed health check that rolls back, and a
+# collector staying paired. Real root and service managers are not covered.
 set -eu
 [ $# = 2 ] && [ -f "$1" ] && [ -f "$2" ] || { echo 'usage: upgrade-rollback.sh PREVIOUS.zip CANDIDATE.zip' >&2; exit 2; }
 previous=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -15,7 +19,8 @@ fail() { echo "FAIL: $*" >&2; tail -n 20 "$work"/*.log >&2 2>/dev/null || true; 
 stop_all() { [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work"; }
 trap stop_all EXIT
 
-mkdir -p "$work/base/releases" "$work/data" "$work/config" "$work/collector" "$work/home"
+work=$(cd "$work" && pwd -P)
+mkdir -p "$work/base/releases" "$work/data" "$work/config" "$work/collector" "$work/etc" "$work/units"
 od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$work/config/owner.key"
 chmod 0600 "$work/config/owner.key"
 cat >"$work/service" <<SERVICE
@@ -27,8 +32,25 @@ else
  [ ! -f "$work/pid" ] || { kill "\$(cat "$work/pid")" 2>/dev/null || true; i=0; while kill -0 "\$(cat "$work/pid")" 2>/dev/null && [ \$i -lt 100 ]; do sleep 0.1; i=\$((i+1)); done; rm -f "$work/pid"; }
 fi
 SERVICE
-chmod +x "$work/service"
-export HARNESSDOCTOR_BASE="$work/base" HARNESSDOCTOR_DATA="$work/data" HARNESSDOCTOR_CONFIG="$work/config" HARNESSDOCTOR_HEALTH="$url" HARNESSDOCTOR_SERVICE_CMD="$work/service"
+chmod 0755 "$work/service"
+if [ "$(uname -s)" = Darwin ]; then
+ unit=$work/units/ac.zeo.harnessdoctor.server.plist
+ printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>Label</key><string>ac.zeo.harnessdoctor.server</string><key>ProgramArguments</key><array><string>%s</string><string>server</string></array></dict></plist>\n' "$work/base/current/run" >"$unit"
+ plutil -lint "$unit" >/dev/null
+else
+ unit=$work/units/harnessdoctor.service
+ printf '[Service]\nExecStart=%s server\n' "$work/base/current/run" >"$unit"
+fi
+cat >"$work/etc/upgrade.env" <<SETTINGS
+HARNESSDOCTOR_BASE="$work/base"
+HARNESSDOCTOR_DATA="$work/data"
+HARNESSDOCTOR_CONFIG="$work/config"
+HARNESSDOCTOR_HEALTH="$url"
+HARNESSDOCTOR_SERVICE_CMD="$work/service"
+HARNESSDOCTOR_UNIT="$unit"
+SETTINGS
+chmod 0600 "$work/etc/upgrade.env"
+export HARNESSDOCTOR_TEST_PREFIX="$work"
 
 unzip -q "$previous" -d "$work/old"
 old=$("$work/old/harnessdoctor/run" discover | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
@@ -72,17 +94,37 @@ cp "$candidate" "$work/$name"
 paired() { HARNESSDOCTOR_CONFIG_DIR="$work/collector" "$work/new/harnessdoctor/run" collector status | grep -Eq '^(paired|live|stale)$'; }
 serving() { curl -s "$url/api/version" | grep -q "\"version\":\"$new\""; }
 
-echo '2. upgrade with data present' >&2
-sh "$work/new/harnessdoctor/upgrade.sh" "$work/$name" || fail 'upgrade failed'
+upgrade=$work/new/harnessdoctor/upgrade.sh
+serving_old() { curl -s "$url/api/health" | grep -q '"owned":true' && [ "$(basename "$(readlink "$work/base/current")")" = "$old" ]; }
+
+echo '2. unsafe settings are refused' >&2
+chmod 0620 "$work/etc/upgrade.env"
+if sh "$upgrade" "$work/$name" 2>"$work/unsafe.log"; then fail 'group-writable settings accepted'; fi
+grep -q 'Refusing' "$work/unsafe.log" || fail 'no refusal message'
+chmod 0600 "$work/etc/upgrade.env"
+
+echo '3. a failed link switch restarts the previous release' >&2
+if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" "$work/$name" 2>"$work/switch.log"; then fail 'injected switch failure ignored'; fi
+grep -q "Rolled back to $old" "$work/switch.log" || fail 'switch failure not rolled back'
+wait_for serving_old
+paired || fail 'collector lost its pairing after a failed switch'
+
+echo '4. upgrade with data present, with a failing metadata write' >&2
+: >"$work/base/state"
+sh "$upgrade" "$work/$name" 2>"$work/record.log" || fail 'upgrade failed'
+grep -q 'record could not be written' "$work/record.log" || fail 'metadata failure not reported'
+rm -f "$work/base/state"
 serving || fail 'new version is not serving'
 curl -s "$url/api/health" | grep -q '"owned":true' || fail 'claim lost'
 paired || fail 'collector lost its pairing'
 [ "$identity" = "$(sum "$work/collector/collector.json")" ] || fail 'collector profile changed'
+next=$work/bin/harnessdoctor-upgrade
+[ -x "$next" ] || fail 'the command for the next upgrade was not installed'
 
-echo '3. already serving' >&2
-sh "$work/new/harnessdoctor/upgrade.sh" "$work/$name" | grep -q "Already serving $new" || fail 'no no-op message'
+echo '5. the installed command: already serving' >&2
+"$next" "$work/$name" | grep -q "Already serving $new" || fail 'no no-op message'
 
-echo '4. a failed health check rolls back' >&2
+echo '6. the installed command: a failed health check rolls back' >&2
 broken=$work/broken
 mkdir -p "$broken"
 cp -R "$work/new/harnessdoctor" "$broken/harnessdoctor"
@@ -93,9 +135,9 @@ exit 1
 BROKEN
 (cd "$broken/harnessdoctor" && rm SHA256SUMS && find . -type f ! -name SHA256SUMS -exec sh -c 'if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi' sh {} + >SHA256SUMS)
 (cd "$broken" && zip -q -r broken.zip harnessdoctor && sum broken.zip >SHA256SUMS)
-if sh "$work/new/harnessdoctor/upgrade.sh" "$broken/broken.zip" 2>"$work/rollback.log"; then fail 'broken release was accepted'; fi
+if "$next" "$broken/broken.zip" 2>"$work/rollback.log"; then fail 'broken release was accepted'; fi
 grep -q 'Rolled back' "$work/rollback.log" || fail 'rollback not announced'
 wait_for serving
 paired || fail 'collector lost its pairing after rollback'
 [ "$(basename "$(readlink "$work/base/current")")" = "$new" ] || fail 'current points elsewhere'
-echo "PASS $(uname -s): $old to $new, no-op, rollback, collector stayed paired"
+echo "PASS $(uname -s): $old to $new; refusal, failed switch, failed record, helper, no-op, rollback; collector stayed paired"

@@ -9,6 +9,8 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Collector onboarding finishes when the first sessions arrive. The sidebar shows device status and no longer wraps.
 - Fixed: a collector started without a UTF-8 locale, as under launchd, reported every session as stopped.
 - `collector pair` also registers running tmux sessions and starts the background service.
+- Profiles live in one place for every launcher; older files move there.
+- The server upgrade requires root, trusts only root-owned settings, rolls back after any failure past the stop and installs the next upgrade command. The sign-in CLI is not self-upgraded.
 - The server serves a verified installer. `harnessdoctor upgrade` and `harnessdoctor-upgrade` upgrade with a backup, a check and rollback.
 
 ## 0.4.3 · 25 November 2026

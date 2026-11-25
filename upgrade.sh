@@ -1,43 +1,101 @@
 #!/bin/sh
 # Upgrade a Harnessdoctor server:   sudo harnessdoctor-upgrade RELEASE.zip
-# or, from an unpacked release:     sudo ./upgrade.sh
-# Settings come from the environment or /etc/harnessdoctor/upgrade.env.
+# or, from an unpacked release:     sudo sh upgrade.sh [RELEASE.zip]
+#
+# A managed install always needs root and reads its settings only from
+# /etc/harnessdoctor/upgrade.env, which root must own. A test run sets
+# HARNESSDOCTOR_TEST_PREFIX, must not be root, and keeps everything under it.
 set -eu
 umask 077
+PATH=$PATH:/usr/sbin:/sbin
 die() { echo "$*" >&2; exit 1; }
-[ ! -r /etc/harnessdoctor/upgrade.env ] || . /etc/harnessdoctor/upgrade.env
+prefix=${HARNESSDOCTOR_TEST_PREFIX:-}
+fault=
+if [ -n "$prefix" ]; then
+ [ "$(id -u)" != 0 ] || die 'A test run must not be root.'
+ trusted=$(id -u)
+ settings=$prefix/etc/upgrade.env
+ helper=$prefix/bin/harnessdoctor-upgrade
+ fault=${HARNESSDOCTOR_TEST_FAIL:-}
+else
+ [ "$(id -u)" = 0 ] || die 'Run with sudo.'
+ trusted=0
+ settings=/etc/harnessdoctor/upgrade.env
+ helper=/usr/local/bin/harnessdoctor-upgrade
+fi
+
+# safe FILE: owned by the trusted account, a regular file, not writable by others.
+safe() {
+ [ -f "$1" ] && [ ! -L "$1" ] || return 1
+ if [ "$(uname -s)" = Darwin ]; then set -- $(stat -f '%u %Lp' "$1"); else set -- $(stat -c '%u %a' "$1"); fi
+ [ "$1" = "$trusted" ] || return 1
+ case "$2" in *[2367]?|*[2367]) return 1;; esac
+}
+unset HARNESSDOCTOR_BASE HARNESSDOCTOR_DATA HARNESSDOCTOR_CONFIG HARNESSDOCTOR_HEALTH HARNESSDOCTOR_SERVICE HARNESSDOCTOR_SERVICE_CMD HARNESSDOCTOR_UNIT
+if [ -e "$settings" ] || [ -L "$settings" ]; then
+ safe "$settings" || die "Refusing $settings: it must be a regular file owned by $([ "$trusted" = 0 ] && echo root || echo you), not writable by group or others."
+ . "$settings"
+fi
 base=${HARNESSDOCTOR_BASE:-/opt/harnessdoctor}
 data=${HARNESSDOCTOR_DATA:-/var/lib/harnessdoctor}
 config=${HARNESSDOCTOR_CONFIG:-/etc/harnessdoctor}
 health=${HARNESSDOCTOR_HEALTH:-http://127.0.0.1:8812}
-service=${HARNESSDOCTOR_SERVICE:-}
 hook=${HARNESSDOCTOR_SERVICE_CMD:-}
-[ -n "${HARNESSDOCTOR_BASE:-}" ] || [ "$(id -u)" = 0 ] || die 'Run with sudo.'
-[ -d "$data" ] || die "No data directory at $data. Set HARNESSDOCTOR_DATA in /etc/harnessdoctor/upgrade.env."
+if [ "$(uname -s)" = Darwin ]; then
+ service=${HARNESSDOCTOR_SERVICE:-ac.zeo.harnessdoctor.server}
+ unit=${HARNESSDOCTOR_UNIT:-/Library/LaunchDaemons/$service.plist}
+else
+ service=${HARNESSDOCTOR_SERVICE:-harnessdoctor.service}
+ unit=${HARNESSDOCTOR_UNIT:-/etc/systemd/system/$service}
+fi
+if [ -n "$prefix" ]; then
+ for path in "$base" "$data" "$config" "$unit"; do
+  case "$path" in "$prefix"/*) ;; *) die "A test run keeps every path under $prefix: $path";; esac
+ done
+fi
+[ -z "$hook" ] || safe "$hook" || die "Refusing the service command $hook: wrong owner or writable by others."
+[ -d "$data" ] && [ ! -L "$data" ] || die "No data directory at $data (or it is a link). Set HARNESSDOCTOR_DATA in $settings."
+[ ! -L "$config" ] || die "$config is a link. Set HARNESSDOCTOR_CONFIG to the real directory."
 [ -L "$base/current" ] || die "No managed installation at $base. Link the running release first: ln -s releases/VERSION $base/current"
+# Switching the link only upgrades a service that runs through it.
+[ -f "$unit" ] && grep -Fq "$base/current/" "$unit" || die "The service file $unit does not run $base/current/run. Nothing changed."
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$@"; }; else sum() { shasum -a 256 "$@"; }; fi
+semver() { printf '%s\n' "$1" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?'; }
 
 control() {
  if [ -n "$hook" ]; then "$hook" "$1"
  elif [ "$(uname -s)" = Darwin ]; then
-  label=${service:-ac.zeo.harnessdoctor.server}
-  if [ "$1" = stop ]; then launchctl bootout "system/$label"; else launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"; fi
- else systemctl "$1" "${service:-harnessdoctor.service}"
+  if [ "$1" = stop ]; then launchctl bootout "system/$service"; else launchctl bootstrap system "$unit"; fi
+ else systemctl "$1" "$service"
  fi
 }
 version_of() { "$1/run" discover | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 served() { curl -s --max-time 2 "$health/api/version" || true; }
 owned() { curl -s --max-time 2 "$health/api/health" | sed -n 's/.*"owned":true.*/true/p; s/.*"owned":false.*/false/p' | head -n 1; }
 switch() {
- rm -f "$base/current.next"
- ln -s "releases/$1" "$base/current.next"
+ rm -f "$base/current.next" || return 1
+ ln -s "releases/$1" "$base/current.next" || return 1
  if [ "$(uname -s)" = Darwin ]; then mv -fh "$base/current.next" "$base/current"; else mv -fT "$base/current.next" "$base/current"; fi
 }
 
 mkdir "$base/upgrade.lock" 2>/dev/null || die "Another upgrade holds $base/upgrade.lock."
-stage=$(mktemp -d "$base/.stage.XXXXXX")
-trap 'rm -rf "$stage"; rmdir "$base/upgrade.lock"' EXIT
+stage=
+stopped=
+started=
+finished=
+cleanup() {
+ status=$?
+ trap - EXIT HUP INT TERM
+ set +e
+ # Anything that fails after the service stopped ends up here.
+ [ -z "$stopped" ] || [ -n "$finished" ] || recover
+ [ -z "$stage" ] || rm -rf "$stage"
+ rmdir "$base/upgrade.lock"
+ exit $status
+}
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+stage=$(mktemp -d "$base/.stage.XXXXXX")
 
 # 1. Verify the archive before anything runs from it.
 if [ $# -ge 1 ]; then
@@ -49,9 +107,9 @@ if [ $# -ge 1 ]; then
  [ -f "$manifest" ] || manifest=$folder/SHA256SUMS
  [ -f "$manifest" ] || die "Put the release's SHA256SUMS file beside $name."
  want=$(awk -v name="$name" '$2 == name { print $1 }' "$manifest")
- got=$(sum "$archive")
- [ -n "$want" ] && [ "$want" = "${got%% *}" ] || die "$name does not match SHA256SUMS. Nothing changed."
  cp "$archive" "$stage/release.zip"
+ got=$(sum "$stage/release.zip")
+ [ -n "$want" ] && [ "$want" = "${got%% *}" ] || die "$name does not match SHA256SUMS. Nothing changed."
  unzip -q "$stage/release.zip" -d "$stage"
  tree=$stage/harnessdoctor
  digest=$want
@@ -62,64 +120,91 @@ else
 fi
 (cd "$tree" && sum -c SHA256SUMS >/dev/null 2>&1) || die 'The release files do not match their SHA256SUMS. Nothing changed.'
 new=$(version_of "$tree")
-case "$new" in ''|*[!0-9A-Za-z.-]*) die 'The release does not report a usable version.';; esac
+semver "$new" || die 'The release does not report a usable version.'
 
 # 2. Compare with what is serving.
 old=$(version_of "$base/current")
-[ -n "$old" ] || die "Cannot read the version in $base/current."
+semver "$old" || die "Cannot read the version in $base/current."
+previous=$(basename "$(readlink "$base/current")")
+semver "$previous" || die "$base/current must link to releases/VERSION."
+[ -d "$base/releases/$previous" ] && [ ! -L "$base/releases/$previous" ] || die "releases/$previous is not a directory."
 if [ "$new" = "$old" ]; then echo "Already serving $new. Nothing changed."; exit 0; fi
 before=$(owned)
 [ -n "$before" ] || die "The server at $health is not answering. Fix it before upgrading. Nothing changed."
 
 # 3. Install side by side.
-previous=$(basename "$(readlink "$base/current")")
 [ "$new" != "$previous" ] || die "releases/$new is already in use."
+[ ! -L "$base/releases/$new" ] || die "releases/$new is a link. Remove it first."
 rm -rf "$base/releases/$new"
 cp -R "$tree" "$base/releases/$new"
 chmod -R a+rX,go-w "$base/releases/$new"
 
-# 4. Stop, back up privately, switch.
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 backup=$base/backups/$old-to-$new-$stamp
-mkdir -p "$backup"
-chmod 0700 "$base/backups" "$backup"
-control stop
-cp -Rp "$data" "$backup/data" || { control start; die 'Backup failed. The old release was restarted. Nothing changed.'; }
-[ ! -d "$config" ] || cp -Rp "$config" "$backup/config" || { control start; die 'Backup failed. The old release was restarted. Nothing changed.'; }
+mkdir -p "$base/backups"
+chmod 0700 "$base/backups"
+mkdir "$backup"
 
+# The record lives in a root-owned directory, never in the service's data.
 record() {
- printf '{"from":"%s","to":"%s","sha256":"%s","at":%s,"rolledBack":%s}\n' "$old" "$new" "$digest" "$(date +%s)" "$1" >"$data/upgrade.json"
- chmod 0644 "$data/upgrade.json"
+ mkdir -p "$base/state" && chmod 0755 "$base/state" &&
+ rm -f "$base/state/upgrade.json" &&
+ printf '{"from":"%s","to":"%s","sha256":"%s","at":%s,"rolledBack":%s}\n' "$old" "$new" "$digest" "$(date +%s)" "$1" >"$base/state/upgrade.json" &&
+ chmod 0644 "$base/state/upgrade.json"
 }
-rollback() {
- echo "The new release failed its health check. Rolling back to $old." >&2
- control stop || true
- mv "$data" "$backup/failed-data"
- cp -Rp "$backup/data" "$data"
+note() { record "$1" 2>/dev/null || echo 'Warning: the upgrade record could not be written.' >&2; }
+
+recover() {
+ echo "The upgrade failed. Rolling back to $old." >&2
+ if [ -n "$started" ]; then
+  control stop
+  # Only a release that ran can have changed the data.
+  if mv "$data" "$backup/failed-data" && mkdir "$data" && cp -Rp "$backup/data/." "$data/"; then :; else
+   echo "Data could not be restored. The copy is $backup/data; restore it by hand before starting." >&2
+   return 1
+  fi
+ fi
  switch "$previous"
- rm -rf "$base/releases/$new"
- record true
- control start || die "Rollback could not start the service. Data is restored from $backup/data; start it by hand."
+ [ -L "$base/releases/$new" ] || rm -rf "$base/releases/$new"
+ note true
+ control start || { echo "Rollback could not start the service. Start it by hand." >&2; return 1; }
  i=0
- while [ -z "$(owned)" ]; do i=$((i+1)); [ $i -lt 60 ] || die "Rolled back to $old, but it is not answering. Check the service."; sleep 0.5; done
- echo "Upgrade failed. Rolled back to $old; data restored." >&2
- exit 1
+ while [ -z "$(owned)" ]; do
+  i=$((i+1))
+  [ $i -lt 60 ] || { echo "Rolled back to $old, but it is not answering. Check the service." >&2; return 1; }
+  sleep 0.5
+ done
+ echo "Rolled back to $old; it is serving again." >&2
 }
 
+# 4. Stop, back up privately, switch, start and check.
+stopped=1
+control stop
+cp -Rp "$data" "$backup/data"
+[ ! -d "$config" ] || cp -Rp "$config" "$backup/config"
+[ "$fault" != switch ] || die 'Injected failure while switching.'
 switch "$new"
-record false
-control start || rollback
+note false
+started=1
+control start
 i=0
 until served | grep -q "\"version\":\"$new\"" && [ "$(owned)" = "$before" ]; do
  i=$((i+1))
- [ $i -lt 60 ] || rollback
+ [ $i -lt 60 ] || die 'The new release failed its health check.'
  sleep 0.5
 done
+finished=1
 
-# 5. Keep the current release and one rollback, and one backup.
+# 5. The command for the next upgrade, one rollback release and one backup.
+mkdir -p "$(dirname "$helper")"
+rm -f "$helper"
+cp "$base/releases/$new/upgrade.sh" "$helper"
+chmod 0755 "$helper"
 for release in "$base"/releases/*; do
- case "$(basename "$release")" in "$new"|"$previous") ;; *) rm -rf "$release";; esac
+ name=$(basename "$release")
+ if semver "$name" && [ -d "$release" ] && [ ! -L "$release" ] && [ "$name" != "$new" ] && [ "$name" != "$previous" ]; then rm -rf "$release"; fi
 done
-for kept in "$base"/backups/*; do [ "$kept" = "$backup" ] || rm -rf "$kept"; done
-if [ "$(id -u)" = 0 ] && [ -z "${HARNESSDOCTOR_BASE:-}" ]; then install -m 0755 "$base/releases/$new/upgrade.sh" /usr/local/bin/harnessdoctor-upgrade; fi
-echo "Upgraded $old to $new. Pairings, the claim and data are kept. Browsers sign in again."
+for kept in "$base"/backups/*; do
+ if [ -d "$kept" ] && [ ! -L "$kept" ] && [ "$kept" != "$backup" ]; then rm -rf "$kept"; fi
+done
+echo "Upgraded $old to $new. The claim, device pairings and data are kept. Browsers sign in again."
