@@ -49,18 +49,16 @@ func handler(e *Engine, demo bool, web string) http.Handler {
 			jsonOut(w, map[string]any{resource: rows, "cursor": cursor})
 		})
 		m.HandleFunc("GET /api/"+resource+"/{id}", func(w http.ResponseWriter, r *http.Request) {
-			e.mu.RLock()
-			defer e.mu.RUnlock()
-			v := e.seats[r.PathValue("id")]
+			v := e.detailCopy(r.PathValue("id"))
 			if v == nil {
 				http.NotFound(w, r)
 				return
 			}
 			if resource == "sessions" {
-				jsonOut(w, map[string]any{"Session": v.Seat, "History": v.History, "Points": v.Points})
+				jsonOut(w, v)
 				return
 			}
-			jsonOut(w, v)
+			jsonOut(w, Detail{Seat: v.Session, History: v.History, Points: v.Points})
 		})
 	}
 	m.HandleFunc("GET /api/watch", func(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +94,7 @@ func handler(e *Engine, demo bool, web string) http.Handler {
 			changes = append(changes, s)
 			i++
 		}
+		e.showCollectorState(changes)
 		jsonOut(w, map[string]any{"changes": changes, "cursor": i})
 	})
 	pageRoutes(m, e, demo, web)

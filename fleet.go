@@ -21,6 +21,7 @@ import (
 )
 
 type device struct {
+	RevokedAt           int64
 	Conflicts           map[string]int64
 	ID, Code, Status    string
 	PendingUntil        int64
@@ -154,6 +155,7 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 				d.Last = now()
 			} else {
 				d.Status = "revoked"
+				d.RevokedAt = now()
 			}
 		default:
 			http.NotFound(w, r)
@@ -323,4 +325,37 @@ func (e *Engine) health(demo bool) map[string]any {
 		e.fleet.Unlock()
 	}
 	return map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts}
+}
+
+func (e *Engine) showCollectorState(rows []Seat) {
+	if e.fleet == nil {
+		return
+	}
+	f := e.fleet
+	f.Lock()
+	defer f.Unlock()
+	for i := range rows {
+		s := &rows[i]
+		if s.State == "retired" {
+			continue
+		}
+		d := f.state.Devices[f.state.Owners[s.ID]]
+		if d == nil {
+			continue
+		}
+		switch d.Health() {
+		case "stale":
+			s.State = "collector-stale"
+			s.Rule = "collector.heartbeat"
+			s.Since = d.Last + 60
+		case "revoked":
+			s.State = "collector-revoked"
+			s.Rule = "collector.revoked"
+			if d.RevokedAt > 0 {
+				s.Since = d.RevokedAt
+			} else {
+				s.Since = d.Last
+			}
+		}
+	}
 }

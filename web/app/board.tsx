@@ -41,7 +41,7 @@ type Detail = {
     Tokens: number;
   }[] | null;
 };
-const names: Record<string, string> = { 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context nearly full', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
+const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context nearly full', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
 const reasons: Record<string, string> = {
   "permission.dialog": "The terminal is waiting for an approval decision.",
   "auth.prompt": "The harness is asking someone to sign in.",
@@ -124,10 +124,10 @@ export default function Board({initial}:{initial:PageData}) {
   }, []);
   useEffect(() => {
     const c = new AbortController(); async function run() {
-      let cursor: number | undefined=initial.cursor; while (!c.signal.aborted) {
+      let refreshed=0; let cursor: number | undefined=initial.cursor; while (!c.signal.aborted) {
         try {
-          if(initial.health.split || cursor===undefined) setHealth(await get('/api/health', c.signal));
-          if (cursor === undefined) {
+          if (cursor === undefined || (initial.health.split && Date.now()-refreshed>=10000)) {
+            setHealth(await get('/api/health', c.signal)); refreshed=Date.now();
             const b = await get('/api/sessions', c.signal);
             setSessions(b.sessions);
             cursor = b.cursor;
@@ -163,7 +163,7 @@ export default function Board({initial}:{initial:PageData}) {
         if (!c.signal.aborted)
           setDetailError(true);
       }); return () => c.abort();
-  }, [selected, current?.At, status]);
+  }, [selected, current?.At, current?.State, status]);
   const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host));
   const focus = route === 'attention';
   const subset = focus ? attention : sessions;

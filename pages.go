@@ -56,7 +56,7 @@ func repoPath(id string) string {
 }
 func treePath(repo, id string) string { return repoPath(repo) + "/worktrees/" + segment(id) }
 
-var statusNames = map[string]string{"auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context nearly full", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
+var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context nearly full", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
 
 func statusName(k string) string {
 	if v := statusNames[k]; v != "" {
@@ -142,14 +142,18 @@ var snapshotTemplate = template.Must(template.New("document").Funcs(template.Fun
 
 func (e *Engine) detailCopy(id string) *sessionDocument {
 	e.mu.RLock()
-	defer e.mu.RUnlock()
 	d := e.seats[id]
 	if d == nil {
+		e.mu.RUnlock()
 		return nil
 	}
 	v := sessionDocument{Session: d.Seat}
 	v.Points = append([]Point(nil), d.Points...)
 	v.History = append([]Transition(nil), d.History...)
+	e.mu.RUnlock()
+	row := []Seat{v.Session}
+	e.showCollectorState(row)
+	v.Session = row[0]
 	return &v
 }
 func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {

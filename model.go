@@ -259,24 +259,26 @@ func (e *Engine) prior(id string) Seat {
 }
 func (e *Engine) board() ([]Seat, int64) {
 	e.mu.RLock()
-	defer e.mu.RUnlock()
+	cursor := e.next
 	a := make([]Seat, 0, len(e.seats))
 	for _, v := range e.seats {
 		a = append(a, v.Seat)
 	}
+	e.mu.RUnlock()
+	e.showCollectorState(a)
 	sort.Slice(a, func(i, j int) bool {
 		if rank(a[i].State) != rank(a[j].State) {
 			return rank(a[i].State) < rank(a[j].State)
 		}
 		return a[i].ID < a[j].ID
 	})
-	return a, e.next
+	return a, cursor
 }
 func rank(s string) int {
 	switch s {
 	case "gone", "auth-required", "quota-exhausted":
 		return 0
-	case "stale", "waiting-for-approval", "context-heavy", "looping":
+	case "collector-stale", "collector-revoked", "stale", "waiting-for-approval", "context-heavy", "looping":
 		return 1
 	case "unknown":
 		return 2
