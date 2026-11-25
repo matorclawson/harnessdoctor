@@ -928,26 +928,51 @@ func TestOwnerCLIRefusedInMonitoredAccount(t *testing.T) {
 	const server = "http://127.0.0.1:1"
 	refused := func(args ...string) bool {
 		err := loginCommand(append(args, server), false)
-		return err != nil && strings.Contains(err.Error(), "owner.json and become the owner")
+		return err != nil && strings.Contains(err.Error(), "refusing to create or use owner.json")
 	}
-	for _, file := range []string{"collector.json", "sessions.json"} {
+	// A clean account, whatever the machine running the tests holds.
+	clean := func() string {
 		dir := t.TempDir()
+		t.Setenv("HOME", t.TempDir())
+		t.Setenv("XDG_CONFIG_HOME", "")
+		t.Setenv("TMUX", "")
+		t.Setenv("TMUX_PANE", "")
 		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
-		if refused() {
-			t.Fatal("an unmonitored account was refused")
+		return dir
+	}
+	registered := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[{"id":"one","host":"mac","cli":"none","pane":"%1"}]`), 1)
+	check := func(why string) {
+		t.Helper()
+		if !refused() {
+			t.Fatal("owner CLI allowed", why)
 		}
-		content := []byte("{}")
-		if file == "sessions.json" {
-			content = bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[{"id":"one","host":"mac","cli":"none","pane":"%1"}]`), 1)
+		if refused("--same-account") || refused("--recovery-key-file", filepath.Join(t.TempDir(), "missing")) {
+			t.Fatal("override or recovery refused", why)
 		}
-		if err := os.WriteFile(filepath.Join(dir, file), content, 0600); err != nil {
+	}
+
+	clean()
+	if refused() {
+		t.Fatal("a clean account was refused")
+	}
+	for name, content := range map[string][]byte{"collector.json": []byte("{}"), "sessions.json": registered} {
+		dir := clean()
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if !refused() {
-			t.Fatal("owner CLI allowed beside", file)
-		}
-		if refused("--same-account") || refused("--recovery-key-file", filepath.Join(dir, "missing")) {
-			t.Fatal("override or recovery refused beside", file)
-		}
+		check("beside " + name)
 	}
+	// A collector elsewhere in the same account counts too.
+	clean()
+	elsewhere := filepath.Join(os.Getenv("HOME"), ".config", "harnessdoctor")
+	if err := os.MkdirAll(elsewhere, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(elsewhere, "collector.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("with a collector in the account")
+	clean()
+	t.Setenv("TMUX", "/tmp/tmux-0/default,1,0")
+	check("inside tmux")
 }

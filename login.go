@@ -39,7 +39,7 @@ func onboardingSteps(server string) []step {
 		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Enter its code in a browser that is already signed in, then paste the browser code back into the CLI. This credential only sends observations."},
 		{"3. Send observations", "harnessdoctor collector", "Leave this running."},
 		{"4. Register a session", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
-		{"5. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Run it in your own account, never one that agents use. If that account also runs your monitored sessions and you alone use it, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
+		{"5. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
 	}
 }
 
@@ -65,13 +65,28 @@ func handshakePost(ctx context.Context, server, path string, body []byte, header
 }
 
 // monitoredAccount reports whether this account runs a collector or registered
-// sessions. profile is the collector profile path. This guards against mistakes;
-// it cannot stop a program from choosing another config directory.
+// sessions. It looks in the current config directory, where profile is, and in
+// the account's usual ones.
 func monitoredAccount(profile string) bool {
-	if _, err := os.Stat(profile); err == nil {
-		return true
+	collectors := []string{profile}
+	if dir, err := os.UserConfigDir(); err == nil {
+		collectors = append(collectors, filepath.Join(dir, "harnessdoctor", "collector.json"))
 	}
-	for _, path := range []string{filepath.Join(filepath.Dir(profile), "sessions.json"), inventoryPath("")} {
+	config := os.Getenv("XDG_CONFIG_HOME")
+	if home, err := os.UserHomeDir(); config == "" && err == nil {
+		config = filepath.Join(home, ".config")
+	}
+	if config != "" {
+		collectors = append(collectors, filepath.Join(config, "harnessdoctor", "collector.json"))
+	}
+	inventories := []string{inventoryPath("")}
+	for _, path := range collectors {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
+		inventories = append(inventories, filepath.Join(filepath.Dir(path), "sessions.json"))
+	}
+	for _, path := range inventories {
 		if b, err := os.ReadFile(path); err == nil {
 			if c, err := parseInventory(b); err == nil && len(c.Seats) > 0 {
 				return true
@@ -81,13 +96,28 @@ func monitoredAccount(profile string) bool {
 	return false
 }
 
+// ownerRefusal guards against putting owner.json where monitored programs could
+// read it. It prevents mistakes; a program can still change its own environment.
+func ownerRefusal(profile string) error {
+	var reason string
+	switch {
+	case os.Getenv("TMUX") != "" || os.Getenv("TMUX_PANE") != "":
+		reason = "this is a tmux session, where monitored programs run"
+	case monitoredAccount(profile):
+		reason = "this account holds a collector profile or registered sessions"
+	default:
+		return nil
+	}
+	return fmt.Errorf("refusing to create or use owner.json: %s, and anything that reads that file becomes the owner; use a terminal outside tmux in an account of your own, or pass --same-account if you alone run programs here", reason)
+}
+
 // loginCommand pairs an owner CLI, or with telemetry a collector. They keep
 // separate credentials.
 func loginCommand(args []string, telemetry bool) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	recovery := fs.String("recovery-key-file", "", "server recovery key file, read and never sent")
 	slot := fs.String("slot", "", "code from Add a device on the server's Collectors page")
-	same := fs.Bool("same-account", false, "keep owner.json in an account that runs monitored sessions, only if you alone use it")
+	same := fs.Bool("same-account", false, "allow owner.json inside tmux or in a monitored account, only if you alone run programs there")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -100,8 +130,10 @@ func loginCommand(args []string, telemetry bool) error {
 	}
 	if !telemetry {
 		// The recovery path stores nothing, so it needs no guard.
-		if *recovery == "" && !*same && monitoredAccount(path) {
-			return errors.New("this account runs a collector or monitored sessions, and anything in it could read owner.json and become the owner; sign in from an account of your own, or pass --same-account if you alone run programs here")
+		if *recovery == "" && !*same {
+			if err := ownerRefusal(path); err != nil {
+				return err
+			}
 		}
 		path = filepath.Join(filepath.Dir(path), "owner.json")
 	}

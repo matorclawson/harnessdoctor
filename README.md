@@ -8,7 +8,7 @@ Open source under MIT · Dreamhuggers Pte. Ltd., Singapore · [Source repository
 
 The collector runs on the machine hosting your sessions and the dashboard on a server. You need a terminal and a browser, and type every step yourself. To set up the server and claim it, follow [Start the server](DEPLOYMENT.md).
 
-**Which credential goes where.** The collector credential only sends observations and belongs in the account that runs your sessions. The sign-in CLI (`harnessdoctor login`) grants owner access and belongs in an account of your own that no agent or other person uses. See [which credential is safe where](DEPLOYMENT.md#which-credential-is-safe-where).
+**Which credential goes where.** The collector credential only sends observations and belongs in the account that runs your sessions. Agents in that account can forge or suppress telemetry for every session attributed to the host. The sign-in CLI (`harnessdoctor login`) grants owner access and belongs in an account of your own that no agent or other person uses. See [which credential is safe where](DEPLOYMENT.md#which-credential-is-safe-where).
 
 1. **Install the CLI** on the machine hosting your sessions, using the executable for its platform (`darwin-arm64`, `linux-arm64` or `linux-amd64`):
 
@@ -41,7 +41,7 @@ The collector runs on the machine hosting your sessions and the dashboard on a s
 
    Replace `none` with the name of whatever runs the session, such as `codex`, `claude-code` or your own. Open **Sessions** on the server.
 
-5. **Sign in again later.** In your own account, run `harnessdoctor login https://SERVER` and approve it in a signed-in browser. Run it again whenever you need to sign in. Never keep this credential under an account that agents use. The CLI refuses an account with a collector or registered sessions unless you add `--same-account`.
+5. **Sign in again later.** In your own account, run `harnessdoctor login https://SERVER` and approve it in a signed-in browser. Run it again whenever you need to sign in. Never keep this credential under an account that agents use. The CLI refuses inside tmux, or in an account with a collector or registered sessions, unless you add `--same-account`.
 
 ## Start here
 

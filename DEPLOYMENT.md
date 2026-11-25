@@ -67,9 +67,13 @@ Owner sessions last eight hours and end at a server restart. To sign in again wi
 
 | File | Keep it in | If a program there reads it |
 |---|---|---|
-| `collector.json` | The account that runs your sessions | It can send false observations. This risk is accepted. |
+| `collector.json` | The account that runs your sessions | It can forge or suppress that host's observations. This risk is accepted. |
 | `owner.json` | Your own account on your own computer. Never a seat or service account | It becomes the owner |
 | Recovery key | The server's service user | It becomes the owner |
+
+Agents in the session account can read the collector profile and control the collector. They can forge or suppress this host's telemetry for **every session attributed to the host**, so treat what a host reports as only as trustworthy as the programs on it. `owner.json` lives only in the operator's own account.
+
+An earlier draft ran the collector under a separate account with read-only tmux sharing (`server-access -r`). That setup is **withdrawn**: tmux refuses a read-only client the commands the collector needs.
 
 ## Set up the collector
 
@@ -90,7 +94,7 @@ Do this by hand, with no agent, on your own computer and account.
 3. Enter its code at `/login`, select **Allow this CLI to sign in browsers**, paste the page's code back, then select **Continue**.
 4. Run `harnessdoctor login https://eng-uk.example.ts.net` whenever you need to sign in a browser.
 
-`login` refuses to create or use `owner.json` in an account that has a collector profile or registered sessions. If you alone run programs in that account and accept that they can read the file, add `--same-account`.
+`login` refuses to create or use `owner.json` inside tmux, or in an account that holds a collector profile or registered sessions. If you alone run programs there and accept that they can read the file, add `--same-account`. The refusal guards against mistakes; it is not a security boundary, which only a separate account provides.
 
 ## Delivery and operations
 

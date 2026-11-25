@@ -8,7 +8,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Collector credentials (`collector pair`), including those from 0.4.2, only send observations. Owner CLI credentials (`login`) only sign in browsers. A signed-in owner approves either.
 - Claiming a server needs a signature from its recovery key file. An upgraded server starts unowned.
 - Authorized sign-in requests have their own bounded allocation and are not evicted.
-- Onboarding says which credential is safe where. `login` refuses an account with a collector or registered sessions unless `--same-account` is given.
+- Onboarding says which credential is safe where. `login` refuses to create or use `owner.json` inside tmux, or in an account with a collector or registered sessions, unless `--same-account` is given. The separate collector account is withdrawn.
 - The recovery key must be 64 hexadecimal characters and is never typed or sent.
 - `--harness` accepts any name and defaults to `none`.
 - Onboarding on `/start`, in `/api/discovery` and in the README describes the same commands for people and agents.
