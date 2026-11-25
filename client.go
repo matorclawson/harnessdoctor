@@ -82,6 +82,28 @@ func serverURL(s string) bool {
 	ip, _ := netip.ParseAddr(u.Hostname())
 	return u.Scheme == "http" && (u.Hostname() == "localhost" || ip.IsLoopback())
 }
+
+// privateProfile keeps the credential readable by its own account only.
+func privateProfile(path string) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return errors.New("collector profile requires private file permissions (0600)")
+	}
+	return nil
+}
 func collectorCommand(args []string) error {
 	// collector pair is the earlier name of login.
 	if len(args) > 0 && args[0] == "pair" {
@@ -92,7 +114,7 @@ func collectorCommand(args []string) error {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err = privateProfile(path); err != nil {
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -103,12 +125,14 @@ func collectorCommand(args []string) error {
 	age := fs.Duration("outbox-age", 7*24*time.Hour, "maximum observation age")
 	interval := fs.Duration("interval", 6*time.Second, "time between local observation sweeps")
 	batch := fs.Int("batch", 64, "observations per request")
+	socket := fs.String("tmux-socket", "", "socket of a tmux server shared by another account")
 	if err = fs.Parse(args); err != nil {
 		return err
 	}
 	if *interval <= 0 || fs.NArg() != 0 || *batch < 1 || *batch > 128 {
 		return errors.New("usage: collector [--batch 1..128] [--config FILE]")
 	}
+	tmuxSocket = *socket
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return errors.New("pair this collector first: harnessdoctor login https://SERVER")

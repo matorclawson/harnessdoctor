@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -498,5 +500,70 @@ func TestRecoveryKeyFormat(t *testing.T) {
 		if _, err := newAccess("127.0.0.1:8812", "", p); err == nil {
 			t.Error("accepted", v)
 		}
+	}
+}
+
+func TestOwnershipIsLoggedAndReported(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	s := newSite(t)
+	b := s.browser()
+	if code, body := b.do("GET", "/api/health", nil); code != 401 || !strings.Contains(body, `"owned":false`) {
+		t.Fatal("unowned server", code, body)
+	}
+	path := filepath.Join(t.TempDir(), "collector.json")
+	s.signIn(s.terminal(path, ""), b)
+	if code, body := b.do("GET", "/api/health", nil); code != 200 || !strings.Contains(body, `"owned":true`) {
+		t.Fatal("owned server", code, body)
+	}
+	if code, body := s.browser().do("GET", "/api/health", nil); code != 401 || !strings.Contains(body, `"owned":true`) {
+		t.Fatal("anonymous view of an owned server", code, body)
+	}
+	s.signIn(s.terminal(path, ""), s.browser())
+	if n := strings.Count(logged.String(), "ownership claimed"); n != 1 {
+		t.Fatal("claim logged", n)
+	}
+}
+
+func TestProfileStaysPrivate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "collector.json")
+	if err := os.Chmod(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := privateProfile(path); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatal("directory not private", err)
+	}
+	os.WriteFile(path, []byte("{}"), 0600)
+	os.Chmod(path, 0640)
+	if privateProfile(path) == nil {
+		t.Fatal("shared profile accepted")
+	}
+}
+
+func TestSharedInventoryAndTmuxSocket(t *testing.T) {
+	dir := t.TempDir()
+	inventory := filepath.Join(dir, "sessions.json")
+	if err := os.WriteFile(inventory, emptyInventory, 0600); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(inventory, 0644)
+	if _, err := registerTarget(inventory, Target{ID: "one", Host: "mac", CLI: "none", Pane: "%1"}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(inventory); err != nil || info.Mode().Perm() != 0644 {
+		t.Fatal("registration changed who can read the inventory", err)
+	}
+	os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\necho \"$@\"\n"), 0700)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	tmuxSocket = "/shared/socket"
+	defer func() { tmuxSocket = "" }()
+	out, err := tmux(context.Background(), "list-panes")
+	if err != nil || strings.TrimSpace(string(out)) != "-S /shared/socket list-panes" {
+		t.Fatal(string(out), err)
 	}
 }

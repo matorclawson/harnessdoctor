@@ -275,8 +275,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 
 func (e *Engine) health(demo bool) map[string]any {
 	var stale, conflicts []string
+	var owned bool
 	if e.fleet != nil {
 		e.fleet.Lock()
+		owned = e.fleet.claimed()
 		for _, d := range e.fleet.state.Devices {
 			for sid := range d.Conflicts {
 				conflicts = append(conflicts, sid+" on collector "+d.ID)
@@ -291,7 +293,11 @@ func (e *Engine) health(demo bool) map[string]any {
 	if e.floor > 0 {
 		recovery = fmt.Sprintf("Recovery started at offset %d; history before it is missing.", e.floor)
 	}
-	return map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts, "recovery": recovery}
+	report := map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts, "recovery": recovery}
+	if e.fleet != nil {
+		report["owned"] = owned
+	}
+	return report
 }
 
 func (e *Engine) showCollectorState(rows []Seat) {

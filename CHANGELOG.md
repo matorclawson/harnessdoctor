@@ -10,6 +10,9 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - `--harness` accepts any name and defaults to `none`.
 - Onboarding on `/start`, in `/api/discovery` and in the README describes the same commands for people and agents.
 - A paired device that has never sent observations is listed as paired and is not reported stale.
+- Revoking a device does not end browser sessions it already opened. Use Sign out everywhere.
+- The server logs when ownership is claimed, and `/api/health` reports `owned`.
+- A collector can run under its own account: the profile directory is kept private, `--tmux-socket` selects a shared tmux server, and registration keeps a shared inventory's permissions.
 
 ## 0.4.2 · 25 November 2026
 

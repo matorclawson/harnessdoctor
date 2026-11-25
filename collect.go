@@ -167,7 +167,14 @@ func mailFor(ctx context.Context, base, id string) *Mail {
 	}
 	return &Mail{*m.Unread, *m.Pending, m.Oldest}
 }
+
+// tmuxSocket is set once at start, for a collector running under its own account.
+var tmuxSocket string
+
 func tmux(ctx context.Context, args ...string) ([]byte, error) {
+	if tmuxSocket != "" {
+		args = append([]string{"-S", tmuxSocket}, args...)
+	}
 	c, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	return exec.CommandContext(c, "tmux", args...).Output()

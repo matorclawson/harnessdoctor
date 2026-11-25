@@ -29,7 +29,7 @@ Signing in and pairing are one double handshake. There is no password.
 
 ### Who may complete a handshake
 
-- **First use.** While the server has no owner, the first completed handshake claims it. Keep the server reachable from your tailnet only, and complete the first handshake as soon as it starts. A server with collectors paired by an earlier release already has an owner.
+- **First use.** While the server has no owner, the first completed handshake claims it. Keep the server reachable from your tailnet only, and complete the first handshake as soon as it starts. The server logs `ownership claimed`, and `/api/health` reports `owned`. Before sign-in that route answers HTTP 401 with only the `owned` value. A server with collectors paired by an earlier release already has an owner.
 - **From a paired CLI.** Run `harnessdoctor login https://SERVER` again on a paired host to sign in another browser. The device keeps its identity.
 - **From a signed-in browser.** To pair a new host, run `login` there and enter its code A in a browser that is already signed in. Enter only a code from a terminal where you started the sign-in yourself.
 - **Recovery.** With no paired CLI and no signed-in browser, run this on the server host and follow the same two codes. The key is read from the file and never sent or typed:
@@ -42,7 +42,34 @@ Signing in and pairing are one double handshake. There is no password.
 
 A request expires after ten minutes. Each code works once. Five wrong web codes cancel that request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
 
-**What a paired device can do.** Its credential can start an owner sign-in, so every account or process able to read the profile can become the owner. Keep the profile private. Revoke a device from **Collectors**: its signed requests are rejected, and **Sign out everywhere** ends sessions it already opened. The local collector continues buffering within its retention budget. Preserve a revoked profile and its outbox when investigating a device. Enroll a replacement under a separate config directory.
+**What a paired device can do.** Its credential can start an owner sign-in, so every account or process able to read the profile can become the owner. [Run the collector under its own account](#run-the-collector-under-its-own-account-macos). Revoke a device from **Collectors**: its signed requests are rejected, and **Sign out everywhere** ends sessions it already opened. The local collector continues buffering within its retention budget. Preserve a revoked profile and its outbox when investigating a device. Enroll a replacement under a separate config directory.
+
+## Run the collector under its own account (macOS)
+
+A paired collector profile can start an owner sign-in. If the programs you monitor can read it, they can become the owner. Run the collector as its own user, here `harnessdoctor`, and your sessions as another, here the session account. The CLI keeps the profile directory at 0700 and refuses a profile other accounts can read.
+
+An administrator performs these steps. The tmux sharing in step 3 has not yet been verified on a real host.
+
+1. Create the `harnessdoctor` user with a home directory. The session account must not be able to run commands as that user or as root without a password.
+2. Install the collector as that user: `sudo -H -u harnessdoctor ./harnessdoctor-0.4.3-collector-darwin-arm64 install --collector`.
+3. Let that user reach the session account's tmux server. As the session account, run `tmux server-access -a harnessdoctor` (tmux 3.3 or later; add `-L NAME` for a named server). The user also needs search permission on the socket's directory and read and write permission on the socket. Reapply both after a restart clears `/private/tmp`. Access to the socket also allows typing into sessions, which the collector never does.
+4. Create an inventory the session account writes and the collector reads:
+
+   ```sh
+   sudo install -d -o SESSION_ACCOUNT -m 0755 /Users/Shared/harnessdoctor
+   ```
+
+   As the session account, register each session with `--config /Users/Shared/harnessdoctor/sessions.json`. Make the file readable once with `chmod 0644`; registration keeps its permissions.
+5. Sign in and pair with `sudo -H -u harnessdoctor /Users/harnessdoctor/.local/bin/harnessdoctor login https://SERVER`. Keep `-H`: without it the profile is written under the caller's home.
+6. Start the collector from a LaunchDaemon with `UserName` set to `harnessdoctor`, `HARNESSDOCTOR_CONFIG_DIR` set to a directory in that user's home that holds the profile, and a `PATH` containing tmux:
+
+   ```sh
+   harnessdoctor collector --config /Users/Shared/harnessdoctor/sessions.json --tmux-socket /private/tmp/tmux-UID/NAME
+   ```
+
+7. Revoke any device paired from the session account, then delete its profile. Deleting the file alone does not revoke copies.
+
+Limits under a separate account: usage logs private to the session account stay unread, so token usage is blank. Git refuses repositories owned by another user, so repository views are empty. **Do not add `safe.directory` exceptions for this user:** a monitored repository's Git configuration could then run commands as the collector and read its profile.
 
 ## Delivery and operations
 

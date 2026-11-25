@@ -105,6 +105,11 @@ func editInventory(path string, edit func([]byte) ([]byte, error)) error {
 	} else if err != nil {
 		return err
 	}
+	// A shared inventory keeps its permissions, so its reader can still read it.
+	mode := os.FileMode(0600)
+	if info, err := os.Stat(path); err == nil {
+		mode = info.Mode().Perm()
+	}
 	next, err := edit(b)
 	if err != nil {
 		return err
@@ -120,7 +125,10 @@ func editInventory(path string, edit func([]byte) ([]byte, error)) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if _, err = f.Write(next); err == nil {
+	if err = f.Chmod(mode); err == nil {
+		_, err = f.Write(next)
+	}
+	if err == nil {
 		err = f.Sync()
 	}
 	closeErr := f.Close()

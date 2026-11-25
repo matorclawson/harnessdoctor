@@ -15,7 +15,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -82,7 +81,7 @@ func login(ctx context.Context, server, path, recovery string, in io.Reader, out
 	p := profile{Server: server}
 	paired := false
 	if recovery == "" {
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		if err := privateProfile(path); err != nil {
 			return err
 		}
 		lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE, 0600)

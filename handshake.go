@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"html/template"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -276,6 +277,7 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 		http.Error(w, "this server already has an owner", 403)
 		return
 	}
+	claiming := !f.claimed()
 	if p.public != nil {
 		if old := f.state.Devices[p.device]; old != nil {
 			if old.Status == "revoked" {
@@ -295,6 +297,9 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 		return
 	}
 	p.done = true
+	if claiming {
+		log.Print("ownership claimed")
+	}
 	jsonOut(w, map[string]string{"status": "approved", "id": p.device})
 }
 

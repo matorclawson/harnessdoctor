@@ -184,6 +184,14 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		if a.enabled && token == "" {
 			if r.Method == "GET" && strings.Contains(r.Header.Get("Accept"), "text/html") {
 				http.Redirect(w, r, "/login", 303)
+			} else if f != nil && r.URL.Path == "/api/health" {
+				// Deployment checks need this before anyone can sign in.
+				f.Lock()
+				owned := f.claimed()
+				f.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(401)
+				jsonOut(w, map[string]bool{"owned": owned})
 			} else {
 				http.Error(w, "sign in required", 401)
 			}

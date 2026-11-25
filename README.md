@@ -61,6 +61,11 @@ Use one command per session. The result contains a session ID and permalink. The
 
 See [CHANGELOG.md](CHANGELOG.md) for the complete release history and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for included components.
 
+## Limits
+
+- Registration needs a tmux pane. A plain shell works inside tmux.
+- Token usage is read from Codex and Claude Code logs. A session without a readable token log can show as unknown.
+
 ## Run the demo
 
 From the extracted project directory run `./run -demo`, then open **http://127.0.0.1:8812**. The archive includes the static UI and binaries for Apple silicon, Linux ARM64 and Linux AMD64. The 24-session walkthrough contains 12 working sessions, six idle sessions and six attention cases. Demo data lives under `data/demo`. The demo is a historical snapshot. Live collection uses `data/live`.
