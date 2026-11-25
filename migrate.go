@@ -35,8 +35,9 @@ func managed(name string) bool {
 
 // migrate makes the old directory a link to the current one, so that old and
 // new launchers, and a collector still running, share the same files and locks.
-// It never overwrites: where both directories hold a managed file, nothing
-// moves and the person is told.
+// It never overwrites. Where both directories hold a managed file nothing moves
+// and the command fails with the steps to resolve it, so that no launcher is
+// replaced while two roots could still be written.
 func migrate(current, legacy string, out io.Writer) error {
 	if current == legacy {
 		return nil
@@ -69,11 +70,19 @@ func migrate(current, legacy string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		var both []string
 		for _, entry := range entries {
 			if _, err = os.Lstat(filepath.Join(current, entry.Name())); err == nil && managed(entry.Name()) {
-				fmt.Fprintf(out, "%s and %s both hold %s. Nothing was moved: older commands still use %s. Remove the copy you do not want.\n", current, legacy, entry.Name(), legacy)
-				return nil
+				both = append(both, entry.Name())
 			}
+		}
+		if len(both) > 0 {
+			steps := ""
+			for _, name := range both {
+				older, newer := filepath.Join(legacy, name), filepath.Join(current, name)
+				steps += fmt.Sprintf("\n  %s: keep the copy in the new directory with  mv %q %q\n    or keep the copy in the old directory with  mv %q %q && mv %q %q", name, older, older+".aside", newer, newer+".aside", older, newer)
+			}
+			return fmt.Errorf("two copies exist in %s and %s, so nothing was moved or replaced. Stop any collector, then for each file choose one:%s\nThen run this command again", current, legacy, steps)
 		}
 		for _, entry := range entries {
 			from, to := filepath.Join(legacy, entry.Name()), filepath.Join(current, entry.Name())

@@ -470,7 +470,7 @@ type signInView struct {
 	Expires int64
 }
 
-var signInSteps = []string{"Run the command", "Terminal connected", "Paste its code here", "Paste into your terminal", "Signed in"}
+var signInSteps = []string{"Run", "Connected", "Code in", "Code back", "Signed in"}
 
 // confirmSteps is the stepper beside code B, or beside the Allow button. Only
 // an owner CLI enrollment has an Approve step.
@@ -479,9 +479,9 @@ func confirmSteps(p *pairing) []stepView {
 		return stepper(signInSteps, 3, false)
 	}
 	if p.telemetry {
-		return stepper([]string{"Run the command", "Terminal connected", "Paste its code here", "Paste into your terminal", "Paired"}, 3, false)
+		return stepper([]string{"Run", "Connected", "Code in", "Code back", "Paired"}, 3, false)
 	}
-	names := []string{"Run the command", "Terminal connected", "Paste its code here", "Approve", "Paste into your terminal", "Paired"}
+	names := []string{"Run", "Connected", "Code in", "Approve", "Code back", "Paired"}
 	if p.codeB == "" {
 		return stepper(names, 3, false)
 	}

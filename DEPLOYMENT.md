@@ -84,7 +84,7 @@ In the signed-in browser open **Devices**. Each page there is a guide: it shows 
 
 Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, and point the service file at `/opt/harnessdoctor/current/run server ...`. Set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`, owned by root and not writable by others. The upgrade refuses a service file that does not run `current`.
 
-Every path the upgrade trusts must be owned by root and not writable by group or others, together with every directory above it: `upgrade.env`, the service file, the service command if any, `BASE`, `BASE/releases`, `BASE/state`, `BASE/backups` and the directory of `harnessdoctor-upgrade`. `BASE` and these directories must not be links. The data directory belongs to the service account. If a rollback cannot finish, the script says `ROLLBACK FAILED`, deletes nothing and prints the remaining steps.
+Every path the upgrade trusts must be owned by root and not writable by group or others, together with every directory above it: `upgrade.env`, the service file, the service command if any, `BASE`, `BASE/releases`, `BASE/state`, `BASE/backups` and the directory of `harnessdoctor-upgrade`. `BASE` and these directories must not be links. The data directory belongs to the service account. Running the version already selected succeeds only if it is serving; otherwise the script prints how to start it and exits with an error. If a rollback cannot finish, the script says `ROLLBACK FAILED`, deletes nothing and prints the remaining steps.
 
 ## Upgrade
 
@@ -102,3 +102,5 @@ The server defaults to 30 days and a 1 GiB journal budget. Configure `-journal-a
 ## Build and verify
 
 Run `make verify` with Go 1.22+, Node 24 and npm. The gate checks formatting, vet, race tests and the daemon build, audits the lock against web/lock-audit.tsv, then performs a clean UI installation with lifecycle scripts disabled and builds the static UI. A build host using an offline cache needs tarballs for its OS and architecture. Build a tagged release with `./scripts/package-release.sh` after verification. It emits both the portable release and individual collectors. The supplied base uses the organization's own build host.
+
+If an older and a newer config directory both hold a profile or inventory, install and every other command stop and print the commands to keep one. Nothing is moved or replaced until you choose.

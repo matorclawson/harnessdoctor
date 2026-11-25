@@ -1027,7 +1027,7 @@ func TestGuidedAdditionAndFeed(t *testing.T) {
 	owner.do("POST", here+"/code", url.Values{"csrf": {token}, "code": {"Code from your CLI: " + code}})
 	// A collector has no Allow step: code B follows, on a page without a form.
 	_, page = owner.do("GET", here, nil)
-	if strings.Contains(page, ">Approve</li>") || strings.Contains(page, `name="grant"`) || !strings.Contains(page, `<li class="current">Paste into your terminal</li>`) {
+	if strings.Contains(page, ">Approve</li>") || strings.Contains(page, `name="grant"`) || !strings.Contains(page, `<li class="current">Code back</li>`) {
 		t.Fatal("collector stepper", page)
 	}
 	web := owner.match(page, `<strong><code>([0-9A-Z-]+)</code></strong>`)
@@ -1190,7 +1190,7 @@ func TestOwnerCLIAdditionHasAllowStep(t *testing.T) {
 	}
 	owner.do("POST", here+"/allow", url.Values{"csrf": {token}, "grant": {"owner"}})
 	_, page = owner.do("GET", here, nil)
-	if !strings.Contains(page, `<li class="current">Paste into your terminal</li>`) || !strings.Contains(page, "<strong><code>") {
+	if !strings.Contains(page, `<li class="current">Code back</li>`) || !strings.Contains(page, "<strong><code>") {
 		t.Fatal("no code after allowing", page)
 	}
 }

@@ -81,8 +81,8 @@ func stepper(names []string, current int, failed bool) []stepView {
 // Only an owner CLI has an Allow step; a collector goes from code to paired.
 // The current step names what is still to do; a result is marked only once it
 // has happened.
-var collectorSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste its code here", "Paste into your terminal", "Paired", "First data received"}
-var ownerSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste its code here", "Approve", "Paste into your terminal", "Paired"}
+var collectorSteps = []string{"Choose", "Run", "Connected", "Code in", "Code back", "Paired", "Data"}
+var ownerSteps = []string{"Choose", "Run", "Connected", "Code in", "Approve", "Code back", "Paired"}
 
 type flowView struct {
 	ID       string

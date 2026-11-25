@@ -173,7 +173,29 @@ rm -f "$next"
 sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'missing helper not repaired'
 [ -x "$next" ] && cmp -s "$next" "$work/base/current/upgrade.sh" || fail 'helper still wrong'
 
+echo '4a2. the same version, not serving, is not success' >&2
+"$work/service" stop
+rm -f "$next"
+if sh "$upgrade" "$work/$name" >"$work/offline.out" 2>"$work/offline.log"; then fail 'an offline release reported success'; fi
+grep -q 'NOT serving' "$work/offline.log" || fail 'no recovery instructions'
+grep -q 'Already serving' "$work/offline.out" && fail 'claimed to be serving'
+[ ! -e "$next" ] || fail 'changed something while offline'
+"$work/service" start
+wait_for serving
+sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'did not repair once serving'
+
 echo '4b. install the new CLI over the full launcher, with its collector running' >&2
+if [ "$(uname -s)" = Darwin ]; then
+ # Two copies of the inventory block the install before the launcher changes.
+ conflict="$work/home/Library/Application Support/harnessdoctor"
+ mkdir -p "$conflict"
+ cp "$old_config/sessions.json" "$conflict/sessions.json"
+ before_link=$(readlink "$launcher")
+ if "$work/full" sh -c "curl -fsS '$url/install.sh' | sh -s -- '$url'" >"$work/conflict.log" 2>&1; then fail 'a conflicting install succeeded'; fi
+ grep -q 'nothing was moved or replaced' "$work/conflict.log" || fail 'no resolution steps'
+ [ "$(readlink "$launcher")" = "$before_link" ] && [ ! -L "$old_config" ] || fail 'a conflict still changed the installation'
+ rm -rf "$conflict"
+fi
 "$work/full" sh -c "curl -fsS '$url/install.sh' | sh -s -- '$url'" >"$work/cli.log" 2>&1 || fail 'install from the server failed'
 if [ "$(uname -s)" = Darwin ]; then
  new_config="$work/home/Library/Application Support/harnessdoctor"
@@ -225,6 +247,10 @@ if HARNESSDOCTOR_TEST_FAIL=recover-switch "$next" "$broken/broken.zip" 2>"$work/
 grep -q 'ROLLBACK FAILED' "$work/stuck.log" || fail 'failed recovery not announced'
 grep -q 'Rolled back' "$work/stuck.log" && fail 'a failed recovery claimed success'
 [ -d "$work/base/releases/9.9.9" ] && [ "$(readlink "$work/base/current")" = releases/9.9.9 ] || fail 'failed recovery deleted the release in use'
+# The same package again must not call that success.
+if "$next" "$broken/broken.zip" >"$work/again.out" 2>"$work/again.log"; then fail 'a rerun after failed recovery reported success'; fi
+grep -q 'Already serving' "$work/again.out" && fail 'claimed to be serving after a failed recovery'
+grep -q 'NOT serving' "$work/again.log" || fail 'no instructions on rerun'
 # Finish by hand, as it said. The new release never served, so the data is intact.
 "$work/service" stop
 ln -sfn "releases/$new" "$work/base/current"

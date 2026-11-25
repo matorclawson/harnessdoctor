@@ -42,17 +42,31 @@ func TestProfilesMoveToOneLocation(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Two copies block the move with steps to resolve it; nothing changes until then.
+func TestConflictingCopiesBlockTheMove(t *testing.T) {
 	legacy, current := t.TempDir(), t.TempDir()
 	os.WriteFile(filepath.Join(legacy, "collector.json"), []byte("old"), 0600)
 	os.WriteFile(filepath.Join(current, "collector.json"), []byte("new"), 0600)
-	var out strings.Builder
-	if err := migrate(current, legacy, &out); err != nil {
-		t.Fatal(err)
+	err := migrate(current, legacy, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "nothing was moved or replaced") || !strings.Contains(err.Error(), "mv ") {
+		t.Fatal("conflict did not block", err)
 	}
 	a, _ := os.ReadFile(filepath.Join(current, "collector.json"))
 	b, _ := os.ReadFile(filepath.Join(legacy, "collector.json"))
-	if string(a) != "new" || string(b) != "old" || !strings.Contains(out.String(), "Nothing was moved") {
-		t.Fatal("overwrote or stayed silent", out.String())
+	if info, e := os.Lstat(legacy); e != nil || !info.IsDir() || string(a) != "new" || string(b) != "old" {
+		t.Fatal("a copy changed", e)
+	}
+	// Following the first step resolves it.
+	if err = os.Rename(filepath.Join(legacy, "collector.json"), filepath.Join(legacy, "collector.json.aside")); err != nil {
+		t.Fatal(err)
+	}
+	if err = migrate(current, legacy, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if info, e := os.Lstat(legacy); e != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("old directory is not a link after resolving", e)
 	}
 }
 

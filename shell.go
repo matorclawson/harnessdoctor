@@ -50,7 +50,7 @@ input.code{display:block;width:100%;max-width:26rem;padding:10px;margin:8px 0;bo
 .public .brand{padding:0;margin-bottom:12px}.public .brand svg{width:32px;height:32px}
 .public h1{margin-left:0}
 .mobilehead button{width:36px;height:36px;display:grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
-@media(min-width:1024px){.steps{flex-wrap:nowrap;gap:6px}.steps li{flex:1 1 0;min-width:0;padding:6px 8px;font-size:12px;line-height:1.3}}
+@media(min-width:1024px){.steps{flex-wrap:nowrap;gap:6px}.steps li{flex:1 1 auto;white-space:nowrap;text-align:center;padding:6px;font-size:12px;line-height:1.3}}
 @media(max-width:1023px){.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
 .feed details{width:100%}.feed ol{list-style:none;margin:6px 0 0;padding:0}
 .feed summary{cursor:pointer;display:flex;gap:12px;list-style:none}

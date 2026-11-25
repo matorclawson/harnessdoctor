@@ -101,17 +101,32 @@ control() {
 version_of() { "$1/run" discover | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 served() { curl -s --max-time 2 "$health/api/version" || true; }
 owned() { curl -s --max-time 2 "$health/api/health" | sed -n 's/.*"owned":true.*/true/p; s/.*"owned":false.*/false/p' | head -n 1; }
-# devices DATA counts approved pairings. The service owns that file, so it is
-# only copied (never opened where it lies) into the private stage, and read
-# there if it is a regular file of sensible size. "unreadable" otherwise.
+limit=16777216
+# copy_bounded FROM TO: at most limit+1 bytes within five seconds.
+copy_bounded() {
+ head -c $((limit + 1)) "$1" >"$2" &
+ copier=$!
+ waited=0
+ while kill -0 "$copier" 2>/dev/null; do
+  waited=$((waited+1))
+  if [ $waited -ge 50 ]; then kill "$copier" 2>/dev/null; wait "$copier" 2>/dev/null; return 1; fi
+  sleep 0.1
+ done
+ wait "$copier"
+}
+# devices DATA counts approved pairings. The service owns that file, so it must
+# be a regular file of sensible size before a bounded copy of it is taken into
+# the private stage and read there. "unreadable" otherwise.
 devices() {
  record_file=$1/live/collectors.json
  if [ -L "$1/live" ] || [ -L "$record_file" ]; then echo unreadable; return 0; fi
  if [ ! -e "$record_file" ]; then echo 0; return 0; fi
  [ -f "$record_file" ] || { echo unreadable; return 0; }
- rm -rf "$stage/count"
- cp -R "$record_file" "$stage/count" || { echo unreadable; return 0; }
- if [ ! -f "$stage/count" ] || [ -L "$stage/count" ] || [ "$(wc -c <"$stage/count")" -gt 16777216 ]; then echo unreadable; return 0; fi
+ if [ "$(uname -s)" = Darwin ]; then size=$(stat -f %z "$record_file"); else size=$(stat -c %s "$record_file"); fi
+ [ "${size:-$((limit + 1))}" -le "$limit" ] || { echo unreadable; return 0; }
+ rm -f "$stage/count"
+ copy_bounded "$record_file" "$stage/count" || { echo unreadable; return 0; }
+ [ "$(wc -c <"$stage/count")" -le "$limit" ] || { echo unreadable; return 0; }
  { grep -o '"Status":"approved"' "$stage/count" || true; } | wc -l | tr -d ' '
 }
 # listing DIR: owner, group, mode and name of everything inside, and of DIR.
@@ -205,7 +220,33 @@ semver "$old" || die "Cannot read the version in $base/current."
 previous=$(basename "$(readlink "$base/current")")
 semver "$previous" || die "$base/current must link to releases/VERSION."
 [ -d "$base/releases/$previous" ] && [ ! -L "$base/releases/$previous" ] || die "releases/$previous is not a directory."
+# expected_serving: the selected version answers and reports whether it is owned.
+# Releases up to 0.4.3 have no version route.
+expected_serving() {
+ [ -n "$(owned)" ] || return 1
+ case "$(served)" in
+  *"\"version\":\"$new\""*) return 0;;
+  *'"version":'*) return 1;;
+ esac
+ case "$new" in 0.[0-3].*|0.4.[0-3]|0.4.[0-3]-*) return 0;; *) return 1;; esac
+}
 if [ "$new" = "$old" ]; then
+ tries=0
+ until expected_serving; do
+  tries=$((tries+1))
+  if [ $tries -ge 10 ]; then
+   echo "$new is selected but it is NOT serving at $health. Nothing was changed." >&2
+   echo "As $(who):" >&2
+   echo "  1. If an earlier run printed ROLLBACK FAILED, follow the steps it printed first." >&2
+   echo "  2. Check which release is selected: readlink $base/current" >&2
+   if [ -n "$hook" ]; then echo "  3. Start the service: $hook start" >&2
+   elif [ "$(uname -s)" = Darwin ]; then echo "  3. Start the service: launchctl bootstrap system $unit" >&2
+   else echo "  3. Start the service: systemctl start $service" >&2; fi
+   echo "  4. Check $health/api/version, then run this command again." >&2
+   exit 1
+  fi
+  sleep 0.5
+ done
  if [ -f "$base/current/upgrade.sh" ] && ! helper_ok; then
   install_helper || die "Already serving $new, but $helper could not be installed. Fix that path and run this again."
   echo "Already serving $new. Repaired $helper."
@@ -297,13 +338,13 @@ recover() {
    case "$report" in *"\"version\":\"$new\""*) version_ok=;; *) version_ok=1;; esac
   fi
   [ "$(owned)" = "$before" ] || version_ok=
-  # No count exists when the failure came before it was taken.
-  [ -z "$count" ] || [ "$(devices "$data")" = "$count" ] || version_ok=
   [ -z "$version_ok" ] || break
   i=$((i+1))
-  if [ $i -ge 60 ]; then manual "$old is not serving with the claim and its pairings"; return 1; fi
+  if [ $i -ge 60 ]; then manual "$old is not serving with the claim"; return 1; fi
   sleep 0.5
  done
+ # Counted once. No count exists when the failure came before it was taken.
+ if [ -n "$count" ] && [ "$(devices "$data")" != "$count" ]; then manual "$old is serving, but its pairings differ from the $count recorded"; return 1; fi
  if [ "$(readlink "$base/current")" != "releases/$new" ] && [ ! -L "$base/releases/$new" ]; then rm -rf "$base/releases/$new"; fi
  kept_pairings=${count:+" and $count pairings"}
  if [ -n "$had_version" ]; then
@@ -332,11 +373,12 @@ note false
 started=1
 control start
 i=0
-until served | grep -q "\"version\":\"$new\"" && [ "$(owned)" = "$before" ] && [ "$(devices "$data")" = "$count" ]; do
+until served | grep -q "\"version\":\"$new\"" && [ "$(owned)" = "$before" ]; do
  i=$((i+1))
  [ $i -lt 60 ] || die 'The new release failed its health check.'
  sleep 0.5
 done
+[ "$(devices "$data")" = "$count" ] || die 'The new release changed the approved pairings.'
 finished=1
 
 # 5. The command for the next upgrade, one rollback release and one backup.

@@ -79,6 +79,8 @@ async function capture(name) {
         if (innerWidth > 800 && shown(document.querySelector('.mobilehead'))) out.push('mobile header at desktop width');
         const steps = [...document.querySelectorAll('.steps li')];
         if (innerWidth >= 1024 && new Set(steps.map(e => e.offsetTop)).size > 1) out.push('stepper wraps');
+        // One line of text with its padding is under 40 px.
+        if (innerWidth >= 1024 && steps.some(e => e.offsetHeight > 40 || e.scrollWidth > e.clientWidth)) out.push('step label wraps or is clipped');
         return out;
       });
       for (const fault of faults) errors.push(`${fault} on ${name} at ${width}`);
