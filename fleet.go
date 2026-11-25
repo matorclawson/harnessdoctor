@@ -305,10 +305,12 @@ func (e *Engine) health(demo bool) map[string]any {
 	var stale, conflicts []string
 	var owned bool
 	var colour string
+	var paired int
 	if e.fleet != nil {
 		e.fleet.Lock()
 		owned = e.fleet.claimed()
 		colour = e.fleet.status()
+		paired = e.fleet.collectors()
 		for _, d := range e.fleet.state.Devices {
 			for sid := range d.Conflicts {
 				conflicts = append(conflicts, sid+" on collector "+d.ID)
@@ -328,6 +330,7 @@ func (e *Engine) health(demo bool) map[string]any {
 	if e.fleet != nil {
 		report["owned"] = owned
 		report["devices"] = colour
+		report["collectors"] = paired
 	}
 	return report
 }

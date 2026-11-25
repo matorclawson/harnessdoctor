@@ -107,18 +107,17 @@ try {
   await capture('claim-code');
   current.pastesIntoTerminal++;
   claim.paste(await webCode());
-  await page.waitForURL('**/sessions', { timeout: 15000 });
+  // With no collector yet, sign-in must land on adding one, unprompted.
+  await page.waitForURL('**/devices/add/**', { timeout: 15000 });
+  await page.getByRole('heading', { name: 'Connect your first machine' }).waitFor();
+  await capture('first-run-landing');
   end();
 
-  // 2. Add an owner CLI. 3. Add a collector.
-  async function add(flow, choice, env, program = binary) {
-    begin(flow);
-    await page.goto(origin + '/devices');
-    await capture(flow + '-devices');
-    await click(choice);
+  // finish drives the guided page the browser is already on, with one command.
+  async function finish(flow, env, program = binary) {
     await page.getByText('Waiting for your terminal').waitFor();
     await capture(flow + '-waiting');
-    const command = (await page.locator('.command code').first().innerText()).trim().split(/\s+/);
+    const command = (await page.locator('.command code', { hasText: '--slot' }).innerText()).trim().split(/\s+/);
     if (command[0] !== 'harnessdoctor') throw Error('unexpected command ' + command.join(' '));
     current.pastesIntoTerminal++; // the one command
     const cli = terminal(command.slice(1), env, program);
@@ -142,23 +141,21 @@ try {
     await page.getByRole('heading', { name: 'Paired ✓' }).waitFor({ timeout: 15000 });
     return cli;
   }
-  await add('owner-cli', 'My own CLI for signing in', clean());
-  await capture('owner-cli-paired');
-  end();
 
-  // The collector pair command registers the running sessions and starts the
-  // collector. In the foreground mode it stays attached instead of installing a service.
-  // Install as a person would, then pair with the installed command. The server
-  // must run from a packaged release so that it can serve the download.
+  // 2. The first collector, without navigating anywhere by hand. Install as a
+  // person would; the server must run from a packaged release to serve it.
   const host = { ...clean(), HARNESSDOCTOR_SERVICE: 'foreground', HARNESSDOCTOR_NO_PATH_PROMPT: '1' };
   delete host.HARNESSDOCTOR_CONFIG_DIR;
   execFileSync('sh', ['-c', `curl -fsSL ${origin}/install.sh | sh -s -- ${origin}`], { env: host });
   const installed = join(host.HOME, '.local', 'bin', 'harnessdoctor');
   execFileSync('tmux', ['new-session', '-d', '-s', 'walk'], { env: host });
-  const collector = await add('collector', 'Collector on a machine that runs sessions', host, installed);
+  begin('collector');
+  const collector = await finish('collector', host, installed);
   await collector.read(/Collector running, (\d+ sessions?)/);
   await page.getByText(/sessions? received ✓/).waitFor({ timeout: 90000 });
   await capture('collector-first-data');
+  // Check code is the only click: nothing was navigated by hand.
+  if (current.clicks !== 1) errors.push('first collector took ' + current.clicks + ' clicks, expected 1');
   end();
   // A fresh collector must not report a live session as stopped.
   await page.goto(origin + '/sessions');
@@ -169,6 +166,15 @@ try {
   if (!upgrade.includes('already serving')) errors.push('upgrade: ' + upgrade);
   collector.child.kill();
   execFileSync('tmux', ['kill-server'], { env: host });
+
+  // 3. An owner CLI, added from Devices.
+  begin('owner-cli');
+  await page.goto(origin + '/devices');
+  await capture('owner-cli-devices');
+  await click('My own CLI for signing in');
+  await finish('owner-cli', clean());
+  await capture('owner-cli-paired');
+  end();
 
   await page.goto(origin + '/activity');
   await capture('activity');

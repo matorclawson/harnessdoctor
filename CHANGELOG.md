@@ -2,6 +2,12 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.4.5 · 25 November 2026
+
+- With no collector paired, signing in opens **Connect your first machine** with its command ready, and the empty pages link to it.
+- The command panels say which account to use.
+- Refusals name the account, the next step and the reason.
+
 ## 0.4.4 · 25 November 2026
 
 - **Devices** replaces Collectors and Owner access. Adding a device is one guided page with one command, a stepper, live progress and an activity feed.

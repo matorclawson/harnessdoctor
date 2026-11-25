@@ -28,6 +28,7 @@ type flow struct {
 	host     string
 	message  string
 	received bool
+	first    bool
 }
 
 func scheme(r *http.Request) string {
@@ -100,6 +101,10 @@ type flowView struct {
 	Count    int
 	Received string
 	Feed     template.HTML
+	First    bool
+	Account  string
+	Install  string
+	Alone    bool
 }
 
 // findFlowRequest returns the request that used a flow's slot. The caller holds a.mu.
@@ -124,6 +129,7 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 	p := a.findFlowRequest(fl.id)
 	f.Lock()
 	defer f.Unlock()
+	v.First, v.Alone, v.Account = fl.first, f.collectors() == 0, a.sessionAccount(f)
 	switch {
 	case fl.device != "":
 		d := f.state.Devices[fl.device]
@@ -179,20 +185,21 @@ func (a *access) feedHTML() template.HTML {
 	return template.HTML(out.String())
 }
 
-var flowPage = template.Must(template.New("flow").Parse(`<h1>Add {{if eq .Kind "owner"}}your CLI{{else}}a collector{{end}}</h1>
+var flowPage = template.Must(template.New("flow").Parse(`<h1>{{if .First}}Connect your first machine{{else}}Add {{if eq .Kind "owner"}}your CLI{{else}}a collector{{end}}{{end}}</h1>
+{{if .First}}<p class="reason">A collector is a small program on a machine that runs your sessions: it reports what they are doing to this server and cannot sign anyone in.</p>{{end}}
 <span id="live" data-stream="/devices/events?flow={{.ID}}" data-key="{{.Key}}"></span>
 <ol class="steps">{{range .Steps}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>
 {{if or (eq .Key "waiting") (eq .Key "paste") (eq .Key "approve") (eq .Key "codeb")}}<p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{end}}
 {{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}
 <section class="panel setting">
-{{if eq .Key "waiting"}}<h2>Run this command</h2><p>{{if eq .Kind "owner"}}In a Terminal window outside tmux, on your own computer and account. Install or update this CLI only from a release you verify: compare its SHA256 with the published value, then run ./FILE install --collector. Do not use the install command from this server for it.{{else}}On the machine that runs your sessions, in the account that runs them.{{end}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div><p role="status">Waiting for your terminal…</p>
+{{if eq .Key "waiting"}}<h2>Run this command</h2>{{if eq .Kind "owner"}}<p><strong>Run this in your own account, outside tmux.</strong></p><p>Install or update this CLI only from a release you verify: compare its SHA256 with the published value, then run ./FILE install --collector. Do not use the install command from this server for it.</p>{{else}}<p><strong>Run this as the account that runs your sessions</strong> (the one that owns the tmux sessions){{if .Account}}, for example <strong>{{.Account}}</strong>{{else}}: the account you start your coding tools in{{end}}.</p>{{end}}<div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div>{{if ne .Kind "owner"}}<p>If that machine says harnessdoctor is not found, install it there first, then run the command above:</p><div class="command"><code>{{.Install}}</code><button type="button" class="action quiet" data-copy="{{.Install}}">Copy</button></div>{{end}}<p role="status">Waiting for your terminal…</p>
 {{else if eq .Key "paste"}}<h2>Terminal connected</h2><p>{{.Host}}</p><form method="post" action="/devices/add/{{.ID}}/code"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Paste the code your terminal shows<input class="code" name="code" required autofocus autocomplete="off" spellcheck="false"></label><button class="action">Check code</button></form>
 {{else if eq .Key "approve"}}<h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p><p>Reported by the terminal: <strong>{{.Host}}</strong></p><p>Allow it only if you started this yourself.</p><form method="post" action="/devices/add/{{.ID}}/allow"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="grant" value="owner">Allow this CLI to sign in browsers</button></form>
 {{else if eq .Key "codeb"}}<h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p><p>Reported by the terminal: <strong>{{.Host}}</strong></p><p>Paste this code into your terminal:</p><p class="bigcode"><strong><code>{{.Code}}</code></strong></p><button type="button" class="action quiet" data-copy="{{.Code}}">Copy code</button><p role="status">This page finishes by itself.</p>
 {{else if eq .Key "finishing"}}<h2>Finishing…</h2><form id="auto" method="post" action="/devices/add/{{.ID}}/finish"><input type="hidden" name="csrf" value="{{.CSRF}}"><noscript><button class="action">Finish pairing</button></noscript></form>
 {{else if eq .Key "data"}}<h2>Paired ✓</h2><p role="status">Waiting for first data from {{.Host}}…</p><p>Your terminal is registering sessions and starting the collector.</p><details><summary>If nothing arrives</summary><p>Check the terminal's last message. To do it by hand, run:</p><div class="command"><code>harnessdoctor collector</code><button type="button" class="action quiet" data-copy="harnessdoctor collector">Copy</button></div><div class="command"><code>harnessdoctor register --harness none</code><button type="button" class="action quiet" data-copy="harnessdoctor register --harness none">Copy</button></div></details>
-{{else if eq .Key "paired"}}<h2>Paired ✓</h2><p>{{.Host}} can now sign you in. Run <code>harnessdoctor login</code> with this server's address whenever you need to.</p><p><a href="/sessions">View sessions</a></p>
-{{else if eq .Key "failed"}}<h2>Not paired</h2><p><a href="/devices">Back to Devices</a></p>
+{{else if eq .Key "paired"}}<h2>Paired ✓</h2><p>{{.Host}} can now sign you in. Run <code>harnessdoctor login</code> with this server's address whenever you need to.</p>{{if .Alone}}<p><a href="/connect"><strong>Next: connect your first machine</strong></a></p>{{else}}<p><a href="/sessions">View sessions</a></p>{{end}}
+{{else if eq .Key "failed"}}<h2>Not paired</h2><p>{{if and .Alone (ne .Kind "owner")}}<a href="/connect"><strong>Get a new command</strong></a>{{else}}<a href="/devices">Back to Devices</a>{{end}}</p>
 {{else}}<h2>Paired ✓</h2><p><a href="/sessions">{{.Received}} ✓</a></p>{{end}}
 </section>
 <section class="panel setting"><h2>Activity</h2><ul class="feed" id="feed">{{.Feed}}</ul></section>`))
@@ -274,12 +281,17 @@ func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf 
 
 // addFlow reserves a slot for a guided addition. The slot only reserves
 // capacity: the owner still enters code A, and the terminal still needs code B.
-func (a *access) addFlow(w http.ResponseWriter, r *http.Request, token string) {
+func (a *access) addFlow(w http.ResponseWriter, r *http.Request, f *fleet, token string) {
 	kind := r.FormValue("kind")
 	if kind != "collector" && kind != "owner" {
 		http.Error(w, "choose what you are adding", 400)
 		return
 	}
+	a.newFlow(w, r, f, token, kind == "owner")
+}
+
+func (a *access) newFlow(w http.ResponseWriter, r *http.Request, f *fleet, token string, owner bool) {
+	first := !owner && needsCollector(f)
 	code, id := newCode(12), secret(12)
 	session, key := digest([]byte(token)), digest([]byte(code))
 	a.mu.Lock()
@@ -289,9 +301,9 @@ func (a *access) addFlow(w http.ResponseWriter, r *http.Request, token string) {
 		http.Error(w, "too many sign-ins in progress; wait a few minutes", 429)
 		return
 	}
-	fl := &flow{id: id, owner: kind == "owner", session: session, code: showCode(code), slotKey: key, started: now(), expires: now() + handshakeTTL}
+	fl := &flow{id: id, owner: owner, first: first, session: session, code: showCode(code), slotKey: key, started: now(), expires: now() + handshakeTTL}
 	a.flows[id] = fl
-	a.slots[key] = slot{session: session, expires: fl.expires, flow: id, owner: fl.owner}
+	a.slots[key] = slot{session: session, expires: fl.expires, flow: id, owner: owner}
 	a.mu.Unlock()
 	http.Redirect(w, r, "/devices/add/"+id, 303)
 }
@@ -321,6 +333,7 @@ func (a *access) showFlow(w http.ResponseWriter, r *http.Request, f *fleet, id, 
 	}
 	v.Command = command + fl.code + " " + scheme(r) + "://" + r.Host
 	a.mu.Unlock()
+	v.Install = installCommand(scheme(r) + "://" + r.Host)
 	v.CSRF = a.mac(token)
 	v.Feed = a.feedHTML()
 	render(w, 200, a.shellFor(f, "Add a device", "devices"), flowPage, v)
@@ -444,8 +457,10 @@ func (a *access) ownerPages(w http.ResponseWriter, r *http.Request, f *fleet, to
 		render(w, 200, a.shellFor(f, "Activity", "activity"), activityPage, a.feedHTML())
 	case get && path == "/devices/events":
 		a.ownerStream(w, r, f, token)
+	case get && path == "/connect":
+		a.connect(w, r, f, token)
 	case post && path == "/devices/add":
-		a.addFlow(w, r, token)
+		a.addFlow(w, r, f, token)
 	case get && strings.HasPrefix(path, "/devices/add/") && len(parts) == 1:
 		a.showFlow(w, r, f, parts[0], token)
 	case post && strings.HasPrefix(path, "/devices/add/") && len(parts) == 2:

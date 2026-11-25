@@ -720,7 +720,7 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		a.attribute(a.cookie(w, r, "owner"), p.signer, f)
 		a.feed.add("A browser signed in as owner.")
 	}
-	http.Redirect(w, r, "/sessions", 303)
+	http.Redirect(w, r, landing(f), 303)
 }
 
 // choose records the owner's explicit decision to pair an owner CLI. Only the
@@ -761,7 +761,11 @@ func (a *access) activate(w http.ResponseWriter, r *http.Request, f *fleet, p *p
 		a.showSignIn(w, r, 403, "The sign-in that approved this device has ended, so nothing was paired. Sign in again and restart pairing from the CLI.")
 		return
 	}
-	http.Redirect(w, r, "/devices", 303)
+	to := "/devices"
+	if !p.telemetry && needsCollector(f) {
+		to = "/connect"
+	}
+	http.Redirect(w, r, to, 303)
 }
 
 // complete pairs an enrolled device only while the approving owner session is the

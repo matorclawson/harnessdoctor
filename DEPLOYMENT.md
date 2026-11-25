@@ -69,7 +69,7 @@ An earlier draft ran the collector under a separate account with read-only tmux 
 
 ## Add devices
 
-In the signed-in browser open **Devices**. Each page there is a guide: it shows the install command, then one command for the device, waits for that terminal, takes its code and finishes by itself.
+Signing in while no collector is paired opens **Connect your first machine** with its command ready, and the overview and attention pages link to it. Otherwise, in the signed-in browser open **Devices**. Each page there is a guide: it shows the install command, then one command for the device, waits for that terminal, takes its code and finishes by itself.
 
 1. First decide which you are setting up, then install:
    - **A collector machine:** run the install command from **Devices** (`curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`). It verifies the download against SHA256SUMS and offers to add `~/.local/bin` to your PATH.

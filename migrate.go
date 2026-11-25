@@ -130,7 +130,8 @@ func guardSignIn(target string, replace bool, dirs ...string) error {
 	}
 	for _, dir := range dirs {
 		if _, err := os.Stat(filepath.Join(dir, "owner.json")); err == nil {
-			return fmt.Errorf("%s holds your sign-in CLI, so the installed binary was not replaced. Update it only from a release you verify yourself: compare the file's SHA256 with the published value, then run: ./FILE install --collector %s", dir, replaceFlag)
+			host, name := reporter()
+			return fmt.Errorf("%s on %s: %s holds your sign-in CLI, so the installed binary was not replaced. Update it only from a release you verify yourself: compare the file's SHA256 with the published value, then run: ./FILE install --collector %s", name, host, dir, replaceFlag)
 		}
 	}
 	return nil

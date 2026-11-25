@@ -118,18 +118,20 @@ func monitoredAccount(profile string) bool {
 }
 
 // ownerRefusal guards against putting owner.json where monitored programs could
-// read it. It prevents mistakes; a program can still change its own environment.
-func ownerRefusal(profile string) error {
-	var reason string
+// read it. It names the account, the next step and why. It prevents mistakes; a
+// program can still change its own environment.
+func ownerRefusal(profile, command string) error {
+	host, name := reporter()
+	var situation string
 	switch {
-	case os.Getenv("TMUX") != "" || os.Getenv("TMUX_PANE") != "":
-		reason = "this is a tmux session, where monitored programs run"
 	case monitoredAccount(profile):
-		reason = "this account holds a collector profile or registered sessions"
+		situation = fmt.Sprintf("This is %s on %s, where your sessions run.\nNext: switch to your own account (su - YOUR-ACCOUNT), outside tmux, and run: %s", name, host, command)
+	case os.Getenv("TMUX") != "" || os.Getenv("TMUX_PANE") != "":
+		situation = fmt.Sprintf("This is a tmux window of %s on %s, where your sessions run.\nNext: open a new Terminal window outside tmux, in your own account, and run: %s", name, host, command)
 	default:
 		return nil
 	}
-	return fmt.Errorf("refusing to create or use owner.json: %s, and anything that reads that file becomes the owner. Open a new Terminal window outside tmux, in an account of your own, and run this command again there. If you alone run programs in this account, add --same-account", reason)
+	return fmt.Errorf("refusing to create or use owner.json.\n%s\nWhy: anything that can read that file becomes the owner, and the programs here could.\nIf the CLI is not installed in your account, install it there from a release you verify. If you alone run programs in this account, add --same-account instead", situation)
 }
 
 // loginCommand pairs an owner CLI, or with telemetry a collector. They keep
@@ -154,7 +156,7 @@ func loginCommand(args []string, telemetry bool) error {
 	if !telemetry {
 		// The recovery path stores nothing, so it needs no guard.
 		if *recovery == "" && !*same {
-			if err := ownerRefusal(path); err != nil {
+			if err := ownerRefusal(path, strings.TrimSpace("harnessdoctor login "+strings.Join(args, " "))); err != nil {
 				return err
 			}
 		}
