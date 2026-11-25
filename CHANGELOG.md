@@ -2,6 +2,13 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.4.4 · 25 November 2026
+
+- **Devices** replaces Collectors and Owner access. Adding a device is one guided page with one command, a stepper, live progress and an activity feed.
+- Codes are accepted from pasted commands, errors name the next action, and `harnessdoctor claim` prints one link for the first claim.
+- Collector onboarding finishes when the first sessions arrive. The sidebar shows device status and no longer wraps.
+- The server serves a verified installer. `harnessdoctor upgrade` and `harnessdoctor-upgrade` upgrade with a backup, a check and rollback.
+
 ## 0.4.3 · 25 November 2026
 
 - Sign-in and pairing use a double handshake: the CLI shows a code for the browser, and the browser shows a code for the CLI. The password form, the pairing token and the separate approval step are removed.

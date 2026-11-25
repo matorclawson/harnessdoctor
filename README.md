@@ -10,38 +10,14 @@ The collector runs on the machine hosting your sessions and the dashboard on a s
 
 **Which credential goes where.** The collector credential only sends observations and belongs in the account that runs your sessions. Agents in that account can forge or suppress telemetry for every session attributed to the host. The sign-in CLI (`harnessdoctor login`) grants owner access and belongs in an account of your own that no agent or other person uses. See [which credential is safe where](DEPLOYMENT.md#which-credential-is-safe-where).
 
-1. **Install the CLI** on the machine hosting your sessions, using the executable for its platform (`darwin-arm64`, `linux-arm64` or `linux-amd64`):
+Sign in to your server and open **Devices**. The page guides each step and shows one command at a time:
 
-   ```sh
-   chmod +x harnessdoctor-0.4.3-collector-darwin-arm64
-   ./harnessdoctor-0.4.3-collector-darwin-arm64 install --collector
-   ```
+1. **Install the CLI** on the new machine: `curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`.
+2. Choose what you are adding and **run the command shown**.
+3. **Paste the terminal's code** on the page, then the page's code into the terminal.
+4. For a collector, **run `harnessdoctor collector`**, then `harnessdoctor register --harness none` in each session's pane. Replace `none` with `codex`, `claude-code` or your own.
 
-   Add `~/.local/bin` to your PATH, or use the path the installer prints.
-
-2. **Pair the collector** with the double handshake:
-
-   ```sh
-   harnessdoctor collector pair https://SERVER
-   ```
-
-   The terminal shows a code. Enter it at `https://SERVER/login` in a signed-in browser, then paste the code the page shows back into the terminal. Select **Continue** in the browser. This credential only sends observations.
-
-3. **Send observations.** Leave this running under the account that owns your tmux server:
-
-   ```sh
-   harnessdoctor collector
-   ```
-
-4. **Register each session** from its tmux pane, or add `--pane %N` from another pane:
-
-   ```sh
-   harnessdoctor register --harness none
-   ```
-
-   Replace `none` with the name of whatever runs the session, such as `codex`, `claude-code` or your own. Open **Sessions** on the server.
-
-5. **Sign in again later.** In your own account, run `harnessdoctor login https://SERVER` and approve it in a signed-in browser. Run it again whenever you need to sign in. Never keep this credential under an account that agents use. The CLI refuses inside tmux, or in an account with a collector or registered sessions, unless you add `--same-account`.
+To upgrade a paired machine later, run `harnessdoctor upgrade`.
 
 ## Start here
 

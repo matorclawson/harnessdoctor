@@ -63,7 +63,7 @@ func TestUpgradeRecordAndMinimumVersion(t *testing.T) {
 	}
 }
 
-func TestCollectorUpgradeShowsInFeed(t *testing.T) {
+func TestFirstDataShowsInFeed(t *testing.T) {
 	s := newSite(t)
 	_, p := s.pair(s.owner(), true)
 	d := s.f.state.Devices[p.ID]

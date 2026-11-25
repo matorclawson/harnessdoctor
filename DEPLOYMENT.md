@@ -35,33 +35,25 @@ Revoking a device on **Collectors** rejects its next request and signs out the b
 
 ## First claim
 
-A new server, or one upgraded from an earlier release, has no owner. Only a request signed with the recovery key file can claim it. Claim it on the server host before opening any route.
+A new server has no owner, and only the recovery key file can claim it. Claim it on the server host before opening any route.
 
-1. As the server's user, in the release directory:
-
-   ```sh
-   ./run login --recovery-key-file "$HOME/.config/harnessdoctor/owner.key" http://127.0.0.1:8812
-   ```
-
-   The key is read from the file and never sent, shown or typed. The command shows code A and waits.
-2. Complete the browser half at `http://127.0.0.1:8812/login`: enter code A, paste code B into the waiting terminal, then select **Continue**. On a host without a browser, use a second terminal:
+1. The administrator runs, as the server's user: `./run claim --key "$HOME/.config/harnessdoctor/owner.key"`. It prints one link.
+2. Open the link on the server host, select **Show my code**, and paste that code into the waiting terminal. The page signs in by itself. On a host without a browser, use `login --recovery-key-file` and the `curl` steps below.
+3. Open the route.
 
    ```sh
    jar=$(mktemp); base=http://127.0.0.1:8812
-   csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p')
-   curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode "code=CODE_A" -o /dev/null -w '%{http_code}\n' $base/login   # 303
-   curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'   # code B: paste into the first terminal
-   curl -s -c "$jar" -b "$jar" -o /dev/null -w '%{http_code}\n' $base/login/confirm   # 303 after the terminal confirms
-   rm "$jar"
+   csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)
+   curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode "code=CODE_A" -o /dev/null $base/login
+   curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'
+   curl -s -c "$jar" -b "$jar" -o /dev/null $base/login/confirm; rm "$jar"
    ```
 
-3. The server logs `ownership claimed`, and `/api/health` reports `owned`. Before sign-in that route answers HTTP 401 with only the `owned` value. Now open the route.
+The server logs `ownership claimed`, and `/api/health` reports `owned`.
 
 ## Signing in
 
-The owner needs only a browser. To sign in without an owner CLI, the server's administrator runs the command in step 1 again and gives code A to the owner, who enters it at `https://SERVER/login` and gives code B back. The administrator pastes it into the waiting terminal and the owner selects **Continue**. Pass the codes directly between those two people. If the page says the code is already used, cancel the command and start again.
-
-Owner sessions last eight hours and end at a server restart. To sign in again without the administrator, pair an owner CLI on your own computer with `harnessdoctor login https://SERVER` while you are signed in. Running the same command later signs in any browser.
+With your own sign-in CLI, run `harnessdoctor login https://SERVER`, open the link it prints and paste its code; then paste the page's code back. Without one, the administrator runs `./run claim --server https://SERVER` after the route is open and sends you the link; you send back the code the page shows. Owner sessions last eight hours and end at a server restart.
 
 ## Which credential is safe where
 
@@ -75,26 +67,25 @@ Agents in the session account can read the collector profile and control the col
 
 An earlier draft ran the collector under a separate account with read-only tmux sharing (`server-access -r`). That setup is **withdrawn**: tmux refuses a read-only client the commands the collector needs.
 
-## Set up the collector
+## Add devices
 
-Run the collector in the account that owns the tmux sessions it observes.
+In the signed-in browser open **Devices**. Each page there is a guide: it shows the install command, then one command for the device, waits for that terminal, takes its code and finishes by itself.
 
-1. Copy the collector executable for the host running your sessions. Give it execute permission and run `./harnessdoctor-0.4.3-collector-darwin-arm64 install --collector` on Apple silicon. The full release also supports `./install --collector`. Use the installed command printed by the installer or add its directory to PATH. Linux ARM64 and AMD64 are also supported.
-2. In a signed-in browser, select **Add a device** on **Collectors**. Run `harnessdoctor collector pair --slot CODE https://eng-uk.example.ts.net`. Enter its code at `/login`, check that the page says **Collector (telemetry)**, paste the page's code back, then select **Continue**. The profile holds the server URL, device ID and a locally generated private key. On macOS the standalone collector uses the user Application Support directory, on Linux the XDG config directory. HARNESSDOCTOR_CONFIG_DIR overrides both.
-3. Run `harnessdoctor collector` under the same account and tmux server as your sessions. In a session's pane, run `harnessdoctor register --harness none`, replacing `none` with the name of whatever runs it. An explicit pane and stable ID can also be supplied. Generated IDs include a collector or host namespace. Re-registering an existing pane preserves its ID. An explicit ID conflict appears on the attention page and other observations in its batch continue. A replacement device may take over an ID after the original device is revoked. The collector rereads the local inventory. Use matching `--config` arguments when supplying a custom inventory.
+1. On a new machine, run the install command from **Devices** (`curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`). It verifies the download against SHA256SUMS and offers to add `~/.local/bin` to your PATH.
+2. Choose **Collector** (in the account that runs your sessions) or **My own CLI** (outside tmux, in your own account), and run the command shown.
+3. Paste the terminal's code on that page and the page's code into the terminal. For your own CLI, select **Allow** first.
+4. For a collector, run `harnessdoctor collector` and leave it running, then `harnessdoctor register --harness NAME` in each session's pane. The page finishes when the first sessions arrive.
 
-A revoked collector keeps buffering within its retention budget. Preserve its profile and outbox when investigating, and enroll a replacement under a separate config directory. `--tmux-socket PATH` optionally selects a tmux server by its socket. tmux refuses a read-only client the commands the collector needs, so do not rely on read-only sharing with another account.
+`login` refuses to create or use `owner.json` inside tmux, or in an account that holds a collector profile or registered sessions; `--same-account` overrides this if you alone run programs there. `collector --tmux-socket PATH` optionally selects a tmux server by its socket.
 
-## Set up your sign-in CLI
+## Install the server so it can be upgraded
 
-Do this by hand, with no agent, on your own computer and account.
+Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, point the service at `/opt/harnessdoctor/current/run server ...`, and set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`.
 
-1. Install the CLI as above.
-2. In a signed-in browser, select **Add a device**, then run `harnessdoctor login --slot CODE https://eng-uk.example.ts.net`.
-3. Enter its code at `/login`, select **Allow this CLI to sign in browsers**, paste the page's code back, then select **Continue**.
-4. Run `harnessdoctor login https://eng-uk.example.ts.net` whenever you need to sign in a browser.
+## Upgrade
 
-`login` refuses to create or use `owner.json` inside tmux, or in an account that holds a collector profile or registered sessions. If you alone run programs there and accept that they can read the file, add `--same-account`. The refusal guards against mistakes; it is not a security boundary, which only a separate account provides.
+Server: `sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip` (SHA256SUMS beside it); it backs up, checks health and rolls back by itself.
+Collector or sign-in CLI: `harnessdoctor upgrade`. Pairings and the claim are kept.
 
 ## Delivery and operations
 
