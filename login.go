@@ -29,13 +29,17 @@ type step struct {
 	Note    string `json:"note"`
 }
 
-// onboardingSteps is the one list of commands for people and agents.
+// onboardingScope comes before the steps wherever they are shown.
+const onboardingScope = "These steps are for a machine where only you run programs under your account. If agents or other people share the account that runs your sessions, stop here and follow the shared-seat setup in DEPLOYMENT.md before pairing anything."
+
+// onboardingSteps is the one list of single-user commands for people and agents.
 func onboardingSteps(server string) []step {
 	return []step{
 		{"1. Install the CLI", "./harnessdoctor-" + version + "-collector-darwin-arm64 install --collector", "Run this on the machine hosting your sessions, with the executable for its platform (darwin-arm64, linux-arm64 or linux-amd64). Make it executable first with chmod +x. Add ~/.local/bin to your PATH, or use the path the installer prints."},
-		{"2. Sign in and pair", "harnessdoctor login " + server, "The CLI shows a code. Enter it in the browser, then paste the browser's code back into the CLI."},
-		{"3. Send observations", "harnessdoctor collector", "Leave this running under the account that owns your tmux server."},
-		{"4. Register a session", "harnessdoctor register --harness none", "Run this in the session's tmux pane, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
+		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Enter its code in a browser that is already signed in, then paste the browser code back into the CLI. This credential only sends observations."},
+		{"3. Send observations", "harnessdoctor collector", "Leave this running."},
+		{"4. Register a session", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
+		{"5. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Approve it in a signed-in browser, then run it again whenever you need to sign in. Keep it on your own computer, never under an account that agents use."},
 	}
 }
 

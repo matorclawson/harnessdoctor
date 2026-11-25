@@ -4,13 +4,16 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## 0.4.3 · 25 November 2026
 
-- Owner sign-in and device pairing are one double handshake: `harnessdoctor login https://SERVER` shows a code for the browser, and the browser shows a code for the CLI. The password form, the pairing token and the separate approval step are removed.
-- The first completed handshake claims a server with no owner. Later browsers and devices need a paired CLI, a signed-in browser or the server's recovery key file.
+- Sign-in and pairing use a double handshake: the CLI shows a code for the browser, and the browser shows a code for the CLI. The password form, the pairing token and the separate approval step are removed.
+- Collector credentials (`collector pair`), including those from 0.4.2, only send observations. Owner CLI credentials (`login`) only sign in browsers. A signed-in owner approves either.
+- Claiming a server needs a signature from its recovery key file. An upgraded server starts unowned.
+- Authorized sign-in requests have their own bounded allocation and are not evicted.
+- Single-user onboarding and the shared-seat setup are separate.
 - The recovery key must be 64 hexadecimal characters and is never typed or sent.
 - `--harness` accepts any name and defaults to `none`.
 - Onboarding on `/start`, in `/api/discovery` and in the README describes the same commands for people and agents.
 - A paired device that has never sent observations is listed as paired and is not reported stale.
-- Revoking a device does not end browser sessions it already opened. Use Sign out everywhere.
+- Revoking a device ends the browser sessions it opened.
 - The server logs when ownership is claimed, and `/api/health` reports `owned`.
 - A collector can run under its own account: the profile directory is kept private, `--tmux-socket` selects a shared tmux server, and registration keeps a shared inventory's permissions.
 

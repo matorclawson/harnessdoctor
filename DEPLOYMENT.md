@@ -17,42 +17,62 @@ Replace the example DNS name with ENG-UK's full Tailscale name. In another termi
 
 The server uses its local data directory for the journal, projection, collector public keys, approval state and delivery cursors. Configure GitHub CLI read access on this host and optionally configure alertURL and peers in the server inventory. The split server never probes tmux, usage logs or local Git checkouts. Use a separate data directory if also running the portable monitor.
 
-## Sign in and pair
+## Credentials
 
-Signing in and pairing are one double handshake. There is no password.
+Sign-in and pairing are a double handshake: the CLI shows code A, a browser takes it and shows code B, and the CLI takes B. There is no password. A request expires after ten minutes and each code works once. Five wrong web codes cancel a request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
+
+| Credential | Created by | Can do | Cannot do |
+|---|---|---|---|
+| Collector | `collector pair`, approved in a signed-in browser | Send observations | Sign anyone in |
+| Owner CLI | `login`, approved in a signed-in browser | Sign in browsers | Send observations |
+| Recovery key file | The server's administrator | Claim a new server and sign in a browser | Pair a device |
+
+Collectors paired by an earlier release keep sending observations and cannot sign anyone in. Revoking a device on **Collectors** rejects its next request and signs out the browsers it signed in. Devices it did not itself sign in are unaffected, so review the list after revoking an owner CLI. Anything able to read an owner CLI profile (`owner.json`) can become the owner. Anything able to read a collector profile (`collector.json`) can send false observations.
+
+## First sign-in
+
+A new server, or one upgraded from an earlier release, has no owner. Only a request signed with the recovery key file can claim it. The server's administrator starts it on the server host; the owner needs only a browser.
+
+1. The administrator runs, as the server's user:
+
+   ```sh
+   ./run login --recovery-key-file "$HOME/.config/harnessdoctor/owner.key" http://127.0.0.1:8812
+   ```
+
+   The key is read from the file and never sent, shown or typed.
+2. The administrator gives code A to the owner, who enters it at `https://SERVER/login`.
+3. The owner gives code B back, the administrator pastes it into the waiting terminal, and the owner selects **Continue**.
+
+Pass the codes directly between those two people. If the page says the code is already used, cancel the command and start again. The server logs `ownership claimed`, and `/api/health` reports `owned`. Before sign-in that route answers HTTP 401 with only the `owned` value.
+
+Owner sessions last eight hours and end at a server restart. To sign in again without the administrator, pair an owner CLI on your own computer with `harnessdoctor login https://SERVER` while you are signed in. Running the same command later signs in any browser.
+
+## Single-user quick start
+
+Use this only when you alone run programs under your account. Otherwise follow the shared-seat setup.
 
 1. Copy the collector executable for the host running your sessions. Give it execute permission and run `./harnessdoctor-0.4.3-collector-darwin-arm64 install --collector` on Apple silicon. The full release also supports `./install --collector`. Use the installed command printed by the installer or add its directory to PATH. Linux ARM64 and AMD64 are also supported.
-2. Run `harnessdoctor login https://eng-uk.example.ts.net`. It shows code A and waits.
-3. Open `https://eng-uk.example.ts.net/login` in your browser and enter code A. The page shows code B.
-4. Paste code B into the waiting terminal, then select **Continue** in the browser. The browser now has an owner session and the CLI has a device credential. The profile holds the server URL, device ID and a locally generated private key. On macOS the standalone collector uses the user Application Support directory, on Linux the XDG config directory. HARNESSDOCTOR_CONFIG_DIR overrides both.
-5. Run `harnessdoctor collector` under the same account and tmux server as your sessions. In a session's pane, run `harnessdoctor register --harness none`, replacing `none` with the name of whatever runs it. An explicit pane and stable ID can also be supplied. Generated IDs include a collector or host namespace. Re-registering an existing pane preserves its ID. An explicit ID conflict appears on the attention page and other observations in its batch continue. A replacement device may take over an ID after the original device is revoked. The collector rereads the local inventory. Open **Sessions** on the server to see the observation. Use matching `--config` arguments when supplying a custom inventory.
+2. Run `harnessdoctor collector pair https://eng-uk.example.ts.net`. Enter its code at `/login` in a signed-in browser, paste the page's code back, then select **Continue**. The profile holds the server URL, device ID and a locally generated private key. On macOS the standalone collector uses the user Application Support directory, on Linux the XDG config directory. HARNESSDOCTOR_CONFIG_DIR overrides both.
+3. Run `harnessdoctor collector` under the same account and tmux server as your sessions. In a session's pane, run `harnessdoctor register --harness none`, replacing `none` with the name of whatever runs it. An explicit pane and stable ID can also be supplied. Generated IDs include a collector or host namespace. Re-registering an existing pane preserves its ID. An explicit ID conflict appears on the attention page and other observations in its batch continue. A replacement device may take over an ID after the original device is revoked. The collector rereads the local inventory. Use matching `--config` arguments when supplying a custom inventory.
 
-### Who may complete a handshake
+A revoked collector keeps buffering within its retention budget. Preserve its profile and outbox when investigating, and enroll a replacement under a separate config directory.
 
-- **First use.** While the server has no owner, the first completed handshake claims it. Keep the server reachable from your tailnet only, and complete the first handshake as soon as it starts. The server logs `ownership claimed`, and `/api/health` reports `owned`. Before sign-in that route answers HTTP 401 with only the `owned` value. A server with collectors paired by an earlier release already has an owner.
-- **From a paired CLI.** Run `harnessdoctor login https://SERVER` again on a paired host to sign in another browser. The device keeps its identity.
-- **From a signed-in browser.** To pair a new host, run `login` there and enter its code A in a browser that is already signed in. Enter only a code from a terminal where you started the sign-in yourself.
-- **Recovery.** With no paired CLI and no signed-in browser, run this on the server host and follow the same two codes. The key is read from the file and never sent or typed:
+## Shared-seat setup (macOS)
 
-  ```sh
-  ./run login --recovery-key-file "$HOME/.config/harnessdoctor/owner.key" http://127.0.0.1:8812
-  ```
-
-  Open the server's usual HTTPS address in your browser for code A. Recovery signs in a browser and pairs no device.
-
-A request expires after ten minutes. Each code works once. Five wrong web codes cancel that request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
-
-**What a paired device can do.** Its credential can start an owner sign-in, so every account or process able to read the profile can become the owner. [Run the collector under its own account](#run-the-collector-under-its-own-account-macos). Revoke a device from **Collectors**: its signed requests are rejected, and **Sign out everywhere** ends sessions it already opened. The local collector continues buffering within its retention budget. Preserve a revoked profile and its outbox when investigating a device. Enroll a replacement under a separate config directory.
-
-## Run the collector under its own account (macOS)
-
-A paired collector profile can start an owner sign-in. If the programs you monitor can read it, they can become the owner. Run the collector as its own user, here `harnessdoctor`, and your sessions as another, here the session account. The CLI keeps the profile directory at 0700 and refuses a profile other accounts can read.
+Use this when agents or other people share the account running the sessions. Set the account and inventory boundary **before pairing anything**. Here the collector runs as `harnessdoctor` and sessions run as the session account. Pair no owner CLI under either account.
 
 An administrator performs these steps. The tmux sharing in step 3 has not yet been verified on a real host.
 
 1. Create the `harnessdoctor` user with a home directory. The session account must not be able to run commands as that user or as root without a password.
 2. Install the collector as that user: `sudo -H -u harnessdoctor ./harnessdoctor-0.4.3-collector-darwin-arm64 install --collector`.
-3. Let that user reach the session account's tmux server. As the session account, run `tmux server-access -a harnessdoctor` (tmux 3.3 or later; add `-L NAME` for a named server). The user also needs search permission on the socket's directory and read and write permission on the socket. Reapply both after a restart clears `/private/tmp`. Access to the socket also allows typing into sessions, which the collector never does.
+3. Share the session account's tmux server **read-only**. As the session account, with `-L NAME` for a named server:
+
+   ```sh
+   tmux -L NAME server-access -a -r harnessdoctor
+   tmux -L NAME server-access -l
+   ```
+
+   The list must show `harnessdoctor` as read-only (`R`). Never grant `-w`. The user also needs filesystem permission to search the socket's directory and to open the socket; those only allow connecting, and tmux still enforces read-only. Reapply after a restart clears `/private/tmp`. Then prove that the user can run what the collector runs: `list-panes -a`, `display-message -p` and `capture-pane -p`. If tmux refuses any of them to a read-only client, stop. Do not grant write access.
 4. Create an inventory the session account writes and the collector reads:
 
    ```sh
@@ -60,14 +80,14 @@ An administrator performs these steps. The tmux sharing in step 3 has not yet be
    ```
 
    As the session account, register each session with `--config /Users/Shared/harnessdoctor/sessions.json`. Make the file readable once with `chmod 0644`; registration keeps its permissions.
-5. Sign in and pair with `sudo -H -u harnessdoctor /Users/harnessdoctor/.local/bin/harnessdoctor login https://SERVER`. Keep `-H`: without it the profile is written under the caller's home.
-6. Start the collector from a LaunchDaemon with `UserName` set to `harnessdoctor`, `HARNESSDOCTOR_CONFIG_DIR` set to a directory in that user's home that holds the profile, and a `PATH` containing tmux:
+5. Now pair: `sudo -H -u harnessdoctor /Users/harnessdoctor/.local/bin/harnessdoctor collector pair https://SERVER`, approved in a signed-in browser. Keep `-H`: without it the profile is written under the caller's home. The CLI keeps the profile directory at 0700 and refuses a profile other accounts can read.
+6. Start the collector from a LaunchDaemon with `UserName` set to `harnessdoctor`, `HARNESSDOCTOR_CONFIG_DIR` set to the directory in that user's home that holds the profile, and a `PATH` containing tmux:
 
    ```sh
    harnessdoctor collector --config /Users/Shared/harnessdoctor/sessions.json --tmux-socket /private/tmp/tmux-UID/NAME
    ```
 
-7. Revoke any device paired from the session account, then delete its profile. Deleting the file alone does not revoke copies.
+7. Revoke any device previously paired from the session account, then delete its profile. Deleting the file alone does not revoke copies.
 
 Limits under a separate account: usage logs private to the session account stay unread, so token usage is blank. Git refuses repositories owned by another user, so repository views are empty. **Do not add `safe.directory` exceptions for this user:** a monitored repository's Git configuration could then run commands as the collector and read its profile.
 

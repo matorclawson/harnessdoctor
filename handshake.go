@@ -362,10 +362,11 @@ type signInView struct {
 	Server  string
 	Message string
 	Code    string
+	Scope   string
 	Steps   []step
 }
 
-var signInPage = template.Must(template.New("signin").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Get started · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Code from your CLI <input required name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button>Continue</button></form><p>No code yet? In a terminal, run <code>harnessdoctor login {{.Server}}</code>.</p></section>{{range .Steps}}<section><h2>{{.Title}}</h2><p><code>{{.Command}}</code></p><p>{{.Note}}</p></section>{{end}}</main></html>`))
+var signInPage = template.Must(template.New("signin").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Get started · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Code from your CLI <input required name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button>Continue</button></form><p>With a paired owner CLI, run <code>harnessdoctor login {{.Server}}</code> for a code. The first sign-in on a new server is started by its administrator.</p></section><p role="note">{{.Scope}}</p>{{range .Steps}}<section><h2>{{.Title}}</h2><p><code>{{.Command}}</code></p><p>{{.Note}}</p></section>{{end}}</main></html>`))
 
 var confirmPage = template.Must(template.New("confirm").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Confirm sign-in · Harnessdoctor</title>` + ownerStyle + `<main class="login"><nav>Harnessdoctor</nav><h1>Paste this code in your CLI</h1>{{if .Message}}<p role="alert">{{.Message}}</p>{{end}}<section><p><strong><code>{{.Code}}</code></strong></p><p>Paste it only into a terminal where you started this sign-in yourself. When the terminal confirms it, continue here.</p><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button>Continue</button></form></section></main></html>`))
 
@@ -378,7 +379,7 @@ func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, 
 	server := scheme + "://" + r.Host
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	signInPage.Execute(w, signInView{CSRF: a.mac(t), Server: server, Message: message, Steps: onboardingSteps(server)})
+	signInPage.Execute(w, signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server)})
 }
 
 func (a *access) pairCookie(w http.ResponseWriter, r *http.Request, value string, age int) {

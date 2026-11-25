@@ -2,7 +2,7 @@
 
 This guide is optional. It mirrors the steps a person performs by hand in [README.md](README.md) and replaces none of them.
 
-In split deployments the steps are: install the CLI, `harnessdoctor login https://SERVER`, `harnessdoctor collector`, then `harnessdoctor register --harness NAME`. The login handshake grants owner access, so the owner performs it. Do not start it, enter its codes or read the collector profile unless the owner asks you to. See [split deployment](DEPLOYMENT.md).
+In split deployments the single-user steps are: install the CLI, `harnessdoctor collector pair https://SERVER`, `harnessdoctor collector`, then `harnessdoctor register --harness NAME`. If you share your account with the sessions being monitored, do not pair or collect: the owner needs the [shared-seat setup](DEPLOYMENT.md#shared-seat-setup-macos) first. `harnessdoctor login` grants owner access and belongs to the owner. Never run it, relay its codes or read `owner.json` or `collector.json`.
 
 Use the local CLI to register a session, whatever runs it. A human or host supervisor owns the live monitor process. Keep the monitor and registering client under an account that can see the same tmux server. The installed command is harnessdoctor. For a portable release, use the absolute path to its run launcher for all commands.
 

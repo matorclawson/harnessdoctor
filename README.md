@@ -6,7 +6,9 @@ Open source under MIT · Dreamhuggers Pte. Ltd., Singapore · [Source repository
 
 ## Run on two hosts
 
-The collector runs on the machine hosting your sessions and the dashboard on a server. You need a terminal and a browser, and type every step yourself. To set up the server, follow [Start the server](DEPLOYMENT.md).
+The collector runs on the machine hosting your sessions and the dashboard on a server. You need a terminal and a browser, and type every step yourself. To set up the server and claim it, follow [Start the server](DEPLOYMENT.md).
+
+**This quick start is for a machine where only you run programs under your account.** If agents or other people share the account that runs your sessions, follow the [shared-seat setup](DEPLOYMENT.md#shared-seat-setup-macos) before pairing anything.
 
 1. **Install the CLI** on the machine hosting your sessions, using the executable for its platform (`darwin-arm64`, `linux-arm64` or `linux-amd64`):
 
@@ -17,13 +19,13 @@ The collector runs on the machine hosting your sessions and the dashboard on a s
 
    Add `~/.local/bin` to your PATH, or use the path the installer prints.
 
-2. **Sign in and pair** with the double handshake:
+2. **Pair the collector** with the double handshake:
 
    ```sh
-   harnessdoctor login https://SERVER
+   harnessdoctor collector pair https://SERVER
    ```
 
-   The terminal shows a code. Open `https://SERVER/login`, enter it, then paste the code the page shows back into the terminal. Select **Continue** in the browser.
+   The terminal shows a code. Enter it at `https://SERVER/login` in a signed-in browser, then paste the code the page shows back into the terminal. Select **Continue** in the browser. This credential only sends observations.
 
 3. **Send observations.** Leave this running under the account that owns your tmux server:
 
@@ -38,6 +40,8 @@ The collector runs on the machine hosting your sessions and the dashboard on a s
    ```
 
    Replace `none` with the name of whatever runs the session, such as `codex`, `claude-code` or your own. Open **Sessions** on the server.
+
+5. **Sign in again later.** On your own computer, run `harnessdoctor login https://SERVER` and approve it in a signed-in browser. Run it again whenever you need to sign in. Never keep this credential under an account that agents use.
 
 ## Start here
 

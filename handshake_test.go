@@ -279,6 +279,9 @@ func TestOnboardingWithCLIAndBrowser(t *testing.T) {
 	if code != 200 || !strings.Contains(page, "Code from your CLI") {
 		t.Fatal("start page needs no sign-in", code)
 	}
+	if !strings.Contains(page, onboardingScope) || discovery()["onboarding_scope"] != onboardingScope {
+		t.Fatal("shared-seat warning missing")
+	}
 	listed := discovery()["onboarding"].([]step)
 	shown := onboardingSteps(s.url)
 	if len(listed) != len(shown) {
