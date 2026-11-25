@@ -40,6 +40,7 @@ type access struct {
 	nonces   map[string]int64
 	sequence int64
 	origin   map[string]string
+	slots    map[string]slot
 }
 
 func newAccess(bind, names, file string) (*access, error) {
@@ -50,7 +51,7 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}}
+	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}}
 	for _, s := range []string{"127.0.0.1", "::1", "localhost"} {
 		a.allowed[net.JoinHostPort(s, port)] = true
 	}
@@ -217,6 +218,7 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				clear(a.sessions)
 				clear(a.pending)
 				clear(a.origin)
+				clear(a.slots)
 			} else {
 				delete(a.sessions, digest([]byte(token)))
 			}
@@ -228,6 +230,10 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		if r.URL.Path == "/collectors" || strings.HasPrefix(r.URL.Path, "/collectors/") {
 			if f == nil {
 				http.Error(w, "Start harnessdoctor server with an owner secret to pair collectors.", 409)
+				return
+			}
+			if r.Method == "POST" && r.URL.Path == "/collectors/add" {
+				a.addSlot(w, r, token)
 				return
 			}
 			f.owner(w, r, a.mac(token))

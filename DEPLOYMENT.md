@@ -27,7 +27,11 @@ Sign-in and pairing are a double handshake: the CLI shows code A, a browser take
 | Owner CLI | `login`, approved in a signed-in browser | Sign in browsers | Send observations |
 | Recovery key file | The server's administrator | Claim a new server and sign in a browser | Pair a device |
 
-Collectors paired by an earlier release keep sending observations and cannot sign anyone in. Revoking a device on **Collectors** rejects its next request and signs out the browsers it signed in. Devices it did not itself sign in are unaffected, so review the list after revoking an owner CLI. Anything able to read an owner CLI profile (`owner.json`) can become the owner. Anything able to read a collector profile (`collector.json`) can send false observations.
+Collectors paired by an earlier release keep sending observations and cannot sign anyone in. Approving a device never signs a browser in. The device is paired when the approving browser selects **Continue** while its owner session is still active; if that session ended, nothing is paired.
+
+Anyone who can reach the server can start anonymous requests, and a flood can push an unapproved one out. To prevent that, select **Add a device** on **Collectors** first and pass the code it shows as `--slot CODE` to `collector pair` or `login`. A slot works once, lasts ten minutes and ends if you sign out. It reserves a place only: you still enter code A.
+
+Revoking a device on **Collectors** rejects its next request and signs out the browsers it signed in. Devices it did not itself sign in are unaffected, so review the list after revoking an owner CLI. Anything able to read an owner CLI profile (`owner.json`) can become the owner. Anything able to read a collector profile (`collector.json`) can send false observations.
 
 ## First claim
 

@@ -21,7 +21,7 @@ import (
 	"syscall"
 )
 
-const loginUsage = "usage: harnessdoctor login [--recovery-key-file FILE] https://SERVER, or harnessdoctor collector pair https://SERVER"
+const loginUsage = "usage: harnessdoctor login [--slot CODE] [--recovery-key-file FILE] https://SERVER, or harnessdoctor collector pair [--slot CODE] https://SERVER"
 
 type step struct {
 	Title   string `json:"title"`
@@ -69,6 +69,7 @@ func handshakePost(ctx context.Context, server, path string, body []byte, header
 func loginCommand(args []string, telemetry bool) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	recovery := fs.String("recovery-key-file", "", "server recovery key file, read and never sent")
+	slot := fs.String("slot", "", "code from Add a device on the server's Collectors page")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -82,13 +83,18 @@ func loginCommand(args []string, telemetry bool) error {
 	if !telemetry {
 		path = filepath.Join(filepath.Dir(path), "owner.json")
 	}
-	return login(context.Background(), strings.TrimRight(fs.Arg(0), "/"), path, *recovery, telemetry, os.Stdin, os.Stdout)
+	return loginSlot(context.Background(), strings.TrimRight(fs.Arg(0), "/"), path, *recovery, *slot, telemetry, os.Stdin, os.Stdout)
 }
 
 // login runs the CLI half of the double handshake. A paired owner CLI signs the
 // request to sign in a browser. A new device receives its credential when a
 // signed-in owner completes the handshake.
 func login(ctx context.Context, server, path, recovery string, telemetry bool, in io.Reader, out io.Writer) error {
+	return loginSlot(ctx, server, path, recovery, "", telemetry, in, out)
+}
+
+// loginSlot is login for an enrollment that uses a reserved slot.
+func loginSlot(ctx context.Context, server, path, recovery, slot string, telemetry bool, in io.Reader, out io.Writer) error {
 	p := profile{Server: server}
 	paired := false
 	if recovery == "" {
@@ -115,6 +121,10 @@ func login(ctx context.Context, server, path, recovery string, telemetry bool, i
 			}
 			p = old
 			paired = reply.Status != "pending" && reply.Status != "expired"
+			if !paired && !telemetry {
+				// Only an unfinished collector resumes with its key.
+				p = profile{Server: server}
+			}
 		} else if !os.IsNotExist(err) {
 			return err
 		}
@@ -137,6 +147,9 @@ func login(ctx context.Context, server, path, recovery string, telemetry bool, i
 		return err
 	}
 	headers := map[string]string{}
+	if slot != "" && public != nil {
+		headers["HD-Slot"] = slot
+	}
 	if recovery != "" || paired {
 		stamp, nonce := strconv.FormatInt(now(), 10), secret(16)
 		headers["HD-Time"] = stamp
@@ -190,7 +203,7 @@ func login(ctx context.Context, server, path, recovery string, telemetry bool, i
 		if err != nil {
 			return err
 		}
-		if recovery != "" {
+		if recovery != "" || paired {
 			fmt.Fprintln(out, "Confirmed. Continue in the browser.")
 			return nil
 		}
@@ -198,11 +211,11 @@ func login(ctx context.Context, server, path, recovery string, telemetry bool, i
 		if err = atomicJSON(path, p); err != nil {
 			return err
 		}
-		next := "Run this command again to sign in another browser."
+		next := "After that, run this command again to sign in a browser."
 		if telemetry {
-			next = "Run: harnessdoctor collector"
+			next = "After that, run: harnessdoctor collector"
 		}
-		fmt.Fprintf(out, "Confirmed. Continue in the browser.\nPaired as device %s. %s\n", p.ID, next)
+		fmt.Fprintf(out, "Confirmed. Select Continue in the browser to finish pairing device %s.\n%s\n", p.ID, next)
 		return nil
 	}
 }

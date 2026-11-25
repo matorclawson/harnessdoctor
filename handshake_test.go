@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -695,5 +696,186 @@ func TestSharedInventoryAndTmuxSocket(t *testing.T) {
 	out, err := tmux(context.Background(), "list-panes")
 	if err != nil || strings.TrimSpace(string(out)) != "-S /shared/socket list-panes" {
 		t.Fatal(string(out), err)
+	}
+}
+
+// post submits one of the owner session forms.
+func (b *browser) post(action string) {
+	b.s.t.Helper()
+	_, page := b.do("GET", "/owner/sessions", nil)
+	b.do("POST", action, url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}})
+}
+
+// Approve, end the approving session, then complete the confirmation: no owner
+// session appears and nothing is paired.
+func TestEnrollmentNeverIssuesSession(t *testing.T) {
+	for _, ending := range []string{"sign-out", "sign-out everywhere", "device revoked"} {
+		for _, beforeCLI := range []bool{true, false} {
+			t.Run(fmt.Sprint(ending, " before the CLI confirms ", beforeCLI), func(t *testing.T) {
+				s := newSite(t)
+				admin := s.owner()
+				path, p := s.pair(admin, false)
+				approving := s.browser()
+				s.signIn(s.terminal(path, "", false), approving)
+				for k := range s.a.sessions {
+					if s.a.origin[k] == "" {
+						t.Fatal("unattributed owner session")
+					}
+				}
+				c := s.terminal(filepath.Join(t.TempDir(), "collector.json"), "", true)
+				if code, _ := approving.enter(c.codeA); code != 303 {
+					t.Fatal(code)
+				}
+				web := approving.webCode()
+				end := func() {
+					switch ending {
+					case "sign-out":
+						approving.post("/owner/logout")
+					case "sign-out everywhere":
+						admin.post("/owner/revoke")
+					default:
+						s.revoke(admin, p.ID)
+					}
+				}
+				if beforeCLI {
+					end()
+					if err := c.paste(web); err == nil {
+						t.Fatal("CLI confirmed an ended approval")
+					}
+				} else {
+					if err := c.paste(web); err != nil {
+						t.Fatal(err)
+					}
+					end()
+				}
+				sessions := len(s.a.sessions)
+				code, _ := approving.do("GET", "/login/confirm", nil)
+				if code == 303 || approving.signedIn() || len(s.a.sessions) != sessions {
+					t.Fatal("confirmation issued an owner session", code)
+				}
+				for _, d := range s.f.state.Devices {
+					if !d.Owner && d.Status == "approved" {
+						t.Fatal("enrollment completed without its approval")
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestRefusedEnrollmentCanBeApprovedAgain(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	path := filepath.Join(t.TempDir(), "collector.json")
+	c := s.terminal(path, "", true)
+	b.enter(c.codeA)
+	if err := c.paste(b.webCode()); err != nil {
+		t.Fatal(err)
+	}
+	b.post("/owner/logout")
+	if code, _ := b.do("GET", "/login/confirm", nil); code != 403 || b.signedIn() {
+		t.Fatal("ended approval accepted", code)
+	}
+	s.signIn(s.terminal(path, "", true), s.owner())
+	if len(s.f.state.Devices) != 1 {
+		t.Fatal("collector lost its identity")
+	}
+	for _, d := range s.f.state.Devices {
+		if d.Status != "approved" {
+			t.Fatal("not paired after approval", d.Status)
+		}
+	}
+}
+
+// slot reserves capacity from the Collectors page.
+func (b *browser) slot() string {
+	b.s.t.Helper()
+	_, page := b.do("GET", "/collectors", nil)
+	code, body := b.do("POST", "/collectors/add", url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}})
+	if code != 200 {
+		b.s.t.Fatal("add device", code, body)
+	}
+	return b.match(body, `--slot ([0-9A-Z-]+) `)
+}
+func (s *site) startSlot(public []byte, slot string) (int, string, string) {
+	body, _ := json.Marshal(map[string]any{"public": public, "telemetry": true})
+	var out struct{ Request, Code string }
+	status, _ := handshakePost(context.Background(), s.url, startPath, body, map[string]string{"HD-Slot": slot}, &out)
+	return status, out.Request, out.Code
+}
+
+func TestReservedSlotSurvivesFloodBeforeApproval(t *testing.T) {
+	s := newSite(t)
+	owner := s.owner()
+	slot := owner.slot()
+	_, anonymous := s.start(publicKey(t), true)
+	status, request, code := s.startSlot(publicKey(t), slot)
+	if status != 200 {
+		t.Fatal(status)
+	}
+	flood := func() {
+		for i := 0; i <= handshakeCapacity; i++ {
+			s.start(publicKey(t), true)
+		}
+	}
+	flood()
+	if status, _ := owner.enter(anonymous); status != 403 {
+		t.Fatal("anonymous start left the evictable pool", status)
+	}
+	if status, _ := owner.enter(code); status != 303 {
+		t.Fatal("reserved enrollment evicted before approval", status)
+	}
+	web := owner.webCode()
+	flood()
+	if status := s.finish(request, web); status != 200 {
+		t.Fatal("reserved enrollment evicted after approval", status)
+	}
+	if status, _ := owner.do("GET", "/login/confirm", nil); status != 303 || len(s.f.state.Devices) != 1 {
+		t.Fatal("not paired", status)
+	}
+}
+
+func TestSlotRules(t *testing.T) {
+	s := newSite(t)
+	owner := s.owner()
+	if status, _ := s.browser().do("POST", "/collectors/add", nil); status != 401 {
+		t.Fatal("anonymous reserved a slot", status)
+	}
+	slot := owner.slot()
+	if status, _, _ := s.startSlot(publicKey(t), "0000-0000-0000"); status != 403 {
+		t.Fatal("wrong slot", status)
+	}
+	path := filepath.Join(t.TempDir(), "collector.json")
+	if err := loginSlot(context.Background(), s.url, path, "", slot, true, strings.NewReader(""), io.Discard); err == nil {
+		t.Fatal("expected cancellation")
+	}
+	s.a.mu.Lock()
+	reserved := 0
+	for _, p := range s.a.pending {
+		if p.slot {
+			reserved++
+		}
+	}
+	s.a.mu.Unlock()
+	if reserved != 1 {
+		t.Fatal("CLI did not use its slot", reserved)
+	}
+	if status, _, _ := s.startSlot(publicKey(t), slot); status != 403 {
+		t.Fatal("slot reused", status)
+	}
+	ended := owner.slot()
+	owner.post("/owner/logout")
+	if status, _, _ := s.startSlot(publicKey(t), ended); status != 403 {
+		t.Fatal("slot outlived its session", status)
+	}
+	owner = s.owner()
+	_, page := owner.do("GET", "/collectors", nil)
+	s.a.mu.Lock()
+	for i := 0; i < handshakeReserved; i++ {
+		s.a.pending[strconv.Itoa(i)] = &pairing{recovery: true, expires: now() + handshakeTTL}
+	}
+	s.a.mu.Unlock()
+	if status, _ := owner.do("POST", "/collectors/add", url.Values{"csrf": {owner.match(page, `name="csrf" value="([^"]+)"`)}}); status != 429 {
+		t.Fatal("slot over the allocation", status)
 	}
 }

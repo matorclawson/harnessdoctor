@@ -14,6 +14,8 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Onboarding on `/start`, in `/api/discovery` and in the README describes the same commands for people and agents.
 - A paired device that has never sent observations is listed as paired and is not reported stale.
 - Revoking a device ends the browser sessions it opened.
+- Approving a device never creates an owner session, and pairing completes only while the approving session is active.
+- **Add a device** reserves a place for an enrollment before the CLI starts (`--slot`).
 - The server logs when ownership is claimed, and `/api/health` reports `owned`.
 - A collector can run under its own account: the profile directory is kept private, `--tmux-socket` selects a shared tmux server, and registration keeps a shared inventory's permissions.
 

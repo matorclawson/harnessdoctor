@@ -16,6 +16,7 @@ func TestAbandonedPairingKeepsIdentity(t *testing.T) {
 	if status := s.finish(request, b.webCode()); status != 200 {
 		t.Fatal(status)
 	}
+	b.do("GET", "/login/confirm", nil)
 	if len(s.f.state.Devices) != 1 || s.f.state.Devices["old"].Status != "approved" {
 		t.Fatal("re-pair orphaned the queued data")
 	}

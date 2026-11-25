@@ -49,6 +49,7 @@ type pairing struct {
 	signer    string
 	recovery  bool
 	telemetry bool
+	slot      bool
 	public    []byte
 	device    string
 	expires   int64
@@ -144,8 +145,14 @@ func (a *access) endSessions(id string) {
 	}
 }
 
-// expire drops old requests. The caller holds a.mu.
+// expire drops old requests, and slots that are old or whose session has ended.
+// The caller holds a.mu.
 func (a *access) expire() {
+	for k, s := range a.slots {
+		if s.expires <= now() || a.sessions[s.session] <= now() {
+			delete(a.slots, k)
+		}
+	}
 	for k, p := range a.pending {
 		if p.expires <= now() {
 			delete(a.pending, k)
@@ -153,16 +160,25 @@ func (a *access) expire() {
 	}
 }
 
-// authorized reports whether the recovery key, an owner CLI or a signed-in
-// owner stands behind a request. Such requests have their own allocation.
-func (p *pairing) authorized() bool { return p.recovery || p.signer != "" || p.approver != "" }
+// reserved reports whether the recovery key, an owner CLI or a signed-in owner
+// stands behind a request. Such requests have their own allocation. A slot only
+// reserves capacity: the request still needs an owner to enter its code.
+func (p *pairing) reserved() bool {
+	return p.recovery || p.signer != "" || p.approver != "" || p.slot
+}
 
-// full reports whether the allocation for authorized requests is used up. The
-// caller holds a.mu.
+// slot is capacity a signed-in owner reserves before the CLI starts.
+type slot struct {
+	session string
+	expires int64
+}
+
+// full reports whether the reserved allocation, including unused slots, is used
+// up. The caller holds a.mu.
 func (a *access) full() bool {
-	n := 0
+	n := len(a.slots)
 	for _, p := range a.pending {
-		if p.authorized() {
+		if p.reserved() {
 			n++
 		}
 	}
@@ -170,13 +186,13 @@ func (a *access) full() bool {
 }
 
 // makeRoom keeps anonymous requests within their capacity by evicting the
-// oldest. It never evicts an authorized request. The caller holds a.mu.
+// oldest. It never evicts a reserved request. The caller holds a.mu.
 func (a *access) makeRoom() {
 	var victim string
 	var oldest int64
 	n := 0
 	for k, p := range a.pending {
-		if p.authorized() {
+		if p.reserved() {
 			continue
 		}
 		n++
@@ -270,6 +286,18 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 			http.Error(w, "invalid request", 400)
 			return
 		}
+		if code := r.Header.Get("HD-Slot"); code != "" {
+			key := digest([]byte(readCode(code)))
+			if _, ok := a.slots[key]; !ok {
+				// Like code A: wrong slots are slowed, a correct one never is.
+				if !a.countFailure(w) {
+					http.Error(w, "slot is wrong, expired or already used", 403)
+				}
+				return
+			}
+			delete(a.slots, key)
+			p.slot = true
+		}
 		p.public = in.Public
 		p.telemetry = in.Telemetry
 		p.device = secret(12)
@@ -285,7 +313,7 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 			}
 		}
 	}
-	if !p.authorized() {
+	if !p.reserved() {
 		a.makeRoom()
 	} else if a.full() {
 		http.Error(w, "too many sign-ins in progress", 429)
@@ -397,6 +425,44 @@ func (a *access) pairCookie(w http.ResponseWriter, r *http.Request, value string
 	http.SetCookie(w, &http.Cookie{Name: "hd_pair", Value: value, Path: "/login", MaxAge: age, HttpOnly: true, Secure: secureOwnerCookie(r), SameSite: http.SameSiteStrictMode})
 }
 
+// countFailure records a wrong code in the shared window. When the window is
+// full it answers 429 and returns true. The caller holds a.mu.
+func (a *access) countFailure(w http.ResponseWriter) bool {
+	for len(a.failures) > 0 && a.failures[0] <= now()-60 {
+		a.failures = a.failures[1:]
+	}
+	if len(a.failures) >= 8 {
+		w.Header().Set("Retry-After", strconv.FormatInt(a.failures[0]+60-now(), 10))
+		http.Error(w, "try again after the cooldown", 429)
+		return true
+	}
+	a.failures = append(a.failures, now())
+	return false
+}
+
+var slotPage = template.Must(template.New("slot").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Add a device · Harnessdoctor</title>` + ownerStyle + `<main><nav><a href="/collectors">Collectors</a> / Add a device</nav><h1>Add a device</h1><section><p>Run one of these on the new device within ten minutes. The slot works once and ends if you sign out.</p><p>Collector: <code>harnessdoctor collector pair --slot {{.Code}} {{.Server}}</code></p><p>Your own sign-in CLI: <code>harnessdoctor login --slot {{.Code}} {{.Server}}</code></p><p>Then enter the code the CLI shows on the <a href="/login">sign-in page</a>.</p></section></main></html>`))
+
+// addSlot reserves capacity for an enrollment the signed-in owner is about to
+// start, so that anonymous starts cannot displace it.
+func (a *access) addSlot(w http.ResponseWriter, r *http.Request, owner string) {
+	code := newCode(12)
+	a.mu.Lock()
+	a.expire()
+	if a.full() {
+		a.mu.Unlock()
+		http.Error(w, "too many sign-ins in progress", 429)
+		return
+	}
+	a.slots[digest([]byte(code))] = slot{digest([]byte(owner)), now() + handshakeTTL}
+	a.mu.Unlock()
+	scheme := "http"
+	if secureOwnerCookie(r) {
+		scheme = "https"
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	slotPage.Execute(w, signInView{Code: showCode(code), Server: scheme + "://" + r.Host})
+}
+
 // submitCode binds this browser to the request that issued code A. Code A has 60
 // random bits. Wrong codes are slowed by a shared window that never delays or
 // refuses a correct one.
@@ -418,22 +484,14 @@ func (a *access) submitCode(w http.ResponseWriter, r *http.Request, f *fleet) {
 		}
 	}
 	if p == nil {
-		for len(a.failures) > 0 && a.failures[0] <= now()-60 {
-			a.failures = a.failures[1:]
-		}
-		if len(a.failures) >= 8 {
-			retry := a.failures[0] + 60 - now()
-			a.mu.Unlock()
-			w.Header().Set("Retry-After", strconv.FormatInt(retry, 10))
-			http.Error(w, "try again after the cooldown", 429)
-			return
-		}
-		a.failures = append(a.failures, now())
+		limited := a.countFailure(w)
 		a.mu.Unlock()
-		a.showSignIn(w, r, 403, "That code is wrong, expired or already used.")
+		if !limited {
+			a.showSignIn(w, r, 403, "That code is wrong, expired or already used.")
+		}
 		return
 	}
-	if owner != "" && !p.authorized() && a.full() {
+	if owner != "" && !p.reserved() && a.full() {
 		a.mu.Unlock()
 		a.showSignIn(w, r, 429, "Too many sign-ins are in progress. Try again shortly.")
 		return
