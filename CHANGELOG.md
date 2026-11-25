@@ -7,6 +7,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - **Devices** replaces Collectors and Owner access. Adding a device is one guided page with one command, a stepper, live progress and an activity feed.
 - Codes are accepted from pasted commands, errors name the next action, and `harnessdoctor claim` prints one link for the first claim.
 - Collector onboarding finishes when the first sessions arrive. The sidebar shows device status and no longer wraps.
+- Fixed: a collector started without a UTF-8 locale, as under launchd, reported every session as stopped.
 - The server serves a verified installer. `harnessdoctor upgrade` and `harnessdoctor-upgrade` upgrade with a backup, a check and rollback.
 
 ## 0.4.3 · 25 November 2026

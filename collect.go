@@ -177,7 +177,11 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	c, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	return exec.CommandContext(c, "tmux", args...).Output()
+	cmd := exec.CommandContext(c, "tmux", args...)
+	// Without a UTF-8 locale, as under launchd, tmux replaces the tabs and
+	// non-ASCII characters in its listings with "_" and no pane is recognised.
+	cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8")
+	return cmd.Output()
 }
 func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 	if sample, ok := ctx.Value(paneKey{}).(paneSample); ok {
