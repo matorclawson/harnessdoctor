@@ -266,6 +266,9 @@ func onboardingCommand(command string, args []string) (any, error) {
 			return nil, errors.New("monitor unreachable; start ./run or pass --url")
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode == 401 {
+			return nil, fmt.Errorf("this monitor requires the owner to sign in at %s/login; status reads the owner API", strings.TrimRight(*base, "/"))
+		}
 		if resp.StatusCode != 200 {
 			return nil, fmt.Errorf("monitor returned HTTP %d for %s", resp.StatusCode, path)
 		}
