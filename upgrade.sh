@@ -24,13 +24,14 @@ else
  helper=/usr/local/bin/harnessdoctor-upgrade
 fi
 
-# safe FILE: owned by the trusted account, a regular file, not writable by others.
-safe() {
- [ -f "$1" ] && [ ! -L "$1" ] || return 1
+# kept PATH: owned by the trusted account and not writable by group or others.
+kept() {
  if [ "$(uname -s)" = Darwin ]; then set -- $(stat -f '%u %Lp' "$1"); else set -- $(stat -c '%u %a' "$1"); fi
  [ "$1" = "$trusted" ] || return 1
  case "$2" in *[2367]?|*[2367]) return 1;; esac
 }
+safe() { [ -f "$1" ] && [ ! -L "$1" ] && kept "$1"; }
+safe_dir() { [ -d "$1" ] && [ ! -L "$1" ] && kept "$1"; }
 unset HARNESSDOCTOR_BASE HARNESSDOCTOR_DATA HARNESSDOCTOR_CONFIG HARNESSDOCTOR_HEALTH HARNESSDOCTOR_SERVICE HARNESSDOCTOR_SERVICE_CMD HARNESSDOCTOR_UNIT
 if [ -e "$settings" ] || [ -L "$settings" ]; then
  safe "$settings" || die "Refusing $settings: it must be a regular file owned by $([ "$trusted" = 0 ] && echo root || echo you), not writable by group or others."
@@ -57,6 +58,11 @@ fi
 [ -d "$data" ] && [ ! -L "$data" ] || die "No data directory at $data (or it is a link). Set HARNESSDOCTOR_DATA in $settings."
 [ ! -L "$config" ] || die "$config is a link. Set HARNESSDOCTOR_CONFIG to the real directory."
 [ -L "$base/current" ] || die "No managed installation at $base. Link the running release first: ln -s releases/VERSION $base/current"
+# The releases, the switch and the record are only as safe as their directory.
+for path in "$base" "$base/releases"; do
+ safe_dir "$path" || die "Refusing $path: it must be a directory owned by $([ "$trusted" = 0 ] && echo root || echo you), not writable by group or others."
+done
+[ ! -e "$base/state" ] && [ ! -L "$base/state" ] || safe_dir "$base/state" || die "Refusing $base/state: wrong owner, writable by others or not a directory."
 # Switching the link only upgrades a service that runs through it.
 [ -f "$unit" ] && grep -Fq "$base/current/" "$unit" || die "The service file $unit does not run $base/current/run. Nothing changed."
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$@"; }; else sum() { shasum -a 256 "$@"; }; fi
@@ -72,6 +78,8 @@ control() {
 version_of() { "$1/run" discover | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 served() { curl -s --max-time 2 "$health/api/version" || true; }
 owned() { curl -s --max-time 2 "$health/api/health" | sed -n 's/.*"owned":true.*/true/p; s/.*"owned":false.*/false/p' | head -n 1; }
+# devices counts the approved pairings the server has on record.
+devices() { { grep -o '"Status":"approved"' "$data/live/collectors.json" 2>/dev/null || true; } | wc -l | tr -d ' '; }
 switch() {
  rm -f "$base/current.next" || return 1
  ln -s "releases/$1" "$base/current.next" || return 1
@@ -147,10 +155,13 @@ backup=$(mktemp -d "$base/backups/$old-to-$new-$stamp.XXXXXX")
 
 # The record lives in a root-owned directory, never in the service's data.
 record() {
- mkdir -p "$base/state" && chmod 0755 "$base/state" &&
- rm -f "$base/state/upgrade.json" &&
- printf '{"from":"%s","to":"%s","sha256":"%s","at":%s,"rolledBack":%s}\n' "$old" "$new" "$digest" "$(date +%s)" "$1" >"$base/state/upgrade.json" &&
- chmod 0644 "$base/state/upgrade.json"
+ mkdir -p "$base/state" && chmod 0755 "$base/state" || return 1
+ # Written beside the record and renamed over it.
+ [ ! -d "$base/state/upgrade.json" ] || return 1
+ temporary=$(mktemp "$base/state/.upgrade.XXXXXX") || return 1
+ printf '{"from":"%s","to":"%s","sha256":"%s","at":%s,"rolledBack":%s}\n' "$old" "$new" "$digest" "$(date +%s)" "$1" >"$temporary" &&
+ chmod 0644 "$temporary" &&
+ mv -f "$temporary" "$base/state/upgrade.json" || { rm -f "$temporary"; return 1; }
 }
 note() { record "$1" 2>/dev/null || echo 'Warning: the upgrade record could not be written.' >&2; }
 
@@ -180,6 +191,7 @@ recover() {
 # 4. Stop, back up privately, switch, start and check.
 stopped=1
 control stop
+count=$(devices)
 cp -Rp "$data" "$backup/data"
 [ ! -d "$config" ] || cp -Rp "$config" "$backup/config"
 [ "$fault" != switch ] || die 'Injected failure while switching.'
@@ -188,7 +200,7 @@ note false
 started=1
 control start
 i=0
-until served | grep -q "\"version\":\"$new\"" && [ "$(owned)" = "$before" ]; do
+until served | grep -q "\"version\":\"$new\"" && [ "$(owned)" = "$before" ] && [ "$(devices)" = "$count" ]; do
  i=$((i+1))
  [ $i -lt 60 ] || die 'The new release failed its health check.'
  sleep 0.5
@@ -207,4 +219,4 @@ done
 for kept in "$base"/backups/*; do
  if [ -d "$kept" ] && [ ! -L "$kept" ] && [ "$kept" != "$backup" ]; then rm -rf "$kept"; fi
 done
-echo "Upgraded $old to $new. The claim, device pairings and data are kept. Browsers sign in again."
+echo "Upgraded $old to $new. Checked: the version is serving, ownership is $before as before, and $count approved device pairings are on record as before. Browsers sign in again."

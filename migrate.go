@@ -27,8 +27,10 @@ func configDirs() (string, string, error) {
 	return filepath.Join(user, "harnessdoctor"), filepath.Join(legacy, "harnessdoctor"), nil
 }
 
-// migrate moves files from the old location. It never overwrites: where both
-// have a file, the current one is used and the old one is left and reported.
+// migrate moves files from the old location and leaves a link behind, so that a
+// collector still running, or an older launcher, resolves the old path to the
+// moved file. It never overwrites: where both have a file, the current one is
+// used and the old one is left and reported.
 func migrate(current, legacy string, out io.Writer) error {
 	if current == legacy {
 		return nil
@@ -43,7 +45,15 @@ func migrate(current, legacy string, out io.Writer) error {
 	}
 	for _, name := range names {
 		from, to := filepath.Join(legacy, name), filepath.Join(current, name)
-		if _, err := os.Lstat(from); os.IsNotExist(err) {
+		info, err := os.Lstat(from)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			// Already moved.
 			continue
 		}
 		if _, err := os.Lstat(to); err == nil {
@@ -55,6 +65,9 @@ func migrate(current, legacy string, out io.Writer) error {
 		}
 		if err := os.Rename(from, to); err != nil {
 			return fmt.Errorf("could not move %s to %s: %w", from, to, err)
+		}
+		if err := os.Symlink(to, from); err != nil {
+			return fmt.Errorf("moved %s but could not link the old path to it: %w", to, err)
 		}
 		fmt.Fprintf(out, "Moved %s to %s.\n", from, to)
 	}
@@ -71,6 +84,35 @@ func migrateConfig(out io.Writer) error {
 		return nil
 	}
 	return migrate(current, legacy, out)
+}
+
+const replaceFlag = "--replace-sign-in-cli"
+
+// guardSignIn refuses to replace an installed binary where a sign-in CLI is
+// paired, unless the person says they verified this release. A server's install
+// command must not decide what runs with owner access.
+func guardSignIn(target string, replace bool, dirs ...string) error {
+	if _, err := os.Lstat(target); err != nil || replace {
+		return nil
+	}
+	for _, dir := range dirs {
+		if _, err := os.Stat(filepath.Join(dir, "owner.json")); err == nil {
+			return fmt.Errorf("%s holds your sign-in CLI, so the installed binary was not replaced. Update it only from a release you verify yourself: compare the file's SHA256 with the published value, then run: ./FILE install --collector %s", dir, replaceFlag)
+		}
+	}
+	return nil
+}
+
+// ownerDirs are the places a sign-in credential can be.
+func ownerDirs() []string {
+	var dirs []string
+	if chosen := os.Getenv("HARNESSDOCTOR_CONFIG_DIR"); chosen != "" {
+		dirs = append(dirs, chosen)
+	}
+	if current, legacy, err := configDirs(); err == nil {
+		dirs = append(dirs, current, legacy)
+	}
+	return dirs
 }
 
 // pairings names the credentials present in a config directory.

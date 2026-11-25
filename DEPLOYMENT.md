@@ -85,7 +85,7 @@ Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/
 ## Upgrade
 
 Server: `sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip` (SHA256SUMS beside it); it backs up, checks health and rolls back by itself.
-Collector: `harnessdoctor upgrade`; its pairing is checked and kept. Sign-in CLI: only from a release whose SHA256 you verify yourself, then `./FILE install --collector`; the server is not trusted to replace it.
+Collector: `harnessdoctor upgrade`; its pairing is checked and kept. Sign-in CLI: only from a release whose SHA256 you verify yourself, then `./FILE install --collector --replace-sign-in-cli`; neither the server nor `install.sh` replaces it.
 
 ## Delivery and operations
 

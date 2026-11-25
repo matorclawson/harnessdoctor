@@ -6,7 +6,12 @@
 # manager. Covers: refusal of unsafe settings, a failed link switch, a failed
 # metadata write, an upgrade with data present, the installed helper for the
 # next run, "already serving", a failed health check that rolls back, and a
-# collector staying paired. Real root and service managers are not covered.
+# collector staying paired. It also installs the previous release's full "run"
+# launcher in a temporary HOME, pairs a collector with it, leaves it running,
+# installs the new CLI from the upgraded server and checks that the pairing and
+# inventory survive and, on macOS, that the profile moved. PREVIOUS.zip must be
+# a release that has that launcher (0.4.3). Real root and service managers are
+# not covered.
 set -eu
 [ $# = 2 ] && [ -f "$1" ] && [ -f "$2" ] || { echo 'usage: upgrade-rollback.sh PREVIOUS.zip CANDIDATE.zip' >&2; exit 2; }
 previous=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
@@ -16,11 +21,19 @@ port=$((20000 + $$ % 20000))
 url=http://127.0.0.1:$port
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$@"; }; else sum() { shasum -a 256 "$@"; }; fi
 fail() { echo "FAIL: $*" >&2; tail -n 20 "$work"/*.log >&2 2>/dev/null || true; exit 1; }
-stop_all() { [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work"; }
+running=
+stop_all() { [ -z "$running" ] || kill "$running" 2>/dev/null || true; [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work"; }
 trap stop_all EXIT
 
 work=$(cd "$work" && pwd -P)
-mkdir -p "$work/base/releases" "$work/data" "$work/config" "$work/collector" "$work/etc" "$work/units"
+mkdir -p "$work/base/releases" "$work/data" "$work/config" "$work/collector" "$work/etc" "$work/units" "$work/home"
+chmod 0755 "$work/base" "$work/base/releases"
+# A second person's account: its own HOME and tmux directory, no other settings.
+cat >"$work/full" <<FULL
+#!/bin/sh
+exec env HOME="$work/home" TMUX_TMPDIR="$work/home" XDG_CONFIG_HOME= XDG_DATA_HOME= HARNESSDOCTOR_CONFIG_DIR= HARNESSDOCTOR_DATA_DIR= HARNESSDOCTOR_BIN_DIR= HARNESSDOCTOR_NO_PATH_PROMPT=1 TMUX= TMUX_PANE= "\$@"
+FULL
+chmod 0755 "$work/full"
 od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$work/config/owner.key"
 chmod 0600 "$work/config/owner.key"
 cat >"$work/service" <<SERVICE
@@ -86,6 +99,19 @@ handshake "$work/pair.log" env HARNESSDOCTOR_CONFIG_DIR="$work/collector" "$work
 [ -f "$work/collector/collector.json" ] || fail 'collector not paired'
 identity=$(sum "$work/collector/collector.json")
 
+echo '1b. pair a collector with the full launcher and leave it running' >&2
+"$work/full" sh "$work/old/harnessdoctor/install" >"$work/install.log" 2>&1 || fail 'full install failed'
+launcher=$work/home/.local/bin/harnessdoctor
+old_config=$work/home/.config/harnessdoctor
+handshake "$work/full.log" "$work/full" "$launcher" collector pair "$url"
+[ -f "$old_config/collector.json" ] || fail 'the full launcher did not keep its profile where expected'
+printf '{"sessions":[{"id":"full-one","host":"full-host","cli":"Codex","pane":"%%999"}],"staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120}\n' >"$old_config/sessions.json"
+chmod 0600 "$old_config/sessions.json"
+full_identity=$(sum <"$old_config/collector.json")
+full_inventory=$(sum <"$old_config/sessions.json")
+"$work/full" "$launcher" collector --config "$old_config/sessions.json" >"$work/running.log" 2>&1 &
+running=$!
+
 unzip -q "$candidate" -d "$work/new"
 new=$("$work/new/harnessdoctor/run" discover | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
 name=$(basename "$candidate")
@@ -102,6 +128,10 @@ chmod 0620 "$work/etc/upgrade.env"
 if sh "$upgrade" "$work/$name" 2>"$work/unsafe.log"; then fail 'group-writable settings accepted'; fi
 grep -q 'Refusing' "$work/unsafe.log" || fail 'no refusal message'
 chmod 0600 "$work/etc/upgrade.env"
+chmod 0775 "$work/base"
+if sh "$upgrade" "$work/$name" 2>"$work/unsafe-base.log"; then fail 'group-writable base accepted'; fi
+grep -q 'Refusing' "$work/unsafe-base.log" || fail 'no refusal for the base directory'
+chmod 0755 "$work/base"
 
 echo '3. a failed link switch restarts the previous release' >&2
 if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" "$work/$name" 2>"$work/switch.log"; then fail 'injected switch failure ignored'; fi
@@ -113,7 +143,8 @@ echo '4. upgrade with data present, with a failing metadata write' >&2
 # A directory where the record file belongs makes the write itself fail.
 rm -f "$work/base/state/upgrade.json"
 mkdir -p "$work/base/state/upgrade.json"
-sh "$upgrade" "$work/$name" 2>"$work/record.log" || fail 'upgrade failed'
+sh "$upgrade" "$work/$name" >"$work/upgrade.log" 2>"$work/record.log" || fail 'upgrade failed'
+grep -q '2 approved device pairings' "$work/upgrade.log" || fail 'pairings not counted'
 grep -q 'record could not be written' "$work/record.log" || fail 'metadata failure not reported'
 rmdir "$work/base/state/upgrade.json"
 serving || fail 'new version is not serving'
@@ -122,6 +153,23 @@ paired || fail 'collector lost its pairing'
 [ "$identity" = "$(sum "$work/collector/collector.json")" ] || fail 'collector profile changed'
 next=$work/bin/harnessdoctor-upgrade
 [ -x "$next" ] || fail 'the command for the next upgrade was not installed'
+
+echo '4b. install the new CLI over the full launcher, with its collector running' >&2
+"$work/full" sh -c "curl -fsS '$url/install.sh' | sh -s -- '$url'" >"$work/cli.log" 2>&1 || fail 'install from the server failed'
+if [ "$(uname -s)" = Darwin ]; then
+ new_config="$work/home/Library/Application Support/harnessdoctor"
+ [ -L "$old_config/collector.json" ] || fail 'the profile was not moved'
+else
+ new_config=$old_config
+fi
+[ -f "$new_config/collector.json" ] && [ "$(sum <"$new_config/collector.json")" = "$full_identity" ] || fail 'full-launcher pairing lost'
+[ -f "$new_config/sessions.json" ] && [ "$(sum <"$new_config/sessions.json")" = "$full_inventory" ] || fail 'full-launcher inventory lost'
+case "$(readlink "$launcher")" in */collector) ;; *) fail 'the launcher was not replaced';; esac
+kill -0 "$running" 2>/dev/null || fail 'the running collector stopped during the move'
+live() { "$work/full" "$launcher" collector status | grep -qx live; }
+wait_for live
+kill "$running" 2>/dev/null || true
+running=
 
 echo '5. the installed command: already serving' >&2
 "$next" "$work/$name" | grep -q "Already serving $new" || fail 'no no-op message'
@@ -143,4 +191,4 @@ wait_for serving
 grep -q '"rolledBack":true' "$work/base/state/upgrade.json" || fail 'rollback not recorded'
 paired || fail 'collector lost its pairing after rollback'
 [ "$(basename "$(readlink "$work/base/current")")" = "$new" ] || fail 'current points elsewhere'
-echo "PASS $(uname -s): $old to $new; refusal, failed switch, failed record, helper, no-op, rollback; collector stayed paired"
+echo "PASS $(uname -s): $old to $new; refusal, failed switch, failed record, helper, no-op, rollback; collector stayed paired; full-launcher profile and inventory survived"

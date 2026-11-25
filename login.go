@@ -39,7 +39,7 @@ func onboardingSteps(server string) []step {
 		{"1. Install the CLI", installCommand(server), "Run this on the machine you are adding, macOS or Linux. The installer verifies its download and offers to add ~/.local/bin to your PATH."},
 		{"2. Pair the collector", "harnessdoctor collector pair " + server, "Run it in the account and tmux server that run your sessions. Enter its code in a signed-in browser and paste the browser code back. It then registers your tmux sessions and starts the collector in the background."},
 		{"3. Add a session later", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
-		{"4. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
+		{"4. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Install it from a release whose SHA256 you verify, not from the server. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
 	}
 }
 
@@ -137,7 +137,7 @@ func ownerRefusal(profile string) error {
 func loginCommand(args []string, telemetry bool) error {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	recovery := fs.String("recovery-key-file", "", "server recovery key file, read and never sent")
-	slot := fs.String("slot", "", "code from Add a device on the server's Collectors page")
+	slot := fs.String("slot", "", "code from Add a device on the server's Devices page")
 	same := fs.Bool("same-account", false, "allow owner.json inside tmux or in a monitored account, only if you alone run programs there")
 	manual := fs.Bool("manual", false, "collector pair: only pair, do not register sessions or start the service")
 	socket := fs.String("tmux-socket", "", "collector pair: socket of the tmux server to monitor")

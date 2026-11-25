@@ -120,6 +120,17 @@ func backupConfig(dir string) (string, error) {
 
 // restartCollector restarts a supervised collector, if this account has one.
 func restartCollector() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	definition := filepath.Join(home, ".config", "systemd", "user", unitName)
+	if runtime.GOOS == "darwin" {
+		definition = filepath.Join(home, "Library", "LaunchAgents", serviceName+".plist")
+	}
+	if !fileExists(definition) {
+		return false
+	}
 	if runtime.GOOS == "darwin" {
 		service := fmt.Sprintf("gui/%d/ac.zeo.harnessdoctor.collector", os.Getuid())
 		if exec.Command("launchctl", "print", service).Run() != nil {
@@ -155,7 +166,7 @@ func upgradeCommand(args []string) error {
 	dir := filepath.Dir(path)
 	// A sign-in CLI holds owner access, so the server is not trusted to replace it.
 	if _, err = os.Stat(filepath.Join(dir, "owner.json")); err == nil {
-		return fmt.Errorf("this computer holds your sign-in CLI, which is only updated from a release you verify yourself. Get harnessdoctor-VERSION-collector-%s-%s from the release, compare its SHA256 with the published value, then run: ./FILE install --collector", runtime.GOOS, runtime.GOARCH)
+		return fmt.Errorf("this computer holds your sign-in CLI, which is only updated from a release you verify yourself. Get harnessdoctor-VERSION-collector-%s-%s from the release, compare its SHA256 with the published value, then run: ./FILE install --collector %s", runtime.GOOS, runtime.GOARCH, replaceFlag)
 	}
 	p, err := pairedProfile(dir)
 	if err != nil {

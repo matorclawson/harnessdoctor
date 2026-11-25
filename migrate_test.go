@@ -24,8 +24,8 @@ func TestProfilesMoveToOneLocation(t *testing.T) {
 			if err != nil || string(b) != name {
 				t.Fatal("lost", name, err)
 			}
-			if _, err = os.Stat(filepath.Join(legacy, name)); !os.IsNotExist(err) {
-				t.Fatal("copy left behind", name)
+			if info, err := os.Lstat(filepath.Join(legacy, name)); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatal("old path is not a link", name, err)
 			}
 		}
 		if pairings(current) == "" {
@@ -51,5 +51,46 @@ func TestOwnerCLIIsNotSelfUpgraded(t *testing.T) {
 	err := upgradeCommand(nil)
 	if err == nil || !strings.Contains(err.Error(), "verify yourself") {
 		t.Fatal(err)
+	}
+}
+
+// A collector running across the move keeps writing through its old paths.
+func TestRunningCollectorResolvesMovedOutbox(t *testing.T) {
+	legacy, current := t.TempDir(), filepath.Join(t.TempDir(), "harnessdoctor")
+	old := filepath.Join(legacy, "outbox-device")
+	os.Mkdir(old, 0700)
+	os.WriteFile(filepath.Join(old, "journal"), []byte("one"), 0600)
+	for i := 0; i < 2; i++ {
+		if err := migrate(current, legacy, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(old, "compacted"), []byte("two"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"journal": "one", "compacted": "two"} {
+		b, err := os.ReadFile(filepath.Join(current, "outbox-device", name))
+		if err != nil || string(b) != want {
+			t.Fatal("old path no longer resolves", name, err)
+		}
+	}
+}
+
+func TestInstallKeepsSignInCLI(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "harnessdoctor")
+	os.WriteFile(filepath.Join(dir, "owner.json"), []byte("{}"), 0600)
+	if err := guardSignIn(target, false, dir); err != nil {
+		t.Fatal("a first install was refused", err)
+	}
+	os.WriteFile(target, []byte("binary"), 0700)
+	if err := guardSignIn(target, false, t.TempDir(), dir); err == nil || !strings.Contains(err.Error(), replaceFlag) {
+		t.Fatal("sign-in CLI replaced", err)
+	}
+	if err := guardSignIn(target, true, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := guardSignIn(target, false, t.TempDir()); err != nil {
+		t.Fatal("a collector upgrade was refused", err)
 	}
 }

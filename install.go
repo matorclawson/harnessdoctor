@@ -97,9 +97,19 @@ func installRelease() error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	collector := len(os.Args) == 3 && os.Args[2] == "--collector"
-	if len(os.Args) > 2 && !collector {
-		return errors.New("usage: install [--collector]")
+	collector, replace := false, false
+	for _, arg := range os.Args[2:] {
+		switch arg {
+		case "--collector":
+			collector = true
+		case replaceFlag:
+			replace = true
+		default:
+			return errors.New("usage: install [--collector] [" + replaceFlag + "]")
+		}
+	}
+	if err = guardSignIn(target, replace, ownerDirs()...); err != nil {
+		return err
 	}
 	release, err := os.MkdirTemp(base, version+"-")
 	if err != nil {
@@ -176,12 +186,15 @@ func installRelease() error {
 			current = chosen
 		}
 		if found := pairings(current); found != "" {
-			fmt.Printf("Existing %s pairing found in %s.\n", found, current)
+			fmt.Printf("Existing %s pairing files are in %s. They were not checked with the server.\n", found, current)
 		} else {
 			fmt.Println("No pairing here yet.")
 		}
 	}
 	if collector {
+		if restartCollector() {
+			fmt.Println("Restarted the collector service.")
+		}
 		fmt.Printf("Installed %s\nPair this host: %s collector pair https://SERVER\n", target, target)
 		return nil
 	}
