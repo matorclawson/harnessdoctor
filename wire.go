@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"regexp"
 	"sort"
@@ -31,6 +32,32 @@ type envelope struct {
 var hexID = regexp.MustCompile("^[0-9a-f]+$")
 var branchID = regexp.MustCompile("^[[:alnum:]_./@+-]{1,255}$")
 
+// A tilde cannot appear in a Git ref. Reserve it as the encoded-branch prefix.
+func wireBranch(name string) string {
+	if name == "" || branchID.MatchString(name) {
+		return name
+	}
+	return "~" + base64.RawURLEncoding.EncodeToString([]byte(name))
+}
+func readBranch(v string) (string, bool) {
+	if v == "" || branchID.MatchString(v) {
+		return v, true
+	}
+	if !strings.HasPrefix(v, "~") || len(v) > 8192 {
+		return "", false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(v[1:])
+	name := string(b)
+	if err != nil || name == "" || strings.HasPrefix(name, "/") || strings.ContainsAny(name, " ~^:?*[\\") || strings.Contains(name, "..") || strings.Contains(name, "@{") {
+		return "", false
+	}
+	for _, c := range b {
+		if c < 32 || c == 127 {
+			return "", false
+		}
+	}
+	return name, true
+}
 func hashID(s string, lens ...int) bool {
 	for _, l := range lens {
 		if len(s) == l && (l == 0 || hexID.MatchString(s)) {
@@ -62,7 +89,9 @@ func validateEvent(e observation) bool {
 			return false
 		}
 		for _, t := range r.Trees {
-			if !hashID(t.ID, 20) || !hashID(t.Commit.SHA, 0, 40, 64) || t.Branch != "" && !branchID.MatchString(t.Branch) || t.RemoteBranch != "" && !branchID.MatchString(t.RemoteBranch) {
+			_, ok := readBranch(t.Branch)
+			_, upOK := readBranch(t.RemoteBranch)
+			if !hashID(t.ID, 20) || !hashID(t.Commit.SHA, 0, 40, 64) || !ok || !upOK {
 				return false
 			}
 			for _, id := range t.Sessions {
@@ -120,7 +149,11 @@ func (f *fleet) merged(at int64) RepoBoard {
 				}
 				by[r.ID] = v
 			}
-			v.Trees = append(v.Trees, r.Trees...)
+			for _, t := range r.Trees {
+				t.Branch, _ = readBranch(t.Branch)
+				t.RemoteBranch, _ = readBranch(t.RemoteBranch)
+				v.Trees = append(v.Trees, t)
+			}
 			if r.Head.At > v.LocalHead.At {
 				v.LocalHead = r.Head
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	d "github.com/rodriveracom/dostoevsky"
+	"log"
 	"sync"
 	"time"
 )
@@ -115,8 +116,22 @@ func (q *outbox) put(ctx context.Context, s Seat) error {
 	return q.append(ctx, v)
 }
 func (q *outbox) append(ctx context.Context, v entry) error {
+	if rp := v.Event.Repository; rp != nil {
+		copyReport := *rp
+		copyReport.Repos = append([]localRepo(nil), rp.Repos...)
+		for i, r := range copyReport.Repos {
+			trees := append([]TreeFact(nil), r.Trees...)
+			for j := range trees {
+				trees[j].Branch = wireBranch(trees[j].Branch)
+				trees[j].RemoteBranch = wireBranch(trees[j].RemoteBranch)
+			}
+			copyReport.Repos[i].Trees = trees
+		}
+		v.Event.Repository = &copyReport
+	}
 	if !validateEvent(v.Event) {
-		return errors.New("observation contains an invalid identifier")
+		log.Print("discarded observation containing an invalid identifier")
+		return nil
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
