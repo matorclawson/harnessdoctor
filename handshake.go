@@ -30,6 +30,7 @@ const (
 	handshakeTTL      = 600
 	handshakeTries    = 5
 	handshakeCapacity = 1024
+	handshakeReserved = 64
 	codeAlphabet      = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 	startPath         = "/api/handshake/start"
 	finishPath        = "/api/handshake/finish"
@@ -142,30 +143,40 @@ func (a *access) expire() {
 	}
 }
 
-// makeRoom evicts the oldest anonymous request, preferring one no browser has
-// bound. Requests from a paired CLI or the recovery key are never evicted.
-// The caller holds a.mu.
-func (a *access) makeRoom() {
-	if len(a.pending) < handshakeCapacity {
-		return
+// authorized reports whether the recovery key, an owner CLI or a signed-in
+// owner stands behind a request. Such requests have their own allocation.
+func (p *pairing) authorized() bool { return p.recovery || p.signer != "" || p.approver != "" }
+
+// full reports whether the allocation for authorized requests is used up. The
+// caller holds a.mu.
+func (a *access) full() bool {
+	n := 0
+	for _, p := range a.pending {
+		if p.authorized() {
+			n++
+		}
 	}
+	return n >= handshakeReserved
+}
+
+// makeRoom keeps anonymous requests within their capacity by evicting the
+// oldest. It never evicts an authorized request. The caller holds a.mu.
+func (a *access) makeRoom() {
 	var victim string
-	var found *pairing
+	var oldest int64
+	n := 0
 	for k, p := range a.pending {
-		if p.signer != "" || p.recovery {
+		if p.authorized() {
 			continue
 		}
-		better := found == nil
-		if !better && (p.browser == "") != (found.browser == "") {
-			better = p.browser == ""
-		} else if !better {
-			better = p.order < found.order
-		}
-		if better {
-			victim, found = k, p
+		n++
+		if victim == "" || p.order < oldest {
+			victim, oldest = k, p.order
 		}
 	}
-	delete(a.pending, victim)
+	if n >= handshakeCapacity {
+		delete(a.pending, victim)
+	}
 }
 
 func (a *access) handshakeAPI(w http.ResponseWriter, r *http.Request, f *fleet) {
@@ -264,7 +275,12 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 			}
 		}
 	}
-	a.makeRoom()
+	if !p.authorized() {
+		a.makeRoom()
+	} else if a.full() {
+		http.Error(w, "too many sign-ins in progress", 429)
+		return
+	}
 	a.sequence++
 	p.order = a.sequence
 	request, code := secret(32), newCode(12)
@@ -403,6 +419,11 @@ func (a *access) submitCode(w http.ResponseWriter, r *http.Request, f *fleet) {
 		a.failures = append(a.failures, now())
 		a.mu.Unlock()
 		a.showSignIn(w, r, 403, "That code is wrong, expired or already used.")
+		return
+	}
+	if owner != "" && !p.authorized() && a.full() {
+		a.mu.Unlock()
+		a.showSignIn(w, r, 429, "Too many sign-ins are in progress. Try again shortly.")
 		return
 	}
 	f.Lock()

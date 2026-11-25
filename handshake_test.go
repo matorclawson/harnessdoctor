@@ -578,16 +578,43 @@ func TestWrongCodesThrottledWithoutLockout(t *testing.T) {
 	}
 }
 
-func TestStartFloodKeepsPairedCLI(t *testing.T) {
+func TestApprovedEnrollmentSurvivesFlood(t *testing.T) {
 	s := newSite(t)
-	s.a.pending["paired"] = &pairing{signer: "device", expires: now() + handshakeTTL}
-	for i := 0; i < handshakeCapacity+10; i++ {
-		s.a.makeRoom()
-		s.a.sequence++
-		s.a.pending[strconv.Itoa(i)] = &pairing{expires: now() + handshakeTTL, order: s.a.sequence}
+	owner := s.owner()
+	request, code := s.start(publicKey(t), true)
+	if status, _ := owner.enter(code); status != 303 {
+		t.Fatal(status)
 	}
-	if len(s.a.pending) != handshakeCapacity || s.a.pending["paired"] == nil || s.a.pending["0"] != nil {
-		t.Fatal("eviction order", len(s.a.pending))
+	web := owner.webCode()
+	for i := 0; i < handshakeCapacity+handshakeReserved; i++ {
+		s.start(publicKey(t), true)
+	}
+	if n := len(s.a.pending); n > handshakeCapacity+handshakeReserved {
+		t.Fatal("unbounded requests", n)
+	}
+	if status := s.finish(request, web); status != 200 {
+		t.Fatal("approved enrollment evicted", status)
+	}
+}
+
+func TestReservedAllocationIsBounded(t *testing.T) {
+	s := newSite(t)
+	owner := s.owner()
+	_, p := s.pair(owner, false)
+	_, code := s.start(publicKey(t), true)
+	s.a.mu.Lock()
+	for i := 0; i < handshakeReserved; i++ {
+		s.a.pending[strconv.Itoa(i)] = &pairing{recovery: true, expires: now() + handshakeTTL}
+	}
+	s.a.mu.Unlock()
+	if status := s.signedStart(p); status != 429 {
+		t.Fatal("authorized start over the allocation", status)
+	}
+	if status, _ := owner.enter(code); status != 429 {
+		t.Fatal("approval over the allocation", status)
+	}
+	if len(s.a.pending) != handshakeReserved+1 {
+		t.Fatal("a reserved request was displaced", len(s.a.pending))
 	}
 }
 
