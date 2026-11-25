@@ -41,7 +41,8 @@ func claim(ctx context.Context, server, keyFile string, in io.Reader, out io.Wri
 	if err != nil {
 		return fmt.Errorf("cannot read the recovery key. Run this as the server's user, or pass --key with the file the server was started with (%w)", err)
 	}
-	body, err := json.Marshal(map[string]any{"public": nil})
+	host, name := reporter()
+	body, err := json.Marshal(map[string]any{"public": nil, "host": host, "user": name})
 	if err != nil {
 		return err
 	}

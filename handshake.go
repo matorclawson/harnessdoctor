@@ -470,7 +470,23 @@ type signInView struct {
 	Expires int64
 }
 
-var signInSteps = []string{"Run the command", "Terminal connected", "Paste the code", "Approve", "Signed in"}
+var signInSteps = []string{"Run the command", "Terminal connected", "Paste the code", "Signed in"}
+
+// confirmSteps is the stepper beside code B, or beside the Allow button. Only
+// an owner CLI enrollment has an Approve step.
+func confirmSteps(p *pairing) []stepView {
+	switch {
+	case p.public == nil:
+		return stepper(signInSteps, 3, false)
+	case p.telemetry:
+		return stepper([]string{"Run the command", "Terminal connected", "Paste the code", "Paired"}, 3, false)
+	}
+	names := []string{"Run the command", "Terminal connected", "Paste the code", "Approve", "Paired"}
+	if p.codeB == "" {
+		return stepper(names, 3, false)
+	}
+	return stepper(names, 4, false)
+}
 
 var signInPage = template.Must(template.New("signin").Parse(`{{define "stepper"}}<ol class="steps">{{range .}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>{{end}}<h1>{{if .Claim}}Claim this server{{else}}Sign in to Harnessdoctor{{end}}</h1>{{template "stepper" .Stepper}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}{{if .Claim}}<section class="panel setting"><h2>The server terminal is waiting</h2><p>Continue only if you or your administrator just ran harnessdoctor claim.</p><form method="post" action="/login/claim"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="claim" value="{{.Claim}}"><button class="action">Show my code</button></form></section>{{else}}<section class="panel setting"><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Paste the code your terminal shows<input class="code" required autofocus name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="action">Check code</button></form>{{if not .Request}}<p>No code yet? With your own sign-in CLI, run <code>harnessdoctor login {{.Server}}</code>. The first sign-in on a new server is started by its administrator with <code>harnessdoctor claim</code>.</p>{{end}}</section>{{if not .Request}}<p role="note">{{.Scope}}</p>{{range .Steps}}<section class="panel setting"><h2>{{.Title}}</h2><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div><p>{{.Note}}</p></section>{{end}}{{end}}{{end}}`))
 
@@ -660,7 +676,7 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	if !p.done {
-		view := signInView{Grant: p.grant(), Choose: p.codeB == "", Key: "codeb", Stepper: stepper(signInSteps, 3, false), Started: p.started, Expires: p.expires}
+		view := signInView{Grant: p.grant(), Choose: p.codeB == "", Key: "codeb", Stepper: confirmSteps(p), Started: p.started, Expires: p.expires}
 		if p.public != nil {
 			view.Server = named(p.host, p.user)
 		}

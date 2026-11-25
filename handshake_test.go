@@ -1025,7 +1025,11 @@ func TestGuidedAdditionAndFeed(t *testing.T) {
 		t.Fatal("wrong code gave no next action", page)
 	}
 	owner.do("POST", here+"/code", url.Values{"csrf": {token}, "code": {"Code from your CLI: " + code}})
-	csrf()
+	// A collector has no Allow step: code B follows, on a page without a form.
+	_, page = owner.do("GET", here, nil)
+	if strings.Contains(page, ">Approve</li>") || strings.Contains(page, `name="grant"`) || !strings.Contains(page, `<li class="current">Paired</li>`) {
+		t.Fatal("collector stepper", page)
+	}
 	web := owner.match(page, `<strong><code>([0-9A-Z-]+)</code></strong>`)
 	if !strings.Contains(page, "<h2>"+grantCollector.Name+"</h2>") {
 		t.Fatal("grant not shown", page)
@@ -1047,7 +1051,7 @@ func TestGuidedAdditionAndFeed(t *testing.T) {
 		t.Fatal("page needs a click to finish", page)
 	}
 	owner.do("POST", here+"/finish", url.Values{"csrf": {token}})
-	csrf()
+	_, page = owner.do("GET", here, nil)
 	if !strings.Contains(page, "Waiting for first data from") {
 		t.Fatal("collector shown done before data", page)
 	}
@@ -1059,7 +1063,7 @@ func TestGuidedAdditionAndFeed(t *testing.T) {
 	s.f.state.Owners["one"] = p.ID
 	p.Last = now()
 	s.f.Unlock()
-	if csrf(); !strings.Contains(page, "1 sessions received") {
+	if _, page = owner.do("GET", here, nil); !strings.Contains(page, "1 sessions received") {
 		t.Fatal("first data not shown", page)
 	}
 	_, activity := owner.do("GET", "/activity", nil)
@@ -1156,6 +1160,59 @@ func TestPastedTextAndAdvice(t *testing.T) {
 	for status, want := range map[int]string{0: "Could not reach", 403: "choose Devices", 409: "different kind", 410: "Run the command again", 429: "Wait a minute"} {
 		if err := nextAction(status, "https://server", io.EOF); !strings.Contains(err.Error(), want) {
 			t.Fatal(status, err)
+		}
+	}
+}
+
+func TestOwnerCLIAdditionHasAllowStep(t *testing.T) {
+	s := newSite(t)
+	owner := s.owner()
+	page := owner.add("owner")
+	if !strings.Contains(page, ">Approve</li>") {
+		t.Fatal("owner CLI stepper lacks Approve", page)
+	}
+	slot := owner.match(page, `--slot ([0-9A-Z-]+) `)
+	here := "/devices/add/" + owner.match(page, `/devices/events\?flow=([0-9a-f]+)`)
+	body, _ := json.Marshal(map[string]any{"public": publicKey(t), "telemetry": false, "host": "Mac-mini", "user": "rodbot"})
+	var begun struct{ Request, Code string }
+	if _, err := handshakePost(context.Background(), s.url, startPath, body, map[string]string{"HD-Slot": slot}, &begun); err != nil {
+		t.Fatal(err)
+	}
+	_, page = owner.do("GET", here, nil)
+	token := owner.match(page, `name="csrf" value="([^"]+)"`)
+	owner.do("POST", here+"/code", url.Values{"csrf": {token}, "code": {begun.Code}})
+	_, page = owner.do("GET", here, nil)
+	if !strings.Contains(page, `<li class="current">Approve</li>`) || !strings.Contains(page, `name="grant"`) || strings.Contains(page, "<strong><code>") {
+		t.Fatal("owner CLI was not asked to allow", page)
+	}
+	if !strings.Contains(page, "rodbot on Mac-mini") {
+		t.Fatal("terminal not named", page)
+	}
+	owner.do("POST", here+"/allow", url.Values{"csrf": {token}, "grant": {"owner"}})
+	_, page = owner.do("GET", here, nil)
+	if !strings.Contains(page, `<li class="current">Paired</li>`) || !strings.Contains(page, "<strong><code>") {
+		t.Fatal("no code after allowing", page)
+	}
+}
+
+func TestCLIAlwaysReportsHostAndUser(t *testing.T) {
+	t.Setenv("USER", "")
+	t.Setenv("LOGNAME", "")
+	host, name := reporter()
+	if host == "" || name == "" {
+		t.Fatal("unnamed terminal", host, name)
+	}
+	t.Setenv("USER", "rodbot")
+	s := newSite(t)
+	s.pair(s.owner(), true)
+	for _, e := range s.a.feed.list() {
+		if strings.Contains(e.Text, "an unnamed device") {
+			t.Fatal("real CLI left the device unnamed", e.Text)
+		}
+	}
+	for _, d := range s.f.state.Devices {
+		if d.User != "rodbot" || d.Host == "" {
+			t.Fatal("device not named", d.Host, d.User)
 		}
 	}
 }

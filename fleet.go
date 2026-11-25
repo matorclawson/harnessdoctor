@@ -194,6 +194,9 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Nonces[nonce] = ts + 60
+	if d.Host == "" {
+		d.Host, d.User = label(r.Header.Get("HD-Host")), label(r.Header.Get("HD-User"))
+	}
 	if v := label(r.Header.Get("HD-Version")); v != "" && v != d.Version {
 		if d.Version != "" {
 			f.feed.add("Upgraded " + d.Version + " → " + v + " on " + named(d.Host, d.User) + ".")

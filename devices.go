@@ -78,7 +78,8 @@ func stepper(names []string, current int, failed bool) []stepView {
 	return out
 }
 
-var collectorSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste the code", "Approve", "Paired", "First data received"}
+// Only an owner CLI has an Allow step; a collector goes from code to paired.
+var collectorSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste the code", "Paired", "First data received"}
 var ownerSteps = []string{"Choose the device", "Run the command", "Terminal connected", "Paste the code", "Approve", "Paired"}
 
 type flowView struct {
@@ -111,10 +112,10 @@ func (a *access) findFlowRequest(id string) *pairing {
 // flowState describes where a guided addition stands. The caller holds a.mu.
 func (a *access) flowState(fl *flow, f *fleet) flowView {
 	v := flowView{ID: fl.id, Kind: "collector", Started: fl.started, Expires: fl.expires, Message: fl.message, Host: fl.host}
-	names := collectorSteps
+	names, paired := collectorSteps, 4
 	v.Grant = grantCollector
 	if fl.owner {
-		names, v.Kind, v.Grant = ownerSteps, "owner", grantOwnerCLI
+		names, paired, v.Kind, v.Grant = ownerSteps, 5, "owner", grantOwnerCLI
 	}
 	current := 0
 	p := a.findFlowRequest(fl.id)
@@ -130,11 +131,11 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 		}
 		switch {
 		case d == nil || d.Status == "revoked":
-			v.Key, current, v.Message = "failed", 5, "This device was revoked. Choose Devices, add it again and run the new command."
+			v.Key, current, v.Message = "failed", paired, "This device was revoked. Choose Devices, add it again and run the new command."
 		case fl.owner:
 			v.Key, current = "paired", len(names)
 		case d.Last == 0 || v.Count == 0:
-			v.Key, current = "data", 6
+			v.Key, current = "data", paired+1
 		default:
 			v.Key, current = fmt.Sprintf("received-%d", v.Count), len(names)
 		}
@@ -146,9 +147,9 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 		case p.codeB == "":
 			v.Key, current = "approve", 4
 		case !p.done:
-			v.Key, current, v.Code = "codeb", 4, showCode(p.codeB)
+			v.Key, current, v.Code = "codeb", paired, showCode(p.codeB)
 		default:
-			v.Key, current = "finishing", 5
+			v.Key, current = "finishing", paired
 		}
 	default:
 		if s, ok := a.slots[fl.slotKey]; ok && s.expires > now() {

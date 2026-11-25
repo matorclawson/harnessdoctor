@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -41,6 +42,27 @@ func onboardingSteps(server string) []step {
 		{"4. Register a session", "harnessdoctor register --harness none", "Run this in the session pane of tmux, or add --pane %N. Replace none with the name of whatever runs the session, such as codex, claude-code or your own."},
 		{"5. Sign in again later", "harnessdoctor login " + server, "Pairs a CLI that can sign in browsers. Run it in your own account, never one that agents use. It refuses inside tmux or in an account with monitored sessions; if you alone run programs there, add --same-account. Approve it in a signed-in browser, then run it again whenever you need to sign in."},
 	}
+}
+
+// reporter names this machine and OS user for the owner's approval page.
+func reporter() (string, string) {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "unknown host"
+	}
+	name := os.Getenv("USER")
+	if name == "" {
+		name = os.Getenv("LOGNAME")
+	}
+	if name == "" {
+		if current, err := user.Current(); err == nil {
+			name = current.Username
+		}
+	}
+	if name == "" {
+		name = "uid " + strconv.Itoa(os.Getuid())
+	}
+	return host, name
 }
 
 func handshakePost(ctx context.Context, server, path string, body []byte, headers map[string]string, out any) (int, error) {
@@ -196,8 +218,8 @@ func loginSlot(ctx context.Context, server, path, recovery, slot string, telemet
 	if recovery == "" && !paired {
 		public = p.Key.Public().(ed25519.PublicKey)
 	}
-	host, _ := os.Hostname()
-	body, err := json.Marshal(map[string]any{"public": public, "telemetry": telemetry, "host": host, "user": os.Getenv("USER")})
+	host, name := reporter()
+	body, err := json.Marshal(map[string]any{"public": public, "telemetry": telemetry, "host": host, "user": name})
 	if err != nil {
 		return err
 	}
