@@ -1,0 +1,60 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestMixedOwnershipBatch(t *testing.T) {
+	dir := t.TempDir()
+	e, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	f, _ := openFleet(dir, e)
+	e.fleet = f
+	pub, key, _ := ed25519.GenerateKey(rand.Reader)
+	d := &device{ID: "sender", Status: "approved", Public: pub, Nonces: map[string]int64{}}
+	f.state.Devices[d.ID] = d
+	f.state.Owners["job"] = "other"
+	a, b := seatFixture(0), seatFixture(1)
+	b.ID = "accepted"
+	body, _ := json.Marshal(envelope{Events: []observation{{Session: &a}, {Session: &b}}})
+	ts := strconv.FormatInt(now(), 10)
+	n := secret(16)
+	path := "/api/collector/batch"
+	w := req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": n, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, n, body)))})
+	if w.Code != 200 || d.Next != 2 || e.prior("accepted").ID == "" || e.prior("job").ID != "" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	health, _ := json.Marshal(e.health(false)["conflicts"])
+	if !strings.Contains(string(health), "job") {
+		t.Fatal("missing attention item")
+	}
+}
+func TestDefaultIDsAcrossHosts(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\necho %1\n"), 0700)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	ids := map[string]bool{}
+	for _, h := range []string{"west", "east"} {
+		v, err := onboardingCommand("register", []string{"--host", h, "--pane", "%1", "--config", filepath.Join(dir, h), "--harness", "codex"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := v.(map[string]string)["id"]
+		if ids[id] {
+			t.Fatal("duplicate", id)
+		}
+		ids[id] = true
+	}
+}

@@ -21,6 +21,7 @@ import (
 )
 
 type device struct {
+	Conflicts           map[string]int64
 	ID, Code, Status    string
 	PendingUntil        int64
 	Public              []byte
@@ -257,19 +258,6 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid batch", 400)
 		return
 	}
-	for i, event := range batch.Events {
-		if batch.First+int64(i) < d.Next || event.Session == nil {
-			continue
-		}
-		prior := f.state.Owners[event.Session.ID]
-		if prior != "" && prior != id {
-			other := f.state.Devices[prior]
-			if other == nil || other.Status != "revoked" {
-				http.Error(w, "session identifier already belongs to another collector", 409)
-				return
-			}
-		}
-	}
 	if batch.First > d.Next {
 		if batch.Floor != batch.First || batch.Dropped < batch.First-d.Next {
 			http.Error(w, "offset gap", 409)
@@ -284,7 +272,21 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if event.Session != nil {
-			f.state.Owners[event.Session.ID] = id
+			sid := event.Session.ID
+			prior := f.state.Owners[sid]
+			if prior != "" && prior != id {
+				owner := f.state.Devices[prior]
+				if owner == nil || owner.Status != "revoked" {
+					if d.Conflicts == nil {
+						d.Conflicts = map[string]int64{}
+					}
+					d.Conflicts[sid] = off
+					d.Next++
+					continue
+				}
+			}
+			delete(d.Conflicts, sid)
+			f.state.Owners[sid] = id
 			if err = f.e.putID(r.Context(), *event.Session, fmt.Sprintf("%s-%d", id, off)); err != nil {
 				http.Error(w, "observation write failed", 503)
 				return
@@ -307,15 +309,18 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (e *Engine) health(demo bool) map[string]any {
-	var stale []string
+	var stale, conflicts []string
 	if e.fleet != nil {
 		e.fleet.Lock()
 		for _, d := range e.fleet.state.Devices {
+			for sid := range d.Conflicts {
+				conflicts = append(conflicts, sid+" on collector "+d.ID)
+			}
 			if d.Health() == "stale" {
 				stale = append(stale, d.ID)
 			}
 		}
 		e.fleet.Unlock()
 	}
-	return map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale}
+	return map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts}
 }

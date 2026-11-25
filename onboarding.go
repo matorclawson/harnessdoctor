@@ -222,18 +222,38 @@ func onboardingCommand(command string, args []string) (any, error) {
 				return nil, err
 			}
 		}
-		if *id == "" {
-			*id = strings.ToLower(*harness) + "-" + strings.TrimPrefix(*pane, "%")
-		}
-		if !validID(*id) || !validID(*host) {
-			return nil, errors.New("invalid session or host identifier; use --id and --host with letters, digits, dots, hyphens or underscores")
-		}
 		if *conf == "" && os.Getenv("HARNESSDOCTOR_CONFIG_DIR") == "" {
 			if profile, err := profilePath(); err == nil {
 				if _, err = os.Stat(profile); err == nil {
 					*conf = filepath.Join(filepath.Dir(profile), "sessions.json")
 				}
 			}
+		}
+		if *id == "" {
+			namespace := shortID(*host)
+			if path, err := profilePath(); err == nil {
+				if data, err := os.ReadFile(path); err == nil {
+					var p profile
+					if json.Unmarshal(data, &p) == nil && validID(p.ID) {
+						namespace = p.ID
+					}
+				}
+			}
+			*id = strings.ToLower(*harness) + "-" + strings.TrimPrefix(*pane, "%") + "-" + namespace
+			// Re-registration preserves earlier IDs and their saved URLs.
+			if data, err := os.ReadFile(inventoryPath(*conf)); err == nil {
+				if c, err := parseInventory(data); err == nil {
+					for _, t := range c.Seats {
+						if t.Host == *host && t.Pane == *pane && t.CLI == cli {
+							*id = t.ID
+							break
+						}
+					}
+				}
+			}
+		}
+		if !validID(*id) || !validID(*host) {
+			return nil, errors.New("invalid session or host identifier; use --id and --host with letters, digits, dots, hyphens or underscores")
 		}
 		state, err := registerTarget(inventoryPath(*conf), Target{ID: *id, CLI: cli, Pane: *pane, Host: *host})
 		if err != nil {
