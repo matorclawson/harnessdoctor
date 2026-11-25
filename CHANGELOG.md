@@ -1,0 +1,45 @@
+# Harnessdoctor changelog
+
+Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
+
+## 0.3.0 · 25 November 2026
+
+**Human onboarding.** A first live start creates an empty inventory with working thresholds. The monitor prints its /start URL. The browser guide covers installation, choosing Codex or Claude Code, registering a tmux pane and opening the session. Demo and live workspaces are labeled separately. The portable release still runs directly from its extracted directory. The optional per-user installer makes the launcher available from any checkout, installs into a versioned directory without sudo, and separates installed configuration and journals from application files.
+
+**Agent onboarding.** The discover command and GET /api/discovery expose versioned capability metadata, supported harnesses, CLI examples and read-only endpoints. The register command accepts an explicit pane or the current TMUX_PANE, verifies that tmux can see it, assigns a stable session ID and returns machine-readable status and links. Repeating the same registration is idempotent. Conflicting IDs or panes fail explicitly. Inventory updates use a file lock, an atomic rename and preservation of existing settings and records. The live daemon watches the inventory, joins its previous collectors and reconciles added or removed sessions. Invalid updates leave the last valid collectors running. The status command verifies a live daemon or reads a session and reports failures with a nonzero exit code. The repository includes agent instructions and a copyable first-run workflow.
+
+**Public distribution.** Records Dreamhuggers Pte. Ltd., Singapore, as the company behind the project and rodriveracom/harnessdoctor as its intended repository. Retains contributor attribution and the MIT project license, adds dependency and font notices, and declares MIT in the UI package metadata. The public source export excludes the operator's intake brief and upstream Git bundle. Tagged-release tooling builds a source archive and runnable distribution for Apple silicon, Linux AMD64 and Linux ARM64.
+
+## 0.2.1 · 25 November 2026
+
+- Replaced fragment-based screen navigation with Go-served HTML documents for the session overview, attention queue, session details, repository directory, repository details, individual worktrees and settings. Each document includes its title, resource data and navigation before JavaScript runs.
+- Added clean permalinks, native navigation, shareable search/harness/status/sort parameters, repository-scoped worktree URLs, canonical redirects and HTTP 404s for resources outside the inventory.
+- Migrated earlier fragment bookmarks in JavaScript-enabled browsers. Verified direct HTML reads with JavaScript disabled, independent tabs, refresh, Back/Forward, filters, old bookmarks and error responses.
+
+## 0.2.0 · 25 November 2026
+
+- Linked sessions to their configured checkout or their tmux pane's current directory. Discovered shared Git directories and linked worktrees, deduplicated sessions sharing a checkout, and tracked branches, HEAD SHAs, commit times and changed path counts. Classifies changes as source, tests, documentation, infrastructure or other files. Git paths and diff contents stay out of the journal.
+- Added a repository directory, repository details, checkout information on the session page, and session-to-repository navigation. Added repository and local-inventory APIs and a three-repository demo.
+- Added read-only GitHub.com queries through the GitHub CLI for remote branches, open/merged/lifetime PR counts, the latest PR and creation time, the default-branch commit, and same-repository open PRs for monitored branches. Retains the most recent successful values when a continuing repository becomes inaccessible.
+- Counted monitored worktrees on configured peers. Reports unknown coverage for missing, stale, duplicate or incomplete reports. Remote worktrees and GitHub branches have distinct fields.
+- Added a Dostoevsky repository topic, checkpoint recovery and the latest 96 observed changes across the workspace. Added a daily distinct-checkout-commit estimate using HyperLogLog and estimated median/P90 time to merge using the upstream latency histogram. Estimates apply to observed revisions and the current merged-PR sample.
+- Verified real Git worktree ownership and changed-path classification, peer freshness, sketch recovery and daily rotation, browser navigation and opening a 0.1.1 journal. GitHub responses were tested with fixtures.
+
+## 0.1.1 · 25 November 2026
+
+- Adopted “harness” for the coding tool and “session” for a monitored instance throughout the main UI. Added /api/sessions, the sessions inventory key and related CLI terminology. Kept the 0.1.0 APIs, inventory names and links compatible.
+- Redesigned the overview around activity grouped by harness and a list of conditions needing attention. Added shortcuts to affected sessions, readable diagnoses with suggested next actions, context-window percentages and expandable transition evidence. Updated the demo to use project-style session names.
+- Reviewed desktop light/dark layouts and the phone attention queue. Tested the issue-to-diagnosis flow, search, appearance persistence, compatibility and responsive layout.
+
+## 0.1.0 · 25 November 2026
+
+- Created the MIT-licensed Go monitor around the supplied Dostoevsky revision. Added a read-only tmux collector for Codex and Claude Code, ordered versioned screen rules, process-tree sampling, incremental usage-log parsing and optional mailbox observation. The collector persists classified facts and fingerprints while discarding screen and message text.
+- Added working, idle, unknown, stale, permission, sign-in, quota, high-context, possible-loop and stopped-process conditions. Recorded state transitions, rule evidence, context trends, activity times, process facts, usage and mail counts.
+- Implemented durable observations, bounded in-memory history, a validated projection checkpoint, replay after restart, cursor-based HTTP long polling, health/version endpoints and a sortable terminal board.
+- Added sustained-condition alert delivery with idempotency keys and persisted delivery tracking. Exposed the optional OpenAgentInbox bridge contract.
+- Built the static Next.js/React/TypeScript/Tailwind board using local Dreamhuggers design assets and fonts. Added the session directory, attention queue, detail charts and timeline, search/sort controls, system/light/dark appearance, mobile layouts and a 24-session walkthrough.
+- Packaged source, platform binaries and test receipts. Prepared six independent upstream Dostoevsky proposals covering approximate counts, membership, similarity, duration distributions, heavy hitters and decay. Their patches and benchmarks are included separately from the engine used by the daemon.
+
+## Deployment acceptance
+
+Real-fleet classifier calibration, installed mailbox integration, authenticated GitHub access, remote-host coverage and the production ARM performance targets require deployment-specific measurements. See ACCEPTANCE.md for the distinction between local test results and fleet acceptance.

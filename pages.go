@@ -1,0 +1,302 @@
+package main
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"html/template"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// The snapshot and the HTML share the same read model. Navigation is always a GET.
+type sessionDocument struct {
+	Session Seat
+	History []Transition
+	Points  []Point
+}
+type documentData struct {
+	Route    string           `json:"route"`
+	TreeID   string           `json:"tree"`
+	RepoID   string           `json:"repo"`
+	Title    string           `json:"title"`
+	Sessions []Seat           `json:"sessions"`
+	Cursor   int64            `json:"cursor"`
+	Detail   *sessionDocument `json:"detail"`
+	Repos    RepoBoard        `json:"repos"`
+	Health   map[string]any   `json:"health"`
+}
+type pageView struct {
+	documentData
+	Kind  string
+	Rows  []Seat
+	Repo  *RepoFact
+	Tree  *TreeFact
+	Query url.Values
+}
+
+func segment(id string) string {
+	if id == "." || id == ".." {
+		return "~" + id
+	}
+	return url.PathEscape(id)
+}
+func sessionPath(id string) string { return "/sessions/" + segment(id) }
+func repoPath(id string) string {
+	p := strings.Split(id, "/")
+	for i := range p {
+		p[i] = segment(p[i])
+	}
+	return "/repositories/" + strings.Join(p, "/")
+}
+func treePath(repo, id string) string { return repoPath(repo) + "/worktrees/" + segment(id) }
+
+var statusNames = map[string]string{"auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context nearly full", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
+
+func statusName(k string) string {
+	if v := statusNames[k]; v != "" {
+		return v
+	}
+	return k
+}
+func band(k string) string {
+	switch k {
+	case "working", "idle-ok", "unknown":
+		return k
+	}
+	return "attention"
+}
+func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat {
+	type checkout struct{ repo, branch string }
+	links := map[string]checkout{}
+	for _, r := range repos.Repos {
+		for _, t := range r.Trees {
+			for _, s := range t.Sessions {
+				links[s] = checkout{r.Name, t.Branch}
+			}
+		}
+	}
+	var out []Seat
+	for _, s := range rows {
+		state := band(s.State)
+		if focus && state != "attention" {
+			continue
+		}
+		if x := q.Get("status"); x != "" && x != "all" && x != state {
+			continue
+		}
+		if x := q.Get("harness"); x != "" && x != "All harnesses" && !strings.EqualFold(strings.ReplaceAll(x, "-", " "), s.CLI) {
+			continue
+		}
+		l := links[s.ID]
+		haystack := strings.Join([]string{s.ID, s.CLI, s.Host, statusName(s.State), l.repo, l.branch}, " ")
+		if strings.Contains(strings.ToLower(haystack), strings.ToLower(q.Get("q"))) {
+			out = append(out, s)
+		}
+	}
+	priorities := map[string]int{"attention": 0, "unknown": 1, "working": 2, "idle-ok": 3}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		switch q.Get("sort") {
+		case "context", "Context":
+			return a.Usage.Tokens > b.Usage.Tokens
+		case "name", "Session name":
+			return a.ID < b.ID
+		case "age", "Oldest state":
+			return a.Since < b.Since
+		}
+		x, y := priorities[band(a.State)], priorities[band(b.State)]
+		if x != y {
+			return x < y
+		}
+		if a.Since != b.Since {
+			return a.Since < b.Since
+		}
+		return a.ID < b.ID
+	})
+	return out
+}
+
+//go:embed pages.html
+var pageHTML string
+var snapshotTemplate = template.Must(template.New("document").Funcs(template.FuncMap{
+	"sessionPath": sessionPath, "repoPath": repoPath, "treePath": treePath, "statusName": statusName,
+	"stamp": func(n int64) string {
+		if n == 0 {
+			return "—"
+		}
+		return time.Unix(n, 0).UTC().Format("2006-01-02 15:04 UTC")
+	},
+	"branch": func(s string) string {
+		if s == "" {
+			return "Detached HEAD"
+		}
+		return s
+	},
+}).Parse(pageHTML))
+
+func (e *Engine) detailCopy(id string) *sessionDocument {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	d := e.seats[id]
+	if d == nil {
+		return nil
+	}
+	v := sessionDocument{Session: d.Seat}
+	v.Points = append([]Point(nil), v.Points...)
+	v.History = append([]Transition(nil), v.History...)
+	return &v
+}
+func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
+	v := pageView{Query: r.URL.Query()}
+	v.Health = map[string]any{"version": version, "demo": demo}
+	v.Repos = e.repoSnapshot()
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	switch {
+	case len(parts) == 1:
+		v.Kind = parts[0]
+		v.Route = v.Kind
+		switch v.Kind {
+		case "sessions":
+			v.Title = "Session overview"
+			v.Route = ""
+		case "attention":
+			v.Title = "Attention queue"
+		case "start":
+			v.Title = "Get started"
+		case "settings":
+			v.Title = "Settings"
+		case "repositories":
+			v.Title = "Repositories"
+		default:
+			return v, false
+		}
+	case parts[0] == "sessions" && len(parts) == 2:
+		id := parts[1]
+		if id == "~." || id == "~.." {
+			id = id[1:]
+		}
+		v.Detail = e.detailCopy(id)
+		if v.Detail == nil {
+			return v, false
+		}
+		v.Kind = "session-detail"
+		v.Route = "session/" + id
+		v.Title = id
+	case parts[0] == "repositories":
+		key := parts[1:]
+		if len(key) >= 3 && key[len(key)-2] == "worktrees" {
+			v.TreeID = key[len(key)-1]
+			key = key[:len(key)-2]
+		}
+		v.RepoID = strings.Join(key, "/")
+		for i := range v.Repos.Repos {
+			if v.Repos.Repos[i].ID == v.RepoID {
+				v.Repo = &v.Repos.Repos[i]
+				break
+			}
+		}
+		if v.Repo == nil {
+			return v, false
+		}
+		v.Kind = "repository-detail"
+		v.Title = v.Repo.Name
+		v.Route = "repository/" + v.RepoID
+		if v.TreeID != "" {
+			for i := range v.Repo.Trees {
+				if v.Repo.Trees[i].ID == v.TreeID {
+					v.Tree = &v.Repo.Trees[i]
+					break
+				}
+			}
+			if v.Tree == nil {
+				return v, false
+			}
+			v.Kind = "worktree-detail"
+			v.Route = "worktree"
+			v.Title = v.Tree.Branch
+			if v.Title == "" {
+				v.Title = "Detached HEAD"
+			}
+		}
+	default:
+		return v, false
+	}
+	v.Sessions, v.Cursor = e.board()
+	if v.Kind == "sessions" || v.Kind == "attention" {
+		v.Rows = visibleRows(v.Sessions, v.Repos, v.Kind == "attention", v.Query)
+	}
+	return v, true
+}
+
+func pageRoutes(m *http.ServeMux, e *Engine, demo bool, web string) {
+	files := http.FileServer(http.Dir(web))
+	for _, p := range []string{"/_next/static/", "/fonts/", "/brand/", "/mark.svg"} {
+		m.Handle("GET "+p, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/") {
+				http.NotFound(w, r)
+				return
+			}
+			files.ServeHTTP(w, r)
+		}))
+	}
+	m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			u := url.URL{Path: "/sessions", RawQuery: r.URL.RawQuery}
+			http.Redirect(w, r, u.String(), http.StatusPermanentRedirect)
+			return
+		}
+		if strings.Contains(strings.ToLower(r.URL.EscapedPath()), "%2f") {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/") {
+			u := url.URL{Path: strings.TrimSuffix(r.URL.Path, "/"), RawQuery: r.URL.RawQuery}
+			http.Redirect(w, r, u.String(), http.StatusPermanentRedirect)
+			return
+		}
+		v, ok := resolvePage(e, demo, r)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		shell, err := os.ReadFile(filepath.Join(web, v.Kind, "index.html"))
+		if err != nil {
+			http.Error(w, "UI build unavailable", 503)
+			return
+		}
+		var snapshot bytes.Buffer
+		if err = snapshotTemplate.Execute(&snapshot, v); err != nil {
+			http.Error(w, "Unable to render document", 500)
+			return
+		}
+		data, err := json.Marshal(v.documentData)
+		if err != nil {
+			http.Error(w, "Unable to render snapshot", 500)
+			return
+		}
+		// encoding/json escapes HTML delimiters in the inert JSON script.
+		snapshot.WriteString(`<script type="application/json" id="hd-data">`)
+		snapshot.Write(data)
+		snapshot.WriteString("</script>")
+		marker := []byte("<!--HD_DOCUMENT-->")
+		if !bytes.Contains(shell, marker) {
+			http.Error(w, "Incompatible UI build", 503)
+			return
+		}
+		if a := bytes.Index(shell, []byte("<title>")); a >= 0 {
+			if n := bytes.Index(shell[a:], []byte("</title>")); n >= 0 {
+				shell = bytes.Replace(shell, shell[a:a+n+8], []byte("<title>"+template.HTMLEscapeString(v.Title)+" · Harnessdoctor</title>"), 1)
+			}
+		}
+		body := bytes.Replace(shell, marker, snapshot.Bytes(), 1)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(body)
+	})
+}

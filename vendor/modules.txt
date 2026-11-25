@@ -1,0 +1,4 @@
+# github.com/rodriveracom/dostoevsky v0.3.1-0.20261125021106-6f35c74be497
+## explicit; go 1.22
+github.com/rodriveracom/dostoevsky
+github.com/rodriveracom/dostoevsky/sketch

@@ -1,0 +1,346 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	d "github.com/rodriveracom/dostoevsky"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const version = "0.3.0"
+
+func jsonOut(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(v)
+}
+func handler(e *Engine, demo bool, web string) http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /api/discovery", func(w http.ResponseWriter, r *http.Request) { v := discovery(); v["demo"] = demo; jsonOut(w, v) })
+	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoSnapshot()) })
+	m.HandleFunc("GET /api/repositories/local", func(w http.ResponseWriter, r *http.Request) {
+		inventory := localInventory(e.repoSnapshot())
+		if demo {
+			inventory.Complete = false
+		}
+		jsonOut(w, inventory)
+	})
+	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, map[string]any{"version": version, "demo": demo})
+	})
+	for _, name := range []string{"sessions", "seats"} {
+		resource := name
+		m.HandleFunc("GET /api/"+resource, func(w http.ResponseWriter, r *http.Request) {
+			rows, cursor := e.board()
+			jsonOut(w, map[string]any{resource: rows, "cursor": cursor})
+		})
+		m.HandleFunc("GET /api/"+resource+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+			e.mu.RLock()
+			defer e.mu.RUnlock()
+			v := e.seats[r.PathValue("id")]
+			if v == nil {
+				http.NotFound(w, r)
+				return
+			}
+			if resource == "sessions" {
+				jsonOut(w, map[string]any{"Session": v.Seat, "History": v.History, "Points": v.Points})
+				return
+			}
+			jsonOut(w, v)
+		})
+	}
+	m.HandleFunc("GET /api/watch", func(w http.ResponseWriter, r *http.Request) {
+		i, err := strconv.ParseInt(r.URL.Query().Get("cursor"), 10, 64)
+		e.mu.RLock()
+		high := e.next
+		e.mu.RUnlock()
+		if err != nil || i < 0 || i > high {
+			http.Error(w, "invalid cursor", 400)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		var changes []Seat
+		for len(changes) < 128 {
+			rec, err := e.node.Read(ctx, part, i, len(changes) == 0)
+			if errors.Is(err, d.ErrEmpty) || errors.Is(err, context.DeadlineExceeded) {
+				break
+			}
+			if err != nil {
+				http.Error(w, "stream unavailable", 503)
+				return
+			}
+			var s Seat
+			if json.Unmarshal(rec.Value, &s) != nil {
+				http.Error(w, "invalid record", 500)
+				return
+			}
+			changes = append(changes, s)
+			i++
+		}
+		jsonOut(w, map[string]any{"changes": changes, "cursor": i})
+	})
+	pageRoutes(m, e, demo, web)
+	return m
+}
+
+var states = []string{"working", "working", "idle-ok", "working", "idle-ok", "working", "working", "stale", "waiting-for-approval", "context-heavy", "working", "idle-ok", "auth-required", "working", "idle-ok", "working", "working", "idle-ok", "quota-exhausted", "working", "looping", "working", "idle-ok", "working"}
+
+func seed(ctx context.Context, e *Engine) error {
+	names := strings.Fields("api-refactor search-index dependency-upgrade notifications build-cache billing-api data-import support-inbox checkout-flow test-migration search-ui database-backup auth-service email-templates markdown-parser upload-form job-runner image-pipeline sdk-tests changelog flaky-tests task-scheduler query-planner release-build")
+	base := now()
+	if e.next > 0 {
+		rec, err := e.node.Read(ctx, part, 0, false)
+		if err != nil {
+			return err
+		}
+		var first Seat
+		if err = json.Unmarshal(rec.Value, &first); err != nil {
+			return err
+		}
+		if first.ID == "architect" {
+			names = strings.Fields("architect runtime merger messenger doorbell erp fetch ledger studio controller agenda recovery connect newsletter contentengine postit motion illustrator integrations publisher inbox planner research release")
+		}
+		base = first.At + 11*75
+	}
+	for i, name := range names {
+		state := states[i]
+		s := Seat{ID: name, CLI: []string{"Codex", "Claude Code"}[i%2], Host: "lab-mini", Window: 128000, Mail: &Mail{}}
+		for j := 0; j < 12; j++ {
+			if int64(i*12+j) < e.next {
+				continue
+			}
+			s.At = base - int64((11-j)*75+i*4)
+			s.Activity = s.At
+			s.Usage = Usage{At: s.At, Tokens: 19000 + i*981 + j*(420+i*32)}
+			s.State = "working"
+			s.Rule = "turn.progress"
+			if j >= 8 {
+				s.State = state
+				s.Rule = map[string]string{"working": "turn.progress", "idle-ok": "prompt.ready", "stale": "mail.unanswered", "waiting-for-approval": "permission.dialog", "context-heavy": "context.threshold", "auth-required": "auth.prompt", "quota-exhausted": "quota.banner", "looping": "progress.unchanged"}[state]
+			}
+			if s.State == "context-heavy" {
+				s.Usage.Tokens += 75000
+			}
+			if s.State == "stale" {
+				s.Mail = &Mail{4, 2, base - 740}
+			}
+			s.Hash = fmt.Sprintf("%024x", i*17+j)
+			s.Since = e.prior(name).Since
+			if s.State != e.prior(name).State {
+				s.Since = s.At
+			}
+			if err := e.put(ctx, s); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+func watchAlerts(ctx context.Context, e *Engine, c Config) {
+	p := d.Partition{Topic: "seat-alerts"}
+	sent := map[string]int64{}
+	var i int64
+	for {
+		r, err := e.node.Read(ctx, p, i, false)
+		if errors.Is(err, d.ErrEmpty) {
+			break
+		}
+		if err != nil {
+			return
+		}
+		var since int64
+		if json.Unmarshal(r.Value, &since) != nil {
+			return
+		}
+		sent[r.Key] = since
+		i++
+	}
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		a, _ := e.board()
+		for _, s := range a {
+			if rank(s.State) > 1 || sent[s.ID] == s.Since || now()-s.Since < int64(c.AlertSeconds) || now()-s.At > 30 {
+				continue
+			}
+			if alert(ctx, c.AlertURL, s) != nil {
+				continue
+			}
+			b, _ := json.Marshal(s.Since)
+			if _, err := e.node.Publish(ctx, p.Topic, d.Message{Key: s.ID, Value: b}); err == nil {
+				sent[s.ID] = s.Since
+			}
+		}
+	}
+}
+func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "install":
+			must(installRelease())
+			return
+		case "register", "discover", "status":
+			v, err := onboardingCommand(os.Args[1], os.Args[2:])
+			if err != nil {
+				_ = json.NewEncoder(os.Stderr).Encode(map[string]string{"error": err.Error()})
+				os.Exit(1)
+			}
+			must(json.NewEncoder(os.Stdout).Encode(v))
+			return
+		}
+	}
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nAgent commands: discover | register --harness codex|claude-code [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL]")
+		flag.PrintDefaults()
+	}
+
+	demo := flag.Bool("demo", false, "use a separate synthetic fleet")
+	storage := os.Getenv("HARNESSDOCTOR_DATA_DIR")
+	if storage == "" {
+		storage = "data"
+	}
+	dir := flag.String("data", storage, "directory for engine files")
+	addr := flag.String("listen", "127.0.0.1:8812", "HTTP listen address")
+	web := flag.String("web", "web/out", "static Next.js export")
+	conf := flag.String("config", "", "session inventory (default config/sessions.json)")
+	rp := flag.String("rules", "config/rules.json", "versioned rules")
+	board := flag.String("board", "", "terminal board daemon URL")
+	boardSort := flag.String("sort", "priority", "terminal sort: priority, context, age or name")
+	flag.Parse()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if *board != "" {
+		for {
+			r, err := http.Get(strings.TrimRight(*board, "/") + "/api/seats")
+			must(err)
+			var v struct{ Seats []Seat }
+			err = json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&v)
+			r.Body.Close()
+			must(err)
+			switch *boardSort {
+			case "context":
+				sort.SliceStable(v.Seats, func(i, j int) bool { return v.Seats[i].Usage.Tokens > v.Seats[j].Usage.Tokens })
+			case "age":
+				sort.SliceStable(v.Seats, func(i, j int) bool { return v.Seats[i].Since < v.Seats[j].Since })
+			case "name":
+				sort.SliceStable(v.Seats, func(i, j int) bool { return v.Seats[i].ID < v.Seats[j].ID })
+			case "priority":
+			default:
+				must(errors.New("invalid terminal sort"))
+			}
+			fmt.Print("\033[H\033[2J")
+			fmt.Printf("%-22s %-24s %8s %9s %9s %8s\n", "SESSION", "STATUS", "AGE(s)", "CONTEXT", "ACTIVE(s)", "MAIL")
+			for _, s := range v.Seats {
+				mail := "—"
+				if s.Mail != nil {
+					mail = fmt.Sprint(s.Mail.Unread + s.Mail.Pending)
+				}
+				tokens, active := "—", "—"
+				if s.Usage.At > 0 {
+					tokens = strconv.Itoa(s.Usage.Tokens)
+				}
+				if s.Activity > 0 {
+					active = strconv.FormatInt(now()-s.Activity, 10)
+				}
+				fmt.Printf("%-22s %-24s %8d %9s %9s %8s\n", s.ID, s.State, now()-s.Since, tokens, active, mail)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}
+	var wg sync.WaitGroup
+	var initial []byte
+	var c Config
+	r, err := loadRules(*rp)
+	must(err)
+	if *demo {
+		*dir += "/demo"
+	} else {
+		*dir += "/live"
+		custom := *conf != ""
+		*conf = inventoryPath(*conf)
+		if _, statErr := os.Stat(*conf); !custom && os.IsNotExist(statErr) {
+			must(editInventory(*conf, func(b []byte) ([]byte, error) { return nil, nil }))
+		}
+		initial, err = os.ReadFile(*conf)
+		must(err)
+		c, err = parseInventory(initial)
+		must(err)
+	}
+	must(os.MkdirAll(*dir, 0700))
+	lock, err := os.OpenFile(*dir+"/daemon.lock", os.O_CREATE|os.O_RDWR, 0600)
+	must(err)
+	defer lock.Close()
+	must(syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
+	e, err := open(*dir)
+	must(err)
+	defer e.node.Close()
+	defer func() {
+		if err := e.saveCheckpoint(); err != nil {
+			log.Print("projection checkpoint failed")
+		}
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(2 * time.Minute)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if err := e.saveCheckpoint(); err != nil {
+					log.Print("projection checkpoint failed")
+				}
+			}
+		}
+	}()
+	if !*demo {
+		must(retireMissing(ctx, e, c))
+	}
+
+	if *demo {
+		if e.next < int64(len(states)*12) {
+			must(seed(ctx, e))
+		}
+		if e.repoSnapshot().At == 0 {
+			must(seedRepositories(ctx, e))
+		}
+	} else {
+		wg.Add(1)
+		go func() { defer wg.Done(); monitorInventory(ctx, *conf, c, initial, e, r) }()
+	}
+	srv := &http.Server{Addr: *addr, Handler: handler(e, *demo, *web), ReadHeaderTimeout: 5 * time.Second}
+	go func() { <-ctx.Done(); srv.Close() }()
+	log.Printf("Harnessdoctor %s · open http://%s/start", version, *addr)
+	err = srv.ListenAndServe()
+	stop()
+	wg.Wait()
+	if !errors.Is(err, http.ErrServerClosed) {
+		must(err)
+	}
+}

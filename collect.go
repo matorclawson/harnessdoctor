@@ -1,0 +1,270 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type counts struct {
+	Input    int `json:"input_tokens"`
+	Cached   int `json:"cache_read_input_tokens"`
+	Creation int `json:"cache_creation_input_tokens"`
+}
+type usageLine struct {
+	Type, Timestamp string
+	Payload         struct {
+		Type string
+		Info struct {
+			Last   *counts `json:"last_token_usage"`
+			Window int     `json:"model_context_window"`
+		}
+	}
+	Message struct{ Usage *counts }
+}
+
+func parseUsage(line []byte, cli string, u *Usage, window *int) {
+	var v usageLine
+	if json.Unmarshal(line, &v) != nil {
+		return
+	}
+	t, e := time.Parse(time.RFC3339Nano, v.Timestamp)
+	if e != nil {
+		return
+	}
+	switch {
+	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_started", cli == "Claude Code" && v.Type == "user":
+		u.TurnStart = t.UnixMilli()
+		return
+	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_complete":
+		if u.TurnStart > 0 && t.UnixMilli() >= u.TurnStart {
+			u.Latency = t.UnixMilli() - u.TurnStart
+		}
+		u.TurnStart = 0
+		return
+	}
+	var n int
+	switch cli {
+	case "Codex":
+		if v.Type != "event_msg" || v.Payload.Type != "token_count" || v.Payload.Info.Last == nil {
+			return
+		}
+		n = v.Payload.Info.Last.Input
+		if v.Payload.Info.Window > 0 {
+			*window = v.Payload.Info.Window
+		}
+	case "Claude Code":
+		if v.Type != "assistant" || v.Message.Usage == nil {
+			return
+		}
+		x := v.Message.Usage
+		n = x.Input + x.Creation + x.Cached
+	default:
+		return
+	}
+	if cli == "Claude Code" && u.TurnStart > 0 && t.UnixMilli() >= u.TurnStart {
+		u.Latency = t.UnixMilli() - u.TurnStart
+		u.TurnStart = 0
+	}
+	if n < 0 {
+		return
+	}
+	u.At = t.Unix()
+	u.Tokens = n
+}
+
+// Commit offsets only at whole lines. Oversized lines are drained without retaining their contents.
+func tail(path, cli string, u Usage, window *int) (Usage, error) {
+	f, e := os.Open(path)
+	if e != nil {
+		return u, e
+	}
+	defer f.Close()
+	st, e := f.Stat()
+	if e != nil {
+		return u, e
+	}
+	ino := st.Sys().(*syscall.Stat_t).Ino
+	if u.File != ino || u.Offset > st.Size() {
+		u = Usage{File: ino}
+	}
+	if st.Size() == u.Offset {
+		return u, nil
+	}
+	if _, e = f.Seek(u.Offset, 0); e != nil {
+		return u, e
+	}
+	r := bufio.NewReaderSize(f, 65536)
+	start := u.Offset
+	for u.Offset-start < 4<<20 {
+		var line []byte
+		var length int64
+		for {
+			p, err := r.ReadSlice('\n')
+			length += int64(len(p))
+			if length <= 1<<20 {
+				line = append(line, p...)
+			}
+			if errors.Is(err, bufio.ErrBufferFull) {
+				continue
+			}
+			if errors.Is(err, io.EOF) {
+				return u, nil
+			}
+			if err != nil {
+				return u, err
+			}
+			break
+		}
+		if length <= 1<<20 {
+			parseUsage(line, cli, &u, window)
+		}
+		u.Offset += length
+	}
+	return u, nil
+}
+
+var client = &http.Client{Timeout: 1500 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func mailFor(ctx context.Context, base, id string) *Mail {
+	if base == "" {
+		return nil
+	}
+	u, e := url.Parse(base)
+	if e != nil {
+		return nil
+	}
+	q := u.Query()
+	q.Set("seat", id)
+	u.RawQuery = q.Encode()
+	r, e := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
+	if e != nil {
+		return nil
+	}
+	resp, e := client.Do(r)
+	if e != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var m struct {
+		Unread, Pending *int
+		Oldest          int64
+	}
+	if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&m) != nil || m.Unread == nil || m.Pending == nil || *m.Unread < 0 || *m.Pending < 0 {
+		return nil
+	}
+	return &Mail{*m.Unread, *m.Pending, m.Oldest}
+}
+func tmux(ctx context.Context, args ...string) ([]byte, error) {
+	c, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	return exec.CommandContext(c, "tmux", args...).Output()
+}
+func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
+	p, err := tmux(ctx, "display-message", "-p", "-t", t.Pane, "#{pane_dead} #{pane_pid} #{pane_id}")
+	fields := strings.Fields(string(p))
+	if err != nil || len(fields) != 3 {
+		// A successful inventory distinguishes a vanished pane from a failed probe.
+		s.State = "unknown"
+		s.Rule = "pane.unavailable"
+		if strings.HasPrefix(t.Pane, "%") {
+			if all, e := tmux(ctx, "list-panes", "-a", "-F", "#{pane_id}"); e == nil {
+				found := false
+				for _, id := range strings.Fields(string(all)) {
+					if id == t.Pane {
+						found = true
+						break
+					}
+				}
+				if !found {
+					s.State = "gone"
+					s.Rule = "pane.missing"
+				}
+			}
+		}
+		return
+	}
+	s.PID, _ = strconv.Atoi(fields[1])
+	if fields[0] == "1" {
+		s.State = "gone"
+		s.Rule = "pane.dead"
+		return
+	}
+	screen, err := tmux(ctx, "capture-pane", "-p", "-t", fields[2])
+	if err != nil {
+		s.State = "unknown"
+		s.Rule = "capture.unavailable"
+		return
+	}
+	s.State, s.Rule, s.Hash = r.classify(screen)
+}
+func collect(ctx context.Context, t Target, c Config, r Rules, e *Engine) error {
+	prev := e.prior(t.ID)
+	s := Seat{ID: t.ID, CLI: t.CLI, Host: t.Host, At: now(), Window: t.Window, Usage: prev.Usage}
+	if prev.Window > 0 && t.Window == 0 {
+		s.Window = prev.Window
+	}
+	if t.Log != "" {
+		var err error
+		s.Usage, err = tail(t.Log, t.CLI, s.Usage, &s.Window)
+		if err != nil {
+			s.Usage = prev.Usage
+		}
+	}
+	s.Mail = mailFor(ctx, c.MailURL, t.ID)
+	paneFacts(ctx, t, r, &s)
+	count, cpu, matched, observed := e.census.sample(ctx, s.PID, t.ProcessName)
+	s.ProcessCount = count
+	s.CPUTimeMS = cpu
+	if t.ProcessName != "" && observed && !matched {
+		s.State = "gone"
+		s.Rule = "process.missing"
+	}
+
+	s = derive(prev, s, c)
+	// Coalesce identical facts. Keep a periodic heartbeat for the collector.
+	a, b := s, prev
+	a.At = b.At
+	a.Mail = nil
+	b.Mail = nil
+	if a.Repeats > c.LoopSamples {
+		s.Repeats = c.LoopSamples
+		a.Repeats = s.Repeats
+	}
+	sameMail := s.Mail == nil && prev.Mail == nil || s.Mail != nil && prev.Mail != nil && *s.Mail == *prev.Mail
+	if a != b || !sameMail || s.At-prev.At >= 15 {
+		return e.put(ctx, s)
+	}
+	return nil
+}
+func alert(ctx context.Context, endpoint string, s Seat) error {
+	id := fmt.Sprintf("%s/%d/%s", s.ID, s.Since, s.State)
+	b, _ := json.Marshal(map[string]any{"id": id, "seat": s.ID, "state": s.State, "since": s.Since, "rule": s.Rule, "hash": s.Hash})
+	req, err := http.NewRequestWithContext(ctx, "POST", endpoint, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Idempotency-Key", id)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return errors.New("mail delivery unavailable")
+	}
+	return nil
+}

@@ -1,0 +1,6 @@
+{"version":1,"rules":[
+{"id":"quota.banner","state":"quota-exhausted","pattern":"(?im)^\\s*(?:[!⚠•]\\s*)?(?:you.ve hit your (?:usage )?limit|usage limit reached|quota exhausted|out of extra usage)\\b"},
+{"id":"auth.prompt","state":"auth-required","pattern":"(?im)^\\s*(?:please sign in|login required|authentication required|select a login method)\\b"},
+{"id":"permission.dialog","state":"waiting-for-approval","pattern":"(?im)^\\s*(?:would you like to (?:run|allow|proceed)|do you want to (?:allow|proceed)|approve this command)\\b"},
+{"id":"turn.progress","state":"working","pattern":"(?im)(?:esc to interrupt|ctrl.c to interrupt|thinking…|working…)\\s*[)· ]*$"},
+{"id":"prompt.ready","state":"idle-ok","pattern":"(?m)^\\s*[❯›>]\\s*$"}]}

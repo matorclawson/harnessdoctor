@@ -1,0 +1,96 @@
+diff --git a/sketch/decay.go b/sketch/decay.go
+new file mode 100644
+index 0000000..c748330
+--- /dev/null
++++ b/sketch/decay.go
+@@ -0,0 +1,36 @@
++package sketch
++
++import "math"
++
++// Decay tracks exponentially weighted events. Zero configuration selects a 60-second half-life.
++// Set HalfLifeSeconds on an empty counter to use another horizon, such as 300 or 3600 seconds.
++type Decay struct {
++	At              int64
++	Weight          float64
++	HalfLifeSeconds uint32
++}
++
++func (s Decay) halfLife() float64 {
++	if s.HalfLifeSeconds == 0 {
++		return 60
++	}
++	return float64(s.HalfLifeSeconds)
++}
++func (s Decay) AtTime(at int64) float64 {
++	if s.Weight == 0 {
++		return 0
++	}
++	return s.Weight * math.Exp2((float64(s.At)-float64(at))/s.halfLife())
++}
++
++// Merge aligns counters to their newest time and rejects incompatible half-lives.
++func (s *Decay) Merge(t Decay) bool {
++	if s.halfLife() != t.halfLife() {
++		return false
++	}
++	at := max(s.At, t.At)
++	s.Weight = s.AtTime(at) + t.AtTime(at)
++	s.At = at
++	return true
++}
++func (s *Decay) Add(at int64) { s.Merge(Decay{At: at, Weight: 1, HalfLifeSeconds: s.HalfLifeSeconds}) }
+diff --git a/sketch/decay_test.go b/sketch/decay_test.go
+new file mode 100644
+index 0000000..1304dfd
+--- /dev/null
++++ b/sketch/decay_test.go
+@@ -0,0 +1,48 @@
++package sketch
++
++import (
++	"encoding/json"
++	"reflect"
++	"testing"
++)
++
++func TestDecayMergeCheckpoint(t *testing.T) {
++	var s, other Decay
++	s.Add(60)
++	other.Add(120)
++	s.Merge(other)
++	if s.Weight != 1.5 || s.AtTime(180) != 0.75 {
++		t.Fatal(s)
++	}
++	s.Add(60)
++	if s.Weight != 2 {
++		t.Fatal(s)
++	}
++	b, e := json.Marshal(s)
++	if e != nil {
++		t.Fatal(e)
++	}
++	var restored Decay
++	if json.Unmarshal(b, &restored) != nil || !reflect.DeepEqual(s, restored) {
++		t.Fatal("checkpoint")
++	}
++}
++func BenchmarkDecayAdd(b *testing.B) {
++	var s Decay
++	b.ReportAllocs()
++	for i := 0; i < b.N; i++ {
++		s.Add(int64(i))
++	}
++}
++func TestDecayHorizons(t *testing.T) {
++	for _, h := range []uint32{60, 300, 3600} {
++		s := Decay{HalfLifeSeconds: h}
++		s.Add(10)
++		if s.AtTime(10+int64(h)) != 0.5 {
++			t.Fatal(h)
++		}
++		if s.Merge(Decay{HalfLifeSeconds: h + 1}) {
++			t.Fatal("mismatched half-lives")
++		}
++	}
++}

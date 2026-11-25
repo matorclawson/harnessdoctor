@@ -1,0 +1,88 @@
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
+const options = {args: ['--no-sandbox']};
+if(process.env.CHROME_BIN) options.executablePath=process.env.CHROME_BIN;
+const browser=await chromium.launch(options);
+try {
+  const page=await browser.newPage({viewport:{width:1350,height:900}});
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(process.env.DOCTOR_URL || 'http://127.0.0.1:8812');
+  await page.getByText('24 sessions',{exact:true}).waitFor();
+  await page.getByRole('link',{name:/Context nearly full/}).last().click();
+  await page.getByRole('heading',{name:/% of the context window is in use/}).waitFor();
+  await page.getByRole('link',{name:'Session overview',exact:true}).last().click();
+  await page.getByText('24 sessions',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Attention',exact:true}).click();
+  if(await page.locator('tbody tr').count()!==6)throw Error('attention count');
+  await page.locator('tbody a').first().click();
+  await page.getByText('Status history').waitFor();
+  await page.getByRole('link',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'Dark',exact:true}).click();
+  await page.reload();
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='Dark');
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('link',{name:'Session overview',exact:true}).click();
+  await page.getByText('24 sessions',{exact:true}).waitFor();
+  if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('mobile overflow');
+  await page.getByPlaceholder('Search sessions…').fill('no-such-seat');
+  await page.getByText('No matching sessions').waitFor();
+  await page.getByRole('button',{name:'Clear filters'}).click();
+  await page.getByRole('button',{name:'Open navigation'}).click();
+  await page.getByRole('link',{name:'Repositories',exact:true}).click();
+  await page.getByRole('heading',{name:'Repositories',exact:true}).waitFor();
+  await page.locator('.repo-item').first().click();
+  await page.getByRole('heading',{name:'GitHub activity'}).waitFor();
+  if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('repository mobile overflow');
+  await page.locator('.workrow a[href^="/sessions/"]').first().click();
+  await page.getByRole('heading',{name:'Current checkout'}).waitFor();
+  await page.locator('.repohead a').first().click();
+  await page.getByRole('heading',{name:'Local worktrees'}).waitFor();
+  const origin=new URL(page.url()).origin;
+  const repoURL=page.url();
+  if(!repoURL.startsWith(origin+'/repositories/example/'))throw Error(repoURL);
+  await page.evaluate(()=>{window.documentVisit='original'});
+  await page.locator('.workrow a[href*="/worktrees/"]').first().click();
+  await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
+  if(await page.evaluate(()=>window.documentVisit))throw Error('navigation reused the same document');
+  const worktreeURL=page.url();
+  await page.reload();await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
+  await page.goBack();await page.getByRole('heading',{name:'Local worktrees'}).waitFor();
+  if(page.url()!==repoURL)throw Error('back lost repository permalink');
+  await page.goForward();await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
+  if(page.url()!==worktreeURL)throw Error('forward lost worktree permalink');
+  const independent=await browser.newPage();
+  await independent.goto(worktreeURL);await independent.getByRole('heading',{name:'Worktree activity'}).waitFor();await independent.close();
+  await page.goto(origin+'/sessions?q=checkout-flow&harness=Codex');
+  await page.getByPlaceholder('Search sessions…').waitFor();
+  if(await page.getByPlaceholder('Search sessions…').inputValue()!=='checkout-flow'||await page.locator('tbody tr').count()!==1)throw Error('filter restore');
+  await page.goto(origin+'/#repository/example%2Fstorefront');await page.waitForURL(repoURL);
+  const plain=await browser.newContext({javaScriptEnabled:false});
+  const direct=await plain.newPage();
+  for(const [path,heading] of [['/start','Get started'],['/sessions','Session overview'],['/attention','Attention queue'],['/settings','Settings'],['/repositories','Repositories'],['/sessions/api-refactor','api-refactor'],[new URL(repoURL).pathname,'example/storefront'],[new URL(worktreeURL).pathname,null]]){
+    const res=await direct.goto(origin+path);
+    if(res.status()!==200||await direct.locator('h1').count()!==1)throw Error('missing HTML '+path);
+    if(heading&&await direct.locator('h1').textContent()!==heading)throw Error('wrong HTML '+path);
+    if(path.includes('/worktrees/')&&!await direct.getByRole('heading',{name:'Checkout commit'}).count())throw Error('missing checkout HTML');
+  }
+  for(const path of ['/unrecognized','/sessions/no-such-session','/repositories/example/missing','/repositories/example/storefront/worktrees/missing','/session-detail','/api/no-such-resource']){
+    if((await direct.goto(origin+path)).status()!==404)throw Error('missing 404 '+path);
+  }
+  await page.goto(origin+'/start');
+  await page.getByRole('button',{name:'Claude Code',exact:true}).click();
+  await page.getByText('harnessdoctor register --harness claude-code',{exact:true}).waitFor();
+  if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('onboarding mobile overflow');
+  if(process.env.SCREENSHOT_DIR){
+    await page.setViewportSize({width:1440,height:1000});
+    await page.getByRole('button',{name:'Codex',exact:true}).click();
+    await page.screenshot({path:process.env.SCREENSHOT_DIR+'/harnessdoctor-get-started.png',fullPage:true});
+    await page.goto(origin+'/sessions');
+    await page.getByText('24 sessions',{exact:true}).waitFor();
+    await page.screenshot({path:process.env.SCREENSHOT_DIR+'/harnessdoctor-sessions.png',fullPage:true});
+  }
+  await plain.close();
+  if(errors.length)throw Error(errors.join(','));
+  console.log('PASS HTML direct loads with JavaScript disabled, full document navigation, reload, Back/Forward, filters, old bookmarks, HTTP 404s; desktop, six sessions needing attention, detail, appearance persistence, 390px mobile navigation, overflow, search, reset, repository overview, worktree → session → repository navigation and browser errors');
+} finally { await browser.close() }
