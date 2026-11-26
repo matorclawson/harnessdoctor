@@ -24,15 +24,18 @@ type BranchFact struct {
 const (
 	repoInterval    = 5 * time.Minute
 	repoMaxInterval = time.Hour
-	sweepBudget     = 30 * time.Second // Git run time in one sweep
 	repoCountBudget = 10 * time.Second // of which counting unpushed commits, per repository
 	maxBranches     = 2000
 )
+
+// sweepBudget is the Git run time of one sweep; no command runs past it.
+var sweepBudget = 30 * time.Second
 
 type cachedTree struct {
 	path, branch, sha string
 }
 type cachedRepo struct {
+	truncated  bool
 	failed     bool
 	at, next   time.Time
 	slug, base string
@@ -155,6 +158,8 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 		if branch, local := strings.CutPrefix(name, "refs/heads/"); local {
 			if len(heads) < maxBranches {
 				heads = append(heads, head{branch, sha})
+			} else {
+				r.truncated = true
 			}
 			if f[3] != "" {
 				r.upstream[branch] = ""
@@ -166,7 +171,11 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 			remoteLines = append(remoteLines, name+" "+sha)
 		}
 	}
-	origin, _ := gitRead(ctx, path, "config", "--get", "remote.origin.url")
+	origin, err := gitRead(ctx, path, "config", "--get", "remote.origin.url")
+	if errors.Is(err, errGitBudget) {
+		// An unread origin would give the repository another identity.
+		return nil, err
+	}
 	r.slug = githubSlug(origin)
 	var base string
 	for _, ref := range baseRefs {
@@ -285,14 +294,15 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		}
 		return order[i] < order[j]
 	})
-	_, start := gitUsage()
+	budget := &allowance{left: sweepBudget}
+	limited := context.WithValue(ctx, allowanceKey{}, budget)
 	for _, common := range order {
 		old := s.cache[common]
 		if old != nil && s.now().Before(old.next) {
 			continue
 		}
 		_, before := gitUsage()
-		if ctx.Err() != nil || before-start >= sweepBudget {
+		if ctx.Err() != nil || budget.left <= 0 {
 			break
 		}
 		var base string
@@ -301,8 +311,14 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 				base = root
 			}
 		}
-		fresh, err := s.scan(ctx, base, old)
+		whole := budget.left == sweepBudget
+		fresh, err := s.scan(limited, base, old)
 		if ctx.Err() != nil {
+			break
+		}
+		// Cut short by earlier repositories: it stays due and goes first next
+		// time. One that cannot be read with a whole budget backs off.
+		if errors.Is(err, errGitBudget) && !whole {
 			break
 		}
 		_, after := gitUsage()
@@ -349,6 +365,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			byID[id] = r
 		}
 		r.Branches = mergeBranches(r.Branches, c.branches)
+		r.Truncated = r.Truncated || c.truncated
 		for _, t := range c.trees {
 			tree := TreeFact{ID: shortID(t.path), Branch: t.branch, RemoteBranch: t.branch, Commit: CommitFact{t.sha, c.dates[t.sha]}}
 			if up, tracked := c.upstream[t.branch]; tracked {

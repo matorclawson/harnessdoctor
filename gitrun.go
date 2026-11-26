@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"runtime"
@@ -48,6 +49,12 @@ var lowPriority = sync.OnceValue(func() []string {
 	return out
 })
 
+// allowance is the Git run time left to one sweep.
+type allowance struct{ left time.Duration }
+type allowanceKey struct{}
+
+var errGitBudget = errors.New("the Git budget for this sweep is spent")
+
 func gitRun(ctx context.Context, args ...string) (string, error) {
 	select {
 	case gitGate <- struct{}{}:
@@ -55,7 +62,18 @@ func gitRun(ctx context.Context, args ...string) (string, error) {
 		return "", ctx.Err()
 	}
 	defer func() { <-gitGate }()
-	c, cancel := context.WithTimeout(ctx, gitTimeout)
+	// A command gets no longer than what is left of its sweep.
+	limit, bounded := gitTimeout, false
+	budget, _ := ctx.Value(allowanceKey{}).(*allowance)
+	if budget != nil {
+		if budget.left <= 0 {
+			return "", errGitBudget
+		}
+		if budget.left < limit {
+			limit, bounded = budget.left, true
+		}
+	}
+	c, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	argv := append(append(append([]string(nil), lowPriority()...), "git"), args...)
 	cmd := exec.CommandContext(c, argv[0], argv[1:]...)
@@ -71,6 +89,12 @@ func gitRun(ctx context.Context, args ...string) (string, error) {
 	gitSpent.calls++
 	gitSpent.busy += took
 	gitSpent.Unlock()
+	if budget != nil {
+		budget.left -= took
+		if bounded && err != nil && errors.Is(c.Err(), context.DeadlineExceeded) {
+			budget.left, err = 0, errGitBudget
+		}
+	}
 	select {
 	case <-time.After(min(time.Duration(float64(took)*gitRest), gitMaxRest)):
 	case <-ctx.Done():

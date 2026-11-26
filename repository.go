@@ -63,6 +63,7 @@ type RepoFact struct {
 	Branches       []BranchFact `json:",omitempty"`
 	Base           string       `json:",omitempty"`
 	ScannedAt      int64        `json:",omitempty"`
+	Truncated      bool         `json:",omitempty"` // lists were cut to fit
 }
 type RepoChange struct {
 	At           int64
@@ -155,7 +156,7 @@ func (e *Engine) repoView() RepoBoard {
 			}
 		}
 		sort.Strings(b.Off)
-	} else if b.At == 0 {
+	} else if len(b.Repos) == 0 {
 		if path, err := profilePath(); err == nil && !scanningOn(filepath.Dir(path)) {
 			b.Off = []string{"this machine"}
 		}
@@ -178,6 +179,8 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 		}
 		offsets[device] = offset
 	}
+	// The whole board is one record in the store.
+	b = fitBoard(b)
 	day := time.Unix(b.At, 0).UTC().Format("2006-01-02")
 	regs := map[string][]byte{}
 	if e.repoFrame.Day == day {
@@ -453,6 +456,21 @@ func peerCounts(ctx context.Context, peers []Peer) (map[string]int, string) {
 	}
 	return totals, fmt.Sprintf("%d reporting host(s)", len(peers))
 }
+
+// historyOf keeps the changes of repositories still on the board.
+func historyOf(b RepoBoard) []RepoChange {
+	present := map[string]bool{}
+	for _, r := range b.Repos {
+		present[r.ID] = true
+	}
+	var out []RepoChange
+	for _, c := range b.History {
+		if present[c.RepoID] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
 func repoChanges(previous, cur RepoBoard) []RepoChange {
 	history := append([]RepoChange(nil), previous.History...)
 	var currentID string
@@ -516,6 +534,12 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 	local := newScanner(dir)
 	for ctx.Err() == nil {
 		if !scanningOn(dir) {
+			if len(e.repoSnapshot().Repos) > 0 {
+				if err := e.publishRepos(ctx, RepoBoard{At: now()}); err != nil {
+					fmt.Fprintln(os.Stderr, "repository observation write failed")
+				}
+			}
+			local = newScanner(dir)
 			select {
 			case <-ctx.Done():
 				return

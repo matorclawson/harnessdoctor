@@ -1,0 +1,209 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// collectorServer is the real batch handler with one approved collector. A
+// request mentioning the session "poison" is refused, as an invalid one is.
+func collectorServer(t *testing.T) (*Engine, *fleet, profile) {
+	t.Helper()
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { e.node.Close() })
+	f, err := openFleet(t.TempDir(), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fleet = f
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := secret(12)
+	f.state.Devices[id] = &device{ID: id, Status: "approved", Public: public, Nonces: map[string]int64{}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(`"ID":"poison"`)) {
+			http.Error(w, "invalid batch", 400)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		f.transport(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return e, f, profile{Server: server.URL, ID: id, Key: private}
+}
+
+func drain(t *testing.T, p profile, q *outbox, allowed func() bool) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); deliver(ctx, p, q, 64, allowed) }()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		q.Lock()
+		empty := q.first == q.end
+		q.Unlock()
+		if empty {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the queue did not drain")
+		}
+	}
+}
+
+func testOutbox(t *testing.T) *outbox {
+	t.Helper()
+	q, err := openOutbox(context.Background(), t.TempDir(), 256<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q.node.Close() })
+	return q
+}
+
+func session(id string) Seat {
+	return Seat{ID: id, CLI: "Codex", Host: "host", State: "idle-ok", Rule: "prompt.ready", At: now()}
+}
+
+func largeReport(branches int) *localReport {
+	yes, none, one := false, 0, 1
+	r := localRepo{ID: "example/widget"}
+	for i := range branches {
+		n := &none
+		if i == branches-1 {
+			n = &one
+		}
+		r.Branches = append(r.Branches, BranchFact{Name: fmt.Sprintf("work/%04d-%s", i, strings.Repeat("x", 220)), Merged: &yes, Unpushed: n})
+	}
+	return &localReport{At: now(), Repos: []localRepo{r}}
+}
+
+func TestLargeBacklogStillDeliversSessions(t *testing.T) {
+	e, f, p := collectorServer(t)
+	q := testOutbox(t)
+	ctx := context.Background()
+	for i := range 12 {
+		report := largeReport(2000)
+		report.Repos[0].Branches = append(report.Repos[0].Branches, BranchFact{Name: strings.Repeat("é", 7000)})
+		if err := q.append(ctx, entry{Event: observation{Repository: report}}); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if err := q.put(ctx, session("after-backlog")); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, func() bool { return true })
+	if e.prior("after-backlog").State != "idle-ok" {
+		t.Fatal("session state did not arrive")
+	}
+	repo := e.repoSnapshot().Repos[0]
+	// Cut to fit, marked, and the unpushed branch kept though it sorted last.
+	kept := false
+	for _, b := range repo.Branches {
+		kept = kept || strings.HasPrefix(b.Name, "work/1999-")
+	}
+	if !repo.Truncated || !kept || len(repo.Branches) >= 2000 || f.state.Devices[p.ID].Dropped != 0 {
+		t.Fatal(repo.Truncated, kept, len(repo.Branches), f.state.Devices[p.ID].Dropped)
+	}
+}
+
+func TestRejectedEventDoesNotBlockTheNext(t *testing.T) {
+	e, f, p := collectorServer(t)
+	q := testOutbox(t)
+	for _, id := range []string{"before", "poison", "after"} {
+		if err := q.put(context.Background(), session(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drain(t, p, q, func() bool { return true })
+	if e.prior("before").State != "idle-ok" || e.prior("after").State != "idle-ok" || e.prior("poison").State != "" {
+		t.Fatal("wrong events arrived")
+	}
+	// The dropped one is accounted for.
+	if d := f.state.Devices[p.ID]; d.Dropped != 1 || d.Next != 3 {
+		t.Fatal(d.Dropped, d.Next)
+	}
+}
+
+// The board of many large reports must still fit in one record.
+func TestBoardStaysStorable(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	b := RepoBoard{At: now()}
+	for i := range 20 {
+		report := largeReport(500)
+		b.Repos = append(b.Repos, RepoFact{ID: fmt.Sprint("repo", i), Branches: report.Repos[0].Branches})
+	}
+	if err = e.publishRepos(context.Background(), b); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.repoSnapshot(); len(got.Repos) != 20 || !got.Repos[0].Truncated || len(b.Repos[0].Branches) != 500 {
+		t.Fatal(len(got.Repos), got.Repos[0].Truncated, len(b.Repos[0].Branches))
+	}
+}
+
+func TestOptOutWithholdsAndClears(t *testing.T) {
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	ctx := context.Background()
+	if err := q.append(ctx, entry{Event: observation{Repository: largeReport(3)}}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, func() bool { return true })
+	if len(e.repoSnapshot().Repos) != 1 {
+		t.Fatal("no report")
+	}
+	// Queued while on, delivered after off: no names leave, and the view clears.
+	if err := q.append(ctx, entry{Event: observation{Repository: largeReport(3)}}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, func() bool { return false })
+	if b := e.repoSnapshot(); len(b.Repos) != 0 || len(b.History) != 0 {
+		t.Fatal(b)
+	}
+}
+
+func TestSweepStopsAtItsGitBudget(t *testing.T) {
+	root := t.TempDir()
+	var targets []Target
+	for i := range 4 {
+		dir := root + fmt.Sprintf("/r%d", i)
+		setupGit(t, root, "init", "-b", "main", dir)
+		commit(t, dir, "one")
+		targets = append(targets, Target{ID: fmt.Sprint(i), Checkout: dir})
+	}
+	slow := slowGit(t, 300*time.Millisecond)
+	t.Setenv("PATH", slow)
+	budget := sweepBudget
+	sweepBudget = 3 * time.Second
+	defer func() { sweepBudget = budget }()
+	s := newScanner("")
+	_, before := gitUsage()
+	repos, missing := s.sweep(context.Background(), targets)
+	_, after := gitUsage()
+	// Commands are cut off at the budget, not merely counted against it.
+	if spent := after - before; spent > sweepBudget+time.Second {
+		t.Fatal("over budget", spent)
+	}
+	if len(repos) == 0 || len(repos) == 4 || len(missing) != 0 {
+		t.Fatal("expected a partial sweep", len(repos), missing)
+	}
+}

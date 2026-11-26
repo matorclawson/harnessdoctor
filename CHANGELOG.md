@@ -10,6 +10,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Repository scanning no longer reads working trees. It reads refs, one Git process at a time at background priority, and is off until `harnessdoctor repositories on`.
 - **Repositories** shows each local branch as merged, pushed or unpushed, and which worktrees have a live session. Cleanliness is checked on request.
 - **Devices** shows the collector's CPU and disk use.
+- Repository reports and the server's board are size-bounded. A request the server refuses is split or dropped and counted, so it cannot hold back session states.
 
 ## 0.4.4 · 25 November 2026
 

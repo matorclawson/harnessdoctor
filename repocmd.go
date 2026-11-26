@@ -57,12 +57,14 @@ func checkTree(ctx context.Context, dir, path string, out io.Writer) error {
 		fmt.Fprintf(out, "Checked %s ago: %s. A worktree is checked at most every %s.\n", time.Since(time.Unix(last.At, 0)).Round(time.Second), plural(last.Dirty, "changed path"), checkSpacing)
 		return nil
 	}
-	args := []string{"--no-optional-locks"}
 	// Keep Git's built-in file monitor where the repository uses it. A hook
 	// path would be a program chosen by the repository, so that is turned off.
-	if v, err := gitRun(ctx, "-C", root, "config", "--type=bool", "core.fsmonitor"); err != nil || v != "true" {
-		args = append(args, "-c", "core.fsmonitor=false")
+	// The value is set on the command, so it cannot differ from what was read.
+	monitor := "core.fsmonitor=false"
+	if v, err := gitRun(ctx, "-C", root, "config", "--type=bool", "core.fsmonitor"); err == nil && v == "true" {
+		monitor = "core.fsmonitor=true"
 	}
+	args := []string{"--no-optional-locks", "-c", monitor}
 	raw, err := gitRun(ctx, append(args, "-C", root, "-c", "status.renames=false", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all")...)
 	if err != nil {
 		return fmt.Errorf("git status did not finish: %w", err)
@@ -95,6 +97,11 @@ func repositoriesCommand(args []string, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "Repository scanning is %s. A running collector picks this up within a minute.\n", args[0])
+		if args[0] == "on" {
+			fmt.Fprintln(out, "It sends your server the names of all local branches in every repository your sessions use, not only the checked-out ones, with their commit counts.")
+		} else {
+			fmt.Fprintln(out, "Reports not yet sent lose their content, and the server's view of this machine is cleared when the collector next connects. Records already in the server's journal stay until retention removes them.")
+		}
 	case args[0] == "status" && len(args) == 1:
 		state := "off"
 		if scanningOn(dir) {

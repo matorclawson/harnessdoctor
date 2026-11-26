@@ -78,6 +78,16 @@ func TestCheckIsExplicitAndSpaced(t *testing.T) {
 	setupGit(t, root, "init", "-b", "main")
 	commit(t, root, "one")
 	os.WriteFile(filepath.Join(root, "new-file"), []byte("x"), 0600)
+	// A hook the repository names must never run.
+	marker := filepath.Join(profile, "hook-ran")
+	hook := filepath.Join(profile, "hook")
+	os.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0700)
+	setupGit(t, root, "config", "core.fsmonitor", hook)
+	defer func() {
+		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+			t.Error("the repository's fsmonitor hook ran")
+		}
+	}()
 	if scanningOn(profile) {
 		t.Fatal("scanning is on without being asked for")
 	}
@@ -227,4 +237,19 @@ func TestRepositoryLoad(t *testing.T) {
 	if limit := time.Duration(maxSlower*float64(median(alone))) + slack; median(during) > limit {
 		t.Errorf("git status took %s during the scan, over %s", median(during), limit)
 	}
+}
+
+// slowGit returns a PATH whose git waits before running the real one.
+func slowGit(t *testing.T, delay time.Duration) string {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	shim := fmt.Sprintf("#!/bin/sh\nsleep %.1f\nexec '%s' \"$@\"\n", delay.Seconds(), real)
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return bin + ":" + os.Getenv("PATH")
 }

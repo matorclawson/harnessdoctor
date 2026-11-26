@@ -17,6 +17,7 @@ type localRepo struct {
 	Branches  []BranchFact `json:",omitempty"`
 	Base      string       `json:",omitempty"`
 	ScannedAt int64        `json:",omitempty"`
+	Truncated bool         `json:",omitempty"`
 }
 type localReport struct {
 	At       int64
@@ -174,6 +175,7 @@ func (f *fleet) merged(at int64) RepoBoard {
 				v.Base = r.Base
 				v.ScannedAt = max(v.ScannedAt, r.ScannedAt)
 			}
+			v.Truncated = v.Truncated || r.Truncated
 			if r.Head.At > v.LocalHead.At {
 				v.LocalHead = r.Head
 			}
