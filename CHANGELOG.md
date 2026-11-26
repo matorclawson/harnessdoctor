@@ -8,7 +8,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Fixed: without a message service, a session at its prompt showed **Unknown**.
 - State rules match current Claude Code and Codex screens. **Unknown** says why, and the overview says when most sessions are unknown.
 - Repository scanning no longer reads working trees. It reads refs, one Git process at a time at background priority, and is off until `harnessdoctor repositories on`.
-- **Repositories** shows each local branch as merged, pushed or unpushed, and which worktrees have a live session. Cleanliness is checked on request.
+- **Repositories** shows local branches, including ones that are not checked out, as merged, pushed or unpushed, and which worktrees have a live session. Their names are sent to your server; large lists are truncated. Cleanliness is checked on request.
 - **Devices** shows the collector's CPU and disk use.
 - Repository reports and the server's board are size-bounded. A request the server refuses is split or dropped and counted, so it cannot hold back session states.
 

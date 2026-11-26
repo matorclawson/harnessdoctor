@@ -532,6 +532,8 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 		dir = filepath.Dir(path)
 	}
 	local := newScanner(dir)
+	scanning := func() bool { return scanningOn(dir) }
+	var optedOut int64
 	for ctx.Err() == nil {
 		if !scanningOn(dir) {
 			if len(e.repoSnapshot().Repos) > 0 {
@@ -547,8 +549,12 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 			}
 			continue
 		}
+		if at := offSince(dir); at != optedOut {
+			local, optedOut = newScanner(dir), at
+		}
 		previous := e.repoSnapshot()
-		repos, missing := local.sweep(ctx, c.Seats)
+		started := now()
+		repos, missing, _ := sweepWhile(ctx, local, c.Seats, scanning)
 		counts, coverage := peerCounts(ctx, c.Peers)
 		for i := range repos {
 			r := &repos[i]
@@ -571,6 +577,15 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 		b.History = repoChanges(previous, b)
 		if ctx.Err() != nil {
 			return
+		}
+		// Not published if an opt-out overlapped the sweep or what followed it.
+		if !scanning() || offSince(dir) >= started {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+			continue
 		}
 		if err := e.publishRepos(ctx, b); err != nil {
 			fmt.Fprintln(os.Stderr, "repository observation write failed")

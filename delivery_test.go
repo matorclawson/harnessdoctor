@@ -47,11 +47,11 @@ func collectorServer(t *testing.T) (*Engine, *fleet, profile) {
 	return e, f, profile{Server: server.URL, ID: id, Key: private}
 }
 
-func drain(t *testing.T, p profile, q *outbox, allowed func() bool) {
+func drain(t *testing.T, p profile, q *outbox, share func(int64) bool) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); deliver(ctx, p, q, 64, allowed) }()
+	go func() { defer close(done); deliver(ctx, p, q, 64, share) }()
 	defer func() { cancel(); <-done }()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		q.Lock()
@@ -75,6 +75,8 @@ func testOutbox(t *testing.T) *outbox {
 	t.Cleanup(func() { q.node.Close() })
 	return q
 }
+
+func always(int64) bool { return true }
 
 func session(id string) Seat {
 	return Seat{ID: id, CLI: "Codex", Host: "host", State: "idle-ok", Rule: "prompt.ready", At: now()}
@@ -107,7 +109,7 @@ func TestLargeBacklogStillDeliversSessions(t *testing.T) {
 	if err := q.put(ctx, session("after-backlog")); err != nil {
 		t.Fatal(err)
 	}
-	drain(t, p, q, func() bool { return true })
+	drain(t, p, q, always)
 	if e.prior("after-backlog").State != "idle-ok" {
 		t.Fatal("session state did not arrive")
 	}
@@ -130,7 +132,7 @@ func TestRejectedEventDoesNotBlockTheNext(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	drain(t, p, q, func() bool { return true })
+	drain(t, p, q, always)
 	if e.prior("before").State != "idle-ok" || e.prior("after").State != "idle-ok" || e.prior("poison").State != "" {
 		t.Fatal("wrong events arrived")
 	}
@@ -167,7 +169,7 @@ func TestOptOutWithholdsAndClears(t *testing.T) {
 	if err := q.append(ctx, entry{Event: observation{Repository: largeReport(3)}}); err != nil {
 		t.Fatal(err)
 	}
-	drain(t, p, q, func() bool { return true })
+	drain(t, p, q, always)
 	if len(e.repoSnapshot().Repos) != 1 {
 		t.Fatal("no report")
 	}
@@ -175,7 +177,7 @@ func TestOptOutWithholdsAndClears(t *testing.T) {
 	if err := q.append(ctx, entry{Event: observation{Repository: largeReport(3)}}); err != nil {
 		t.Fatal(err)
 	}
-	drain(t, p, q, func() bool { return false })
+	drain(t, p, q, func(int64) bool { return false })
 	if b := e.repoSnapshot(); len(b.Repos) != 0 || len(b.History) != 0 {
 		t.Fatal(b)
 	}
@@ -219,5 +221,76 @@ func TestOptOutStopsARunningSweep(t *testing.T) {
 	repos, _, stopped := sweepWhile(context.Background(), newScanner(""), []Target{{ID: "a", Checkout: dir}}, on)
 	if !stopped || len(repos) != 0 || time.Since(start) > 7*time.Second {
 		t.Fatal(stopped, repos, time.Since(start))
+	}
+}
+
+// Opting out offline and back on before delivery still withholds the old report.
+func TestOptOutOutlastsReenabling(t *testing.T) {
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	run := func(arg string) {
+		if err := repositoriesCommand([]string{arg}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scanning := func() bool { return scanningOn(dir) }
+	run("on")
+	if err := q.append(ctx, entry{Event: observation{Repository: largeReport(3)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("kept")); err != nil {
+		t.Fatal(err)
+	}
+	run("off")
+	run("on")
+	drain(t, p, q, mayShare(dir, scanning))
+	if len(e.repoSnapshot().Repos) != 0 || e.prior("kept").State != "idle-ok" {
+		t.Fatal(e.repoSnapshot(), e.prior("kept"))
+	}
+	// A report gathered afterwards is sent.
+	time.Sleep(1100 * time.Millisecond)
+	if err := q.append(ctx, entry{Event: observation{Repository: largeReport(3)}}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, mayShare(dir, scanning))
+	if len(e.repoSnapshot().Repos) != 1 {
+		t.Fatal("no report after turning on again")
+	}
+}
+
+// The standalone monitor publishes nothing from a sweep that opting out met.
+func TestStandaloneOptOutDuringSweep(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	dir := t.TempDir()
+	setupGit(t, dir, "init", "-b", "main")
+	commit(t, dir, "one")
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", t.TempDir())
+	if err = repositoriesCommand([]string{"on"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", slowGit(t, time.Second))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pollRepos(ctx, e, Config{Seats: []Target{{ID: "a", Checkout: dir}}})
+	}()
+	defer func() { cancel(); <-done }()
+	time.Sleep(500 * time.Millisecond)
+	if err = repositoriesCommand([]string{"off"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	// Long enough for the sweep to have finished, had it not been stopped.
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if len(e.repoSnapshot().Repos) != 0 {
+			t.Fatal("published after opting out")
+		}
 	}
 }

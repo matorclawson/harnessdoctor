@@ -86,7 +86,7 @@ Repository scanning is **off** until you turn it on, on the machine that runs th
 harnessdoctor repositories on
 ```
 
-Turning it on sends your server the names of **all local branches** in every repository your sessions use, not only checked-out ones. `harnessdoctor repositories off` stops the sweep in progress, empties reports not yet sent and clears the server's view of that machine when the collector next connects; records already in the server's journal stay until retention removes them. A very large report is cut to fit, keeping unpushed work first, and says so.
+Turning it on sends your server the names of **local branches** in every repository your sessions use, including branches that are not checked out. `harnessdoctor repositories off` stops the sweep in progress, withholds the content of reports not yet sent, even if you turn it on again, and clears the server's view of that machine when the collector next connects; records already in the server's journal stay until retention removes them. A very large report is cut to fit, keeping unpushed work first, and says so; a name the server cannot accept is left out.
 
 **Repositories** then shows, for each repository your sessions use, its local branches (merged into upstream main, pushed to a remote, or holding unpushed commits) and its worktrees (the branch, and whether a live session uses it). All of it comes from refs, as of your last fetch; the collector never fetches and never reads a working tree on a schedule. A squash-merged branch shows as pushed, not merged.
 

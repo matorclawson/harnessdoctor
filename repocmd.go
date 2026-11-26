@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +19,7 @@ import (
 // Repository scanning is off until the owner of the machine turns it on.
 const (
 	scanSetting  = "repositories"
+	offMark      = "repositories-off"
 	checksFile   = "repository-checks.json"
 	checkSpacing = 5 * time.Minute
 )
@@ -30,6 +33,29 @@ type treeCheck struct {
 func scanningOn(dir string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, scanSetting))
 	return err == nil && strings.TrimSpace(string(b)) == "on"
+}
+
+// markOff records when scanning was last turned off. Turning it on again leaves
+// the record, so nothing gathered before it is ever sent.
+func markOff(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, offMark), []byte(strconv.FormatInt(now(), 10)+"\n"), 0600)
+}
+
+// offSince is that time, or zero if scanning was never turned off. A record
+// that cannot be read withholds everything.
+func offSince(dir string) int64 {
+	b, err := os.ReadFile(filepath.Join(dir, offMark))
+	if os.IsNotExist(err) {
+		return 0
+	}
+	at, parseErr := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil || parseErr != nil {
+		return math.MaxInt64
+	}
+	return at
 }
 
 func readChecks(dir string) map[string]treeCheck {
@@ -96,11 +122,17 @@ func repositoriesCommand(args []string, out io.Writer) error {
 		if err = os.WriteFile(filepath.Join(dir, scanSetting), []byte(args[0]+"\n"), 0600); err != nil {
 			return err
 		}
+		// After the setting, so that no sweep which still read "on" is dated later.
+		if args[0] == "off" {
+			if err = markOff(dir); err != nil {
+				return err
+			}
+		}
 		fmt.Fprintf(out, "Repository scanning is %s. A running collector picks this up within a minute.\n", args[0])
 		if args[0] == "on" {
-			fmt.Fprintln(out, "It sends your server the names of all local branches in every repository your sessions use, not only the checked-out ones, with their commit counts.")
+			fmt.Fprintln(out, "It sends your server the names of local branches in every repository your sessions use, including branches that are not checked out, with their commit counts. Large lists are cut to fit.")
 		} else {
-			fmt.Fprintln(out, "Reports not yet sent lose their content, and the server's view of this machine is cleared when the collector next connects. Records already in the server's journal stay until retention removes them.")
+			fmt.Fprintln(out, "Reports not yet sent lose their content, even if you turn scanning on again, and the server's view of this machine is cleared when the collector next connects. Records already in the server's journal stay until retention removes them.")
 		}
 	case args[0] == "status" && len(args) == 1:
 		state := "off"

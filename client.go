@@ -180,7 +180,13 @@ func collectorCommand(args []string) error {
 	defer q.node.Close()
 	done := make(chan struct{})
 	scanning := func() bool { return *repositories == "on" || *repositories == "" && scanningOn(dir) }
-	go func() { defer close(done); deliver(ctx, p, q, *batch, scanning) }()
+	if !scanning() {
+		// Covers the flag and a hand-edited setting, which run no command.
+		if err = markOff(dir); err != nil {
+			return err
+		}
+	}
+	go func() { defer close(done); deliver(ctx, p, q, *batch, mayShare(dir, scanning)) }()
 	defer func() { cancel(); <-done }()
 	r, err := decodeRules(builtRules)
 	if err != nil {
@@ -265,6 +271,12 @@ func collectorCommand(args []string) error {
 	return nil
 }
 
+// mayShare reports whether repository facts gathered at a given time may leave
+// this machine.
+func mayShare(dir string, scanning func() bool) func(int64) bool {
+	return func(at int64) bool { return scanning() && at > offSince(dir) }
+}
+
 // reportRepositories sends repository facts when they change, and now and then
 // when they do not. One sweep runs at a time.
 func reportRepositories(ctx context.Context, q *outbox, dir string, scanning func() bool, targets func() []Target) {
@@ -272,6 +284,7 @@ func reportRepositories(ctx context.Context, q *outbox, dir string, scanning fun
 	var sent string
 	var sentAt time.Time
 	cleared := false
+	var optedOut int64
 	wait := 10 * time.Second
 	for {
 		select {
@@ -282,26 +295,33 @@ func reportRepositories(ctx context.Context, q *outbox, dir string, scanning fun
 		wait = time.Minute
 		if !scanning() {
 			// An empty report replaces what the server shows for this machine.
-			if !cleared {
+			if !cleared && markOff(dir) == nil {
 				cleared = q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}) == nil
 			}
 			local, sent = newScanner(dir), ""
 			continue
 		}
 		cleared = false
+		// After an opt-out, however brief, start again and send afresh.
+		if at := offSince(dir); at != optedOut {
+			local, sent, optedOut = newScanner(dir), "", at
+		}
 		current := targets()
 		if len(current) == 0 {
 			continue
 		}
+		started := now()
 		repos, missing, stopped := sweepWhile(ctx, local, current, scanning)
 		if ctx.Err() != nil {
 			return
 		}
-		if stopped {
+		// A sweep that an opt-out overlapped is thrown away.
+		if stopped || offSince(dir) >= started {
 			wait = time.Second
 			continue
 		}
-		report := localReport{At: now(), Unmapped: missing}
+		// Dated from the sweep's start, so a later opt-out always covers it.
+		report := localReport{At: started, Unmapped: missing}
 		for _, r := range repos {
 			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated})
 		}
@@ -344,18 +364,16 @@ func sweepWhile(ctx context.Context, local *scanner, targets []Target, scanning 
 
 // deliver sends the queue in order. A request the server can never take is
 // split, and a single such observation dropped, so the rest always gets through.
-func deliver(ctx context.Context, p profile, q *outbox, n int, scanning func() bool) {
+func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64) bool) {
 	status := ""
 	limit := n
 	for ctx.Err() == nil {
 		batch, err := q.batch(ctx, limit)
 		// Reports queued before repository scanning was turned off keep their
 		// place in the queue and lose their content.
-		if !scanning() {
-			for i, event := range batch.Events {
-				if r := event.Repository; r != nil {
-					batch.Events[i].Repository = &localReport{At: r.At}
-				}
+		for i, event := range batch.Events {
+			if r := event.Repository; r != nil && !share(r.At) {
+				batch.Events[i].Repository = &localReport{At: r.At}
 			}
 		}
 		var res struct {
