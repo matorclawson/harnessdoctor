@@ -22,7 +22,8 @@ import (
 	"time"
 )
 
-const version = "0.4.4"
+// A hotfix keeps the three-part form that installed upgrade helpers accept.
+const version = "0.4.4-hotfix.1"
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -32,7 +33,7 @@ func jsonOut(w http.ResponseWriter, v any) {
 func handler(e *Engine, demo bool, web string) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/discovery", func(w http.ResponseWriter, r *http.Request) { v := discovery(); v["demo"] = demo; jsonOut(w, v) })
-	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoSnapshot()) })
+	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoView()) })
 	m.HandleFunc("GET /api/repositories/local", func(w http.ResponseWriter, r *http.Request) {
 		inventory := localInventory(e.repoSnapshot())
 		if demo {
@@ -232,7 +233,7 @@ func main() {
 		first = os.Args[1]
 	}
 	switch first {
-	case "discover", "server", "claim", "license", "count-pairings":
+	case "discover", "server", "claim", "license", "count-pairings", "repositories":
 	default:
 		// Messages go to stderr so that JSON output stays clean.
 		must(migrateConfig(os.Stderr))
@@ -242,6 +243,9 @@ func main() {
 		switch os.Args[1] {
 		case "collector":
 			must(collectorCommand(os.Args[2:]))
+			return
+		case "repositories":
+			must(repositoriesCommand(os.Args[2:], os.Stdout))
 			return
 		case "upgrade":
 			must(upgradeCommand(os.Args[2:]))
@@ -275,7 +279,7 @@ func main() {
 		}
 	}
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | collector | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
+		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | collector | repositories on|off|status|check | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
 		flag.PrintDefaults()
 	}
 

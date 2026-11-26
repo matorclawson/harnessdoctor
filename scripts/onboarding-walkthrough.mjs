@@ -154,7 +154,15 @@ try {
   delete host.HARNESSDOCTOR_CONFIG_DIR;
   execFileSync('sh', ['-c', `curl -fsSL ${origin}/install.sh | sh -s -- ${origin}`], { env: host });
   const installed = join(host.HOME, '.local', 'bin', 'harnessdoctor');
-  execFileSync('tmux', ['new-session', '-d', '-s', 'walk'], { env: host });
+  const repo = join(host.HOME, 'project');
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=walk', '-c', 'user.email=walk@localhost', ...args], { env: host });
+  mkdirSync(repo);
+  git('init', '-b', 'main');
+  git('commit', '--allow-empty', '-m', 'one');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '-c', 'work');
+  git('commit', '--allow-empty', '-m', 'two');
+  execFileSync('tmux', ['new-session', '-d', '-s', 'walk', '-c', repo], { env: host });
   const collector = await add('collector', 'Collector on a machine that runs sessions', host, installed);
   await collector.read(/Collector running, (\d+ sessions?)/);
   await page.getByText(/sessions? received ✓/).waitFor({ timeout: 90000 });
@@ -167,6 +175,13 @@ try {
   // Same version: the upgrade must find the pairing and change nothing.
   const upgrade = execFileSync(installed, ['upgrade'], { env: host }).toString();
   if (!upgrade.includes('already serving')) errors.push('upgrade: ' + upgrade);
+  // Scanning is off until asked for; then the branch question is answered.
+  await page.goto(origin + '/repositories');
+  await page.getByText('Repository scanning is off').first().waitFor({ timeout: 90000 });
+  await capture('repositories-off');
+  execFileSync(installed, ['repositories', 'on'], { env: host });
+  await page.getByText('2 branches: 1 merged, 0 pushed, 1 unpushed').first().waitFor({ timeout: 200000 });
+  await capture('repositories-on');
   collector.child.kill();
   execFileSync('tmux', ['kill-server'], { env: host });
 

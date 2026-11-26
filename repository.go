@@ -33,6 +33,8 @@ type TreeFact struct {
 	Commit                   CommitFact
 	Sessions                 []string
 	Dirty                    *int
+	// CheckedAt is when the working tree was last examined, on request.
+	CheckedAt int64 `json:",omitempty"`
 }
 type PRFact struct {
 	Number               int
@@ -58,6 +60,9 @@ type RepoFact struct {
 	PeerWorktrees  *int
 	PeerCoverage   string
 	ObservedTips   int64
+	Branches       []BranchFact `json:",omitempty"`
+	Base           string       `json:",omitempty"`
+	ScannedAt      int64        `json:",omitempty"`
 }
 type RepoChange struct {
 	At           int64
@@ -69,6 +74,8 @@ type RepoBoard struct {
 	Repos    []RepoFact
 	Unmapped []string
 	History  []RepoChange
+	// Off names the hosts whose repository scanning is off. Filled when read.
+	Off []string `json:",omitempty"`
 }
 type Peer struct{ Name, URL string }
 type Inventory struct {
@@ -131,6 +138,31 @@ func (e *Engine) restoreRepos() error {
 }
 func (e *Engine) repoSnapshot() RepoBoard { e.mu.RLock(); defer e.mu.RUnlock(); return e.repository }
 
+// repoView is the board as shown, with the hosts that are not scanning.
+func (e *Engine) repoView() RepoBoard {
+	b := e.repoSnapshot()
+	b.Off = nil
+	if f := e.fleet; f != nil {
+		f.Lock()
+		defer f.Unlock()
+		for _, d := range f.state.Devices {
+			if d.Status == "approved" && !d.Owner && strings.Contains(d.Usage, "scan=off") {
+				name := d.Host
+				if name == "" {
+					name = "a collector"
+				}
+				b.Off = append(b.Off, name)
+			}
+		}
+		sort.Strings(b.Off)
+	} else if b.At == 0 {
+		if path, err := profilePath(); err == nil && !scanningOn(filepath.Dir(path)) {
+			b.Off = []string{"this machine"}
+		}
+	}
+	return b
+}
+
 // Snapshots are immutable after publish. The checkpoint holds the next offset.
 func (e *Engine) publishRepos(ctx context.Context, b RepoBoard) error {
 	return e.publishRepoObservation(ctx, b, "", 0)
@@ -188,14 +220,6 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 	}
 	return e.node.CommitBatch(ctx, repoPartition, repoGroup, position.Next, r.Offset+1, nil)
 }
-func gitRead(ctx context.Context, path string, args ...string) (string, error) {
-	c, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	a := []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-C", path}
-	cmd := exec.CommandContext(c, "git", append(a, args...)...)
-	out, err := cmd.Output()
-	return strings.TrimSuffix(string(out), "\n"), err
-}
 func shortID(path string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(path)))[:20] }
 
 var slugRE = regexp.MustCompile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -216,18 +240,6 @@ func githubSlug(remote string) string {
 		return ""
 	}
 	return strings.ToLower(path)
-}
-func readCommit(ctx context.Context, path string, args ...string) CommitFact {
-	v, err := gitRead(ctx, path, append([]string{"log", "-1", "--format=%H %ct"}, args...)...)
-	if err != nil {
-		return CommitFact{}
-	}
-	f := strings.Fields(v)
-	if len(f) != 2 {
-		return CommitFact{}
-	}
-	t, _ := strconv.ParseInt(f[1], 10, 64)
-	return CommitFact{f[0], t}
 }
 func canonical(path string) string {
 	p, err := filepath.EvalSymlinks(path)
@@ -261,129 +273,6 @@ func changeCategories(status string) map[string]int {
 		counts[kind]++
 	}
 	return counts
-}
-
-func collectLocal(ctx context.Context, targets []Target) ([]RepoFact, []string) {
-	type checkout struct {
-		root     string
-		sessions []string
-	}
-	groups := map[string]map[string]*checkout{}
-	var unmapped []string
-	resolved := map[string][]string{}
-	for _, t := range targets {
-		path := t.Checkout
-		if path == "" {
-			p, err := tmux(ctx, "display-message", "-p", "-t", t.Pane, "#{pane_current_path}")
-			if err == nil {
-				path = strings.TrimSpace(string(p))
-			}
-		}
-		if !filepath.IsAbs(path) {
-			unmapped = append(unmapped, t.ID)
-			continue
-		}
-		pair, done := resolved[path]
-		if !done {
-			v, err := gitRead(ctx, path, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
-			parts := strings.Split(v, "\n")
-			if err == nil && len(parts) == 2 {
-				pair = []string{canonical(parts[0]), canonical(parts[1])}
-			}
-			resolved[path] = pair
-		}
-		if len(pair) != 2 {
-			unmapped = append(unmapped, t.ID)
-			continue
-		}
-		root, common := pair[0], pair[1]
-		if groups[common] == nil {
-			groups[common] = map[string]*checkout{}
-		}
-		x := groups[common][root]
-		if x == nil {
-			x = &checkout{root: root}
-			groups[common][root] = x
-		}
-		x.sessions = append(x.sessions, t.ID)
-	}
-	byID := map[string]*RepoFact{}
-	for common, checkouts := range groups {
-		var base string
-		for root := range checkouts {
-			base = root
-			break
-		}
-		v, err := gitRead(ctx, base, "worktree", "list", "--porcelain", "-z")
-		if err != nil {
-			for _, x := range checkouts {
-				unmapped = append(unmapped, x.sessions...)
-			}
-			continue
-		}
-		origin, _ := gitRead(ctx, base, "remote", "get-url", "origin")
-		slug := githubSlug(origin)
-		id := slug
-		name := slug
-		if id == "" {
-			id = "local-" + shortID(common)
-			name = filepath.Base(filepath.Dir(common))
-		}
-		r := byID[id]
-		if r == nil {
-			r = &RepoFact{ID: id, Name: name, Slug: slug}
-			byID[id] = r
-		}
-		for _, record := range strings.Split(v, "\x00\x00") {
-			var path, branch string
-			skip := false
-			for _, field := range strings.Split(record, "\x00") {
-				switch {
-				case strings.HasPrefix(field, "worktree "):
-					path = canonical(strings.TrimPrefix(field, "worktree "))
-				case strings.HasPrefix(field, "branch "):
-					branch = strings.TrimPrefix(field, "branch refs/heads/")
-				case field == "bare" || strings.HasPrefix(field, "prunable"):
-					skip = true
-				}
-			}
-			if path == "" || skip {
-				continue
-			}
-			tree := TreeFact{ID: shortID(path), Branch: branch, RemoteBranch: branch, Commit: readCommit(ctx, path, "HEAD")}
-			if x := checkouts[path]; x != nil {
-				sort.Strings(x.sessions)
-				tree.Sessions = x.sessions
-				if branch != "" {
-					up, err := gitRead(ctx, path, "for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", "refs/heads/"+branch)
-					if remote, ref, ok := strings.Cut(up, "\x00"); err == nil && ok && remote != "" {
-						tree.RemoteBranch = ""
-						if remote == "origin" && strings.HasPrefix(ref, "refs/heads/") {
-							tree.RemoteBranch = strings.TrimPrefix(ref, "refs/heads/")
-						}
-					}
-				}
-				raw, err := gitRead(ctx, path, "-c", "status.renames=false", "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all")
-				if err == nil {
-					n := strings.Count(raw, "\x00")
-					tree.Dirty = &n
-					tree.Changes = changeCategories(raw)
-				}
-			}
-			r.Trees = append(r.Trees, tree)
-			if tree.Commit.At > r.LocalHead.At {
-				r.LocalHead = tree.Commit
-			}
-		}
-	}
-	out := make([]RepoFact, 0, len(byID))
-	for _, r := range byID {
-		sort.Slice(r.Trees, func(i, j int) bool { return r.Trees[i].ID < r.Trees[j].ID })
-		out = append(out, *r)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	sort.Strings(unmapped)
-	return out, unmapped
 }
 
 const remoteQuery = `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){
@@ -620,9 +509,22 @@ func repoChanges(previous, cur RepoBoard) []RepoChange {
 	return history
 }
 func pollRepos(ctx context.Context, e *Engine, c Config) {
+	var dir string
+	if path, err := profilePath(); err == nil {
+		dir = filepath.Dir(path)
+	}
+	local := newScanner(dir)
 	for ctx.Err() == nil {
+		if !scanningOn(dir) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Minute):
+			}
+			continue
+		}
 		previous := e.repoSnapshot()
-		repos, missing := collectLocal(ctx, c.Seats)
+		repos, missing := local.sweep(ctx, c.Seats)
 		counts, coverage := peerCounts(ctx, c.Peers)
 		for i := range repos {
 			r := &repos[i]
@@ -677,6 +579,9 @@ func seedRepositories(ctx context.Context, e *Engine) error {
 			}
 		}
 		r.Remote = &f
+		yes, no, none, ahead := true, false, 0, 2+i
+		r.Base, r.ScannedAt = "origin/main", b.At
+		r.Branches = []BranchFact{{"main", &yes, &none}, {"work/merged-change", &yes, &none}, {"work/in-review", &no, &none}, {"work/local-only", &no, &ahead}}
 		b.Repos = append(b.Repos, r)
 	}
 	b.History = repoChanges(RepoBoard{}, b)

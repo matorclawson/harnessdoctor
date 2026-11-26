@@ -199,7 +199,7 @@ var flowPage = template.Must(template.New("flow").Parse(`<h1>Add {{if eq .Kind "
 
 type deviceRow struct {
 	ID, Kind, Name, Health, Version, Upgrade string
-	Processed                                string
+	Processed, Usage                         string
 	Revocable, Stale                         bool
 }
 
@@ -211,7 +211,7 @@ type devicesView struct {
 
 var devicesPage = template.Must(template.New("devices").Parse(`<h1>Devices</h1>
 <section class="panel setting"><h2>Add a device</h2><p>What are you adding?</p><form method="post" action="/devices/add"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="kind" value="collector">Collector on a machine that runs sessions</button> <button class="action quiet" name="kind" value="owner">My own CLI for signing in</button></form><h3>First time on that machine? Choose which kind it is.</h3><p><strong>A collector machine</strong> (macOS or Linux). Install with:</p><div class="command"><code>{{.Install}}</code><button type="button" class="action quiet" data-copy="{{.Install}}">Copy</button></div><p><strong>Your own sign-in CLI.</strong> Do not use any command from this server. Take the CLI from a release, check that its SHA256 matches the published value, then run <code>./FILE install --collector</code>.</p></section>
-<section class="panel setting"><h2>Paired devices</h2>{{range .Devices}}<article><p><strong>{{.Kind}}</strong> · {{.Name}} · {{.Health}}{{if .Version}} · v{{.Version}}{{end}} · <code>{{.ID}}</code></p><p>{{.Processed}}</p>{{if .Stale}}<p class="alert" role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if .Upgrade}}<p class="alert" role="alert">Needs upgrade. On that host run: <code>{{.Upgrade}}</code></p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form>{{end}}</article>{{else}}<p>No devices paired.</p>{{end}}<p>Revoking a device also signs out the browsers it signed in.</p></section>
+<section class="panel setting"><h2>Paired devices</h2>{{range .Devices}}<article><p><strong>{{.Kind}}</strong> · {{.Name}} · {{.Health}}{{if .Version}} · v{{.Version}}{{end}} · <code>{{.ID}}</code></p><p>{{.Processed}}</p>{{if .Usage}}<p>{{.Usage}}</p>{{end}}{{if .Stale}}<p class="alert" role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if .Upgrade}}<p class="alert" role="alert">Needs upgrade. On that host run: <code>{{.Upgrade}}</code></p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form>{{end}}</article>{{else}}<p>No devices paired.</p>{{end}}<p>Revoking a device also signs out the browsers it signed in.</p></section>
 <section class="panel setting"><h2>Owner access</h2><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out this browser</button></form><p></p><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere</button></form></section>
 <p><a href="/activity">See all activity</a></p>`))
 
@@ -262,6 +262,9 @@ func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf 
 			row.Kind = "Owner CLI · signs in browsers"
 		}
 		row.Stale = !d.Owner && row.Health == "stale"
+		if !d.Owner && d.Status == "approved" {
+			row.Usage = usageSentence(d.Usage)
+		}
 		if d.Status == "approved" && !d.Owner && outdated(d.Version) {
 			row.Upgrade = installCommand(server) + "   (0.4.4 and later: harnessdoctor upgrade)"
 		}

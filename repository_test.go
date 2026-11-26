@@ -40,7 +40,8 @@ func TestRepositoryWorktreeOwnership(t *testing.T) {
 	for _, tr := range rows[0].Trees {
 		if tr.Branch == "feature/test" {
 			seen = true
-			if len(tr.Sessions) != 2 || tr.Dirty == nil || *tr.Dirty != 1 || tr.Commit.At == 0 {
+			// The file is untracked; a scheduled scan does not look.
+			if len(tr.Sessions) != 2 || tr.Dirty != nil || tr.Commit.At == 0 {
 				t.Fatal(tr)
 			}
 		}

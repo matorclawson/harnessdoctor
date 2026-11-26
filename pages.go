@@ -56,6 +56,31 @@ func repoPath(id string) string {
 }
 func treePath(repo, id string) string { return repoPath(repo) + "/worktrees/" + segment(id) }
 
+// unknownWhy says why a session's state could not be told.
+func unknownWhy(rule string) string {
+	switch rule {
+	case "screen.unrecognized":
+		return "Screen not recognized"
+	case "pane.unavailable", "capture.unavailable":
+		return "Pane not readable"
+	case "mail.unavailable":
+		return "Message service not answering"
+	}
+	return "No reason recorded"
+}
+
+func branchState(b BranchFact) string {
+	switch {
+	case b.Merged != nil && *b.Merged:
+		return "merged"
+	case b.Unpushed == nil:
+		return "not counted yet"
+	case *b.Unpushed == 0:
+		return "pushed, not merged"
+	}
+	return plural(*b.Unpushed, "unpushed commit")
+}
+
 var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context nearly full", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
 
 func statusName(k string) string {
@@ -127,7 +152,13 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 //go:embed pages.html
 var pageHTML string
 var snapshotTemplate = template.Must(template.New("document").Funcs(template.FuncMap{
-	"sessionPath": sessionPath, "repoPath": repoPath, "treePath": treePath, "statusName": statusName,
+	"sessionPath": sessionPath, "repoPath": repoPath, "treePath": treePath, "statusName": statusName, "unknownWhy": unknownWhy, "branchState": branchState,
+	"deref": func(n *int) int {
+		if n == nil {
+			return 0
+		}
+		return *n
+	},
 	"stamp": func(n int64) string {
 		if n == 0 {
 			return "—"
@@ -162,7 +193,7 @@ func (e *Engine) detailCopy(id string) *sessionDocument {
 func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 	v := pageView{Query: r.URL.Query()}
 	v.Health = e.health(demo)
-	v.Repos = e.repoSnapshot()
+	v.Repos = e.repoView()
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	switch {
 	case len(parts) == 1:

@@ -31,6 +31,7 @@ type device struct {
 	Host, User, Version string
 	Seen, Warned        bool
 	Flow                string
+	Usage               string `json:",omitempty"`
 }
 type fleetState struct {
 	Owners  map[string]string
@@ -203,6 +204,9 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 			d.record(f.feed, "Upgraded "+d.Version+" → "+v)
 		}
 		d.Version, d.Warned = v, false
+	}
+	if v := r.Header.Get("HD-Usage"); usagePattern.MatchString(v) {
+		d.Usage = v
 	}
 	if d.Status == "approved" && !d.Owner && !d.Warned && outdated(d.Version) {
 		d.Warned = true

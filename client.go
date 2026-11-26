@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -54,6 +55,9 @@ func send(ctx context.Context, p profile, path string, in, out any) error {
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("HD-Version", version)
+	if v, ok := usageReport.Load().(string); ok {
+		r.Header.Set("HD-Usage", v)
+	}
 	host, name := reporter()
 	r.Header.Set("HD-Host", label(host))
 	r.Header.Set("HD-User", label(name))
@@ -133,11 +137,12 @@ func collectorCommand(args []string) error {
 	interval := fs.Duration("interval", 6*time.Second, "time between local observation sweeps")
 	batch := fs.Int("batch", 64, "observations per request")
 	socket := fs.String("tmux-socket", "", "socket of a tmux server shared by another account")
+	repositories := fs.String("repositories", "", "on or off, overriding harnessdoctor repositories")
 	if err = fs.Parse(args); err != nil {
 		return err
 	}
-	if *interval <= 0 || fs.NArg() != 0 || *batch < 1 || *batch > 128 {
-		return errors.New("usage: collector [--batch 1..128] [--config FILE]")
+	if *interval <= 0 || fs.NArg() != 0 || *batch < 1 || *batch > 128 || *repositories != "" && *repositories != "on" && *repositories != "off" {
+		return errors.New("usage: collector [--batch 1..128] [--config FILE] [--repositories on|off]")
 	}
 	tmuxSocket = *socket
 	b, err := os.ReadFile(path)
@@ -173,7 +178,25 @@ func collectorCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	var lastRepo time.Time
+	// Repository facts are gathered apart from session states, so that a slow
+	// disk delays them and nothing else.
+	var watched struct {
+		sync.Mutex
+		targets []Target
+	}
+	scanning := func() bool { return *repositories == "on" || *repositories == "" && scanningOn(dir) }
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		reportRepositories(ctx, q, dir, scanning, func() []Target {
+			watched.Lock()
+			defer watched.Unlock()
+			return watched.targets
+		})
+	}()
+	defer func() { cancel(); <-scanned }()
+	var meter usageMeter
+	loaded := false
 	var lastCollectorConfig Config
 	for ctx.Err() == nil {
 		b, err := os.ReadFile(*conf)
@@ -181,7 +204,7 @@ func collectorCommand(args []string) error {
 		if err == nil {
 			c, err = parseInventory(b)
 		}
-		if err != nil && lastRepo.IsZero() {
+		if err != nil && !loaded {
 			return err
 		}
 		if err == nil {
@@ -212,33 +235,65 @@ func collectorCommand(args []string) error {
 				return err
 			}
 		}
-		if time.Since(lastRepo) >= time.Minute {
-			targets := append([]Target(nil), c.Seats...)
-			for i, t := range targets {
-				if t.Checkout == "" {
-					if p := sample.panes[t.Pane]; p != nil {
-						targets[i].Checkout = p.path
-					} else {
-						targets[i].Checkout = "unknown"
-					}
+		targets := append([]Target(nil), c.Seats...)
+		for i, t := range targets {
+			if t.Checkout == "" {
+				if p := sample.panes[t.Pane]; p != nil {
+					targets[i].Checkout = p.path
+				} else {
+					targets[i].Checkout = "unknown"
 				}
 			}
-			repos, missing := collectLocal(ctx, targets)
-			report := localReport{At: now(), Unmapped: missing}
-			for _, r := range repos {
-				report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead})
-			}
-			if err = q.append(ctx, entry{Event: observation{Repository: &report}}); err != nil {
-				return err
-			}
-			lastRepo = time.Now()
 		}
+		watched.Lock()
+		watched.targets = targets
+		watched.Unlock()
+		loaded = true
+		meter.sample(scanning(), r.Version)
 		select {
 		case <-ctx.Done():
 		case <-time.After(*interval):
 		}
 	}
 	return nil
+}
+
+// reportRepositories sends repository facts when they change, and now and then
+// when they do not. One sweep runs at a time.
+func reportRepositories(ctx context.Context, q *outbox, dir string, scanning func() bool, targets func() []Target) {
+	local := newScanner(dir)
+	var sent string
+	var sentAt time.Time
+	wait := 10 * time.Second
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = time.Minute
+		current := targets()
+		if !scanning() || len(current) == 0 {
+			continue
+		}
+		repos, missing := local.sweep(ctx, current)
+		if ctx.Err() != nil {
+			return
+		}
+		report := localReport{At: now(), Unmapped: missing}
+		for _, r := range repos {
+			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt})
+		}
+		facts, err := json.Marshal([]any{report.Repos, report.Unmapped})
+		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {
+			continue
+		}
+		if err = q.append(ctx, entry{Event: observation{Repository: &report}}); err != nil {
+			fmt.Fprintln(os.Stderr, "repository observation not saved:", err)
+			continue
+		}
+		sent, sentAt = string(facts), time.Now()
+	}
 }
 func deliver(ctx context.Context, p profile, q *outbox, n int) {
 	status := ""

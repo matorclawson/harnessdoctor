@@ -126,6 +126,11 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 				trees[j].RemoteBranch = wireBranch(trees[j].RemoteBranch)
 			}
 			copyReport.Repos[i].Trees = trees
+			branches := append([]BranchFact(nil), r.Branches...)
+			for j := range branches {
+				branches[j].Name = wireBranch(branches[j].Name)
+			}
+			copyReport.Repos[i].Branches = branches
 		}
 		v.Event.Repository = &copyReport
 	}

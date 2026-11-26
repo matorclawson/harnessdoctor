@@ -91,9 +91,15 @@ Every path the upgrade trusts must be owned by root and not writable by group or
 Server: `sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip` (SHA256SUMS beside it); it backs up, checks health and rolls back by itself.
 Collector: `harnessdoctor upgrade`; its pairing is checked and kept. Sign-in CLI: only from a release whose SHA256 you verify yourself, then `./FILE install --collector --replace-sign-in-cli`; neither the server nor `install.sh` replaces it.
 
+To 0.4.4-hotfix.1: upgrade the server first, then each collector with `harnessdoctor upgrade`; an older server rejects its repository reports. A collector that was stopped with `launchctl bootout` is installed but not started by the upgrade. Start it, on that machine, as the account that runs the sessions, without sudo:
+
+```
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ac.zeo.harnessdoctor.collector.plist
+```
+
 ## Delivery and operations
 
-The collector samples every six seconds by default. Set `--interval` to change this. It shares a tmux inventory, batched captures and process census across sessions. Repository scans run approximately once per minute. Capture text, local paths, changed filenames and process arguments stay on the collector. Wire observations contain classification identifiers, fingerprints, counters, timestamps and Git identifiers. Usage file identity and byte offsets stay in the collector's durable delivery checkpoints.
+The collector samples every six seconds by default. Set `--interval` to change this. It shares a tmux inventory, batched captures and process census across sessions. Repository scanning is off by default (`harnessdoctor repositories on` turns it on) and runs within the budget described in the README. Load test, on a build host: `HD_LOAD=1 go test -run TestRepositoryLoad -v -timeout 20m`. Capture text, local paths, changed filenames and process arguments stay on the collector. Wire observations contain classification identifiers, fingerprints, counters, timestamps and Git identifiers. Usage file identity and byte offsets stay in the collector's durable delivery checkpoints.
 
 The client appends observations to a local Dostoevsky journal before sending a signed batch. Defaults are 64 observations per request, 256 MiB of retained record frames and seven days. Set `--batch`, `--outbox-bytes` and `--outbox-age` on the collector. The byte budget excludes store metadata and temporary space for rewriting retained frames. Retention drops the oldest records and reports the discarded range and count. The server counts only offsets it actually missed. Pending and disconnected devices use the same queue. Idle clients contact the server about every ten seconds. A missing heartbeat for 60 seconds produces one item per collector on the attention page.
 

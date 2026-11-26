@@ -30,3 +30,7 @@ td:first-child a.rowbranch{display:block;width:fit-content;max-width:200px;overf
 .shell{background:linear-gradient(90deg,var(--side) 224px,var(--line) 224px) left top/225px 100% no-repeat}
 @media(max-width:1100px){.shell{background:linear-gradient(90deg,var(--side) 191px,var(--line) 191px) left top/192px 100% no-repeat}}
 @media(max-width:800px){.shell{background:none}}
+
+.branchrow{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.branchrow div{display:flex;gap:8px;align-items:center;min-width:0}
+.why{display:block;color:var(--muted);font-size:12px}

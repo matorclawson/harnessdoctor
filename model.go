@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	d "github.com/rodriveracom/dostoevsky"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -28,11 +30,15 @@ type Config struct {
 }
 type Pattern struct {
 	ID, State, Pattern string
-	re                 *regexp.Regexp
+	// Lines limits the match to that many non-empty lines at the bottom of the
+	// screen, where a harness draws its current state. Zero means the whole screen.
+	Lines int
+	re    *regexp.Regexp
 }
 type Rules struct {
-	Version int
-	Rules   []Pattern
+	Version  int
+	Revision string
+	Rules    []Pattern
 }
 
 func loadRules(path string) (Rules, error) {
@@ -49,7 +55,7 @@ func decodeRules(b []byte) (Rules, error) {
 	if e = json.Unmarshal(b, &r); e != nil {
 		return r, e
 	}
-	if r.Version != 1 || len(r.Rules) == 0 {
+	if r.Version < 1 || r.Version > 2 || len(r.Rules) == 0 {
 		return r, errors.New("invalid rules version or empty rules")
 	}
 	for i := range r.Rules {
@@ -65,11 +71,27 @@ func (r Rules) classify(screen []byte) (string, string, string) {
 	sum := sha256.Sum256(screen)
 	hash := hex.EncodeToString(sum[:12])
 	for _, p := range r.Rules {
-		if p.re.Match(screen) {
+		if p.re.Match(bottom(screen, p.Lines)) {
 			return p.State, p.ID, hash
 		}
 	}
 	return "unknown", "screen.unrecognized", hash
+}
+
+// bottom returns the last n non-empty lines of a screen, or all of it for zero.
+func bottom(screen []byte, n int) []byte {
+	if n <= 0 {
+		return screen
+	}
+	var kept [][]byte
+	lines := bytes.Split(screen, []byte("\n"))
+	for i := len(lines) - 1; i >= 0 && len(kept) < n; i-- {
+		if len(bytes.TrimSpace(lines[i])) > 0 {
+			kept = append(kept, lines[i])
+		}
+	}
+	slices.Reverse(kept)
+	return bytes.Join(kept, []byte("\n"))
 }
 
 type Mail struct {
@@ -139,7 +161,9 @@ func derive(prev Seat, s Seat, c Config) Seat {
 		case s.State == "unknown" && prev.Hash != "" && (prev.Hash != s.Hash || s.Usage.At > prev.Usage.At):
 			s.State = "working"
 			s.Rule = "activity.changed"
-		case s.State == "idle-ok" && s.Mail == nil:
+		// Without a message service there are no messages to wait for. Idle is
+		// only in doubt when a configured service does not answer.
+		case s.State == "idle-ok" && s.Mail == nil && c.MailURL != "":
 			s.State = "unknown"
 			s.Rule = "mail.unavailable"
 		}

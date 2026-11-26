@@ -2,6 +2,15 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.4.4-hotfix.1 · 26 November 2026
+
+- Fixed: every session showed **Unknown**. tmux dropped the `%` from the label on each captured screen, so no capture was matched to its pane.
+- Fixed: without a message service, a session at its prompt showed **Unknown**.
+- State rules match current Claude Code and Codex screens. **Unknown** says why, and the overview says when most sessions are unknown.
+- Repository scanning no longer reads working trees. It reads refs, one Git process at a time at background priority, and is off until `harnessdoctor repositories on`.
+- **Repositories** shows each local branch as merged, pushed or unpushed, and which worktrees have a live session. Cleanliness is checked on request.
+- **Devices** shows the collector's CPU and disk use.
+
 ## 0.4.4 · 25 November 2026
 
 - **Devices** replaces Collectors and Owner access. Adding a device is one guided page with one command, a stepper, live progress and an activity feed.

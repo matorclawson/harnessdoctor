@@ -229,7 +229,7 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 }
 func TestWireStringAllowlist(t *testing.T) {
 	allowed := map[string]bool{}
-	for _, k := range strings.Fields("Session.ID Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key") {
+	for _, k := range strings.Fields("Session.ID Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base") {
 		allowed[k] = true
 	}
 	var scan func(reflect.Type, string)

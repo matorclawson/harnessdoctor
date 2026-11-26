@@ -1,0 +1,122 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Repository scanning is off until the owner of the machine turns it on.
+const (
+	scanSetting  = "repositories"
+	checksFile   = "repository-checks.json"
+	checkSpacing = 5 * time.Minute
+)
+
+type treeCheck struct {
+	At      int64
+	Dirty   int
+	Changes map[string]int
+}
+
+func scanningOn(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, scanSetting))
+	return err == nil && strings.TrimSpace(string(b)) == "on"
+}
+
+func readChecks(dir string) map[string]treeCheck {
+	out := map[string]treeCheck{}
+	if dir == "" {
+		return out
+	}
+	b, err := os.ReadFile(filepath.Join(dir, checksFile))
+	if err != nil || json.Unmarshal(b, &out) != nil {
+		return map[string]treeCheck{}
+	}
+	return out
+}
+
+// checkTree is the only thing that walks a working tree. A person asks for it,
+// it covers one worktree, and it runs at most every five minutes for each.
+func checkTree(ctx context.Context, dir, path string, out io.Writer) error {
+	root, _, ok := findCheckout(path)
+	if !ok {
+		return fmt.Errorf("%s is not inside a Git checkout", path)
+	}
+	checks := readChecks(dir)
+	id := shortID(root)
+	if last, found := checks[id]; found && time.Since(time.Unix(last.At, 0)) < checkSpacing {
+		fmt.Fprintf(out, "Checked %s ago: %s. A worktree is checked at most every %s.\n", time.Since(time.Unix(last.At, 0)).Round(time.Second), plural(last.Dirty, "changed path"), checkSpacing)
+		return nil
+	}
+	args := []string{"--no-optional-locks"}
+	// Keep Git's built-in file monitor where the repository uses it. A hook
+	// path would be a program chosen by the repository, so that is turned off.
+	if v, err := gitRun(ctx, "-C", root, "config", "--type=bool", "core.fsmonitor"); err != nil || v != "true" {
+		args = append(args, "-c", "core.fsmonitor=false")
+	}
+	raw, err := gitRun(ctx, append(args, "-C", root, "-c", "status.renames=false", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=all")...)
+	if err != nil {
+		return fmt.Errorf("git status did not finish: %w", err)
+	}
+	check := treeCheck{At: now(), Dirty: strings.Count(raw, "\x00"), Changes: changeCategories(raw)}
+	checks[id] = check
+	if err = atomicJSON(filepath.Join(dir, checksFile), checks); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "%s: %s. The collector reports this within a minute.\n", root, plural(check.Dirty, "changed path"))
+	return nil
+}
+
+func repositoriesCommand(args []string, out io.Writer) error {
+	usage := errors.New("usage: harnessdoctor repositories on|off|status|check [DIRECTORY]")
+	if len(args) == 0 {
+		return usage
+	}
+	path, err := profilePath()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(path)
+	switch {
+	case (args[0] == "on" || args[0] == "off") && len(args) == 1:
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		if err = os.WriteFile(filepath.Join(dir, scanSetting), []byte(args[0]+"\n"), 0600); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Repository scanning is %s. A running collector picks this up within a minute.\n", args[0])
+	case args[0] == "status" && len(args) == 1:
+		state := "off"
+		if scanningOn(dir) {
+			state = "on"
+		}
+		fmt.Fprintf(out, "Repository scanning is %s.\n", state)
+	case args[0] == "check" && len(args) <= 2:
+		target := "."
+		if len(args) == 2 {
+			target = args[1]
+		}
+		if target, err = filepath.Abs(target); err != nil {
+			return err
+		}
+		if err = os.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return checkTree(ctx, dir, target, out)
+	default:
+		return usage
+	}
+	return nil
+}

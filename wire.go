@@ -11,9 +11,12 @@ import (
 )
 
 type localRepo struct {
-	ID    string
-	Trees []TreeFact
-	Head  CommitFact
+	ID        string
+	Trees     []TreeFact
+	Head      CommitFact
+	Branches  []BranchFact `json:",omitempty"`
+	Base      string       `json:",omitempty"`
+	ScannedAt int64        `json:",omitempty"`
 }
 type localReport struct {
 	At       int64
@@ -88,10 +91,18 @@ func validateEvent(e observation) bool {
 		if !(slugRE.MatchString(r.ID) || strings.HasPrefix(r.ID, "local-") && hashID(strings.TrimPrefix(r.ID, "local-"), 20)) || !hashID(r.Head.SHA, 0, 40, 64) {
 			return false
 		}
+		if len(r.Branches) > maxBranches || r.ScannedAt < 0 || r.Base != "" && !branchID.MatchString(r.Base) {
+			return false
+		}
+		for _, b := range r.Branches {
+			if name, ok := readBranch(b.Name); !ok || name == "" || b.Unpushed != nil && *b.Unpushed < 0 {
+				return false
+			}
+		}
 		for _, t := range r.Trees {
 			_, ok := readBranch(t.Branch)
 			_, upOK := readBranch(t.RemoteBranch)
-			if !hashID(t.ID, 20) || !hashID(t.Commit.SHA, 0, 40, 64) || !ok || !upOK {
+			if t.CheckedAt < 0 || !hashID(t.ID, 20) || !hashID(t.Commit.SHA, 0, 40, 64) || !ok || !upOK {
 				return false
 			}
 			for _, id := range t.Sessions {
@@ -153,6 +164,15 @@ func (f *fleet) merged(at int64) RepoBoard {
 				t.Branch, _ = readBranch(t.Branch)
 				t.RemoteBranch, _ = readBranch(t.RemoteBranch)
 				v.Trees = append(v.Trees, t)
+			}
+			if len(r.Branches) > 0 {
+				branches := append([]BranchFact(nil), r.Branches...)
+				for i := range branches {
+					branches[i].Name, _ = readBranch(branches[i].Name)
+				}
+				v.Branches = mergeBranches(v.Branches, branches)
+				v.Base = r.Base
+				v.ScannedAt = max(v.ScannedAt, r.ScannedAt)
 			}
 			if r.Head.At > v.LocalHead.At {
 				v.LocalHead = r.Head
