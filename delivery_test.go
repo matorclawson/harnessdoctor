@@ -207,3 +207,17 @@ func TestSweepStopsAtItsGitBudget(t *testing.T) {
 		t.Fatal("expected a partial sweep", len(repos), missing)
 	}
 }
+
+// Turning scanning off stops a sweep already running, its Git command too.
+func TestOptOutStopsARunningSweep(t *testing.T) {
+	dir := t.TempDir()
+	setupGit(t, dir, "init", "-b", "main")
+	commit(t, dir, "one")
+	t.Setenv("PATH", slowGit(t, 10*time.Second))
+	start := time.Now()
+	on := func() bool { return time.Since(start) < 500*time.Millisecond }
+	repos, _, stopped := sweepWhile(context.Background(), newScanner(""), []Target{{ID: "a", Checkout: dir}}, on)
+	if !stopped || len(repos) != 0 || time.Since(start) > 7*time.Second {
+		t.Fatal(stopped, repos, time.Since(start))
+	}
+}
