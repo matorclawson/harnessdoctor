@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -74,31 +76,49 @@ func TestBatchCaptureThroughRealTmux(t *testing.T) {
 		t.Helper()
 		out, err := tmux(ctx, args...)
 		if err != nil {
-			t.Fatal(args, err)
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				t.Fatalf("tmux %v: %v: %s", args, err, exit.Stderr)
+			}
+			t.Fatalf("tmux %v: %v", args, err)
 		}
 		return strings.TrimSpace(string(out))
 	}
+	// One window for each pane, so that no layout or size limits how many fit.
 	show := "printf '%s\\n' 'Usage limit reached'; sleep 60"
-	run("-f", "/dev/null", "new-session", "-d", "-x", "80", "-y", "20", show)
+	run("-f", "/dev/null", "new-session", "-d", "-s", "hd", "-x", "80", "-y", "20", show)
 	defer func() { _, _ = tmux(ctx, "kill-server") }()
 	for range 12 {
-		run("split-window", "-d", "-l", "1", "-t", "0", show)
-		run("select-layout", "tiled")
+		run("new-window", "-d", "-t", "hd:", show)
 	}
 	var targets []Target
 	for _, id := range strings.Fields(run("list-panes", "-a", "-F", "#{pane_id}")) {
 		targets = append(targets, Target{ID: id, Pane: id})
 	}
+	// Past %9, so that two-digit pane IDs are covered.
+	if len(targets) != 13 {
+		t.Fatal("panes", len(targets))
+	}
 	rules, err := decodeRules(builtRules)
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(500 * time.Millisecond)
-	sample := batchPanes(ctx, targets, rules)
-	for _, target := range targets {
-		if p := sample.panes[target.Pane]; p == nil || p.hash == "" || p.rule == "capture.unavailable" {
-			t.Fatalf("pane %s was not captured: %+v", target.Pane, p)
+	// Each screen must come back matched to its own pane, once it has printed.
+	for attempt := 0; ; attempt++ {
+		sample := batchPanes(ctx, targets, rules)
+		var wrong []string
+		for _, target := range targets {
+			if p := sample.panes[target.Pane]; p == nil || p.hash == "" || p.state != "quota-exhausted" {
+				wrong = append(wrong, fmt.Sprintf("%s %+v", target.Pane, p))
+			}
 		}
+		if len(wrong) == 0 {
+			return
+		}
+		if attempt == 50 {
+			t.Fatal("panes not captured:", wrong)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 
