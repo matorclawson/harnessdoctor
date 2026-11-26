@@ -32,6 +32,12 @@ func describe(d *device, server, agent string) (deviceRow, bool) {
 	} else if d.Last > 0 {
 		row.Seen = when(d.Last)
 	}
+	// A device that reported a name keeps it; one that never did says so,
+	// whether or not it is still active.
+	unnamed := d.Host == ""
+	if unnamed {
+		row.Name = "Unnamed device"
+	}
 	active := true
 	switch d.Health() {
 	case "revoked":
@@ -53,7 +59,6 @@ func describe(d *device, server, agent string) (deviceRow, bool) {
 	if !active {
 		return row, false
 	}
-	unnamed := d.Host == ""
 	if unnamed {
 		row.Name = "Unnamed device (update its CLI to show a name)"
 	}
