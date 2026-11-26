@@ -353,3 +353,45 @@ func TestOptOutClearIsOwedAcrossRestarts(t *testing.T) {
 		t.Fatal(b, pendingClear(dir))
 	}
 }
+
+// Clearing one collector removes its branch names from the history although
+// another collector still reports the same repository.
+func TestOptOutClearsSharedRepositoryHistory(t *testing.T) {
+	e, f, first := collectorServer(t)
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := profile{Server: first.Server, ID: secret(12), Key: private}
+	f.state.Devices[second.ID] = &device{ID: second.ID, Status: "approved", Public: public, Nonces: map[string]int64{}}
+	queues := map[string]*outbox{first.ID: testOutbox(t), second.ID: testOutbox(t)}
+	report := func(p profile, branch, sha string) {
+		r := &localReport{At: now()}
+		if branch != "" {
+			tree := TreeFact{ID: shortID(p.ID), Branch: branch, Commit: CommitFact{SHA: strings.Repeat(sha, 40)}, Sessions: []string{"agent"}}
+			r.Repos = []localRepo{{ID: "example/widget", Trees: []TreeFact{tree}}}
+		}
+		if err := queues[p.ID].append(context.Background(), entry{Event: observation{Repository: r}}); err != nil {
+			t.Fatal(err)
+		}
+		drain(t, p, queues[p.ID], always)
+	}
+	named := func() bool {
+		for _, c := range e.repoSnapshot().History {
+			if strings.Contains(c.Detail, "private-work") {
+				return true
+			}
+		}
+		return false
+	}
+	report(second, "main", "a")
+	report(first, "main", "b")
+	report(first, "private-work", "c")
+	if !named() {
+		t.Fatal("no change recorded", e.repoSnapshot().History)
+	}
+	report(first, "", "")
+	if len(e.repoSnapshot().Repos) != 1 || named() {
+		t.Fatal(e.repoSnapshot())
+	}
+}

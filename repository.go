@@ -69,6 +69,7 @@ type RepoChange struct {
 	At           int64
 	Repo, Detail string
 	RepoID       string
+	Device       string `json:",omitempty"` // the collector whose report showed it
 }
 type RepoBoard struct {
 	At       int64
@@ -455,6 +456,34 @@ func peerCounts(ctx context.Context, peers []Peer) (map[string]int, string) {
 		}
 	}
 	return totals, fmt.Sprintf("%d reporting host(s)", len(peers))
+}
+
+// attribute marks the changes a collector's report added.
+func attribute(history []RepoChange, at int64, device string) {
+	for i := range history {
+		if history[i].At == at && history[i].Device == "" {
+			history[i].Device = device
+		}
+	}
+}
+
+// withoutDevice drops what a collector's own reports showed, also where another
+// collector shares the repository. Entries recorded without a collector go if
+// they concern a repository it was reporting.
+func withoutDevice(history []RepoChange, device string, had *localReport) []RepoChange {
+	reported := map[string]bool{}
+	if had != nil {
+		for _, r := range had.Repos {
+			reported[r.ID] = true
+		}
+	}
+	var out []RepoChange
+	for _, c := range history {
+		if c.Device != device && (c.Device != "" || !reported[c.RepoID]) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // historyOf keeps the changes of repositories still on the board.

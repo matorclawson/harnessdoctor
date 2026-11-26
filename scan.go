@@ -37,6 +37,7 @@ type cachedTree struct {
 type cachedRepo struct {
 	truncated  bool
 	failed     bool
+	partial    bool // the budget ran out before every count and date was read
 	at, next   time.Time
 	slug, base string
 	trees      []cachedTree
@@ -221,6 +222,7 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 				n, err = strconv.Atoi(out)
 				known = err == nil
 			}
+			r.partial = r.partial || errors.Is(err, errGitBudget)
 		}
 		if known {
 			v := n
@@ -238,6 +240,7 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 	}
 	if len(loose) > 0 {
 		out, err := gitRead(ctx, path, append(append([]string{"log", "--no-walk=unsorted", "--format=%H %ct"}, loose...), "--")...)
+		r.partial = r.partial || errors.Is(err, errGitBudget)
 		if err == nil {
 			for _, line := range strings.Split(out, "\n") {
 				if f := strings.Fields(line); len(f) == 2 {
@@ -331,6 +334,13 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			}
 			old.next = s.now().Add(wait)
 			continue
+		}
+		// Cut short by earlier repositories: what was read is shown, and the
+		// rest is read first next time.
+		if fresh.partial && !whole {
+			fresh.next = s.now()
+			s.cache[common] = fresh
+			break
 		}
 		fresh.next = s.now().Add(wait)
 		s.cache[common] = fresh

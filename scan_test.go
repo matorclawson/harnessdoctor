@@ -253,3 +253,44 @@ func slowGit(t *testing.T, delay time.Duration) string {
 	}
 	return bin + ":" + os.Getenv("PATH")
 }
+
+// A repository the budget cuts off during its counts stays due.
+func TestPartialScanStaysDue(t *testing.T) {
+	root := t.TempDir()
+	var targets []Target
+	for _, name := range []string{"a", "b"} {
+		dir := filepath.Join(root, name)
+		setupGit(t, root, "init", "-b", "main", dir)
+		commit(t, dir, "one")
+		setupGit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+		targets = append(targets, Target{ID: name, Checkout: dir})
+	}
+	setupGit(t, targets[1].Checkout, "switch", "-c", "local")
+	commit(t, targets[1].Checkout, "two")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	shim := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rev-list*) sleep 30;; esac\nexec '%s' \"$@\"\n", real)
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	budget := sweepBudget
+	sweepBudget = 5 * time.Second
+	defer func() { sweepBudget = budget }()
+	s := newScanner("")
+	clock := time.Now()
+	s.now = func() time.Time { return clock }
+	repos, _ := s.sweep(context.Background(), targets)
+	due := 0
+	for _, c := range s.cache {
+		if c.partial && !c.next.After(clock) {
+			due++
+		}
+	}
+	if len(repos) != 2 || due != 1 {
+		t.Fatal(len(repos), due)
+	}
+}

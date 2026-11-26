@@ -274,12 +274,14 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
+			had := d.Inventory
 			d.Inventory = event.Repository
 			b := f.merged(event.Repository.At)
 			b.History = repoChanges(f.e.repoSnapshot(), b)
+			attribute(b.History, b.At, id)
 			if len(event.Repository.Repos) == 0 {
 				// A cleared machine takes its branch names out of the history too.
-				b.History = historyOf(b)
+				b.History = withoutDevice(historyOf(b), id, had)
 			}
 			if err = f.e.publishRepoObservation(r.Context(), b, id, off); err != nil {
 				http.Error(w, "repository observation write failed", 503)
