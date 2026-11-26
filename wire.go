@@ -230,7 +230,7 @@ func (f *fleet) repositories(ctx context.Context, c Config) {
 				b.Repos[i].PeerWorktrees = v.PeerWorktrees
 			}
 		}
-		b.History = repoChanges(f.e.repoSnapshot(), b)
+		b.History = repoChanges(f.e.repoSnapshot(), b, changedByServer)
 		if ctx.Err() == nil {
 			if err := f.e.publishRepos(ctx, b); err != nil {
 				println("repository projection write failed")

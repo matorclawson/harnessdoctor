@@ -2,6 +2,12 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- A repository clear that cannot be saved is retried before any newer report is queued.
+- On opting out, change history recorded before changes were attributed to a collector is dropped.
+- The standalone monitor drops history from before the last opt-out.
+
 ## 0.4.4-hotfix.1 · 26 November 2026
 
 - Fixed: every session showed **Unknown**. tmux dropped the `%` from the label on each captured screen, so no capture was matched to its pane.

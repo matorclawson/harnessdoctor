@@ -458,28 +458,28 @@ func peerCounts(ctx context.Context, peers []Peer) (map[string]int, string) {
 	return totals, fmt.Sprintf("%d reporting host(s)", len(peers))
 }
 
-// attribute marks the changes a collector's report added.
-func attribute(history []RepoChange, at int64, device string) {
-	for i := range history {
-		if history[i].At == at && history[i].Device == "" {
-			history[i].Device = device
-		}
-	}
-}
+// changedByServer marks what the server saw for itself. Changes a collector's
+// report showed carry its device ID.
+const changedByServer = "server"
 
-// withoutDevice drops what a collector's own reports showed, also where another
-// collector shares the repository. Entries recorded without a collector go if
-// they concern a repository it was reporting.
-func withoutDevice(history []RepoChange, device string, had *localReport) []RepoChange {
-	reported := map[string]bool{}
-	if had != nil {
-		for _, r := range had.Repos {
-			reported[r.ID] = true
-		}
-	}
+// withoutDevice drops what a collector's reports showed, also where another
+// collector shares the repository. Entries recorded before changes were
+// attributed could be any collector's, so they go too.
+func withoutDevice(history []RepoChange, device string) []RepoChange {
 	var out []RepoChange
 	for _, c := range history {
-		if c.Device != device && (c.Device != "" || !reported[c.RepoID]) {
+		if c.Device != device && c.Device != "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// changesAfter keeps what was recorded after a time.
+func changesAfter(history []RepoChange, at int64) []RepoChange {
+	var out []RepoChange
+	for _, c := range history {
+		if c.At > at {
 			out = append(out, c)
 		}
 	}
@@ -500,11 +500,11 @@ func historyOf(b RepoBoard) []RepoChange {
 	}
 	return out
 }
-func repoChanges(previous, cur RepoBoard) []RepoChange {
+func repoChanges(previous, cur RepoBoard, by string) []RepoChange {
 	history := append([]RepoChange(nil), previous.History...)
 	var currentID string
 	add := func(name, what string) {
-		history = bounded(history, RepoChange{At: cur.At, Repo: name, Detail: what, RepoID: currentID})
+		history = bounded(history, RepoChange{At: cur.At, Repo: name, Detail: what, RepoID: currentID, Device: by})
 	}
 	old := map[string]RepoFact{}
 	for _, r := range previous.Repos {
@@ -582,6 +582,8 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 			local, optedOut = newScanner(dir), at
 		}
 		previous := e.repoSnapshot()
+		// History from before an opt-out is not carried over it.
+		previous.History = changesAfter(previous.History, offSince(dir))
 		started := now()
 		repos, missing, _ := sweepWhile(ctx, local, c.Seats, scanning)
 		counts, coverage := peerCounts(ctx, c.Peers)
@@ -603,7 +605,7 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 			}
 		}
 		b := RepoBoard{At: now(), Repos: repos, Unmapped: missing}
-		b.History = repoChanges(previous, b)
+		b.History = repoChanges(previous, b, "")
 		if ctx.Err() != nil {
 			return
 		}
@@ -652,6 +654,6 @@ func seedRepositories(ctx context.Context, e *Engine) error {
 		r.Branches = []BranchFact{{"main", &yes, &none}, {"work/merged-change", &yes, &none}, {"work/in-review", &no, &none}, {"work/local-only", &no, &ahead}}
 		b.Repos = append(b.Repos, r)
 	}
-	b.History = repoChanges(RepoBoard{}, b)
+	b.History = repoChanges(RepoBoard{}, b, "")
 	return e.publishRepos(ctx, b)
 }

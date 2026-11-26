@@ -5,11 +5,13 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -387,11 +389,112 @@ func TestOptOutClearsSharedRepositoryHistory(t *testing.T) {
 	report(second, "main", "a")
 	report(first, "main", "b")
 	report(first, "private-work", "c")
+	// An entry from before changes were attributed.
+	e.mu.Lock()
+	e.repository.History = append(e.repository.History, RepoChange{At: 1, Repo: "example/widget", Detail: "agent checkout updated · private-work", RepoID: "example/widget"})
+	e.mu.Unlock()
 	if !named() {
 		t.Fatal("no change recorded", e.repoSnapshot().History)
 	}
 	report(first, "", "")
 	if len(e.repoSnapshot().Repos) != 1 || named() {
 		t.Fatal(e.repoSnapshot())
+	}
+}
+
+// failFirst refuses the first thing queued, then records the rest.
+type failFirst struct {
+	sync.Mutex
+	failed  bool
+	entries []entry
+}
+
+func (q *failFirst) append(_ context.Context, v entry) error {
+	q.Lock()
+	defer q.Unlock()
+	if !q.failed {
+		q.failed = true
+		return errors.New("disk full")
+	}
+	q.entries = append(q.entries, v)
+	return nil
+}
+
+// A clear that could not be queued is queued before any newer report.
+func TestFailedClearStaysAhead(t *testing.T) {
+	repo := t.TempDir()
+	setupGit(t, repo, "init", "-b", "main")
+	commit(t, repo, "one")
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	for _, arg := range []string{"off", "on"} {
+		if err := repositoriesCommand([]string{arg}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := &failFirst{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reportRepositories(ctx, q, dir, func() bool { return scanningOn(dir) }, func() []Target { return []Target{{ID: "a", Checkout: repo}} })
+	}()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(45 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		q.Lock()
+		got := append([]entry(nil), q.entries...)
+		q.Unlock()
+		if len(got) >= 2 {
+			if len(got[0].Event.Repository.Repos) != 0 || len(got[1].Event.Repository.Repos) != 1 {
+				t.Fatal("a report went ahead of the clear")
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nothing queued", len(got))
+		}
+	}
+}
+
+// The standalone monitor does not carry history over an opt-out it did not see.
+func TestStandaloneDropsHistoryAcrossOptOut(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	repo := t.TempDir()
+	setupGit(t, repo, "init", "-b", "main")
+	commit(t, repo, "one")
+	old := RepoBoard{At: now() - 100, Repos: []RepoFact{{ID: "old"}}, History: []RepoChange{{At: now() - 100, Repo: "old", Detail: "private-work", RepoID: "old"}}}
+	if err = e.publishRepos(context.Background(), old); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", t.TempDir())
+	for _, arg := range []string{"off", "on"} {
+		if err = repositoriesCommand([]string{arg}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pollRepos(ctx, e, Config{Seats: []Target{{ID: "a", Checkout: repo}}})
+	}()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		b := e.repoSnapshot()
+		if len(b.Repos) == 1 && b.Repos[0].ID != "old" {
+			for _, c := range b.History {
+				if c.Detail == "private-work" {
+					t.Fatal("old history kept", b.History)
+				}
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nothing published", b)
+		}
 	}
 }
