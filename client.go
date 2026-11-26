@@ -186,7 +186,7 @@ func collectorCommand(args []string) error {
 			return err
 		}
 	}
-	go func() { defer close(done); deliver(ctx, p, q, *batch, mayShare(dir, scanning)) }()
+	go func() { defer close(done); deliver(ctx, p, q, *batch, mayShare(dir, scanning), noteCleared(dir)) }()
 	defer func() { cancel(); <-done }()
 	r, err := decodeRules(builtRules)
 	if err != nil {
@@ -283,8 +283,9 @@ func reportRepositories(ctx context.Context, q *outbox, dir string, scanning fun
 	local := newScanner(dir)
 	var sent string
 	var sentAt time.Time
-	cleared := false
+	noted := false
 	var optedOut int64
+	var clearAt time.Time
 	wait := 10 * time.Second
 	for {
 		select {
@@ -293,18 +294,27 @@ func reportRepositories(ctx context.Context, q *outbox, dir string, scanning fun
 		case <-time.After(wait):
 		}
 		wait = time.Minute
-		if !scanning() {
-			// An empty report replaces what the server shows for this machine.
-			if !cleared && markOff(dir) == nil {
-				cleared = q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}) == nil
-			}
-			local, sent = newScanner(dir), ""
-			continue
+		on := scanning()
+		if on {
+			noted = false
+		} else if !noted {
+			noted = markOff(dir) == nil
 		}
-		cleared = false
 		// After an opt-out, however brief, start again and send afresh.
 		if at := offSince(dir); at != optedOut {
-			local, sent, optedOut = newScanner(dir), "", at
+			local, sent, optedOut, clearAt = newScanner(dir), "", at, time.Time{}
+		}
+		// An empty report replaces what the server shows for this machine. It is
+		// queued again if the server has not had it, in case the queue shed it,
+		// and the next report then follows it.
+		if pendingClear(dir) && time.Since(clearAt) >= 15*time.Minute {
+			if q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}) == nil {
+				clearAt, sent = time.Now(), ""
+			}
+		}
+		if !on {
+			local, sent = newScanner(dir), ""
+			continue
 		}
 		current := targets()
 		if len(current) == 0 {
@@ -364,7 +374,7 @@ func sweepWhile(ctx context.Context, local *scanner, targets []Target, scanning 
 
 // deliver sends the queue in order. A request the server can never take is
 // split, and a single such observation dropped, so the rest always gets through.
-func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64) bool) {
+func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64) bool, cleared func(int64)) {
 	status := ""
 	limit := n
 	for ctx.Err() == nil {
@@ -402,6 +412,11 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 		case err != nil:
 			state = err.Error()
 		case res.Status == "live" && res.Next >= batch.First && res.Next <= batch.First+int64(len(batch.Events)):
+			for _, event := range batch.Events[:res.Next-batch.First] {
+				if r := event.Repository; r != nil && len(r.Repos) == 0 {
+					cleared(r.At)
+				}
+			}
 			q.Lock()
 			err = q.advance(ctx, res.Next, false)
 			q.Unlock()

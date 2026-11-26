@@ -47,11 +47,18 @@ func collectorServer(t *testing.T) (*Engine, *fleet, profile) {
 	return e, f, profile{Server: server.URL, ID: id, Key: private}
 }
 
-func drain(t *testing.T, p profile, q *outbox, share func(int64) bool) {
+func drain(t *testing.T, p profile, q *outbox, share func(int64) bool, noted ...func(int64)) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); deliver(ctx, p, q, 64, share) }()
+	go func() {
+		defer close(done)
+		deliver(ctx, p, q, 64, share, func(at int64) {
+			for _, note := range noted {
+				note(at)
+			}
+		})
+	}()
 	defer func() { cancel(); <-done }()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		q.Lock()
@@ -292,5 +299,57 @@ func TestStandaloneOptOutDuringSweep(t *testing.T) {
 		if len(e.repoSnapshot().Repos) != 0 {
 			t.Fatal("published after opting out")
 		}
+	}
+}
+
+// A view already published is cleared after an offline opt-out, although
+// scanning is on again, nothing is queued and no session is active.
+func TestOptOutClearIsOwedAcrossRestarts(t *testing.T) {
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	ctx := context.Background()
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	run := func(arg string) {
+		if err := repositoriesCommand([]string{arg}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scanning := func() bool { return scanningOn(dir) }
+	run("on")
+	if err := q.append(ctx, entry{Event: observation{Repository: largeReport(3)}}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, mayShare(dir, scanning), noteCleared(dir))
+	if len(e.repoSnapshot().Repos) != 1 || pendingClear(dir) {
+		t.Fatal("expected a published view and nothing owed")
+	}
+	run("off")
+	run("on")
+	if !pendingClear(dir) {
+		t.Fatal("no clear owed")
+	}
+	// A collector starting now.
+	running, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reportRepositories(running, q, dir, scanning, func() []Target { return nil })
+	}()
+	defer func() { cancel(); <-done }()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		q.Lock()
+		queued := q.first != q.end
+		q.Unlock()
+		if queued {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no clearing report queued")
+		}
+	}
+	drain(t, p, q, mayShare(dir, scanning), noteCleared(dir))
+	if b := e.repoSnapshot(); len(b.Repos) != 0 || pendingClear(dir) {
+		t.Fatal(b, pendingClear(dir))
 	}
 }

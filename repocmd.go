@@ -20,6 +20,7 @@ import (
 const (
 	scanSetting  = "repositories"
 	offMark      = "repositories-off"
+	clearedMark  = "repositories-cleared"
 	checksFile   = "repository-checks.json"
 	checkSpacing = 5 * time.Minute
 )
@@ -56,6 +57,32 @@ func offSince(dir string) int64 {
 		return math.MaxInt64
 	}
 	return at
+}
+
+// pendingClear reports whether the server may still show what it had before the
+// last opt-out. It stays so, across restarts, until the server accepts an empty
+// report, even if scanning was turned on again meanwhile.
+func pendingClear(dir string) bool {
+	at := offSince(dir)
+	if at == 0 {
+		return false
+	}
+	b, err := os.ReadFile(filepath.Join(dir, clearedMark))
+	if err != nil {
+		return true
+	}
+	cleared, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	return err != nil || cleared < at
+}
+
+// noteCleared records the time of an empty report the server accepted. If that
+// cannot be written, the clear is simply sent again.
+func noteCleared(dir string) func(int64) {
+	return func(at int64) {
+		if err := os.WriteFile(filepath.Join(dir, clearedMark), []byte(strconv.FormatInt(at, 10)+"\n"), 0600); err != nil {
+			fmt.Fprintln(os.Stderr, "collector: repository clear not recorded:", err)
+		}
+	}
 }
 
 func readChecks(dir string) map[string]treeCheck {
