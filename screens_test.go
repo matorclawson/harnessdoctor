@@ -86,8 +86,32 @@ func TestBatchCaptureThroughRealTmux(t *testing.T) {
 	}
 	// One window for each pane, so that no layout or size limits how many fit.
 	show := "printf '%s\\n' 'Usage limit reached'; sleep 60"
-	run("-f", "/dev/null", "new-session", "-d", "-s", "hd", "-x", "80", "-y", "20", show)
-	defer func() { _, _ = tmux(ctx, "kill-server") }()
+	// The server must outlive the command that starts it, and keeps panes and
+	// itself if a command exits early, so that a failure shows what happened.
+	conf := filepath.Join(dir, "conf")
+	if err = os.WriteFile(conf, []byte("set -s exit-empty off\nset -g remain-on-exit on\nset -g default-shell /bin/sh\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Start it with no pipes and no deadline, which the helper has; the
+	// collector only ever talks to a server that is already running. -v writes
+	// the server's own log into dir.
+	start := exec.Command("tmux", "-v", "-S", tmuxSocket, "-f", conf, "new-session", "-d", "-s", "hd", "-x", "80", "-y", "20", show)
+	start.Dir = dir
+	start.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "SHELL=/bin/sh", "TERM=screen", "LC_ALL=C.UTF-8"}
+	defer func() {
+		_, _ = tmux(ctx, "kill-server")
+		if !t.Failed() {
+			return
+		}
+		logs, _ := filepath.Glob(filepath.Join(dir, "tmux-server-*.log"))
+		for _, name := range logs {
+			b, _ := os.ReadFile(name)
+			t.Logf("end of %s:\n%s", filepath.Base(name), b[max(0, len(b)-4000):])
+		}
+	}()
+	if err = start.Run(); err != nil {
+		t.Fatal("starting tmux: ", err)
+	}
 	for range 12 {
 		run("new-window", "-d", "-t", "hd:", show)
 	}
