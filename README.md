@@ -17,6 +17,14 @@ Sign in to your server and open **Devices**. The page guides each step and shows
 3. **Paste the terminal's code** on the page, then the page's code into the terminal.
 4. A collector command then registers your running tmux sessions and starts the collector in the background. Add a later session with `harnessdoctor register --harness none` in its pane; replace `none` with `codex`, `claude-code` or your own.
 
+**Keep the list current.** Registration is a fixed list. To have the collector follow its tmux server instead, upgrade the server first, then add `"follow": true` to the top level of the collector's `sessions.json` (beside `sessions`). Every few seconds it then:
+
+- adds each tmux session that has no row, by the pane it currently shows. This reports the state of **every** session on that server, so leave it off if some should stay private.
+- shows a session under its current tmux name. A row stays with its pane, so its address and history do not change. A name with spaces or other characters outside letters, digits, dots, hyphens and underscores is not shown.
+- retires a row whose pane has exited. This includes rows you registered by hand; their `log` and other settings go with them.
+
+If tmux cannot be listed, nothing changes. After the tmux server restarts, rows are matched to sessions by name.
+
 To upgrade a collector later, run `harnessdoctor upgrade`. Update your sign-in CLI only from a release whose SHA256 you verify yourself.
 
 ## Start here

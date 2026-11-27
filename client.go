@@ -211,7 +211,17 @@ func collectorCommand(args []string) error {
 	var meter usageMeter
 	loaded := false
 	var lastCollectorConfig Config
+	var followError string
 	for ctx.Err() == nil {
+		// Said once each time it changes, not on every sweep.
+		problem := ""
+		if err := followSessions(ctx, *conf); err != nil && ctx.Err() == nil {
+			problem = err.Error()
+		}
+		if problem != "" && problem != followError {
+			fmt.Fprintln(os.Stderr, "could not follow tmux sessions:", problem)
+		}
+		followError = problem
 		b, err := os.ReadFile(*conf)
 		var c Config
 		if err == nil {

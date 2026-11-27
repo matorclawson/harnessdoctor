@@ -249,7 +249,7 @@ type observer interface {
 func (e *Engine) processes() *census { return &e.census }
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
 	prev := e.prior(t.ID)
-	s := Seat{ID: t.ID, CLI: t.CLI, Host: t.Host, At: now(), Window: t.Window, Usage: prev.Usage}
+	s := Seat{ID: t.ID, Name: t.Name, CLI: t.CLI, Host: t.Host, At: now(), Window: t.Window, Usage: prev.Usage}
 	if prev.Window > 0 && t.Window == 0 {
 		s.Window = prev.Window
 	}

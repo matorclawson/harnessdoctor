@@ -348,7 +348,7 @@ func main() {
 				if s.Activity > 0 {
 					active = strconv.FormatInt(now()-s.Activity, 10)
 				}
-				fmt.Printf("%-22s %-24s %8d %9s %9s %8s\n", s.ID, s.State, now()-s.Since, tokens, active, mail)
+				fmt.Printf("%-22s %-24s %8d %9s %9s %8s\n", s.Label(), s.State, now()-s.Since, tokens, active, mail)
 			}
 			select {
 			case <-ctx.Done():

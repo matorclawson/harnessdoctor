@@ -76,6 +76,9 @@ func parseInventory(b []byte) (Config, error) {
 			return c, fmt.Errorf("session %q needs a unique %%N pane on its host", t.ID)
 		}
 		panes[key] = true
+		if t.Name != "" && !validID(t.Name) {
+			return c, errors.New("invalid session name")
+		}
 		if !validID(t.ID) || !validID(t.Host) || seen[t.ID] || t.Pane == "" || !validHarness(t.CLI) {
 			return c, errors.New("invalid session configuration")
 		}

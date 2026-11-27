@@ -121,7 +121,7 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 			continue
 		}
 		l := links[s.ID]
-		haystack := strings.Join([]string{s.ID, s.CLI, s.Host, statusName(s.State), l.repo, l.branch}, " ")
+		haystack := strings.Join([]string{s.ID, s.Name, s.CLI, s.Host, statusName(s.State), l.repo, l.branch}, " ")
 		if strings.Contains(strings.ToLower(haystack), strings.ToLower(q.Get("q"))) {
 			out = append(out, s)
 		}
@@ -225,7 +225,7 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 		}
 		v.Kind = "session-detail"
 		v.Route = "session/" + id
-		v.Title = id
+		v.Title = v.Detail.Session.Label()
 	case parts[0] == "repositories":
 		key := parts[1:]
 		if len(key) >= 3 && key[len(key)-2] == "worktrees" {
