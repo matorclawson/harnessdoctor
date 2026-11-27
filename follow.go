@@ -324,10 +324,35 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			name = t.ID
 		}
 		p, back := shown[name]
-		if !back || covered[name] || taken[p.id] {
+		if !back {
 			still = append(still, row)
 			continue
 		}
+		// The waiting row comes first: a row that following added while the
+		// session had another name makes way. A hand-registered one does not.
+		others := []map[string]json.RawMessage{}
+		blocked := false
+		for _, r := range next {
+			held, err := rowTarget(r)
+			if err != nil {
+				return nil, err
+			}
+			same := held.Pane == p.id
+			for _, shownIn := range byPane[held.Pane] {
+				same = same || shownIn.session == name
+			}
+			if same && !held.Followed {
+				blocked = true
+			}
+			if !same || !held.Followed {
+				others = append(others, r)
+			}
+		}
+		if blocked {
+			still = append(still, row)
+			continue
+		}
+		next = others
 		here[t.ID], covered[name], taken[p.id] = true, true, true
 		setField(row, "pane", p.id)
 		setField(row, "name", displayName(t.ID, name))

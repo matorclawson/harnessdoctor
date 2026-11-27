@@ -148,3 +148,26 @@ func TestFollowRestartWaits(t *testing.T) {
 		t.Fatalf("not restored: %s", second)
 	}
 }
+
+// A session that comes back under a temporary name, and is then renamed on the
+// same pane, returns to its waiting row.
+func TestFollowRestartRenamedBack(t *testing.T) {
+	in := []byte(`{"follow":true,"tmuxServer":"1.1","staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120,
+	"sessions":[{"id":"alpha","host":"h","cli":"Codex","pane":"%1","log":"/l"}]}`)
+	pass := func(in []byte, name string) []byte {
+		t.Helper()
+		out, err := followInventory(in, "dev", "2.2", []livePane{{id: "%3", command: "codex", session: name, active: true}}, "h")
+		if err != nil || out == nil {
+			t.Fatalf("no change: %v", err)
+		}
+		return out
+	}
+	out := pass(pass(in, "temporary"), "alpha")
+	c, err := parseInventory(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Seats) != 1 || c.Seats[0].ID != "alpha" || c.Seats[0].Pane != "%3" || c.Seats[0].Log != "/l" || strings.Contains(string(out), `"parked"`) {
+		t.Fatalf("the waiting row did not return: %s", out)
+	}
+}

@@ -285,23 +285,26 @@ if [[ "$os" = Linux ]]; then
 set -euo pipefail
 collector=rtcollector6714
 home=/home/$collector
-useradd -m "$collector"
-uid=$(id -u "$collector")
-runtime=/run/user/$uid
 socket=$home/fixture.sock
+runtime=
 as_collector(){
   runuser -u "$collector" -- env HOME="$home" XDG_RUNTIME_DIR="$runtime" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" HARNESSDOCTOR_CONFIG_DIR="$home/profile" "$@"
 }
-# This run made the account, so it removes it and what was left in it.
+# This run makes the account, so it removes it and what was left in it.
 remove_collector(){
+  local id
   as_collector systemctl --user stop harnessdoctor-collector.service || true
   as_collector tmux -S "$socket" kill-server || true
   loginctl disable-linger "$collector" || true
-  systemctl stop "user@$uid.service" || true
+  if id=$(id -u "$collector"); then systemctl stop "user@$id.service" || true; fi
   userdel -r "$collector" || printf 'LEFT BEHIND user %s\n' "$collector"
 }
+useradd -m "$collector"
 trap remove_collector EXIT
+: > "$work/collector-made"
+uid=$(id -u "$collector")
+runtime=/run/user/$uid
 loginctl enable-linger "$collector"
 systemctl start "user@$uid.service"
 wait_for test -S "$runtime/bus"
@@ -315,6 +318,10 @@ wait_for delivered
 printf '%s\n' 'PASS generated systemd user unit is active and the fresh collector delivered data'
 USER_SERVICE
     if ((optional_rc)); then printf 'INCONCLUSIVE generated systemd user unit exit=%s\n' "$optional_rc"; fi
+    # Checked here, so that a killed or failed cleanup also fails the run.
+    if [[ -e "$work/collector-made" ]] && id rtcollector6714 >/dev/null 2>&1; then
+      fail 'the collector account was left behind'
+    fi
   fi
 fi
 helper=/usr/local/bin/harnessdoctor-upgrade

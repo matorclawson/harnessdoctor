@@ -2,7 +2,7 @@
 
 Upgrades a real service from the previous release to the candidate, forces a rollback, and on Linux claims the server, pairs a collector and checks the generated systemd user unit.
 
-**Run it only on a disposable machine, as root.** It creates a service, writes `/etc/harnessdoctor` and `/usr/local/bin/harnessdoctor-upgrade`, and on Linux adds a user, which it removes again.
+**Run it only on a disposable machine, as root.** It creates a service, writes `/etc/harnessdoctor` and `/usr/local/bin/harnessdoctor-upgrade`, and on Linux adds a user, which it removes again; the run fails if that account remains.
 
 It last passed on Linux against `31c27f405f00ba16c8e7fd83819ab3d6031fe239` (0.4.4-hotfix.1), in an Ubuntu 26.04 aarch64 LXD guest with systemd and only a loopback interface. The script has since changed to remove that user and has not been run again. The macOS path has not been run since the browser steps changed.
 
