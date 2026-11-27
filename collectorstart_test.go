@@ -94,3 +94,40 @@ func TestRefusalIsAStatusError(t *testing.T) {
 		t.Fatal("a refusal lost its status", status)
 	}
 }
+
+// A damaged pairing file is named and kept; nothing signs with it.
+func TestDamagedPairingIsKept(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	path := filepath.Join(dir, "collector.json")
+	content := []byte(`{"Server":"http://127.0.0.1:1","ID":"x","Key":"c2hvcnQ="}`)
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	installNextSteps(&out, dir, "http://127.0.0.1:1", "/bin/hd", false)
+	if !strings.Contains(out.String(), "is damaged") || strings.Contains(out.String(), "collector pair") {
+		t.Fatal(out.String())
+	}
+	if err := collectorStart(nil, io.Discard); err == nil || !strings.Contains(err.Error(), "is damaged") {
+		t.Fatal(err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, content) {
+		t.Fatal("the file was not kept", err)
+	}
+}
+
+// A sign-in CLI is replaced with the flag its guard asks for, and losses show.
+func TestDeviceRowUpdateAndLosses(t *testing.T) {
+	row, _ := describe(&device{ID: "o", Owner: true, Status: "approved"}, "https://server", "")
+	if row.Update == nil || !strings.Contains(row.Update.Text, replaceFlag) {
+		t.Fatal("update command", row.Update)
+	}
+	if row.Lost != "" {
+		t.Fatal(row.Lost)
+	}
+	row, _ = describe(&device{ID: "c", Host: "h", User: "u", Status: "approved", Dropped: 3}, "https://server", "")
+	if !strings.Contains(row.Lost, "3 observations lost") {
+		t.Fatal(row.Lost)
+	}
+}

@@ -55,6 +55,18 @@ func (a *access) connect(w http.ResponseWriter, r *http.Request, f *fleet, token
 	a.newFlow(w, r, f, token, false)
 }
 
+// flowLabel names the account in a command's label only when this addition has
+// its own device or request. The caller holds a.mu and the fleet lock.
+func (a *access) flowLabel(fl *flow, f *fleet) string {
+	if d := f.state.Devices[fl.device]; d != nil && !d.Owner {
+		return sessionsLabel(d.Host, d.User)
+	}
+	if p := a.findFlowRequest(fl.id); p != nil && p.reserved() && p.public != nil && p.telemetry {
+		return sessionsLabel(p.host, p.user)
+	}
+	return runSessions
+}
+
 // sessionAccount is a machine and account that have collected or asked to.
 // Anonymous requests are not used: their text is anyone's. The caller holds a.mu
 // and the fleet lock.

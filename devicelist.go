@@ -12,7 +12,7 @@ import (
 type deviceRow struct {
 	ID, Name, Kind, Status, Tone, Seen, Version string
 	Revocable                                   bool
-	Note, Usage                                 string
+	Note, Usage, Lost                           string
 	Update                                      *commandView
 }
 
@@ -65,11 +65,14 @@ func describe(d *device, server, agent string) (deviceRow, bool) {
 	if !d.Owner && d.Status == "approved" {
 		row.Usage = usageSentence(d.Usage)
 	}
+	if d.Dropped > 0 {
+		row.Lost = plural(int(d.Dropped), "observation") + " lost before the server received them"
+	}
 	switch {
 	case d.Owner && unnamed:
-		c := ownerInstall(agent)
+		c := ownerReplace(agent)
 		row.Update = &c
-		row.Note = "Update it from a release you verify yourself, never from this server."
+		row.Note = "Take the file from a release, check its SHA256 yourself, then run this. Never take it from this server."
 	case !d.Owner && (unnamed || d.Status == "approved" && outdated(d.Version)):
 		c := commandBlock(runSessions, installCommand(server), server)
 		row.Update = &c
@@ -112,7 +115,7 @@ var devicesPage = template.Must(template.New("devices").Funcs(template.FuncMap{
 			CSRF string
 		}{list, csrf}
 	},
-}).Parse(commandTemplate + `{{define "rows"}}<table class="devices"><thead><tr><th>Name</th><th>Kind</th><th>Status</th><th>Last seen</th><th><span class="sr">Actions</span></th></tr></thead><tbody>{{range .Rows}}<tr><td data-label="Name"><strong>{{.Name}}</strong></td><td data-label="Kind">{{.Kind}}</td><td data-label="Status"><span class="state {{.Tone}}">{{.Status}}</span></td><td data-label="Last seen">{{.Seen}}</td><td class="actions"><details class="menu"><summary aria-label="Actions for {{.Name}}">⋯</summary><div><p>Details</p><p>ID <code>{{.ID}}</code></p>{{if .Version}}<p>CLI version {{.Version}}</p>{{end}}{{if .Usage}}<p>{{.Usage}}</p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form><p>Revoking also signs out the browsers it signed in.</p>{{end}}</div></details></td></tr>{{if .Update}}<tr class="note"><td colspan="5"><p>{{.Note}}</p>{{template "cmd" .Update}}</td></tr>{{end}}{{end}}</tbody></table>{{end}}<h1>Devices</h1>
+}).Parse(commandTemplate + `{{define "rows"}}<table class="devices"><thead><tr><th>Name</th><th>Kind</th><th>Status</th><th>Last seen</th><th><span class="sr">Actions</span></th></tr></thead><tbody>{{range .Rows}}<tr><td data-label="Name"><strong>{{.Name}}</strong></td><td data-label="Kind">{{.Kind}}</td><td data-label="Status"><span class="state {{.Tone}}">{{.Status}}</span></td><td data-label="Last seen">{{.Seen}}</td><td class="actions"><details class="menu"><summary aria-label="Actions for {{.Name}}">⋯</summary><div><p>Details</p><p>ID <code>{{.ID}}</code></p>{{if .Version}}<p>CLI version {{.Version}}</p>{{end}}{{if .Usage}}<p>{{.Usage}}</p>{{end}}{{if .Lost}}<p>{{.Lost}}</p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form><p>Revoking also signs out the browsers it signed in.</p>{{end}}</div></details></td></tr>{{if .Update}}<tr class="note"><td colspan="5"><p>{{.Note}}</p>{{template "cmd" .Update}}</td></tr>{{end}}{{end}}</tbody></table>{{end}}<h1>Devices</h1>
 <p><a class="action primary" href="/devices/add">Add a device</a></p>
 <section class="panel setting">{{if .Active}}{{template "rows" (rows .Active .CSRF)}}{{else}}<p>No devices yet.</p>{{end}}{{if .Inactive}}<details class="inactive"><summary>Show {{.Hidden}}</summary>{{template "rows" (rows .Inactive .CSRF)}}</details>{{end}}</section>
 <div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out this browser</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere</button></form><a href="/activity">See all activity</a></div>`))

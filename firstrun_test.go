@@ -68,6 +68,9 @@ func TestFirstSignInLandsOnAddingACollector(t *testing.T) {
 	if _, page = b.do("GET", flow, nil); !strings.Contains(page, "for example <strong>someuser on some-host</strong>") {
 		t.Fatal("earlier account not offered")
 	}
+	if strings.Contains(page, "someuser (your sessions") {
+		t.Fatal("a command is labelled with another device's account")
+	}
 	if !strings.Contains(b.add("owner"), "Run this in your own account, outside tmux.") {
 		t.Fatal("owner CLI panel does not say which account")
 	}

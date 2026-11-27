@@ -37,6 +37,12 @@ func releaseFile(agent string) string {
 	return "harnessdoctor-" + version + "-collector-" + platform
 }
 
+// ownerReplace updates a sign-in CLI that is already installed.
+func ownerReplace(agent string) commandView {
+	file := releaseFile(agent)
+	return commandBlock(runOwner, "chmod +x "+file+" && ./"+file+" install --collector "+replaceFlag, file)
+}
+
 func ownerInstall(agent string) commandView {
 	file := releaseFile(agent)
 	return commandBlock(runOwner, "chmod +x "+file+" && ./"+file+" install --collector", file)

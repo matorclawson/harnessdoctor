@@ -311,7 +311,7 @@ func (a *access) showFlow(w http.ResponseWriter, r *http.Request, f *fleet, id, 
 	server := scheme(r) + "://" + r.Host
 	v.Command = command + fl.code + " " + server
 	f.Lock()
-	label := sessionsLabel(a.sessionAccount(f))
+	label := a.flowLabel(fl, f)
 	f.Unlock()
 	pairLabel := label
 	if fl.owner {

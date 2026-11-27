@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -58,16 +60,35 @@ func briefID(id string) string {
 	return id
 }
 
+// readProfile reports a pairing only if it can be used: signing with a short key
+// would panic.
 func readProfile(path string) (profile, bool) {
 	var p profile
 	b, err := os.ReadFile(path)
-	return p, err == nil && json.Unmarshal(b, &p) == nil && serverURL(p.Server)
+	return p, err == nil && json.Unmarshal(b, &p) == nil && serverURL(p.Server) && len(p.Key) == ed25519.PrivateKeySize && p.ID != ""
+}
+
+// damaged says that a pairing file is there and cannot be used.
+func damaged(path string) bool {
+	_, err := os.Stat(path)
+	_, ok := readProfile(path)
+	return err == nil && !ok
+}
+
+func damagedAdvice(path string) string {
+	return fmt.Sprintf("The pairing file %s is damaged and has been left as it is. Move it aside, then in the browser open Devices, choose Add a device and run the command it shows.", path)
 }
 
 // installNextSteps tells someone who just installed what is true and what to do.
 // server is the one the installer was fetched from, when it was.
 func installNextSteps(out io.Writer, dir, server, target string, restarted bool) {
 	found := false
+	for _, name := range []string{"collector.json", "owner.json"} {
+		if path := filepath.Join(dir, name); damaged(path) {
+			found = true
+			fmt.Fprintln(out, damagedAdvice(path))
+		}
+	}
 	if p, ok := readProfile(filepath.Join(dir, "collector.json")); ok {
 		found = true
 		fmt.Fprintf(out, "Found an existing pairing for this machine (device %s, %s).\n", briefID(p.ID), p.Server)
@@ -121,6 +142,9 @@ func collectorStart(args []string, out io.Writer) error {
 		return err
 	}
 	p, ok := readProfile(path)
+	if !ok && damaged(path) {
+		return errors.New(damagedAdvice(path))
+	}
 	if !ok {
 		return errors.New("this machine has no collector pairing. In the browser open Devices, choose Add a device and run the command it shows")
 	}
@@ -135,5 +159,21 @@ func collectorStart(args []string, out io.Writer) error {
 	if reply.Status == "pending" || reply.Status == "expired" {
 		return fmt.Errorf("this pairing never finished. In the browser open %s/devices/add, choose Collector and run the command it shows", p.Server)
 	}
-	return setupCollector(ctx, path, *socket, out)
+	// Starting again registers nothing: a session someone removed from the
+	// inventory must stay removed.
+	if *socket == "" {
+		*socket, _, _ = strings.Cut(os.Getenv("TMUX"), ",")
+	}
+	count := 0
+	if b, err := os.ReadFile(collectorInventory(path)); err == nil {
+		c, err := parseInventory(b)
+		if err != nil {
+			return fmt.Errorf("the session list is not valid: %w", err)
+		}
+		count = len(c.Seats)
+	}
+	if count == 0 {
+		fmt.Fprintln(out, "No sessions are registered. Register each:\n"+shown(runPane, "harnessdoctor register --harness none"))
+	}
+	return startService(ctx, path, p, *socket, count, out)
 }
