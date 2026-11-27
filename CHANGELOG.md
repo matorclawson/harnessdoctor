@@ -2,7 +2,7 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## 0.4.5 · unreleased
+## 0.5.0 · unreleased
 
 - With no collector paired, signing in opens **Connect your first machine** with its command ready, and the empty pages link to it.
 - The command panels say which account to use.
