@@ -71,6 +71,7 @@ input.code{display:block;width:100%;max-width:26rem;padding:10px;margin:8px 0;bo
 .top svg,.sidefoot svg,.mobilehead svg,.navlink svg{fill:none;stroke:currentColor}
 .public .brand{padding:0;margin-bottom:12px}.public .brand svg{width:32px;height:32px}
 .public h1{margin-left:0}
+.public p>a{text-decoration:underline;text-underline-offset:3px}
 .mobilehead button{width:36px;height:36px;display:grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
 @media(min-width:1024px){.steps{flex-wrap:nowrap;gap:6px}.steps li{flex:1 1 auto;white-space:nowrap;text-align:center;padding:6px;font-size:12px;line-height:1.3}}
 @media(max-width:1023px){.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}}
