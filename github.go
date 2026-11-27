@@ -257,7 +257,7 @@ func ghOwnerPage(ctx context.Context, o GitHubOwner, cursor string) ([]byte, err
 	if cursor != "" {
 		args = append(args, "-f", "after="+cursor)
 	}
-	cmd := exec.CommandContext(c, "gh", args...)
+	cmd := exec.CommandContext(c, ghBinary, args...)
 	cmd.Env = ghEnv(os.Environ(), token)
 	// gh prints the response even when it holds errors, and then fails.
 	raw, err := cmd.Output()
