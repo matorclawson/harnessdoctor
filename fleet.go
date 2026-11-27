@@ -131,6 +131,13 @@ func (d *device) Health() string {
 	return d.Status
 }
 
+func (f *fleet) revoked(id string) bool {
+	f.Lock()
+	defer f.Unlock()
+	d := f.state.Devices[id]
+	return d != nil && d.Status == "revoked"
+}
+
 // owner handles revocation; the pages themselves are rendered with the shell.
 func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	f.Lock()

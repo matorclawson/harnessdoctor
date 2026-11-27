@@ -48,6 +48,11 @@ type access struct {
 	passwords  sync.Mutex
 	attempts   []attempt
 	iterations int
+	// passwordOff refuses a password that could not be removed.
+	passwordOff bool
+	write       func(string, any) error
+	// beforeCommit lets a test act while a password change is being prepared.
+	beforeCommit func()
 }
 
 func newAccess(bind, names, file string) (*access, error) {
@@ -58,7 +63,7 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}, flows: map[string]*flow{}, feed: &feed{}, iterations: passwordIterations}
+	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}, flows: map[string]*flow{}, feed: &feed{}, iterations: passwordIterations, write: atomicJSON}
 	for _, s := range []string{"127.0.0.1", "::1", "localhost"} {
 		a.allowed[net.JoinHostPort(s, port)] = true
 	}
@@ -140,9 +145,19 @@ func (a *access) session(r *http.Request, kind string) string {
 	if kind == "owner" {
 		a.mu.Lock()
 		exp := a.sessions[digest([]byte(c.Value))]
+		from := a.origin[digest([]byte(c.Value))]
 		a.mu.Unlock()
 		if exp <= now() {
 			return ""
+		}
+		// A password session lasts only while there is a password.
+		if from == passwordOrigin && a.fleet != nil {
+			if stored, err := loadPassword(a.fleet); stored == nil || err != nil {
+				a.mu.Lock()
+				a.endPasswordSessions("")
+				a.mu.Unlock()
+				return ""
+			}
 		}
 	}
 	return c.Value
@@ -261,6 +276,12 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				delete(a.sessions, digest([]byte(token)))
 			}
 			a.mu.Unlock()
+			if r.URL.Path == "/owner/revoke" {
+				if err := a.dropPassword(f, ""); err != nil {
+					http.Error(w, "Everyone was signed out, but the password file could not be removed. Delete owner-password.json on the server.", 503)
+					return
+				}
+			}
 			markSeen(w, r, -1)
 			http.SetCookie(w, &http.Cookie{Name: "hd_owner", Path: "/", MaxAge: -1, Secure: secureOwnerCookie(r), HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			http.Redirect(w, r, "/login", 303)
@@ -277,7 +298,12 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			}
 			f.owner(w, r, a.mac(token))
 			if r.Method == "POST" && path == "/collectors/revoke" {
-				a.endSessions(r.FormValue("id"))
+				id := r.FormValue("id")
+				a.endSessions(id)
+				if f.revoked(id) {
+					// The failure is logged and shown under Activity.
+					_ = a.dropPassword(f, id)
+				}
 			}
 			return
 		}

@@ -14,6 +14,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -419,6 +420,13 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 		return
 	}
 	claiming := !f.claimed()
+	// A password left from before this server was unowned must not work now.
+	if claiming {
+		if err := os.Remove(passwordPath(f)); err != nil && !os.IsNotExist(err) {
+			http.Error(w, "an old password file could not be removed", 503)
+			return
+		}
+	}
 	// An enrolled device stays pending until the approving browser continues.
 	if p.public != nil {
 		if old := f.state.Devices[p.device]; old != nil {

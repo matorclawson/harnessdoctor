@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,10 +9,12 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -22,7 +25,11 @@ import (
 // a browser that is already signed in, so the first owner still proves
 // possession of the server's recovery key. The server keeps a salted PBKDF2
 // hash in its own file, which earlier releases leave alone. Removing that file
-// turns password sign-in off.
+// turns password sign-in off and ends the sessions it opened.
+//
+// A password must not outlive what allowed it. It remembers who set it, goes
+// when that sign-in CLI is revoked or everyone is signed out, and a claim of an
+// unowned server discards any left over.
 
 const (
 	passwordFile       = "owner-password.json"
@@ -46,6 +53,10 @@ type ownerPassword struct {
 	User       string
 	Salt, Hash []byte
 	Iterations int
+	// SetBy is the origin of the session that chose it: the recovery key or a
+	// sign-in CLI's device ID. A change made after signing in with the password
+	// keeps it.
+	SetBy string
 }
 
 // pbkdf2 is PBKDF2 with HMAC-SHA256, as in RFC 8018.
@@ -76,7 +87,7 @@ func newPassword(user, password string, iterations int) (*ownerPassword, error) 
 	if _, err := rand.Read(salt); err != nil {
 		return nil, err
 	}
-	return &ownerPassword{user, salt, pbkdf2([]byte(password), salt, iterations, 32), iterations}, nil
+	return &ownerPassword{User: user, Salt: salt, Hash: pbkdf2([]byte(password), salt, iterations, 32), Iterations: iterations}, nil
 }
 
 // matches takes the same time whether the name or the password is wrong.
@@ -107,6 +118,44 @@ func loadPassword(f *fleet) (*ownerPassword, error) {
 		return nil, errors.New("damaged password file")
 	}
 	return &p, nil
+}
+
+// endPasswordSessions signs out browsers that signed in with the password,
+// except keep. The caller holds a.mu.
+func (a *access) endPasswordSessions(keep string) {
+	for key, from := range a.origin {
+		if from == passwordOrigin && key != keep {
+			delete(a.sessions, key)
+			delete(a.origin, key)
+		}
+	}
+}
+
+// dropPassword turns password sign-in off: any password when by is empty, else
+// one that by set. Taking a.passwords means a change already being saved is
+// finished and then removed.
+func (a *access) dropPassword(f *fleet, by string) error {
+	if f == nil {
+		return nil
+	}
+	a.passwords.Lock()
+	defer a.passwords.Unlock()
+	stored, err := loadPassword(f)
+	if err == nil && (stored == nil || by != "" && stored.SetBy != by) {
+		return nil
+	}
+	if err = os.Remove(passwordPath(f)); err != nil && !os.IsNotExist(err) {
+		// Refuse it until a new one is saved.
+		a.passwordOff = true
+		log.Print("could not remove the sign-in password file")
+		a.feed.add("The sign-in password could not be removed. Delete owner-password.json on the server.")
+		return err
+	}
+	a.mu.Lock()
+	a.endPasswordSessions("")
+	a.mu.Unlock()
+	a.feed.add("Password sign-in was turned off.")
+	return nil
 }
 
 type attempt struct {
@@ -188,13 +237,16 @@ func safeNext(s string) string {
 	if err != nil || u.Scheme != "" || u.Host != "" || strings.HasPrefix(u.Path, "//") || strings.Contains(u.Path, "\\") {
 		return ""
 	}
-	for _, own := range []string{"/login", "/api/", "/owner/", "/account/password"} {
-		if strings.HasPrefix(u.Path, own) {
+	// A redirect tidies the path, so the tidied one is what has to be allowed.
+	for _, p := range []string{u.Path, path.Clean(u.Path)} {
+		for _, own := range []string{"/login", "/api/", "/owner/", "/account/password"} {
+			if strings.HasPrefix(p, own) {
+				return ""
+			}
+		}
+		if p == "/" || p == "/api" || p == "/owner" {
 			return ""
 		}
-	}
-	if u.Path == "/" {
-		return ""
 	}
 	return s
 }
@@ -234,9 +286,15 @@ func (a *access) passwordSignIn(w http.ResponseWriter, r *http.Request, f *fleet
 	// One check at a time, and none can finish after the password changed.
 	a.passwords.Lock()
 	defer a.passwords.Unlock()
+	// Ownership is checked first: a claim discards a leftover password before
+	// the server counts as owned.
+	if !owned(f) {
+		a.showSignIn(w, r, 403, "")
+		return
+	}
 	stored, err := loadPassword(f)
-	if err != nil {
-		a.showSignIn(w, r, 503, "The stored password cannot be read. Sign in with a code from the CLI.")
+	if err != nil || a.passwordOff {
+		a.showSignIn(w, r, 503, "The stored password cannot be used. Sign in with a code from the CLI.")
 		return
 	}
 	if stored == nil {
@@ -273,7 +331,7 @@ type accountView struct {
 	Set, Current, Saved bool
 }
 
-var accountPage = template.Must(template.New("account").Parse(`<h1>Account</h1>{{if .Saved}}<p role="status">Password saved.</p>{{end}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>Signed in as owner</h2><div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action">Sign out</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere</button></form></div></section><section class="panel setting signin"><h2>{{if .Set}}Change the password{{else}}Choose a username and password{{end}}</h2>{{if not .Set}}<p>Next time, sign in with them instead of a code from the CLI.</p>{{end}}<form method="post" action="/account/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>{{if .Current}}<label>Current password<input class="field" required type="password" name="current" autocomplete="current-password"></label>{{end}}<label>New password, at least 12 characters<input class="field" required type="password" name="password" minlength="12" autocomplete="new-password"></label><label>New password again<input class="field" required type="password" name="repeat" minlength="12" autocomplete="new-password"></label><button class="action">Save password</button></form>{{if .Next}}<p><a href="{{.Next}}">Skip for now</a></p>{{end}}</section>`))
+var accountPage = template.Must(template.New("account").Parse(`<h1>Account</h1>{{if .Saved}}<p role="status">Password saved.</p>{{end}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>Signed in as owner</h2><div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action">Sign out</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere{{if .Set}} and turn off the password{{end}}</button></form></div></section><section class="panel setting signin"><h2>{{if .Set}}Change the password{{else}}Choose a username and password{{end}}</h2>{{if not .Set}}<p>Next time, sign in with them instead of a code from the CLI.</p>{{end}}<form method="post" action="/account/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>{{if .Current}}<label>Current password<input class="field" required type="password" name="current" autocomplete="current-password"></label>{{end}}<label>New password, at least 12 characters<input class="field" required type="password" name="password" minlength="12" autocomplete="new-password"></label><label>New password again<input class="field" required type="password" name="repeat" minlength="12" autocomplete="new-password"></label><button class="action">Save password</button></form>{{if .Next}}<p><a href="{{.Next}}">Skip for now</a></p>{{end}}</section>`))
 
 // needsCurrent reports whether this session must give the current password. A
 // session from a code or the recovery key may replace a forgotten one.
@@ -347,24 +405,48 @@ func (a *access) savePassword(w http.ResponseWriter, r *http.Request, f *fleet, 
 		return
 	}
 	made, err := newPassword(user, password, a.iterations)
-	if err == nil {
-		err = atomicJSON(passwordPath(f), made)
-	}
 	if err != nil {
 		refuse(503, "The password could not be saved.")
 		return
 	}
-	// Browsers that used the earlier password sign in again.
-	keep := digest([]byte(token))
+	if a.beforeCommit != nil {
+		a.beforeCommit()
+	}
+	// The session is checked again as the file is written, under the lock that
+	// every sign-out takes: deriving the hash left time for one.
+	key := digest([]byte(token))
 	a.mu.Lock()
-	for key, from := range a.origin {
-		if from == passwordOrigin && key != keep {
-			delete(a.sessions, key)
-			delete(a.origin, key)
-		}
+	if a.sessions[key] <= now() {
+		a.mu.Unlock()
+		a.showSignIn(w, r, 403, "Your session ended, so the password was not changed.")
+		return
+	}
+	if from := a.origin[key]; from != "" && from != passwordOrigin {
+		made.SetBy = from
+	} else if stored != nil {
+		made.SetBy = stored.SetBy
+	}
+	err = a.write(passwordPath(f), made)
+	// A write can fail after the new file is already in place. Once it is, the
+	// earlier password's browsers sign in again.
+	current, readErr := loadPassword(f)
+	published := readErr == nil && current != nil && bytes.Equal(current.Hash, made.Hash)
+	if published {
+		a.passwordOff = false
+		a.endPasswordSessions(key)
 	}
 	a.mu.Unlock()
-	a.feed.add("The sign-in password was set.")
+	if published {
+		a.feed.add("The sign-in password was set.")
+	}
+	if err != nil {
+		message := "The password could not be saved."
+		if published {
+			message = "The password was changed, but the server could not make sure it will survive a restart. Check its disk."
+		}
+		refuse(503, message)
+		return
+	}
 	if next == "" {
 		next = "/account?saved=1"
 	}

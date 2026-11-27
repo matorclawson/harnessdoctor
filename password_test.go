@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -292,13 +293,151 @@ func TestChangingThePassword(t *testing.T) {
 	}
 }
 
+// ownerCLI pairs a sign-in CLI and returns its ID and a browser it signed in.
+func (s *site) ownerCLI(approver *browser) (string, *browser) {
+	s.t.Helper()
+	path, p := s.pair(approver, false)
+	b := s.browser()
+	s.signIn(s.terminal(path, "", false), b)
+	return p.ID, b
+}
+
+func TestPasswordDoesNotOutliveWhoSetIt(t *testing.T) {
+	s, owner := passwordSite(t)
+	const second = "another long password"
+	kept, _ := s.ownerCLI(owner)
+	id, lost := s.ownerCLI(owner)
+	withPassword := func(password string) (*browser, int) {
+		b := s.browser()
+		code, _ := b.password("owner", password, "")
+		return b, code
+	}
+	// Revoking a CLI that did not set the password leaves it.
+	s.revoke(owner, kept)
+	if _, code := withPassword(testPassword); code != 303 {
+		t.Fatal("password lost with an unrelated CLI", code)
+	}
+	if code, page := lost.choose("owner", "", second); code != 303 {
+		t.Fatal(code, page)
+	}
+	// A change made with the password keeps the link to the CLI.
+	changer, code := withPassword(second)
+	if code != 303 {
+		t.Fatal(code)
+	}
+	if code, page := changer.choose("owner", second, testPassword); code != 303 {
+		t.Fatal(code, page)
+	}
+	s.revoke(owner, id)
+	if _, err := os.Stat(passwordPath(s.f)); !os.IsNotExist(err) {
+		t.Fatal("password outlived the CLI that set it", err)
+	}
+	if changer.signedIn() {
+		t.Fatal("password session outlived it")
+	}
+	if _, code = withPassword(testPassword); code != 403 {
+		t.Fatal("revoked password signs in", code)
+	}
+
+	// Signing out everywhere removes any password.
+	if code, page := owner.choose("owner", "", testPassword); code != 303 {
+		t.Fatal(code, page)
+	}
+	_, page := owner.do("GET", "/account", nil)
+	if !strings.Contains(page, "Sign out everywhere and turn off the password") {
+		t.Fatal("the button does not say what it does")
+	}
+	if code, _ := owner.do("POST", "/owner/revoke", url.Values{"csrf": {owner.match(page, `name="csrf" value="([^"]+)"`)}}); code != 303 {
+		t.Fatal(code)
+	}
+	if _, err := os.Stat(passwordPath(s.f)); !os.IsNotExist(err) {
+		t.Fatal("password outlived signing out everywhere", err)
+	}
+}
+
+func TestPasswordChangeNeedsALiveSessionAtCommit(t *testing.T) {
+	s, owner := passwordSite(t)
+	before, _ := os.ReadFile(passwordPath(s.f))
+	// The session ends after it was authorized, while the hash is derived.
+	s.a.beforeCommit = func() {
+		s.a.mu.Lock()
+		clear(s.a.sessions)
+		s.a.mu.Unlock()
+	}
+	if code, page := owner.choose("owner", "", "another long password"); code != 403 || !strings.Contains(page, "the password was not changed") {
+		t.Fatal("saved after the session ended", code, page)
+	}
+	if after, _ := os.ReadFile(passwordPath(s.f)); string(after) != string(before) {
+		t.Fatal("the file changed")
+	}
+}
+
+func TestPasswordPublishedByAFailedWrite(t *testing.T) {
+	s, owner := passwordSite(t)
+	other := s.browser()
+	if code, _ := other.password("owner", testPassword, ""); code != 303 {
+		t.Fatal(code)
+	}
+	// The directory sync fails after the new file is in place.
+	s.a.write = func(path string, v any) error {
+		if err := atomicJSON(path, v); err != nil {
+			return err
+		}
+		return errors.New("sync failed")
+	}
+	if code, page := owner.choose("owner", "", "another long password"); code != 503 || !strings.Contains(page, "The password was changed") {
+		t.Fatal(code, page)
+	}
+	if other.signedIn() {
+		t.Fatal("the old password's session stayed")
+	}
+	s.a.write = func(string, any) error { return errors.New("disk full") }
+	if code, page := owner.choose("owner", "", "a third long password"); code != 503 || !strings.Contains(page, "could not be saved") {
+		t.Fatal(code, page)
+	}
+}
+
+func TestPasswordNeedsAnOwnerAndAFile(t *testing.T) {
+	s, _ := passwordSite(t)
+	b := s.browser()
+	if code, _ := b.password("owner", testPassword, ""); code != 303 {
+		t.Fatal(code)
+	}
+	// Deleting the file turns it off, and its sessions cannot bring it back.
+	saved, _ := os.ReadFile(passwordPath(s.f))
+	_, page := b.do("GET", "/account", nil)
+	token := b.match(page, `name="csrf" value="([^"]+)"`)
+	if err := os.Remove(passwordPath(s.f)); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := b.do("POST", "/account/password", url.Values{"csrf": {token}, "username": {"owner"}, "password": {testPassword}, "repeat": {testPassword}}); code == 303 || b.signedIn() {
+		t.Fatal("a password session recreated the password", code)
+	}
+	// A file left beside lost ownership records signs nobody in, and a claim
+	// discards it.
+	if err := os.WriteFile(passwordPath(s.f), saved, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.f.Lock()
+	s.f.state.Claimed = 0
+	s.f.Unlock()
+	stale := s.browser()
+	if code, _ := stale.password("owner", testPassword, ""); code != 403 || stale.signedIn() {
+		t.Fatal("password sign-in on an unowned server", code)
+	}
+	s.owner()
+	if _, err := os.Stat(passwordPath(s.f)); !os.IsNotExist(err) {
+		t.Fatal("the claim kept an old password", err)
+	}
+}
+
 func TestSafeNext(t *testing.T) {
 	for _, ok := range []string{"/sessions", "/sessions/a%2Fb?q=x&dir=asc", "/devices", "/account"} {
 		if safeNext(ok) != ok {
 			t.Fatal("refused", ok)
 		}
 	}
-	for _, no := range []string{"", "/", "sessions", "//elsewhere.example", "https://elsewhere.example/", "/\\elsewhere.example", "/%2Fx", "/%5Cx", "/login", "/login?next=/x", "/api/health", "/owner/logout", "/account/password", "/a b", "/a\r\nX: y", "/a\tb", "/" + strings.Repeat("a", 3000)} {
+	for _, no := range []string{"", "/", "sessions", "//elsewhere.example", "https://elsewhere.example/", "/\\elsewhere.example", "/%2Fx", "/%5Cx", "/login", "/login?next=/x", "/api/health", "/owner/logout", "/account/password", "/a b", "/x/../login", "/./owner/logout", "/x/../api/health", "/a/..", "/api", "/a\r\nX: y", "/a\tb", "/" + strings.Repeat("a", 3000)} {
 		if got := safeNext(no); got != "" {
 			t.Fatal("accepted", no, got)
 		}
