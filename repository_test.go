@@ -108,7 +108,7 @@ func TestRepositoryHistoryRecoveryAndSketch(t *testing.T) {
 	base := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC).Unix()
 	update := func(at int64, sha string) {
 		b := RepoBoard{At: at, Repos: []RepoFact{{ID: "example/widget", Name: "example/widget", Trees: []TreeFact{{ID: "tree", Branch: "main", Commit: CommitFact{sha, at}, Sessions: []string{"session"}}}, LocalHead: CommitFact{sha, at}}}}
-		b.History = repoChanges(e.repoSnapshot(), b)
+		b.History = repoChanges(e.repoSnapshot(), b, "")
 		if err = e.publishRepos(ctx, b); err != nil {
 			t.Fatal(err)
 		}

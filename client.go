@@ -277,9 +277,13 @@ func mayShare(dir string, scanning func() bool) func(int64) bool {
 	return func(at int64) bool { return scanning() && at > offSince(dir) }
 }
 
+type reportQueue interface {
+	append(context.Context, entry) error
+}
+
 // reportRepositories sends repository facts when they change, and now and then
 // when they do not. One sweep runs at a time.
-func reportRepositories(ctx context.Context, q *outbox, dir string, scanning func() bool, targets func() []Target) {
+func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning func() bool, targets func() []Target) {
 	local := newScanner(dir)
 	var sent string
 	var sentAt time.Time
@@ -308,9 +312,13 @@ func reportRepositories(ctx context.Context, q *outbox, dir string, scanning fun
 		// queued again if the server has not had it, in case the queue shed it,
 		// and the next report then follows it.
 		if pendingClear(dir) && time.Since(clearAt) >= 15*time.Minute {
-			if q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}) == nil {
-				clearAt, sent = time.Now(), ""
+			if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+				// Nothing newer may be queued ahead of the clear.
+				fmt.Fprintln(os.Stderr, "repository clear not saved:", err)
+				wait = 10 * time.Second
+				continue
 			}
+			clearAt, sent = time.Now(), ""
 		}
 		if !on {
 			local, sent = newScanner(dir), ""
