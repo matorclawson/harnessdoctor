@@ -166,7 +166,7 @@ harnessdoctor repositories check
 
 This is the one command that reads a working tree. It runs `git status`, which, as when you run it yourself, may start Git's built-in `fsmonitor--daemon` where the repository enables it (the daemon then runs outside the collector's priority and budget) and may run clean filters the repository configures, such as Git LFS. A hook program named in `core.fsmonitor` is not run.
 
-**The GitHub CLI.** The server runs `gh` to read GitHub. A service's `PATH` often does not include it: set `"ghPath": "/absolute/path/to/gh"` in the server's inventory and restart. The path must be absolute, executable and writable by its owner only. The server checks it at startup; if it cannot be used, the log and `/api/health` (`github`, signed in) say why, and no other `gh` is tried in its place.
+**The GitHub CLI.** The server runs `gh` to read GitHub. A service's `PATH` often does not include it: set `"ghPath": "/absolute/path/to/gh"` in the server's inventory and restart. The path must be absolute and executable. It, every directory above it and every link on the way must belong to root or the server's account and be writable by their owner only; the same applies to a `gh` found on `PATH` when token files are used. A Homebrew `gh` usually fails this: install a copy in a root-owned directory. Access control lists are not examined. The server checks it at startup; if it cannot be used, the log and `/api/health` (`github`, signed in) say why, and no other `gh` is tried in its place.
 
 **Every repository of an owner.** To list all repositories of chosen GitHub users or organizations on **Repositories**, whether or not anything is checked out, add this to the server's inventory and restart it:
 

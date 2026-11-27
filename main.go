@@ -403,7 +403,11 @@ func main() {
 	e.ownerSignIn = access.enabled
 	if !*demo {
 		// Before serving and before anything reads GitHub.
-		if ghBinary, e.ghProblem = settleGH(ctx, c.GHPath); e.ghProblem != "" {
+		tokens := false
+		for _, o := range c.GitHubOwners {
+			tokens = tokens || o.TokenFile != ""
+		}
+		if ghBinary, e.ghProblem = settleGH(ctx, c.GHPath, tokens); e.ghProblem != "" {
 			log.Print(e.ghProblem)
 		}
 	}

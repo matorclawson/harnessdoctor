@@ -311,6 +311,9 @@ func readRemote(ctx context.Context, r RepoFact) (*RemoteFact, string) {
 	if r.Slug == "" {
 		return nil, "No GitHub origin"
 	}
+	if ghBinary == "" {
+		return nil, "GitHub CLI unavailable"
+	}
 	set := map[string]bool{}
 	for _, t := range r.Trees {
 		if len(t.Sessions) > 0 && t.RemoteBranch != "" {

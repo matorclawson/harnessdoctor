@@ -244,6 +244,9 @@ func ghEnv(base []string, token string) []string {
 type ownerFetch func(ctx context.Context, o GitHubOwner, cursor string) ([]byte, error)
 
 func ghOwnerPage(ctx context.Context, o GitHubOwner, cursor string) ([]byte, error) {
+	if ghBinary == "" {
+		return nil, errors.New("GitHub CLI unavailable")
+	}
 	token := ""
 	if o.TokenFile != "" {
 		var err error
