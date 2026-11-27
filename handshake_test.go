@@ -1149,9 +1149,9 @@ func TestClaimOpensFromOneLink(t *testing.T) {
 func TestPastedTextAndAdvice(t *testing.T) {
 	for in, want := range map[string]string{
 		"abcd-1234-wxyz": "ABCD1234WXYZ",
-		"harnessdoctor collector pair --slot ABCD-1234-WXYZ https://eng-uk-0006-1.tail29b7b0.ts.net:8443": "ABCD1234WXYZ",
-		"Code from your CLI: ABCD-1234-WXYZ": "ABCD1234WXYZ",
-		"nothing here":                       "",
+		"harnessdoctor collector pair --slot ABCD-1234-WXYZ https://server.example.invalid:8443": "ABCD1234WXYZ",
+		"Code from your CLI: ABCD-1234-WXYZ":                                                     "ABCD1234WXYZ",
+		"nothing here":                                                                           "",
 	} {
 		if got := extractCode(in, 12); got != want {
 			t.Fatal(in, got)
