@@ -198,6 +198,7 @@ func collectorCommand(args []string) error {
 		sync.Mutex
 		targets []Target
 	}
+	scope := &followScope{}
 	scanned := make(chan struct{})
 	go func() {
 		defer close(scanned)
@@ -205,7 +206,7 @@ func collectorCommand(args []string) error {
 			watched.Lock()
 			defer watched.Unlock()
 			return watched.targets
-		})
+		}, scope)
 	}()
 	defer func() { cancel(); <-scanned }()
 	var meter usageMeter
@@ -237,7 +238,18 @@ func collectorCommand(args []string) error {
 			c = lastCollectorConfig
 		}
 		// Sampling, reports and repository scanning all start from this.
+		follow := c.Follow
 		c = consented(c)
+		if !follow {
+			// Forget the earlier list before marking the withdrawal, so that no
+			// sweep can take the old list with the new mark.
+			watched.Lock()
+			if scope.isOn() {
+				watched.targets = nil
+			}
+			watched.Unlock()
+		}
+		scope.observe(follow)
 		sample := batchPanes(ctx, c.Seats, r)
 		sweep := context.WithValue(ctx, paneKey{}, sample)
 		active := map[string]bool{}
@@ -295,8 +307,9 @@ type reportQueue interface {
 
 // reportRepositories sends repository facts when they change, and now and then
 // when they do not. One sweep runs at a time.
-func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning func() bool, targets func() []Target) {
+func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning func() bool, targets func() []Target, scope *followScope) {
 	local := newScanner(dir)
+	var scanned int // the scope mark that local and sent belong to
 	var sent string
 	var sentAt time.Time
 	noted := false
@@ -336,6 +349,11 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 			local, sent = newScanner(dir), ""
 			continue
 		}
+		// The mark first: a list read after it is at least as new.
+		mark := scope.mark()
+		if mark != scanned {
+			local, sent, scanned = newScanner(dir), "", mark
+		}
 		current := targets()
 		if len(current) == 0 {
 			continue
@@ -359,8 +377,14 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {
 			continue
 		}
-		if err = q.append(ctx, entry{Event: observation{Repository: &report}}); err != nil {
+		published, err := scope.publish(mark, func() error { return q.append(ctx, entry{Event: observation{Repository: &report}}) })
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "repository observation not saved:", err)
+			continue
+		}
+		if !published {
+			// Following was switched off during the sweep: scan again without it.
+			wait = time.Second
 			continue
 		}
 		sent, sentAt = string(facts), time.Now()

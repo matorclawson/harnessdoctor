@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // An inventory with "follow": true is kept in step with its tmux server. A row
@@ -77,6 +78,54 @@ func consented(c Config) Config {
 	}
 	c.Seats = kept
 	return c
+}
+
+// followScope marks each time following is switched off, so that work begun on
+// the earlier session list is not published afterwards. A nil scope never is.
+type followScope struct {
+	sync.Mutex
+	on        bool
+	withdrawn int
+}
+
+// observe records the setting just loaded.
+func (s *followScope) observe(on bool) {
+	s.Lock()
+	defer s.Unlock()
+	if s.on && !on {
+		s.withdrawn++
+	}
+	s.on = on
+}
+
+func (s *followScope) isOn() bool {
+	s.Lock()
+	defer s.Unlock()
+	return s.on
+}
+
+// mark is taken before reading the session list that some work will use.
+func (s *followScope) mark() int {
+	if s == nil {
+		return 0
+	}
+	s.Lock()
+	defer s.Unlock()
+	return s.withdrawn
+}
+
+// publish runs f unless following was switched off since mark. It holds the
+// scope meanwhile, so that it cannot be switched off between check and f.
+func (s *followScope) publish(mark int, f func() error) (bool, error) {
+	if s == nil {
+		return true, f()
+	}
+	s.Lock()
+	defer s.Unlock()
+	if s.withdrawn != mark {
+		return false, nil
+	}
+	return true, f()
 }
 
 // followSessions updates the inventory at path for the collector named device. A

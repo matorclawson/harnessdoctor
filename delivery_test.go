@@ -336,7 +336,7 @@ func TestOptOutClearIsOwedAcrossRestarts(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reportRepositories(running, q, dir, scanning, func() []Target { return nil })
+		reportRepositories(running, q, dir, scanning, func() []Target { return nil }, nil)
 	}()
 	defer func() { cancel(); <-done }()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
@@ -437,7 +437,7 @@ func TestFailedClearStaysAhead(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reportRepositories(ctx, q, dir, func() bool { return scanningOn(dir) }, func() []Target { return []Target{{ID: "a", Checkout: repo}} })
+		reportRepositories(ctx, q, dir, func() bool { return scanningOn(dir) }, func() []Target { return []Target{{ID: "a", Checkout: repo}} }, nil)
 	}()
 	defer func() { cancel(); <-done }()
 	for deadline := time.Now().Add(45 * time.Second); ; time.Sleep(100 * time.Millisecond) {
@@ -453,6 +453,52 @@ func TestFailedClearStaysAhead(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("nothing queued", len(got))
 		}
+	}
+}
+
+// A sweep that following was switched off during is not published, though
+// repository scanning itself stays on.
+func TestFollowOffDuringSweep(t *testing.T) {
+	repo := t.TempDir()
+	setupGit(t, repo, "init", "-b", "main")
+	commit(t, repo, "one")
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	if err := repositoriesCommand([]string{"on"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	scope := &followScope{}
+	scope.observe(true)
+	q := &failFirst{failed: true} // records everything
+	swept := make(chan struct{})
+	calls := 0
+	targets := func() []Target {
+		calls++
+		switch calls {
+		case 1:
+			scope.observe(false) // switched off while this list is being swept
+			return []Target{{ID: "followed", Checkout: repo}}
+		case 2:
+			close(swept)
+		}
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		reportRepositories(ctx, q, dir, func() bool { return scanningOn(dir) }, targets, scope)
+	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-swept:
+	case <-time.After(45 * time.Second):
+		t.Fatal("no second sweep")
+	}
+	q.Lock()
+	defer q.Unlock()
+	if len(q.entries) != 0 {
+		t.Fatalf("published after following was switched off: %+v", q.entries[0].Event.Repository)
 	}
 }
 
