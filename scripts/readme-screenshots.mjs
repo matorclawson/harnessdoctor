@@ -13,18 +13,24 @@ const out = process.env.SCREENSHOT_DIR || 'docs/img';
 const health = await (await fetch(origin + '/api/health')).json();
 if (health.demo !== true) throw Error('refusing to capture: this instance is not the demo');
 
-const options = { args: ['--no-sandbox'] };
+// A headless Mac without a display can lose the browser to its GPU process.
+// CHROME_ARGS adds flags, and SCALE changes the pixel density (default 2).
+const options = { args: ['--no-sandbox', '--disable-gpu', ...(process.env.CHROME_ARGS || '').split(' ').filter(Boolean)] };
+const scale = Number(process.env.SCALE || 2);
 if (process.env.CHROME_BIN) options.executablePath = process.env.CHROME_BIN;
 const browser = await chromium.launch(options);
+console.log('browser ' + browser.version());
+browser.on('disconnected', () => console.log('browser disconnected'));
 const errors = [];
 try {
   for (const scheme of ['light', 'dark']) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, colorScheme: scheme, timezoneId: 'UTC', locale: 'en-US' });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: scale, colorScheme: scheme, timezoneId: 'UTC', locale: 'en-US' });
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.message));
     const shot = async name => {
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: join(out, `${name}-${scheme}.png`) });
+      console.log('captured ' + name + '-' + scheme);
     };
     await page.goto(origin + '/sessions');
     await page.getByText('24 sessions', { exact: true }).waitFor();
