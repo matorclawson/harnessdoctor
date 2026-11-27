@@ -1149,9 +1149,9 @@ func TestClaimOpensFromOneLink(t *testing.T) {
 func TestPastedTextAndAdvice(t *testing.T) {
 	for in, want := range map[string]string{
 		"abcd-1234-wxyz": "ABCD1234WXYZ",
-		"harnessdoctor collector pair --slot ABCD-1234-WXYZ https://eng-uk-0006-1.tail29b7b0.ts.net:8443": "ABCD1234WXYZ",
-		"Code from your CLI: ABCD-1234-WXYZ": "ABCD1234WXYZ",
-		"nothing here":                       "",
+		"harnessdoctor collector pair --slot ABCD-1234-WXYZ https://server.example.invalid:8443": "ABCD1234WXYZ",
+		"Code from your CLI: ABCD-1234-WXYZ":                                                     "ABCD1234WXYZ",
+		"nothing here":                                                                           "",
 	} {
 		if got := extractCode(in, 12); got != want {
 			t.Fatal(in, got)
@@ -1173,7 +1173,7 @@ func TestOwnerCLIAdditionHasAllowStep(t *testing.T) {
 	}
 	slot := owner.match(page, `--slot ([0-9A-Z-]+) `)
 	here := "/devices/add/" + owner.match(page, `/devices/events\?flow=([0-9a-f]+)`)
-	body, _ := json.Marshal(map[string]any{"public": publicKey(t), "telemetry": false, "host": "Mac-mini", "user": "rodbot"})
+	body, _ := json.Marshal(map[string]any{"public": publicKey(t), "telemetry": false, "host": "some-host", "user": "someuser"})
 	var begun struct{ Request, Code string }
 	if _, err := handshakePost(context.Background(), s.url, startPath, body, map[string]string{"HD-Slot": slot}, &begun); err != nil {
 		t.Fatal(err)
@@ -1185,7 +1185,7 @@ func TestOwnerCLIAdditionHasAllowStep(t *testing.T) {
 	if !strings.Contains(page, `<li class="current">Approve</li>`) || !strings.Contains(page, `name="grant"`) || strings.Contains(page, "<strong><code>") {
 		t.Fatal("owner CLI was not asked to allow", page)
 	}
-	if !strings.Contains(page, "rodbot on Mac-mini") {
+	if !strings.Contains(page, "someuser on some-host") {
 		t.Fatal("terminal not named", page)
 	}
 	owner.do("POST", here+"/allow", url.Values{"csrf": {token}, "grant": {"owner"}})
@@ -1202,7 +1202,7 @@ func TestCLIAlwaysReportsHostAndUser(t *testing.T) {
 	if host == "" || name == "" {
 		t.Fatal("unnamed terminal", host, name)
 	}
-	t.Setenv("USER", "rodbot")
+	t.Setenv("USER", "someuser")
 	s := newSite(t)
 	s.pair(s.owner(), true)
 	for _, e := range s.a.feed.list() {
@@ -1211,7 +1211,7 @@ func TestCLIAlwaysReportsHostAndUser(t *testing.T) {
 		}
 	}
 	for _, d := range s.f.state.Devices {
-		if d.User != "rodbot" || d.Host == "" {
+		if d.User != "someuser" || d.Host == "" {
 			t.Fatal("device not named", d.Host, d.User)
 		}
 	}
