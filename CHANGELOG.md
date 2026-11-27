@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- The server can list every repository of chosen GitHub owners, with open pull requests, the last merge and checks.
 - Repository views show a session under its current name, and name sorting uses it.
 - A hand-registered row waits for its session after a tmux restart instead of being dropped.
 - A collector can follow its tmux server: with `"follow": true` in its inventory it adds new sessions, shows renames and retires panes that have exited. Upgrade the server first.

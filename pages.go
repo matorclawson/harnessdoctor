@@ -33,12 +33,13 @@ type documentData struct {
 }
 type pageView struct {
 	documentData
-	Kind  string
-	Rows  []Seat
-	Repo  *RepoFact
-	Tree  *TreeFact
-	Query url.Values
-	Names map[string]string // session ID to the name shown, where they differ
+	Kind   string
+	Rows   []Seat
+	Repo   *RepoFact
+	Tree   *TreeFact
+	Query  url.Values
+	Owners []OwnerListing
+	Names  map[string]string // session ID to the name shown, where they differ
 }
 
 func segment(id string) string {
@@ -217,6 +218,9 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 			v.Title = "Settings"
 		case "repositories":
 			v.Title = "Repositories"
+			if e.ownerSignIn {
+				v.Owners = e.owners.view()
+			}
 		default:
 			return v, false
 		}
