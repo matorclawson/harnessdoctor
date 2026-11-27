@@ -287,16 +287,24 @@ collector=rtcollector6714
 home=/home/$collector
 useradd -m "$collector"
 uid=$(id -u "$collector")
-loginctl enable-linger "$collector"
-systemctl start "user@$uid.service"
 runtime=/run/user/$uid
-wait_for test -S "$runtime/bus"
+socket=$home/fixture.sock
 as_collector(){
   runuser -u "$collector" -- env HOME="$home" XDG_RUNTIME_DIR="$runtime" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" HARNESSDOCTOR_CONFIG_DIR="$home/profile" "$@"
 }
-socket=$home/fixture.sock
-trap 'as_collector systemctl --user stop harnessdoctor-collector.service || true; as_collector tmux -S "$socket" kill-server || true' EXIT
+# This run made the account, so it removes it and what was left in it.
+remove_collector(){
+  as_collector systemctl --user stop harnessdoctor-collector.service || true
+  as_collector tmux -S "$socket" kill-server || true
+  loginctl disable-linger "$collector" || true
+  systemctl stop "user@$uid.service" || true
+  userdel -r "$collector" || printf 'LEFT BEHIND user %s\n' "$collector"
+}
+trap remove_collector EXIT
+loginctl enable-linger "$collector"
+systemctl start "user@$uid.service"
+wait_for test -S "$runtime/bus"
 as_collector tmux -f /dev/null -S "$socket" new-session -d -s fixture 'sleep 90'
 handshake "$work/resign.log" "$base/current/run" login --recovery-key-file "$work/config/owner.key" "$url"
 handshake "$work/generated-pair.log" as_collector "$base/current/run" collector pair --tmux-socket "$socket" "$url"

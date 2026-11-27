@@ -185,6 +185,16 @@ func displayName(id, session string) string {
 	return session
 }
 
+const parkedKey = "parked"
+
+func rowTarget(row map[string]json.RawMessage) (t Target, err error) {
+	b, err := json.Marshal(row)
+	if err == nil {
+		err = json.Unmarshal(b, &t)
+	}
+	return t, err
+}
+
 // followInventory returns the new inventory, or nil if nothing changed.
 func followInventory(b []byte, device, server string, panes []livePane, host string) ([]byte, error) {
 	c, err := parseInventory(b)
@@ -213,7 +223,15 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			return nil, err
 		}
 	}
-	before, err := json.Marshal(rows)
+	// Hand-registered rows whose sessions are not back since a tmux restart wait
+	// here, settings and all. They are not sessions, so nothing reads them.
+	waiting := []map[string]json.RawMessage{}
+	if v := raw[parkedKey]; v != nil {
+		if err = json.Unmarshal(v, &waiting); err != nil {
+			return nil, err
+		}
+	}
+	before, err := json.Marshal([]any{rows, waiting})
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +280,10 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		}
 		found := byPane[pane]
 		if len(found) == 0 || restarted && taken[pane] {
-			continue // the pane has exited
+			if restarted {
+				waiting = append(waiting, rows[i])
+			}
+			continue // the pane has exited, or its session is not back yet
 		}
 		p := found[0]
 		for _, f := range found {
@@ -278,6 +299,38 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		if cli := paneHarness(p.command); t.CLI == "none" && cli != "none" {
 			setField(row, "cli", cli)
 		}
+		next = append(next, row)
+	}
+	// A waiting row returns before its session could be added as a new one.
+	still := []map[string]json.RawMessage{}
+	here := map[string]bool{}
+	for _, row := range next {
+		t, err := rowTarget(row)
+		if err != nil {
+			return nil, err
+		}
+		here[t.ID] = true
+	}
+	for _, row := range waiting {
+		t, err := rowTarget(row)
+		if err != nil {
+			return nil, err
+		}
+		if here[t.ID] {
+			continue // registered again meanwhile
+		}
+		name := t.Name
+		if name == "" {
+			name = t.ID
+		}
+		p, back := shown[name]
+		if !back || covered[name] || taken[p.id] {
+			still = append(still, row)
+			continue
+		}
+		here[t.ID], covered[name], taken[p.id] = true, true, true
+		setField(row, "pane", p.id)
+		setField(row, "name", displayName(t.ID, name))
 		next = append(next, row)
 	}
 	// As at pairing, a session with no row is added by the pane it shows.
@@ -298,7 +351,7 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		setField(row, "name", displayName(id, p.session))
 		next = append(next, row)
 	}
-	after, err := json.Marshal(next)
+	after, err := json.Marshal([]any{next, still})
 	if err != nil {
 		return nil, err
 	}
@@ -306,6 +359,12 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		return nil, nil
 	}
 	setField(raw, "tmuxServer", server)
+	delete(raw, parkedKey)
+	if len(still) > 0 {
+		if raw[parkedKey], err = json.Marshal(still); err != nil {
+			return nil, err
+		}
+	}
 	return writeRows(raw, key, next)
 }
 
