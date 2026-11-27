@@ -72,6 +72,18 @@ func TestFollowInventory(t *testing.T) {
 		"alpha|alpha-maintainer|%5|Codex|/l "+id("2.2", "%1")+"|gamma|%1|Codex|")
 	// Switching following off withdraws what it added, and the names.
 	off := []byte(strings.Replace(string(c), `"follow": true`, `"follow": false`, 1))
+	// Nothing of it is reported even while the file still holds it.
+	held, err := parseInventory(off)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := consented(held).Seats; len(got) != 1 || got[0].ID != "alpha" || got[0].Name != "" {
+		t.Fatalf("reported with following off: %+v", got)
+	}
+	// A pass with no listing leaves a following inventory alone.
+	if out, err := followInventory(c, "dev", "", nil, "h"); err != nil || out != nil {
+		t.Fatalf("rows changed without a listing: %v %s", err, out)
+	}
 	out, err := followInventory(off, "dev", "", nil, "h")
 	if err != nil || out == nil || rows(out) != "alpha||%5|Codex|/l" {
 		t.Fatalf("following was not withdrawn: %v %s", err, out)

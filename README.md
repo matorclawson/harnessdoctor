@@ -25,7 +25,7 @@ Sign in to your server and open **Devices**. The page guides each step and shows
 
 If tmux cannot be listed, nothing changes. After the tmux server restarts, rows you registered by hand keep their IDs and are matched to sessions by name; rows that following added are replaced.
 
-Set `"follow": false`, or remove it, to stop. The collector then retires every row marked `followed`, even one you later registered again, keeps the others and stops sending names. Observations already queued are still delivered. The server drops a retired session from its board; records already in its journal, names included, stay until retention removes them.
+Set `"follow": false`, or remove it, to stop. From its next check the collector stops reporting every row marked `followed`, even one you later registered again, and stops sending names, whether or not it can rewrite the file. It keeps reporting the other rows. Observations already queued are still delivered. The server drops a retired session from its board; records already in its journal, names included, stay until retention removes them.
 
 To upgrade a collector later, run `harnessdoctor upgrade`. Update your sign-in CLI only from a release whose SHA256 you verify yourself.
 

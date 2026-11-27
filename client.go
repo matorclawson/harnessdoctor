@@ -236,6 +236,8 @@ func collectorCommand(args []string) error {
 			fmt.Fprintln(os.Stderr, "inventory rejected:", err)
 			c = lastCollectorConfig
 		}
+		// Sampling, reports and repository scanning all start from this.
+		c = consented(c)
 		sample := batchPanes(ctx, c.Seats, r)
 		sweep := context.WithValue(ctx, paneKey{}, sample)
 		active := map[string]bool{}

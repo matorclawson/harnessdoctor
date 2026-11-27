@@ -61,6 +61,24 @@ func following(c Config) bool {
 	return c.Follow || c.TmuxServer != ""
 }
 
+// consented is what may be reported from an inventory. With following off, rows
+// it added and the names it set are withheld even if the file could not be
+// rewritten to drop them.
+func consented(c Config) Config {
+	if c.Follow {
+		return c
+	}
+	var kept []Target
+	for _, t := range c.Seats {
+		if !t.Followed {
+			t.Name = ""
+			kept = append(kept, t)
+		}
+	}
+	c.Seats = kept
+	return c
+}
+
 // followSessions updates the inventory at path for the collector named device. A
 // listing that fails or is empty changes nothing: it must not retire everyone.
 func followSessions(ctx context.Context, path, device string) error {
@@ -123,6 +141,11 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 	c, err := parseInventory(b)
 	if err != nil || !following(c) {
 		return nil, err
+	}
+	// Following was switched on after the caller decided not to list tmux.
+	// Without a listing every row would look exited, so wait for the next pass.
+	if c.Follow && server == "" {
+		return nil, nil
 	}
 	var raw map[string]json.RawMessage
 	if err = json.Unmarshal(b, &raw); err != nil {
