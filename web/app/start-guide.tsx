@@ -1,7 +1,7 @@
 'use client';
 import {useState} from 'react';
 import {ArrowUpRight,Copy,Check} from 'lucide-react';
-const sessions="Run as: your sessions' account (e.g. rodbot) · On: the machine that runs the sessions · No sudo";
+const sessions="Run as: your sessions' account (e.g. dev) · On: the machine that runs the sessions · No sudo";
 const pane="Run as: your sessions' account, in the session's tmux pane · On: the machine that runs the sessions · No sudo";
 const any="Run as: any account · On: the machine running the monitor · No sudo";
 function Command({line,as}:{line:string;as:string}){

@@ -38,7 +38,9 @@ func batchPanes(ctx context.Context, targets []Target, r Rules) paneSample {
 		pid, _ := strconv.Atoi(f[2])
 		s.panes[f[0]] = &sampledPane{pid: pid, dead: f[1] == "1", visible: true, path: f[3], state: "unknown", rule: "capture.unavailable"}
 	}
-	marker := secret(16)
+	// Screens are labelled by number. display-message expands "%" in its text,
+	// so a label that holds a pane ID such as %104 comes back as 104.
+	marker := secret(16) + ":"
 	var commands, ids []string
 	flush := func() {
 		if len(commands) == 0 {
@@ -61,8 +63,12 @@ func batchPanes(ctx context.Context, targets []Target, r Rules) paneSample {
 			return
 		}
 		for _, segment := range bytes.Split(out, []byte(marker))[1:] {
-			id, screen, ok := bytes.Cut(segment, []byte("\n"))
-			if p := s.panes[string(id)]; ok && p != nil {
+			label, screen, ok := bytes.Cut(segment, []byte("\n"))
+			n, err := strconv.Atoi(string(label))
+			if !ok || err != nil || n < 0 || n >= len(chunk) {
+				continue
+			}
+			if p := s.panes[chunk[n]]; p != nil {
 				p.state, p.rule, p.hash = r.classify(screen)
 			}
 		}
@@ -72,8 +78,8 @@ func batchPanes(ctx context.Context, targets []Target, r Rules) paneSample {
 			if len(commands) > 0 {
 				commands = append(commands, ";")
 			}
+			commands = append(commands, "display-message", "-p", marker+strconv.Itoa(len(ids)), ";", "capture-pane", "-p", "-t", t.Pane)
 			ids = append(ids, t.Pane)
-			commands = append(commands, "display-message", "-p", marker+t.Pane, ";", "capture-pane", "-p", "-t", t.Pane)
 			if len(commands) >= 1024 {
 				flush()
 			}

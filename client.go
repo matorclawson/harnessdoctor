@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -43,6 +44,13 @@ func profilePath() (string, error) {
 	}
 	return filepath.Join(d, "harnessdoctor", "collector.json"), nil
 }
+
+type statusError struct{ status int }
+
+func (e statusError) Error() string {
+	return fmt.Sprintf("collector request returned HTTP %d", e.status)
+}
+
 func send(ctx context.Context, p profile, path string, in, out any) error {
 	b, err := json.Marshal(in)
 	if err != nil {
@@ -54,6 +62,9 @@ func send(ctx context.Context, p profile, path string, in, out any) error {
 	}
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("HD-Version", version)
+	if v, ok := usageReport.Load().(string); ok {
+		r.Header.Set("HD-Usage", v)
+	}
 	host, name := reporter()
 	r.Header.Set("HD-Host", label(host))
 	r.Header.Set("HD-User", label(name))
@@ -136,11 +147,12 @@ func collectorCommand(args []string) error {
 	interval := fs.Duration("interval", 6*time.Second, "time between local observation sweeps")
 	batch := fs.Int("batch", 64, "observations per request")
 	socket := fs.String("tmux-socket", "", "socket of a tmux server shared by another account")
+	repositories := fs.String("repositories", "", "on or off, overriding harnessdoctor repositories")
 	if err = fs.Parse(args); err != nil {
 		return err
 	}
-	if *interval <= 0 || fs.NArg() != 0 || *batch < 1 || *batch > 128 {
-		return errors.New("usage: collector [--batch 1..128] [--config FILE]")
+	if *interval <= 0 || fs.NArg() != 0 || *batch < 1 || *batch > 128 || *repositories != "" && *repositories != "on" && *repositories != "off" {
+		return errors.New("usage: collector [--batch 1..128] [--config FILE] [--repositories on|off]")
 	}
 	tmuxSocket = *socket
 	b, err := os.ReadFile(path)
@@ -170,21 +182,56 @@ func collectorCommand(args []string) error {
 	}
 	defer q.node.Close()
 	done := make(chan struct{})
-	go func() { defer close(done); deliver(ctx, p, q, *batch) }()
+	scanning := func() bool { return *repositories == "on" || *repositories == "" && scanningOn(dir) }
+	if !scanning() {
+		// Covers the flag and a hand-edited setting, which run no command.
+		if err = markOff(dir); err != nil {
+			return err
+		}
+	}
+	go func() { defer close(done); deliver(ctx, p, q, *batch, mayShare(dir, scanning), noteCleared(dir)) }()
 	defer func() { cancel(); <-done }()
 	r, err := decodeRules(builtRules)
 	if err != nil {
 		return err
 	}
-	var lastRepo time.Time
+	// Repository facts are gathered apart from session states, so that a slow
+	// disk delays them and nothing else.
+	var watched struct {
+		sync.Mutex
+		targets []Target
+	}
+	scope := &followScope{}
+	scanned := make(chan struct{})
+	go func() {
+		defer close(scanned)
+		reportRepositories(ctx, q, dir, scanning, func() []Target {
+			watched.Lock()
+			defer watched.Unlock()
+			return watched.targets
+		}, scope)
+	}()
+	defer func() { cancel(); <-scanned }()
+	var meter usageMeter
+	loaded := false
 	var lastCollectorConfig Config
+	var followError string
 	for ctx.Err() == nil {
+		// Said once each time it changes, not on every sweep.
+		problem := ""
+		if err := followSessions(ctx, *conf, p.ID); err != nil && ctx.Err() == nil {
+			problem = err.Error()
+		}
+		if problem != "" && problem != followError {
+			fmt.Fprintln(os.Stderr, "could not follow tmux sessions:", problem)
+		}
+		followError = problem
 		b, err := os.ReadFile(*conf)
 		var c Config
 		if err == nil {
 			c, err = parseInventory(b)
 		}
-		if err != nil && lastRepo.IsZero() {
+		if err != nil && !loaded {
 			return err
 		}
 		if err == nil {
@@ -193,6 +240,19 @@ func collectorCommand(args []string) error {
 			fmt.Fprintln(os.Stderr, "inventory rejected:", err)
 			c = lastCollectorConfig
 		}
+		// Sampling, reports and repository scanning all start from this.
+		follow := c.Follow
+		c = consented(c)
+		if !follow {
+			// Forget the earlier list before marking the withdrawal, so that no
+			// sweep can take the old list with the new mark.
+			watched.Lock()
+			if scope.isOn() {
+				watched.targets = nil
+			}
+			watched.Unlock()
+		}
+		scope.observe(follow)
 		sample := batchPanes(ctx, c.Seats, r)
 		sweep := context.WithValue(ctx, paneKey{}, sample)
 		active := map[string]bool{}
@@ -215,27 +275,21 @@ func collectorCommand(args []string) error {
 				return err
 			}
 		}
-		if time.Since(lastRepo) >= time.Minute {
-			targets := append([]Target(nil), c.Seats...)
-			for i, t := range targets {
-				if t.Checkout == "" {
-					if p := sample.panes[t.Pane]; p != nil {
-						targets[i].Checkout = p.path
-					} else {
-						targets[i].Checkout = "unknown"
-					}
+		targets := append([]Target(nil), c.Seats...)
+		for i, t := range targets {
+			if t.Checkout == "" {
+				if p := sample.panes[t.Pane]; p != nil {
+					targets[i].Checkout = p.path
+				} else {
+					targets[i].Checkout = "unknown"
 				}
 			}
-			repos, missing := collectLocal(ctx, targets)
-			report := localReport{At: now(), Unmapped: missing}
-			for _, r := range repos {
-				report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead})
-			}
-			if err = q.append(ctx, entry{Event: observation{Repository: &report}}); err != nil {
-				return err
-			}
-			lastRepo = time.Now()
 		}
+		watched.Lock()
+		watched.targets = targets
+		watched.Unlock()
+		loaded = true
+		meter.sample(scanning(), r.Version)
 		select {
 		case <-ctx.Done():
 		case <-time.After(*interval):
@@ -243,30 +297,182 @@ func collectorCommand(args []string) error {
 	}
 	return nil
 }
-func deliver(ctx context.Context, p profile, q *outbox, n int) {
+
+// mayShare reports whether repository facts gathered at a given time may leave
+// this machine.
+func mayShare(dir string, scanning func() bool) func(int64) bool {
+	return func(at int64) bool { return scanning() && at > offSince(dir) }
+}
+
+type reportQueue interface {
+	append(context.Context, entry) error
+}
+
+// reportRepositories sends repository facts when they change, and now and then
+// when they do not. One sweep runs at a time.
+func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning func() bool, targets func() []Target, scope *followScope) {
+	local := newScanner(dir)
+	var scanned int // the scope mark that local and sent belong to
+	var sent string
+	var sentAt time.Time
+	noted := false
+	var optedOut int64
+	var clearAt time.Time
+	wait := 10 * time.Second
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = time.Minute
+		on := scanning()
+		if on {
+			noted = false
+		} else if !noted {
+			noted = markOff(dir) == nil
+		}
+		// After an opt-out, however brief, start again and send afresh.
+		if at := offSince(dir); at != optedOut {
+			local, sent, optedOut, clearAt = newScanner(dir), "", at, time.Time{}
+		}
+		// An empty report replaces what the server shows for this machine. It is
+		// queued again if the server has not had it, in case the queue shed it,
+		// and the next report then follows it.
+		if pendingClear(dir) && time.Since(clearAt) >= 15*time.Minute {
+			if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+				// Nothing newer may be queued ahead of the clear.
+				fmt.Fprintln(os.Stderr, "repository clear not saved:", err)
+				wait = 10 * time.Second
+				continue
+			}
+			clearAt, sent = time.Now(), ""
+		}
+		if !on {
+			local, sent = newScanner(dir), ""
+			continue
+		}
+		// The mark first: a list read after it is at least as new.
+		mark := scope.mark()
+		if mark != scanned {
+			local, sent, scanned = newScanner(dir), "", mark
+		}
+		current := targets()
+		if len(current) == 0 {
+			continue
+		}
+		started := now()
+		repos, missing, stopped := sweepWhile(ctx, local, current, scanning)
+		if ctx.Err() != nil {
+			return
+		}
+		// A sweep that an opt-out overlapped is thrown away.
+		if stopped || offSince(dir) >= started {
+			wait = time.Second
+			continue
+		}
+		// Dated from the sweep's start, so a later opt-out always covers it.
+		report := localReport{At: started, Unmapped: missing}
+		for _, r := range repos {
+			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated})
+		}
+		facts, err := json.Marshal([]any{report.Repos, report.Unmapped})
+		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {
+			continue
+		}
+		published, err := scope.publish(mark, func() error { return q.append(ctx, entry{Event: observation{Repository: &report}}) })
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "repository observation not saved:", err)
+			continue
+		}
+		if !published {
+			// Following was switched off during the sweep: scan again without it.
+			wait = time.Second
+			continue
+		}
+		sent, sentAt = string(facts), time.Now()
+	}
+}
+
+// sweepWhile runs one sweep and stops it, its Git command included, if
+// scanning is turned off meanwhile.
+func sweepWhile(ctx context.Context, local *scanner, targets []Target, scanning func() bool) ([]RepoFact, []string, bool) {
+	sweeping, stop := context.WithCancel(ctx)
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		for {
+			select {
+			case <-sweeping.Done():
+				return
+			case <-time.After(time.Second):
+				if !scanning() {
+					stop()
+					return
+				}
+			}
+		}
+	}()
+	repos, missing := local.sweep(sweeping, targets)
+	stop()
+	<-watched
+	return repos, missing, !scanning()
+}
+
+// deliver sends the queue in order. A request the server can never take is
+// split, and a single such observation dropped, so the rest always gets through.
+func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64) bool, cleared func(int64)) {
 	status := ""
+	limit := n
 	for ctx.Err() == nil {
-		batch, err := q.batch(ctx, n)
+		batch, err := q.batch(ctx, limit)
+		// Reports queued before repository scanning was turned off keep their
+		// place in the queue and lose their content.
+		for i, event := range batch.Events {
+			if r := event.Repository; r != nil && !share(r.At) {
+				batch.Events[i].Repository = &localReport{At: r.At}
+			}
+		}
 		var res struct {
 			Status string
 			Next   int64
 		}
 		if err == nil {
-			err = send(ctx, p, "/api/collector/batch", batch, &res)
+			if jsonSize(batch) > wireLimit {
+				err = statusError{http.StatusRequestEntityTooLarge}
+			} else {
+				err = send(ctx, p, "/api/collector/batch", batch, &res)
+			}
 		}
 		wait := 10 * time.Second
 		state := res.Status
-		if err != nil {
+		var refused statusError
+		switch {
+		case errors.As(err, &refused) && (refused.status == http.StatusRequestEntityTooLarge || refused.status == http.StatusBadRequest) && len(batch.Events) > 0:
 			state = err.Error()
-		} else if res.Status == "live" && res.Next >= batch.First && res.Next <= batch.First+int64(len(batch.Events)) {
+			if len(batch.Events) > 1 {
+				limit, wait = len(batch.Events)/2, 50*time.Millisecond
+			} else if err = q.discard(ctx, batch.First); err == nil {
+				fmt.Fprintf(os.Stderr, "collector: dropped one observation the server refused (HTTP %d)\n", refused.status)
+				limit, wait = n, 50*time.Millisecond
+			}
+		case err != nil:
+			state = err.Error()
+		case res.Status == "live" && res.Next >= batch.First && res.Next <= batch.First+int64(len(batch.Events)):
+			for _, event := range batch.Events[:res.Next-batch.First] {
+				if r := event.Repository; r != nil && len(r.Repos) == 0 {
+					cleared(r.At)
+				}
+			}
 			q.Lock()
 			err = q.advance(ctx, res.Next, false)
 			q.Unlock()
 			if err != nil {
 				state = err.Error()
-			} else if len(batch.Events) == n {
+			} else if len(batch.Events) == limit {
 				wait = 0
 			}
+			limit = min(n, 2*limit)
 		}
 		if state != status {
 			fmt.Fprintln(os.Stderr, "collector:", state)

@@ -27,6 +27,9 @@ func (e *refusedError) Error() string {
 	return fmt.Sprintf("collector request returned HTTP %d", e.status)
 }
 
+// Unwrap lets delivery treat a refusal by its status, as for any other request.
+func (e *refusedError) Unwrap() error { return statusError{e.status} }
+
 const credentialHeader = "HD-Credential"
 
 // goneCredential reports why the server will never accept this device again.

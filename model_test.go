@@ -26,7 +26,7 @@ func TestRulesAndStates(t *testing.T) {
 			t.Fatal(input, s, h)
 		}
 	}
-	c := Config{StaleSeconds: 10, ContextFraction: .8, LoopSamples: 3}
+	c := Config{StaleSeconds: 10, ContextFraction: .8, LoopSamples: 3, MailURL: "http://127.0.0.1:1/mail"}
 	for _, v := range []struct {
 		prev, cur Seat
 		want      string

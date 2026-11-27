@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -83,5 +84,13 @@ func TestDevicesListIsPlain(t *testing.T) {
 	}
 	if _, choose := b.do("GET", "/devices/add", nil); !strings.Contains(choose, "Collector on a machine that runs sessions") || strings.Contains(choose, "install.sh") {
 		t.Fatal("choice page", choose)
+	}
+}
+
+// Delivery splits or drops a batch by status, so a refusal must still be one.
+func TestRefusalIsAStatusError(t *testing.T) {
+	var status statusError
+	if !errors.As(error(&refusedError{status: 413}), &status) || status.status != 413 {
+		t.Fatal("a refusal lost its status", status)
 	}
 }

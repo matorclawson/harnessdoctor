@@ -2,7 +2,7 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## 0.4.5 · 25 November 2026
+## 0.4.5 · unreleased
 
 - With no collector paired, signing in opens **Connect your first machine** with its command ready, and the empty pages link to it.
 - The command panels say which account to use.
@@ -14,6 +14,24 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - `harnessdoctor collector start` runs the service for an existing pairing without pairing again.
 - `collector pair` sets a revoked credential aside by itself and pairs again.
 - The installer prints the real server address and says what an existing pairing needs.
+- The sessions table sorts by clicking a column heading, including **Last active**, in either direction.
+- The server can list every repository of chosen GitHub owners, with open pull requests, the last merge and checks.
+- Repository views show a session under its current name, and name sorting uses it.
+- A hand-registered row waits for its session after a tmux restart instead of being dropped.
+- A collector can follow its tmux server: with `"follow": true` in its inventory it adds new sessions, shows renames and retires panes that have exited. Upgrade the server first.
+- A repository clear that cannot be saved is retried before any newer report is queued.
+- On opting out, change history recorded before changes were attributed to a collector is dropped.
+- The standalone monitor drops history from before the last opt-out.
+
+## 0.4.4-hotfix.1 · 26 November 2026
+
+- Fixed: every session showed **Unknown**. tmux dropped the `%` from the label on each captured screen, so no capture was matched to its pane.
+- Fixed: without a message service, a session at its prompt showed **Unknown**.
+- State rules match current Claude Code and Codex screens. **Unknown** says why, and the overview says when most sessions are unknown.
+- Repository scanning no longer reads working trees. It reads refs, one Git process at a time at background priority, and is off until `harnessdoctor repositories on`.
+- **Repositories** shows local branches, including ones that are not checked out, as merged, pushed or unpushed, and which worktrees have a live session. Their names are sent to your server; large lists are truncated. Cleanliness is checked on request.
+- **Devices** shows the collector's CPU and disk use.
+- Repository reports and the server's board are size-bounded. A request the server refuses is split or dropped and counted, so it cannot hold back session states.
 
 ## 0.4.4 · 25 November 2026
 
@@ -66,7 +84,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## 0.4.0 · council candidate · 25 November 2026
 
-- Split host-side tmux, process, usage and Git observations from ENG-UK's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
+- Split host-side tmux, process, usage and Git observations from the server's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
 - Added owner sign-in, exact Host checks, CSRF-protected forms, ten-minute enrollment tokens, two-sided code comparison and immediate revocation. Ed25519 signatures cover method, route, device ID, timestamp, nonce and body digest.
 - Added a bounded Dostoevsky outbox with ordered batches, persisted acknowledgments, explicit drop counts and restart-safe deduplication. Added server retention, stale collector attention and a privacy-schema regression test.
 - Fixed installer reuse of incomplete releases, invalid or duplicate inventory panes, and omitted session history and chart points on direct HTML loads.

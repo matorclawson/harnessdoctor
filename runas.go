@@ -19,7 +19,7 @@ func runAs(who, where string, sudo bool) string {
 }
 
 var (
-	runSessions = runAs("your sessions' account (e.g. rodbot)", "the machine that runs the sessions", false)
+	runSessions = runAs("your sessions' account (e.g. dev)", "the machine that runs the sessions", false)
 	runOwner    = runAs("your own account, outside tmux", "your own computer", false)
 	runPane     = runAs("your sessions' account, in the session's tmux pane", "the machine that runs the sessions", false)
 )

@@ -1,10 +1,10 @@
 # Run Harnessdoctor across two hosts
 
-ENG-UK runs the server. The machine hosting your sessions runs the collector. The original portable monitor and demo remain available from the release.
+One machine runs the server. The machine hosting your sessions runs the collector. The original portable monitor and demo remain available through `./run` and `./run -demo`.
 
 Every command below is labelled with the account, the machine and whether it uses sudo. The CLI refuses to run account commands as root.
 
-## Start ENG-UK
+## Start the server
 
 From the extracted server release, create the recovery key once. No person types or stores it elsewhere: it stays in this file, mode 0600, and is reused on later starts. The server refuses a file that is not 64 hexadecimal characters.
 
@@ -14,10 +14,10 @@ From the extracted server release, create the recovery key once. No person types
 mkdir -p "$HOME/.config/harnessdoctor"
 (umask 077; set -C; openssl rand -hex 32 > "$HOME/.config/harnessdoctor/owner.key")
 ./run server -owner-secret-file "$HOME/.config/harnessdoctor/owner.key" \
-  -allowed-hosts eng-uk.example.ts.net
+  -allowed-hosts server.example.ts.net
 ```
 
-Replace the example DNS name with ENG-UK's full Tailscale name, and use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind. **Do not open a route to the server yet:** complete [the first claim](#first-claim) on the server host, then open it with the command below. For direct HTTPS, claim on the loopback listener first, then restart with `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector.
+Replace the example DNS name with the server's full Tailscale name, and use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind. **Do not open a route to the server yet:** complete [the first claim](#first-claim) on the server host, then open it with the command below. For direct HTTPS, claim on the loopback listener first, then restart with `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector.
 
 **Run as:** an administrator, with sudo · **Where:** the server · **sudo:** yes
 
@@ -112,7 +112,7 @@ Signing in while no collector is paired opens **Connect your first machine** wit
 1. First decide which you are setting up, then install:
    - **A collector machine:** run the install command from **Devices**:
 
-     **Run as:** your sessions' account (e.g. `rodbot`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+     **Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
 
      ```sh
      curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER
@@ -140,7 +140,7 @@ Signing in while no collector is paired opens **Connect your first machine** wit
 
 A pairing outlives upgrades. To start the background service for one without pairing again:
 
-**Run as:** your sessions' account (e.g. `rodbot`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
 
 ```sh
 harnessdoctor collector start
@@ -166,7 +166,7 @@ sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip
 
 Collector; its pairing is checked and kept.
 
-**Run as:** your sessions' account (e.g. `rodbot`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
 
 ```sh
 harnessdoctor upgrade
@@ -180,9 +180,15 @@ Sign-in CLI: only from a release whose SHA256 you verify yourself. Neither the s
 ./FILE install --collector --replace-sign-in-cli
 ```
 
+To 0.4.4-hotfix.1: upgrade the server first, then each collector with `harnessdoctor upgrade`; an older server rejects its repository reports. A collector that was stopped with `launchctl bootout` is installed but not started by the upgrade. Start it, on that machine, as the account that runs the sessions, without sudo:
+
+```
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ac.zeo.harnessdoctor.collector.plist
+```
+
 ## Delivery and operations
 
-The collector samples every six seconds by default. Set `--interval` to change this. It shares a tmux inventory, batched captures and process census across sessions. Repository scans run approximately once per minute. Capture text, local paths, changed filenames and process arguments stay on the collector. Wire observations contain classification identifiers, fingerprints, counters, timestamps and Git identifiers. Usage file identity and byte offsets stay in the collector's durable delivery checkpoints.
+The collector samples every six seconds by default. Set `--interval` to change this. It shares a tmux inventory, batched captures and process census across sessions. Repository scanning is off by default (`harnessdoctor repositories on` turns it on) and runs within the budget in [Using Harnessdoctor](docs/using.md#monitor-repository-work). Load test, on a build host: `HD_LOAD=1 go test -run TestRepositoryLoad -v -timeout 20m`. Capture text, local paths, changed filenames and process arguments stay on the collector. Wire observations contain session IDs, tmux session names where a collector follows its tmux server, classification identifiers, fingerprints, counters, timestamps and Git identifiers. Usage file identity and byte offsets stay in the collector's durable delivery checkpoints.
 
 The client appends observations to a local Dostoevsky journal before sending a signed batch. Defaults are 64 observations per request, 256 MiB of retained record frames and seven days. Set `--batch`, `--outbox-bytes` and `--outbox-age` on the collector. The byte budget excludes store metadata and temporary space for rewriting retained frames. Retention drops the oldest records and reports the discarded range and count. The server counts only offsets it actually missed. Pending and disconnected devices use the same queue. Idle clients contact the server about every ten seconds. A missing heartbeat for 60 seconds produces one item per collector on the attention page.
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"html/template"
@@ -33,11 +34,13 @@ type documentData struct {
 }
 type pageView struct {
 	documentData
-	Kind  string
-	Rows  []Seat
-	Repo  *RepoFact
-	Tree  *TreeFact
-	Query url.Values
+	Kind   string
+	Rows   []Seat
+	Repo   *RepoFact
+	Tree   *TreeFact
+	Query  url.Values
+	Owners []OwnerListing
+	Names  map[string]string // session ID to the name shown, where they differ
 }
 
 func segment(id string) string {
@@ -55,6 +58,31 @@ func repoPath(id string) string {
 	return "/repositories/" + strings.Join(p, "/")
 }
 func treePath(repo, id string) string { return repoPath(repo) + "/worktrees/" + segment(id) }
+
+// unknownWhy says why a session's state could not be told.
+func unknownWhy(rule string) string {
+	switch rule {
+	case "screen.unrecognized":
+		return "Screen not recognized"
+	case "pane.unavailable", "capture.unavailable":
+		return "Pane not readable"
+	case "mail.unavailable":
+		return "Message service not answering"
+	}
+	return "No reason recorded"
+}
+
+func branchState(b BranchFact) string {
+	switch {
+	case b.Merged != nil && *b.Merged:
+		return "merged"
+	case b.Unpushed == nil:
+		return "not counted yet"
+	case *b.Unpushed == 0:
+		return "pushed, not merged"
+	}
+	return plural(*b.Unpushed, "unpushed commit")
+}
 
 var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context nearly full", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
 
@@ -96,38 +124,71 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 			continue
 		}
 		l := links[s.ID]
-		haystack := strings.Join([]string{s.ID, s.CLI, s.Host, statusName(s.State), l.repo, l.branch}, " ")
+		haystack := strings.Join([]string{s.ID, s.Name, s.CLI, s.Host, statusName(s.State), l.repo, l.branch}, " ")
 		if strings.Contains(strings.ToLower(haystack), strings.ToLower(q.Get("q"))) {
 			out = append(out, s)
 		}
 	}
-	priorities := map[string]int{"attention": 0, "unknown": 1, "working": 2, "idle-ok": 3}
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		switch q.Get("sort") {
-		case "context", "Context":
-			return a.Usage.Tokens > b.Usage.Tokens
-		case "name", "Session name":
-			return a.ID < b.ID
-		case "age", "Oldest state":
-			return a.Since < b.Since
-		}
-		x, y := priorities[band(a.State)], priorities[band(b.State)]
-		if x != y {
-			return x < y
-		}
-		if a.Since != b.Since {
-			return a.Since < b.Since
-		}
-		return a.ID < b.ID
-	})
+	sortRows(out, q.Get("sort"), q.Get("dir"))
 	return out
+}
+
+// sortRows orders the overview. Each sort starts in its useful direction, which
+// dir "asc" or "desc" overrides; names break ties.
+func sortRows(rows []Seat, by, dir string) {
+	priorities := map[string]int{"attention": 0, "unknown": 1, "working": 2, "idle-ok": 3}
+	var ascending func(a, b Seat) int
+	descending := false
+	switch by {
+	case "context", "Context":
+		ascending, descending = func(a, b Seat) int { return cmp.Compare(a.Usage.Tokens, b.Usage.Tokens) }, true
+	case "name", "Session name":
+		ascending = func(a, b Seat) int { return strings.Compare(a.Label(), b.Label()) }
+	case "age", "Oldest state":
+		ascending = func(a, b Seat) int { return cmp.Compare(a.Since, b.Since) }
+	case "active", "Last active":
+		ascending, descending = func(a, b Seat) int { return cmp.Compare(a.Activity, b.Activity) }, true
+	default:
+		ascending = func(a, b Seat) int {
+			return cmp.Or(cmp.Compare(priorities[band(a.State)], priorities[band(b.State)]), cmp.Compare(a.Since, b.Since))
+		}
+	}
+	if dir == "asc" || dir == "desc" {
+		descending = dir == "desc"
+	}
+	active := by == "active" || by == "Last active"
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		// Never seen active goes last, whichever way round.
+		if active && (a.Activity == 0) != (b.Activity == 0) {
+			return b.Activity == 0
+		}
+		order := ascending(a, b)
+		if descending {
+			order = -order
+		}
+		if order != 0 {
+			return order < 0
+		}
+		return a.Label() < b.Label()
+	})
 }
 
 //go:embed pages.html
 var pageHTML string
 var snapshotTemplate = template.Must(template.New("document").Funcs(template.FuncMap{
-	"sessionPath": sessionPath, "repoPath": repoPath, "treePath": treePath, "statusName": statusName,
+	"sessionPath": sessionPath, "named": func(names map[string]string, id string) string {
+		if v := names[id]; v != "" {
+			return v
+		}
+		return id
+	}, "repoPath": repoPath, "treePath": treePath, "statusName": statusName, "unknownWhy": unknownWhy, "branchState": branchState,
+	"deref": func(n *int) int {
+		if n == nil {
+			return 0
+		}
+		return *n
+	},
 	"stamp": func(n int64) string {
 		if n == 0 {
 			return "—"
@@ -162,7 +223,7 @@ func (e *Engine) detailCopy(id string) *sessionDocument {
 func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 	v := pageView{Query: r.URL.Query()}
 	v.Health = e.health(demo)
-	v.Repos = e.repoSnapshot()
+	v.Repos = e.repoView()
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	switch {
 	case len(parts) == 1:
@@ -180,6 +241,9 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 			v.Title = "Settings"
 		case "repositories":
 			v.Title = "Repositories"
+			if e.ownerSignIn {
+				v.Owners = e.owners.view()
+			}
 		default:
 			return v, false
 		}
@@ -194,7 +258,7 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 		}
 		v.Kind = "session-detail"
 		v.Route = "session/" + id
-		v.Title = id
+		v.Title = v.Detail.Session.Label()
 	case parts[0] == "repositories":
 		key := parts[1:]
 		if len(key) >= 3 && key[len(key)-2] == "worktrees" {
@@ -235,6 +299,10 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 		return v, false
 	}
 	v.Sessions, v.Cursor = e.board()
+	v.Names = map[string]string{}
+	for _, s := range v.Sessions {
+		v.Names[s.ID] = s.Label()
+	}
 	if v.Kind == "sessions" || v.Kind == "attention" {
 		v.Rows = visibleRows(v.Sessions, v.Repos, v.Kind == "attention", v.Query)
 	}

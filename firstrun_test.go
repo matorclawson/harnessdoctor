@@ -63,9 +63,9 @@ func TestFirstSignInLandsOnAddingACollector(t *testing.T) {
 		t.Fatal("a second visit used another slot", again)
 	}
 	s.f.Lock()
-	s.f.state.Devices["earlier"] = &device{ID: "earlier", Status: "revoked", User: "rodbot", Host: "mini"}
+	s.f.state.Devices["earlier"] = &device{ID: "earlier", Status: "revoked", User: "someuser", Host: "some-host"}
 	s.f.Unlock()
-	if _, page = b.do("GET", flow, nil); !strings.Contains(page, "for example <strong>rodbot on mini</strong>") {
+	if _, page = b.do("GET", flow, nil); !strings.Contains(page, "for example <strong>someuser on some-host</strong>") {
 		t.Fatal("earlier account not offered")
 	}
 	if !strings.Contains(b.add("owner"), "Run this in your own account, outside tmux.") {
@@ -102,14 +102,14 @@ func TestRefusalNamesAccountAndNextStep(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_PANE", "")
-	t.Setenv("USER", "rodbot")
+	t.Setenv("USER", "someuser")
 	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
 	os.WriteFile(filepath.Join(dir, "collector.json"), []byte("{}"), 0600)
 	err := loginCommand([]string{"http://127.0.0.1:1"}, false)
 	if err == nil {
 		t.Fatal("not refused")
 	}
-	for _, want := range []string{"This is rodbot on ", "where your sessions run", "su - ", "harnessdoctor login http://127.0.0.1:1", "Run as: ", "Why:"} {
+	for _, want := range []string{"This is someuser on ", "where your sessions run", "su - ", "harnessdoctor login http://127.0.0.1:1", "Run as: ", "Why:"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatal("refusal lacks", want, err)
 		}
@@ -126,7 +126,7 @@ func TestOlderCollectorCLIIsAskedToUpdate(t *testing.T) {
 		t.Fatal("install is not shown before pairing")
 	}
 	slot := b.match(page, `--slot ([0-9A-Z-]+) `)
-	body, _ := json.Marshal(map[string]any{"public": publicKey(t), "telemetry": true, "host": "mini", "user": "rodbot"})
+	body, _ := json.Marshal(map[string]any{"public": publicKey(t), "telemetry": true, "host": "some-host", "user": "someuser"})
 	var out struct{ Request, Code string }
 	for _, old := range []map[string]string{{"HD-Slot": slot}, {"HD-Slot": slot, "HD-Version": "0.4.3"}} {
 		if status, _ := handshakePost(context.Background(), s.url, startPath, body, old, &out); status != 426 {

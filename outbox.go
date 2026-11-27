@@ -119,14 +119,31 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 	if rp := v.Event.Repository; rp != nil {
 		copyReport := *rp
 		copyReport.Repos = append([]localRepo(nil), rp.Repos...)
+		// A name the server would refuse is left out, not sent.
+		encoded := func(name string) string {
+			if !sendable(name) {
+				return ""
+			}
+			return wireBranch(name)
+		}
 		for i, r := range copyReport.Repos {
 			trees := append([]TreeFact(nil), r.Trees...)
 			for j := range trees {
-				trees[j].Branch = wireBranch(trees[j].Branch)
-				trees[j].RemoteBranch = wireBranch(trees[j].RemoteBranch)
+				trees[j].Branch = encoded(trees[j].Branch)
+				trees[j].RemoteBranch = encoded(trees[j].RemoteBranch)
 			}
 			copyReport.Repos[i].Trees = trees
+			var branches []BranchFact
+			for _, b := range workFirst(r.Branches) {
+				if b.Name = encoded(b.Name); b.Name == "" {
+					copyReport.Repos[i].Truncated = true
+					continue
+				}
+				branches = append(branches, b)
+			}
+			copyReport.Repos[i].Branches = branches
 		}
+		fitReport(&copyReport)
 		v.Event.Repository = &copyReport
 	}
 	if !validateEvent(v.Event) {
@@ -154,6 +171,21 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 
 // Each checkpoint stores the usage cursors at its floor before any records leave the journal.
 func (q *outbox) advance(ctx context.Context, to int64, expire bool) error {
+	return q.move(ctx, to, expire, expire)
+}
+
+// discard gives up on the oldest observation, which the server will not take,
+// and counts it as lost so that the server accepts the offset gap.
+func (q *outbox) discard(ctx context.Context, offset int64) error {
+	q.Lock()
+	defer q.Unlock()
+	if q.first != offset || q.first == q.end {
+		return nil
+	}
+	return q.move(ctx, offset+1, false, true)
+}
+
+func (q *outbox) move(ctx context.Context, to int64, expire, lose bool) error {
 	if to > q.end {
 		return errors.New("acknowledgment past end")
 	}
@@ -190,7 +222,7 @@ func (q *outbox) advance(ctx context.Context, to int64, expire bool) error {
 		return nil
 	}
 	lost := q.lost
-	if expire {
+	if lose {
 		lost += i - q.first
 	} else {
 		lost = 0

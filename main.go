@@ -32,7 +32,14 @@ func jsonOut(w http.ResponseWriter, v any) {
 func handler(e *Engine, demo bool, web string) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/discovery", func(w http.ResponseWriter, r *http.Request) { v := discovery(); v["demo"] = demo; jsonOut(w, v) })
-	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoSnapshot()) })
+	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoView()) })
+	m.HandleFunc("GET /api/github", func(w http.ResponseWriter, r *http.Request) {
+		if !e.ownerSignIn {
+			http.Error(w, "the GitHub listing requires owner sign-in", 403)
+			return
+		}
+		jsonOut(w, e.owners.view())
+	})
 	m.HandleFunc("GET /api/repositories/local", func(w http.ResponseWriter, r *http.Request) {
 		inventory := localInventory(e.repoSnapshot())
 		if demo {
@@ -233,7 +240,7 @@ func main() {
 	}
 	must(rootRefusal(os.Getuid(), os.Args[1:]))
 	switch first {
-	case "discover", "server", "claim", "license", "count-pairings":
+	case "discover", "server", "claim", "license", "count-pairings", "repositories":
 	default:
 		// Messages go to stderr so that JSON output stays clean.
 		must(migrateConfig(os.Stderr))
@@ -243,6 +250,9 @@ func main() {
 		switch os.Args[1] {
 		case "collector":
 			must(collectorCommand(os.Args[2:]))
+			return
+		case "repositories":
+			must(repositoriesCommand(os.Args[2:], os.Stdout))
 			return
 		case "upgrade":
 			must(upgradeCommand(os.Args[2:]))
@@ -276,7 +286,7 @@ func main() {
 		}
 	}
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | collector | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
+		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | collector | repositories on|off|status|check | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
 		flag.PrintDefaults()
 	}
 
@@ -345,7 +355,7 @@ func main() {
 				if s.Activity > 0 {
 					active = strconv.FormatInt(now()-s.Activity, 10)
 				}
-				fmt.Printf("%-22s %-24s %8d %9s %9s %8s\n", s.ID, s.State, now()-s.Since, tokens, active, mail)
+				fmt.Printf("%-22s %-24s %8d %9s %9s %8s\n", s.Label(), s.State, now()-s.Since, tokens, active, mail)
 			}
 			select {
 			case <-ctx.Done():
@@ -390,6 +400,7 @@ func main() {
 		}
 	}()
 	e.split = remoteMode
+	e.ownerSignIn = access.enabled
 	e.release = releaseChecksum()
 	// The upgrade script records in a root-owned directory beside the releases.
 	if u, ok := readUpgrade(filepath.Join(releaseDir, "..", "..", "state")); ok {
@@ -431,6 +442,13 @@ func main() {
 		must(retireMissing(ctx, e, c))
 	}
 
+	if len(c.GitHubOwners) > 0 && !*demo && !access.enabled {
+		log.Print("githubOwners ignored: listing private repositories requires owner sign-in")
+	}
+	if listsOwners(c, *demo, access.enabled) {
+		wg.Add(1)
+		go func() { defer wg.Done(); e.owners.run(ctx, c.GitHubOwners, ghOwnerPage) }()
+	}
 	if remoteMode {
 		wg.Add(1)
 		go func() { defer wg.Done(); fleetServer.repositories(ctx, c) }()

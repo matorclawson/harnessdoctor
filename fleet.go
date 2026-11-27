@@ -31,6 +31,7 @@ type device struct {
 	Host, User, Version string
 	Seen, Warned        bool
 	Flow                string
+	Usage               string `json:",omitempty"`
 }
 type fleetState struct {
 	Owners  map[string]string
@@ -212,6 +213,9 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Version, d.Warned = v, false
 	}
+	if v := r.Header.Get("HD-Usage"); usagePattern.MatchString(v) {
+		d.Usage = v
+	}
 	if d.Status == "approved" && !d.Owner && !d.Warned && outdated(d.Version) {
 		d.Warned = true
 		d.record(f.feed, "Needs an upgrade")
@@ -280,7 +284,11 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		} else {
 			d.Inventory = event.Repository
 			b := f.merged(event.Repository.At)
-			b.History = repoChanges(f.e.repoSnapshot(), b)
+			b.History = repoChanges(f.e.repoSnapshot(), b, id)
+			if len(event.Repository.Repos) == 0 {
+				// A cleared machine takes its branch names out of the history too.
+				b.History = withoutDevice(historyOf(b), id)
+			}
 			if err = f.e.publishRepoObservation(r.Context(), b, id, off); err != nil {
 				http.Error(w, "repository observation write failed", 503)
 				return
