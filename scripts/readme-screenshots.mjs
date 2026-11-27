@@ -18,12 +18,13 @@ if (health.demo !== true) throw Error('refusing to capture: this instance is not
 const options = { args: ['--no-sandbox', '--disable-gpu', ...(process.env.CHROME_ARGS || '').split(' ').filter(Boolean)] };
 const scale = Number(process.env.SCALE || 2);
 if (process.env.CHROME_BIN) options.executablePath = process.env.CHROME_BIN;
-const browser = await chromium.launch(options);
-console.log('browser ' + browser.version());
-browser.on('disconnected', () => console.log('browser disconnected'));
+// A browser for each color scheme: on a headless Mac, one that has closed a
+// context can disconnect when it opens the next. SCHEMES limits the run.
 const errors = [];
-try {
-  for (const scheme of ['light', 'dark']) {
+for (const scheme of (process.env.SCHEMES || 'light dark').split(' ')) {
+  const browser = await chromium.launch(options);
+  console.log(scheme + ': browser ' + browser.version());
+  try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: scale, colorScheme: scheme, timezoneId: 'UTC', locale: 'en-US' });
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.message));
@@ -52,10 +53,9 @@ try {
       await page.getByText('24 sessions', { exact: true }).waitFor();
       await shot('phone');
     }
-    await context.close();
+  } finally {
+    await browser.close();
   }
-  if (errors.length) throw Error(errors.join(','));
-  console.log('PASS README screenshots in ' + out);
-} finally {
-  await browser.close();
 }
+if (errors.length) throw Error(errors.join(','));
+console.log('PASS README screenshots in ' + out);
