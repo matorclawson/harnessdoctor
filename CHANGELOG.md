@@ -14,6 +14,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - `harnessdoctor collector start` runs the service for an existing pairing without pairing again.
 - `collector pair` sets a revoked credential aside by itself and pairs again.
 - The installer prints the real server address and says what an existing pairing needs.
+- The server says a device is revoked only to a request signed with its key.
 - The sessions table sorts by clicking a column heading, including **Last active**, in either direction.
 - The server can list every repository of chosen GitHub owners, with open pull requests, the last merge and checks.
 - Repository views show a session under its current name, and name sorting uses it.

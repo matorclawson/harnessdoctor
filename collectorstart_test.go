@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/ed25519"
 	"errors"
 	"io"
 	"os"
@@ -129,5 +131,37 @@ func TestDeviceRowUpdateAndLosses(t *testing.T) {
 	row, _ = describe(&device{ID: "c", Host: "h", User: "u", Status: "approved", Dropped: 3}, "https://server", "")
 	if !strings.Contains(row.Lost, "3 observations lost") {
 		t.Fatal(row.Lost)
+	}
+}
+
+// Without the device's key, a revoked ID answers exactly as an unknown one.
+func TestRevokedIsNotDisclosedUnsigned(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	_, p := s.pair(b, true)
+	s.revoke(b, p.ID)
+	_, other, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func(who profile) (int, string) {
+		var reply struct{ Status string }
+		var refused *refusedError
+		if err := send(context.Background(), who, "/api/collector/status", struct{}{}, &reply); !errors.As(err, &refused) {
+			t.Fatal("not refused", err)
+		}
+		return refused.status, refused.credential
+	}
+	forged := p
+	forged.Key = other
+	unknown := forged
+	unknown.ID = "0123456789abcdef"
+	revokedStatus, revokedSays := ask(forged)
+	unknownStatus, unknownSays := ask(unknown)
+	if revokedStatus != unknownStatus || revokedSays != unknownSays || revokedSays != "unknown" {
+		t.Fatal("distinguishable", revokedStatus, revokedSays, unknownStatus, unknownSays)
+	}
+	if status, says := ask(p); status != 403 || says != "revoked" {
+		t.Fatal("the device itself is not told", status, says)
 	}
 }
