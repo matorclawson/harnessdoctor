@@ -4,6 +4,10 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- The sessions table sorts by clicking a column heading, including **Last active**, in either direction.
+- The server can list every repository of chosen GitHub owners, with open pull requests, the last merge and checks.
+- Repository views show a session under its current name, and name sorting uses it.
+- A hand-registered row waits for its session after a tmux restart instead of being dropped.
 - A collector can follow its tmux server: with `"follow": true` in its inventory it adds new sessions, shows renames and retires panes that have exited. Upgrade the server first.
 - A repository clear that cannot be saved is retried before any newer report is queued.
 - On opting out, change history recorded before changes were attributed to a collector is dropped.
@@ -70,7 +74,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## 0.4.0 · council candidate · 25 November 2026
 
-- Split host-side tmux, process, usage and Git observations from ENG-UK's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
+- Split host-side tmux, process, usage and Git observations from the server's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
 - Added owner sign-in, exact Host checks, CSRF-protected forms, ten-minute enrollment tokens, two-sided code comparison and immediate revocation. Ed25519 signatures cover method, route, device ID, timestamp, nonce and body digest.
 - Added a bounded Dostoevsky outbox with ordered batches, persisted acknowledgments, explicit drop counts and restart-safe deduplication. Added server retention, stale collector attention and a privacy-schema regression test.
 - Fixed installer reuse of incomplete releases, invalid or duplicate inventory panes, and omitted session history and chart points on direct HTML loads.
