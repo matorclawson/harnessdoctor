@@ -31,13 +31,14 @@ The server uses its local data directory for the journal, projection, collector 
 
 ## Credentials
 
-Sign-in and pairing are a double handshake: the CLI shows code A, a browser takes it and shows code B, and the CLI takes B. There is no password. A request expires after ten minutes and each code works once. Five wrong web codes cancel a request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
+Pairing, and signing in with a CLI, are a double handshake: the CLI shows code A, a browser takes it and shows code B, and the CLI takes B. The owner can also choose a username and password for signing in (see [Signing in](#signing-in)). A request expires after ten minutes and each code works once. Five wrong web codes cancel a request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
 
 | Credential | Created by | Can do | Cannot do |
 |---|---|---|---|
 | Collector | `collector pair`, approved in a signed-in browser | Send observations | Sign anyone in |
 | Owner CLI | `login`, approved in a signed-in browser | Sign in browsers | Send observations |
 | Recovery key file | The server's administrator | Claim a new server and sign in a browser | Pair a device |
+| Password | A signed-in owner, under **Account** | Sign in a browser, with full owner access | Claim a new server, or be set by someone who is not signed in |
 
 Collectors paired by an earlier release keep sending observations and cannot sign anyone in. The page beside code B says what the request grants: a collector, an owner CLI or a sign-in of that browser. For an owner CLI it first asks you to allow it, and shows no code until you do. Approving a device never signs a browser in. The page finishes by itself, and the device is paired only while the approving owner session is still active; if that session ended, nothing is paired.
 
@@ -75,7 +76,19 @@ The server logs `ownership claimed`, and `/api/health` reports `owned`.
 
 ## Signing in
 
-With your own sign-in CLI, run the first command, open the link it prints, paste its code and then paste the page's code back.
+`/login` asks for the owner's username and password. There is one owner account. A server with no owner shows setup instead, and setup is not shown again once an owner exists.
+
+**Choose the password.** The first sign-in by code, including the one that claims a new server, offers it; later, use **Account**. It needs at least 12 characters. Until one is set, `/login` asks for a code from a CLI. A server upgraded from an earlier release starts without a password.
+
+The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 0600) in its data directory. Password attempts are limited for the whole server, to five a minute and twenty an hour; the limit is held in memory. Someone who can reach the server can use up the limit and keep you from signing in with the password, but not from signing in with a code.
+
+**Forgot it, or want it off?** Sign in with a code (**Sign in with a code from the CLI**) and choose a new one under **Account**; a session started by code or recovery key does not need the old password. To turn password sign-in off, the administrator deletes `owner-password.json`. Changing the password signs out browsers that used the old one. It does not undo what they did: after a password may have leaked, also check **Devices** and revoke any sign-in CLI you do not recognize. Likewise, revoking a lost sign-in CLI does not change a password it may have set.
+
+**Sign out** is under **Account**. An ended session returns you to `/login`, which says it expired and brings you back to the page you were on.
+
+An earlier release ignores the password file, so after a rollback you sign in by code.
+
+**By code.** With your own sign-in CLI, run the first command, open the link it prints, paste its code and then paste the page's code back.
 
 **Run as:** your own account, outside tmux · **Where:** your own computer · **sudo:** no, do not use sudo
 
@@ -100,6 +113,7 @@ Without one, the server's administrator runs the second after the route is open 
 | `collector.json` | The account that runs your sessions | It can forge or suppress that host's observations. This risk is accepted. |
 | `owner.json` | Your own account on your own computer. Never a seat or service account | It becomes the owner |
 | Recovery key | The server's service user | It becomes the owner |
+| Password | Your own memory or password manager. Never a file, note or environment an agent can read | It becomes the owner |
 
 Agents in the session account can read the collector profile and control the collector. They can forge or suppress this host's telemetry for **every session attributed to the host**, so treat what a host reports as only as trustworthy as the programs on it. `owner.json` lives only in the operator's own account.
 

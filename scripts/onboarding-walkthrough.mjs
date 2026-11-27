@@ -107,7 +107,15 @@ try {
   await capture('claim-code');
   current.pastesIntoTerminal++;
   claim.paste(await webCode());
-  // With no collector yet, sign-in must land on adding one, unprompted.
+  // The first sign-in offers a username and password.
+  await page.getByRole('heading', { name: 'Choose a username and password' }).waitFor({ timeout: 15000 });
+  await capture('account-first');
+  const password = 'walkthrough ' + Math.random().toString(36).slice(2);
+  await page.locator('input[name=username]').fill('owner');
+  await page.locator('input[name=password]').fill(password);
+  await page.locator('input[name=repeat]').fill(password);
+  // With no collector yet, saving it must land on adding one, unprompted.
+  await click('Save password');
   await page.waitForURL('**/devices/add/**', { timeout: 15000 });
   await page.getByRole('heading', { name: 'Connect your first machine' }).waitFor();
   await capture('first-run-landing');
@@ -232,6 +240,32 @@ try {
 
   await page.goto(origin + '/activity');
   await capture('activity');
+
+  // Sign out, then sign in with the password and come back to the page asked for.
+  begin('password');
+  await page.goto(origin + '/account');
+  await capture('account');
+  await click('Sign out');
+  await page.locator('input[name=password]').waitFor();
+  await capture('sign-in');
+  await page.goto(origin + '/devices');
+  await page.locator('input[name=username]').fill('owner');
+  await page.locator('input[name=password]').fill('not the password');
+  await click('Sign in');
+  await page.getByText('Wrong username or password.').waitFor();
+  await capture('sign-in-wrong');
+  await page.locator('input[name=password]').fill(password);
+  await click('Sign in');
+  await page.waitForURL('**/devices');
+  // A session that ends says so. Removing only its cookie stands in for expiry.
+  await context.clearCookies({ name: 'hd_owner' });
+  await page.goto(origin + '/devices');
+  await page.getByText('Your session expired. Sign in again.').waitFor();
+  await capture('sign-in-expired');
+  await page.getByRole('link', { name: 'Sign in with a code from the CLI' }).click();
+  await page.locator('input[name=code]').waitFor();
+  await capture('sign-in-code');
+  end();
   for (const path of ['/sessions', '/devices']) {
     await page.goto(origin + path);
     await capture(path.slice(1));

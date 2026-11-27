@@ -43,6 +43,11 @@ type access struct {
 	slots    map[string]slot
 	flows    map[string]*flow
 	feed     *feed
+	fleet    *fleet
+	// passwords serializes password checks and changes, and guards attempts.
+	passwords  sync.Mutex
+	attempts   []int64
+	iterations int
 }
 
 func newAccess(bind, names, file string) (*access, error) {
@@ -53,7 +58,7 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}, flows: map[string]*flow{}, feed: &feed{}}
+	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}, flows: map[string]*flow{}, feed: &feed{}, iterations: passwordIterations}
 	for _, s := range []string{"127.0.0.1", "::1", "localhost"} {
 		a.allowed[net.JoinHostPort(s, port)] = true
 	}
@@ -114,6 +119,7 @@ func (a *access) cookie(w http.ResponseWriter, r *http.Request, kind string) str
 		}
 		a.sessions[digest([]byte(value))] = now() + 8*3600
 		a.mu.Unlock()
+		markSeen(w, r, 30*24*3600)
 	}
 	http.SetCookie(w, &http.Cookie{Name: "hd_" + kind, Value: value, Path: "/", MaxAge: 8 * 3600, HttpOnly: true, Secure: secureOwnerCookie(r), SameSite: http.SameSiteStrictMode})
 	return value
@@ -143,6 +149,7 @@ func (a *access) session(r *http.Request, kind string) string {
 }
 
 func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
+	a.fleet = f
 	if f != nil {
 		f.Lock()
 		f.feed = a.feed
@@ -168,7 +175,7 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		}
 		// These routes are the sign-in itself and carry no fleet data.
 		if a.enabled {
-			signIn := r.URL.Path == "/login" || r.URL.Path == "/login/confirm"
+			signIn := r.URL.Path == "/login" || r.URL.Path == "/login/confirm" || r.URL.Path == "/login/password"
 			handshake := r.URL.Path == startPath || r.URL.Path == finishPath
 			if (signIn || handshake) && f == nil {
 				http.Error(w, "Start harnessdoctor server to sign in.", 409)
@@ -190,6 +197,9 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			case r.URL.Path == "/login" && r.Method == "GET":
 				a.showSignIn(w, r, 200, "")
 				return
+			case r.URL.Path == "/login/password" && r.Method == "POST":
+				a.passwordSignIn(w, r, f)
+				return
 			case r.URL.Path == "/login/confirm" && r.Method == "GET":
 				a.confirm(w, r, f)
 				return
@@ -200,6 +210,11 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				http.Error(w, "method", 405)
 				return
 			case r.URL.Path == "/start" && r.Method == "GET" && a.session(r, "owner") == "":
+				// Setup is shown only while the server has no owner.
+				if owned(f) {
+					http.Redirect(w, r, signInPath(r), 303)
+					return
+				}
 				a.showSignIn(w, r, 200, "")
 				return
 			}
@@ -210,8 +225,8 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		}
 		token := a.session(r, "owner")
 		if a.enabled && token == "" {
-			if r.Method == "GET" && strings.Contains(r.Header.Get("Accept"), "text/html") {
-				http.Redirect(w, r, "/login", 303)
+			if (r.Method == "GET" || r.Method == "POST") && strings.Contains(r.Header.Get("Accept"), "text/html") {
+				http.Redirect(w, r, signInPath(r), 303)
 			} else if f != nil && r.URL.Path == "/api/health" {
 				// Deployment checks need this before anyone can sign in.
 				f.Lock()
@@ -246,12 +261,13 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				delete(a.sessions, digest([]byte(token)))
 			}
 			a.mu.Unlock()
+			markSeen(w, r, -1)
 			http.SetCookie(w, &http.Cookie{Name: "hd_owner", Path: "/", MaxAge: -1, Secure: secureOwnerCookie(r), HttpOnly: true, SameSite: http.SameSiteStrictMode})
 			http.Redirect(w, r, "/login", 303)
 			return
 		}
 		path := r.URL.Path
-		if path == "/devices" || path == "/connect" || path == "/activity" || path == "/collectors" || path == "/owner/sessions" || strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/collectors/") {
+		if path == "/account" || path == "/account/password" || path == "/devices" || path == "/connect" || path == "/activity" || path == "/collectors" || path == "/owner/sessions" || strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/collectors/") {
 			if f == nil {
 				http.Error(w, "Start harnessdoctor server with an owner secret to pair devices.", 409)
 				return

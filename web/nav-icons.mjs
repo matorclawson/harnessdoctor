@@ -2,9 +2,9 @@
 import { writeFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Activity, ChevronRight, Fingerprint, FolderGit2, House, Layers3, Menu, Radio, Settings2, Terminal } from 'lucide-react';
+import { Activity, ChevronRight, Fingerprint, FolderGit2, House, KeyRound, Layers3, Menu, Radio, Settings2, Terminal } from 'lucide-react';
 
-const icons = { activity: Activity, chevron: ChevronRight, feed: Fingerprint, repositories: FolderGit2, house: House, layers: Layers3, menu: Menu, devices: Radio, settings: Settings2, terminal: Terminal };
+const icons = { activity: Activity, chevron: ChevronRight, feed: Fingerprint, repositories: FolderGit2, house: House, layers: Layers3, menu: Menu, devices: Radio, settings: Settings2, terminal: Terminal, account: KeyRound };
 const symbols = Object.entries(icons).map(([id, Icon]) => {
   const inner = renderToStaticMarkup(createElement(Icon)).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
   if (!inner) throw Error('empty icon ' + id);

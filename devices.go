@@ -441,6 +441,11 @@ func (a *access) ownerPages(w http.ResponseWriter, r *http.Request, f *fleet, to
 	get, post := r.Method == "GET", r.Method == "POST"
 	parts := strings.Split(strings.TrimPrefix(path, "/devices/add/"), "/")
 	switch {
+	case get && path == "/account":
+		q := r.URL.Query()
+		a.showAccount(w, r, f, token, 200, accountView{Next: q.Get("next"), Saved: q.Get("saved") != ""})
+	case post && path == "/account/password":
+		a.savePassword(w, r, f, token)
 	case get && path == "/devices/add":
 		render(w, 200, a.shellFor(f, "Add a device", "devices"), choosePage, a.mac(token))
 	case get && (path == "/devices" || path == "/collectors" || path == "/owner/sessions"):
