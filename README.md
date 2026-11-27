@@ -23,7 +23,7 @@ Sign in to your server and open **Devices**. The page guides each step and shows
 - shows a session under its current tmux name. A row stays with its pane, so its address and history do not change. A name with spaces or other characters outside letters, digits, dots, hyphens and underscores is not shown.
 - retires a row whose pane has exited, including a dead pane tmux retains. This includes rows you registered by hand; their `log` and other settings go with them.
 
-If tmux cannot be listed, nothing changes. After the tmux server restarts, rows you registered by hand keep their IDs and are matched to sessions by name; rows that following added are replaced.
+If tmux cannot be listed, nothing changes. After the tmux server restarts, rows you registered by hand keep their IDs and are matched to sessions by name; one whose session is not back yet waits under `parked` in the inventory, settings and all, and returns with it. Delete it there if the session is gone for good. Rows that following added are replaced.
 
 Set `"follow": false`, or remove it, to stop. From its next check the collector stops reporting every row marked `followed`, even one you later registered again, and stops sending names, whether or not it can rewrite the file. It keeps reporting the other rows. Observations already queued are still delivered. The server drops a retired session from its board; records already in its journal, names included, stay until retention removes them.
 
