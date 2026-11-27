@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- The sessions table sorts by clicking a column heading, including **Last active**, in either direction.
 - A collector can follow its tmux server: with `"follow": true` in its inventory it adds new sessions, shows renames and retires panes that have exited. Upgrade the server first.
 - A repository clear that cannot be saved is retried before any newer report is queued.
 - On opting out, change history recorded before changes were attributed to a collector is dropped.
