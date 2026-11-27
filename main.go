@@ -435,7 +435,10 @@ func main() {
 		must(retireMissing(ctx, e, c))
 	}
 
-	if len(c.GitHubOwners) > 0 && !*demo {
+	if len(c.GitHubOwners) > 0 && !*demo && !access.enabled {
+		log.Print("githubOwners ignored: listing private repositories requires owner sign-in")
+	}
+	if listsOwners(c, *demo, access.enabled) {
 		wg.Add(1)
 		go func() { defer wg.Done(); e.owners.run(ctx, c.GitHubOwners, ghOwnerPage) }()
 	}

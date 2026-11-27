@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestReadOwner(t *testing.T) {
@@ -55,5 +56,47 @@ func TestOwnerToken(t *testing.T) {
 	}
 	if _, err := ownerToken(path); err == nil {
 		t.Fatal("a token file others can read was accepted")
+	}
+}
+
+func TestOwnerListingNeedsSignIn(t *testing.T) {
+	c := Config{GitHubOwners: []GitHubOwner{{Name: "o"}}}
+	if listsOwners(c, false, false) || listsOwners(c, true, true) || !listsOwners(c, false, true) {
+		t.Fatal("owners must be read only when sign-in is required, and not in the demo")
+	}
+}
+
+// A spent rate limit is left until it resets; other failures are retried soon.
+func TestOwnerRetry(t *testing.T) {
+	reset := time.Now().Add(40 * time.Minute).UTC().Format(time.RFC3339)
+	replies := []string{
+		`{"data":{"rateLimit":{"remaining":5000,"resetAt":"` + reset + `"},"repositoryOwner":{"repositories":{"pageInfo":{},"nodes":[]}}}}`,
+		`{"data":{"rateLimit":{"remaining":10,"resetAt":"` + reset + `"},"repositoryOwner":{"repositories":{"pageInfo":{},"nodes":[]}}}}`,
+	}
+	read := func(previous OwnerListing, raw string, err error) OwnerListing {
+		return readOwner(context.Background(), GitHubOwner{Name: "o"}, previous, func(context.Context, GitHubOwner, string) ([]byte, error) {
+			return []byte(raw), err
+		})
+	}
+	fine := read(OwnerListing{}, replies[0], nil)
+	low := read(fine, replies[1], nil)
+	spent := read(fine, "", errRateLimited)
+	told := read(OwnerListing{}, `{"errors":[{"message":"API rate limit exceeded"}]}`, nil)
+	other := read(fine, "", errors.New("GitHub unavailable"))
+	if fine.retry != 15*time.Minute || other.retry != 2*time.Minute {
+		t.Fatal("ordinary schedule", fine.retry, other.retry)
+	}
+	if low.retry < 30*time.Minute || spent.retry < 30*time.Minute || told.retry != time.Hour {
+		t.Fatal("a rate limit was not honoured", low.retry, spent.retry, told.retry)
+	}
+}
+
+func TestGHEnvDropsInheritedTokens(t *testing.T) {
+	base := []string{"PATH=/bin", "GH_TOKEN=inherited", "GITHUB_TOKEN=inherited", "GH_ENTERPRISE_TOKEN=inherited"}
+	if got := strings.Join(ghEnv(base, ""), " "); strings.Contains(got, "inherited") || !strings.Contains(got, "PATH=/bin") {
+		t.Fatal(got)
+	}
+	if got := strings.Join(ghEnv(base, "from-file"), " "); strings.Contains(got, "inherited") || !strings.Contains(got, "GH_TOKEN=from-file") {
+		t.Fatal("token file not used")
 	}
 }

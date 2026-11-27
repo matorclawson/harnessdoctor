@@ -45,6 +45,8 @@ type OwnerListing struct {
 	Name, Status string
 	At           int64 // when Repos were read
 	Repos        []OwnerRepo
+	retry        time.Duration // when this owner is next due
+	reset        time.Time     // when GitHub last said its rate limit resets
 }
 
 type ownerCatalog struct {
@@ -58,7 +60,7 @@ func (c *ownerCatalog) view() []OwnerListing {
 	return append([]OwnerListing{}, c.listings...)
 }
 
-const ownerQuery = `query($owner:String!,$after:String){repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt
+const ownerQuery = `query($owner:String!,$after:String){rateLimit{remaining resetAt} repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt
 defaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}
 open:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}
 merged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}`
@@ -66,6 +68,30 @@ merged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DE
 // maxOwnerPages bounds one owner to a thousand repositories. GitHub fails
 // larger pages of this query for an owner with many.
 const maxOwnerPages = 50
+
+var errRateLimited = errors.New("GitHub rate limit reached")
+
+type rateLimit struct {
+	Remaining int
+	ResetAt   time.Time
+}
+
+// lowRate is what must be left of the hour's allowance to read again before it resets.
+const lowRate = 200
+
+// untilReset is how long to leave a spent rate limit alone.
+func untilReset(reset time.Time) time.Duration {
+	if d := time.Until(reset); d > 0 {
+		return d + 10*time.Second
+	}
+	return time.Hour
+}
+
+// listsOwners says whether the server may read the configured owners. What it
+// reads includes private names, so only a signed-in owner may be able to see it.
+func listsOwners(c Config, demo, signInRequired bool) bool {
+	return len(c.GitHubOwners) > 0 && !demo && signInRequired
+}
 
 var ownerName = regexp.MustCompile("^[A-Za-z0-9-]{1,39}$")
 
@@ -82,9 +108,10 @@ func (c rollupCommit) state() string {
 
 // decodeOwnerPage reads one response. partial says GitHub answered with errors
 // beside the data, as it does for facts a token may not read.
-func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool, err error) {
+func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool, limit rateLimit, err error) {
 	var reply struct {
 		Data struct {
+			RateLimit       *rateLimit
 			RepositoryOwner *struct {
 				Repositories struct {
 					PageInfo struct {
@@ -120,8 +147,19 @@ func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool
 		}
 		Errors []struct{ Message string }
 	}
-	if err = json.Unmarshal(raw, &reply); err != nil || reply.Data.RepositoryOwner == nil {
-		return nil, "", false, errors.New("owner not readable")
+	if err = json.Unmarshal(raw, &reply); err != nil {
+		return nil, "", false, limit, errors.New("owner not readable")
+	}
+	if reply.Data.RateLimit != nil {
+		limit = *reply.Data.RateLimit
+	}
+	if reply.Data.RepositoryOwner == nil {
+		for _, e := range reply.Errors {
+			if strings.Contains(strings.ToLower(e.Message), "rate limit") {
+				return nil, "", false, limit, errRateLimited
+			}
+		}
+		return nil, "", false, limit, errors.New("owner not readable")
 	}
 	page := reply.Data.RepositoryOwner.Repositories
 	for _, n := range page.Nodes {
@@ -162,7 +200,7 @@ func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool
 	if page.PageInfo.HasNextPage {
 		cursor = page.PageInfo.EndCursor
 	}
-	return repos, cursor, len(reply.Errors) > 0, nil
+	return repos, cursor, len(reply.Errors) > 0, limit, nil
 }
 
 // ownerToken reads a token file that only its owner can read. The token goes to
@@ -185,16 +223,33 @@ func ownerToken(path string) (string, error) {
 	return token, nil
 }
 
+// ghEnv gives gh the token file's token, or else only its own saved sign-in:
+// tokens that happen to be in the server's environment are not passed on.
+func ghEnv(base []string, token string) []string {
+	var env []string
+	for _, v := range base {
+		switch name, _, _ := strings.Cut(v, "="); name {
+		case "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN":
+		default:
+			env = append(env, v)
+		}
+	}
+	env = append(env, "GH_PROMPT_DISABLED=1")
+	if token != "" {
+		env = append(env, "GH_TOKEN="+token)
+	}
+	return env
+}
+
 type ownerFetch func(ctx context.Context, o GitHubOwner, cursor string) ([]byte, error)
 
 func ghOwnerPage(ctx context.Context, o GitHubOwner, cursor string) ([]byte, error) {
-	env := append(os.Environ(), "GH_PROMPT_DISABLED=1")
+	token := ""
 	if o.TokenFile != "" {
-		token, err := ownerToken(o.TokenFile)
-		if err != nil {
+		var err error
+		if token, err = ownerToken(o.TokenFile); err != nil {
 			return nil, err
 		}
-		env = append(env, "GH_TOKEN="+token)
 	}
 	c, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -203,7 +258,7 @@ func ghOwnerPage(ctx context.Context, o GitHubOwner, cursor string) ([]byte, err
 		args = append(args, "-f", "after="+cursor)
 	}
 	cmd := exec.CommandContext(c, "gh", args...)
-	cmd.Env = env
+	cmd.Env = ghEnv(os.Environ(), token)
 	// gh prints the response even when it holds errors, and then fails.
 	raw, err := cmd.Output()
 	if len(raw) > 0 {
@@ -212,17 +267,30 @@ func ghOwnerPage(ctx context.Context, o GitHubOwner, cursor string) ([]byte, err
 	if errors.Is(err, exec.ErrNotFound) {
 		return nil, errors.New("GitHub CLI unavailable")
 	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && strings.Contains(strings.ToLower(string(exit.Stderr)), "rate limit") {
+		return nil, errRateLimited
+	}
 	return nil, errors.New("GitHub unavailable or sign-in required")
 }
 
 // readOwner lists one owner. A failure keeps what was read before, and says so.
 func readOwner(ctx context.Context, o GitHubOwner, previous OwnerListing, fetch ownerFetch) OwnerListing {
-	failed := func(why string) OwnerListing {
-		previous.Name, previous.Status = o.Name, why
+	var limit rateLimit
+	failed := func(why error) OwnerListing {
+		previous.Name, previous.Status = o.Name, why.Error()
+		if !limit.ResetAt.IsZero() {
+			previous.reset = limit.ResetAt
+		}
+		// GitHub often answers the next time, but not before a spent limit resets.
+		previous.retry = 2 * time.Minute
+		if errors.Is(why, errRateLimited) {
+			previous.retry = untilReset(previous.reset)
+		}
 		return previous
 	}
 	if !ownerName.MatchString(o.Name) {
-		return failed("not a GitHub owner name")
+		return failed(errors.New("not a GitHub owner name"))
 	}
 	out := OwnerListing{Name: o.Name, Status: "Read"}
 	cursor := ""
@@ -233,11 +301,14 @@ func readOwner(ctx context.Context, o GitHubOwner, previous OwnerListing, fetch 
 		}
 		raw, err := fetch(ctx, o, cursor)
 		if err != nil {
-			return failed(err.Error())
+			return failed(err)
 		}
-		repos, next, partial, err := decodeOwnerPage(raw)
+		repos, next, partial, rate, err := decodeOwnerPage(raw)
+		if !rate.ResetAt.IsZero() {
+			limit = rate
+		}
 		if err != nil {
-			return failed(err.Error())
+			return failed(err)
 		}
 		out.Repos = append(out.Repos, repos...)
 		if partial {
@@ -256,6 +327,10 @@ func readOwner(ctx context.Context, o GitHubOwner, previous OwnerListing, fetch 
 		return a.PushedAt.After(b.PushedAt)
 	})
 	out.At = now()
+	out.retry, out.reset = 15*time.Minute, limit.ResetAt
+	if !limit.ResetAt.IsZero() && limit.Remaining < lowRate {
+		out.retry = max(out.retry, untilReset(limit.ResetAt))
+	}
 	return out
 }
 
@@ -270,20 +345,24 @@ func (c *ownerCatalog) run(ctx context.Context, owners []GitHubOwner, fetch owne
 		c.Unlock()
 	}
 	publish()
+	// Each owner keeps its own schedule: one that fails does not hurry the rest.
+	due := make([]time.Time, len(owners))
 	for ctx.Err() == nil {
-		wait := 15 * time.Minute
+		next := time.Now().Add(time.Hour)
 		for i, o := range owners {
-			started := now()
-			listings[i] = readOwner(ctx, o, listings[i], fetch)
-			if listings[i].At < started {
-				wait = 2 * time.Minute // it failed: GitHub often answers the next time
+			if !time.Now().Before(due[i]) {
+				listings[i] = readOwner(ctx, o, listings[i], fetch)
+				due[i] = time.Now().Add(listings[i].retry)
+				publish()
 			}
-			publish()
+			if due[i].Before(next) {
+				next = due[i]
+			}
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(time.Until(next)):
 		}
 	}
 }
