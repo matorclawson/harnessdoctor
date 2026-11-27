@@ -6,19 +6,22 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
 // An inventory with "follow": true is kept in step with its tmux server. A row
 // belongs to a pane, so its ID, and with it its history, survives a rename.
+// Rows it adds are marked "followed" and leave again when following stops.
+//
+// What leaves this machine because of it is each followed session's tmux name.
+// The allowed characters do not make a name harmless: it says what it says.
 
 type livePane struct {
 	id, command, session string
 	active               bool // the pane its session currently shows
 }
 
-const paneFormat = "#{pid}.#{start_time}\t#{pane_id}\t#{window_active}#{pane_active}\t#{pane_current_command}\t#{session_name}"
+const paneFormat = "#{pid}.#{start_time}\t#{pane_id}\t#{window_active}#{pane_active}\t#{pane_dead}\t#{pane_current_command}\t#{session_name}"
 
 // Claude Code names its process after its version.
 var versionCommand = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -30,43 +33,68 @@ func paneHarness(command string) string {
 	return harnessOf(command)
 }
 
-// parsePanes returns the tmux server's identity and its panes. A pane ID means
-// nothing on another server, as tmux numbers them again from zero.
+// parsePanes returns the tmux server's identity and its running panes. A pane ID
+// means nothing on another server, as tmux numbers them again from zero. A dead
+// pane that tmux retains has exited.
 func parsePanes(listing []byte) (server string, panes []livePane) {
 	for _, line := range strings.Split(string(listing), "\n") {
-		f := strings.SplitN(line, "\t", 5)
-		if len(f) != 5 || !exactPane.MatchString(f[1]) {
+		f := strings.SplitN(line, "\t", 6)
+		if len(f) != 6 || !exactPane.MatchString(f[1]) {
 			continue
 		}
 		server = f[0]
-		panes = append(panes, livePane{id: f[1], active: f[2] == "11", command: f[3], session: f[4]})
+		if f[3] != "1" {
+			panes = append(panes, livePane{id: f[1], active: f[2] == "11", command: f[4], session: f[5]})
+		}
 	}
 	return server, panes
 }
 
-// followSessions updates the inventory at path if it asks to be followed. A
+// following reports whether an inventory asks to be followed, or still holds
+// what following put there.
+func following(c Config) bool {
+	for _, t := range c.Seats {
+		if t.Followed {
+			return true
+		}
+	}
+	return c.Follow || c.TmuxServer != ""
+}
+
+// followSessions updates the inventory at path for the collector named device. A
 // listing that fails or is empty changes nothing: it must not retire everyone.
-func followSessions(ctx context.Context, path string) error {
+func followSessions(ctx context.Context, path, device string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	if c, err := parseInventory(b); err != nil || !c.Follow {
+	c, err := parseInventory(b)
+	if err != nil || !following(c) {
 		return nil // the collector reports a rejected inventory itself
 	}
-	listing, err := tmux(ctx, "list-panes", "-a", "-F", paneFormat)
-	if err != nil {
-		return err
-	}
-	server, panes := parsePanes(listing)
-	if len(panes) == 0 {
-		return nil
+	var server string
+	var panes []livePane
+	// Withdrawing followed rows needs no tmux.
+	if c.Follow {
+		listing, err := tmux(ctx, "list-panes", "-a", "-F", paneFormat)
+		if err != nil {
+			return err
+		}
+		if server, panes = parsePanes(listing); server == "" {
+			return nil
+		}
 	}
 	host, _ := reporter()
 	if !validID(host) {
 		host = "host"
 	}
-	return editInventory(path, func(b []byte) ([]byte, error) { return followInventory(b, server, panes, host) })
+	return editInventory(path, func(b []byte) ([]byte, error) { return followInventory(b, device, server, panes, host) })
+}
+
+// followedID is unique to one pane of one tmux server on one collector, so that
+// the server never joins two panes' histories, nor two machines' sessions.
+func followedID(device, server, pane string) string {
+	return "pane-" + strings.TrimPrefix(pane, "%") + "-" + shortID(device+"\n"+server+"\n"+pane)
 }
 
 // setField replaces a row's field however its key was capitalised.
@@ -91,9 +119,9 @@ func displayName(id, session string) string {
 }
 
 // followInventory returns the new inventory, or nil if nothing changed.
-func followInventory(b []byte, server string, panes []livePane, host string) ([]byte, error) {
+func followInventory(b []byte, device, server string, panes []livePane, host string) ([]byte, error) {
 	c, err := parseInventory(b)
-	if err != nil || !c.Follow {
+	if err != nil || !following(c) {
 		return nil, err
 	}
 	var raw map[string]json.RawMessage
@@ -117,6 +145,19 @@ func followInventory(b []byte, server string, panes []livePane, host string) ([]
 	if err != nil {
 		return nil, err
 	}
+	if !c.Follow {
+		// Rows added by following go. The rest stay, without names that would
+		// no longer be kept up to date.
+		kept := []map[string]json.RawMessage{}
+		for i, t := range c.Seats {
+			if !t.Followed {
+				setField(rows[i], "name", "")
+				kept = append(kept, rows[i])
+			}
+		}
+		setField(raw, "tmuxServer", "")
+		return writeRows(raw, key, kept)
+	}
 	byPane := map[string][]livePane{} // grouped sessions list a pane once each
 	shown := map[string]livePane{}    // each session's current pane
 	for _, p := range panes {
@@ -126,7 +167,7 @@ func followInventory(b []byte, server string, panes []livePane, host string) ([]
 		}
 	}
 	restarted := c.TmuxServer != "" && c.TmuxServer != server
-	used := map[string]bool{} // IDs, including those leaving in this pass
+	used := map[string]bool{}
 	for _, t := range c.Seats {
 		used[t.ID] = true
 		host = t.Host
@@ -136,7 +177,11 @@ func followInventory(b []byte, server string, panes []livePane, host string) ([]
 	for i, t := range c.Seats {
 		pane := t.Pane
 		if restarted {
-			// Only the session name can carry a row to a new server.
+			if t.Followed {
+				continue // its pane is gone, and its ID goes with it
+			}
+			// A hand-registered row keeps its chosen ID. Only the session name
+			// can carry it to a new server.
 			name := t.Name
 			if name == "" {
 				name = t.ID
@@ -168,22 +213,12 @@ func followInventory(b []byte, server string, panes []livePane, host string) ([]
 		if !p.active || covered[p.session] || taken[p.id] {
 			continue
 		}
-		number := strings.TrimPrefix(p.id, "%")
-		base := p.session
-		if !validID(base) {
-			base = "pane-" + number
-		}
-		id := base
-		// Another pane's history stays its own, even under the same name.
-		for n := 0; used[id]; n++ {
-			suffix := "-" + number
-			if n > 0 {
-				suffix += "-" + strconv.Itoa(n)
-			}
-			id = base[:min(len(base), 80-len(suffix))] + suffix
+		id := followedID(device, server, p.id)
+		if used[id] {
+			continue
 		}
 		used[id], covered[p.session], taken[p.id] = true, true, true
-		row := map[string]json.RawMessage{}
+		row := map[string]json.RawMessage{"followed": json.RawMessage("true")}
 		setField(row, "id", id)
 		setField(row, "host", host)
 		setField(row, "cli", paneHarness(p.command))
@@ -198,8 +233,16 @@ func followInventory(b []byte, server string, panes []livePane, host string) ([]
 	if c.TmuxServer == server && bytes.Equal(before, after) {
 		return nil, nil
 	}
-	raw[key] = after
 	setField(raw, "tmuxServer", server)
+	return writeRows(raw, key, next)
+}
+
+// writeRows renders an inventory, and refuses to produce one that would not load.
+func writeRows(raw map[string]json.RawMessage, key string, rows []map[string]json.RawMessage) ([]byte, error) {
+	var err error
+	if raw[key], err = json.Marshal(rows); err != nil {
+		return nil, err
+	}
 	out, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
 		return nil, err

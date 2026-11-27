@@ -215,7 +215,7 @@ func collectorCommand(args []string) error {
 	for ctx.Err() == nil {
 		// Said once each time it changes, not on every sweep.
 		problem := ""
-		if err := followSessions(ctx, *conf); err != nil && ctx.Err() == nil {
+		if err := followSessions(ctx, *conf, p.ID); err != nil && ctx.Err() == nil {
 			problem = err.Error()
 		}
 		if problem != "" && problem != followError {

@@ -19,11 +19,13 @@ Sign in to your server and open **Devices**. The page guides each step and shows
 
 **Keep the list current.** Registration is a fixed list. To have the collector follow its tmux server instead, upgrade the server first, then add `"follow": true` to the top level of the collector's `sessions.json` (beside `sessions`). Every few seconds it then:
 
-- adds each tmux session that has no row, by the pane it currently shows. This reports the state of **every** session on that server, so leave it off if some should stay private.
+- adds each tmux session that has no row, by the pane it currently shows. This reports the state **and the tmux name** of every session on that server, so leave it off if some should stay private. A name made of allowed characters is sent whatever it says: keep secrets, customer names and other private text out of session names on a followed server. A row it adds is marked `"followed": true` and gets an ID built from this collector, the tmux server and the pane, so no other pane ever has it.
 - shows a session under its current tmux name. A row stays with its pane, so its address and history do not change. A name with spaces or other characters outside letters, digits, dots, hyphens and underscores is not shown.
-- retires a row whose pane has exited. This includes rows you registered by hand; their `log` and other settings go with them.
+- retires a row whose pane has exited, including a dead pane tmux retains. This includes rows you registered by hand; their `log` and other settings go with them.
 
-If tmux cannot be listed, nothing changes. After the tmux server restarts, rows are matched to sessions by name.
+If tmux cannot be listed, nothing changes. After the tmux server restarts, rows you registered by hand keep their IDs and are matched to sessions by name; rows that following added are replaced.
+
+Set `"follow": false`, or remove it, to stop. The collector then retires every row marked `followed`, even one you later registered again, keeps the others and stops sending names. Observations already queued are still delivered. The server drops a retired session from its board; records already in its journal, names included, stay until retention removes them.
 
 To upgrade a collector later, run `harnessdoctor upgrade`. Update your sign-in CLI only from a release whose SHA256 you verify yourself.
 
@@ -123,7 +125,7 @@ Dostoevsky persists observation frames and the projection cursor on the reposito
 
 ## What is recorded
 
-Every published observation is a typed Go struct. The record includes operational identifiers, timing, process totals, counters, a rule ID and a 96-bit truncated SHA-256 fingerprint. Screen and message text are discarded at the collector boundary. `ps` supplies command basenames for matching in memory and never requests process arguments. `config/rules.json` contains ordered first-match regular expressions, each limited to the last non-empty lines of the screen. Rules change only with an upgrade. Direct terminal blockers take precedence over inferred states. Unavailable observations show as unknown. A repeated progress fingerprint is labeled **Possible loop** because a legitimate long-running command can look stationary.
+Every published observation is a typed Go struct. The record includes operational identifiers, tmux session names when a collector follows its tmux server, timing, process totals, counters, a rule ID and a 96-bit truncated SHA-256 fingerprint. Screen and message text are discarded at the collector boundary. `ps` supplies command basenames for matching in memory and never requests process arguments. `config/rules.json` contains ordered first-match regular expressions, each limited to the last non-empty lines of the screen. Rules change only with an upgrade. Direct terminal blockers take precedence over inferred states. Unavailable observations show as unknown. A repeated progress fingerprint is labeled **Possible loop** because a legitimate long-running command can look stationary.
 
 Samples run at one second after working observations and two seconds otherwise, plus I/O time. Unchanged facts coalesce with a 15-second heartbeat. A single process census is shared across sessions. Usage tailing consumes complete lines, checks truncation and rotation, and checkpoints offsets with the observation. Initial attachment starts at offset zero in chunks. Large historical files can take time to catch up. Lines over 1 MiB are skipped. Codex input already includes cached input. Claude input, cache creation and cache reads are summed. Turn latency uses Codex task start/complete records or Claude user-to-next-assistant timestamps, where available. Tool-result messages can affect the Claude estimate.
 

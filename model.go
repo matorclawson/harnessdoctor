@@ -20,6 +20,7 @@ import (
 type Target struct {
 	ID, CLI, Host, Pane, Log, ProcessName, Checkout string
 	Name                                            string // current tmux name, if not the ID
+	Followed                                        bool   // added by following; leaves with it
 	Window                                          int
 }
 type Config struct {
