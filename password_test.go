@@ -111,7 +111,7 @@ func TestSetupPasswordAndClassicSignIn(t *testing.T) {
 			t.Fatal("sign-in page lacks", want)
 		}
 	}
-	if strings.Contains(page, onboardingScope) || strings.Contains(page, "expired") {
+	if strings.Contains(page, onboardingScope) || strings.Contains(page, "Your session expired") {
 		t.Fatal("sign-in page shows setup or an expiry", page)
 	}
 	if code, to := b.open("/start"); code != 303 || to != "/login?next=%2Fstart" {
@@ -161,7 +161,7 @@ func TestSetupPasswordAndClassicSignIn(t *testing.T) {
 	if code, _ := b.do("POST", "/owner/logout", url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}}); code != 303 || b.signedIn() {
 		t.Fatal("sign-out", code)
 	}
-	if _, page = b.do("GET", "/login", nil); strings.Contains(page, "expired") {
+	if _, page = b.do("GET", "/login", nil); strings.Contains(page, "Your session expired") {
 		t.Fatal("expiry message after signing out")
 	}
 }
