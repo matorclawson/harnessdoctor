@@ -1,5 +1,6 @@
-// Captures the README pictures from a demo instance. Start one with made-up data:
-//   bin/harnessdoctor -demo -listen 127.0.0.1:8899
+// Captures the README pictures from a demo instance. Start one with made-up data,
+// in a new directory so that nothing stored by an earlier run is shown:
+//   bin/harnessdoctor -demo -data "$(mktemp -d)" -listen 127.0.0.1:8899
 // then:
 //   DOCTOR_URL=http://127.0.0.1:8899 SCREENSHOT_DIR=docs/img node scripts/readme-screenshots.mjs
 // It refuses a live instance, so real session names cannot end up in a picture.
