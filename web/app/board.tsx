@@ -100,20 +100,27 @@ function Meter({ s }: {
 export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{devices?:string;release?:string;upgraded?:string;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
-  const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name'};
+  const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
+  // The direction each sort starts in. The URL names a direction only when it differs.
+  const startDir:Record<string,string>={Priority:'asc','Oldest state':'asc',Context:'desc','Session name':'asc','Last active':'desc'};
+  const columns:Record<string,string>={'Session / harness':'Session name',State:'Priority','In state':'Oldest state',Context:'Context','Last active':'Last active'};
   const harnessKey=(s:string)=>s.toLowerCase().replaceAll(' ','-');
   const params=new URLSearchParams(window.location.search);
   const [sessions,setSessions]=useState(initial.sessions), [health,setHealth]=useState(initial.health),[status,setStatus]=useState('Connected'),[detail,setDetail]=useState(initial.detail),[detailError,setDetailError]=useState(false);
   const [query,setQuery]=useState(params.get('q')||''),[filter,setFilter]=useState(params.get('status')||'all'),[sort,setSort]=useState(sortLabels[params.get('sort')||'priority']||'Priority'),[cli,setCli]=useState(initial.sessions.find(s=>harnessKey(s.CLI)===harnessKey(params.get('harness')||''))?.CLI||params.get('harness')||'All harnesses');
+  const [dir,setDir]=useState(['asc','desc'].includes(params.get('dir')||'')?params.get('dir')!:'');
+  const direction=dir||startDir[sort];
+  // A column header sorts by it, and a second click turns the order around.
+  const sortBy=(next:string)=>{const turned=direction==='asc'?'desc':'asc';setDir(next===sort&&turned!==startDir[next]?turned:'');setSort(next)};
   const [theme,setTheme]=useState('System'),[mobile,setMobile]=useState(false),[t,setTime]=useState(Math.floor(Date.now()/1000));
   const {board:repoBoard,offline:repoOffline}=useRepositories(initial.repos);
   useEffect(()=>{if(route!==''&&route!=='attention')return;
    const url=new URL(location.href);
-   for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all']]){
+   for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all'],['dir',dir,'']]){
     if(value===base)url.searchParams.delete(key);else url.searchParams.set(key,value)
    }
    if(url.href!==location.href)history.replaceState(history.state,'',url);
-  },[query,cli,sort,filter,route]);
+  },[query,cli,sort,dir,filter,route]);
   const checkoutBySession=useMemo(()=>{
     const entries=new Map<string,{repo:string;branch:string;id:string}>();
     for(const repo of repoBoard?.Repos||[])for(const tree of repo.Trees||[])for(const id of tree.Sessions||[])entries.set(id,{repo:repo.Name,branch:tree.Branch||'Detached HEAD',id:repo.ID});
@@ -177,10 +184,15 @@ export default function Board({initial}:{initial:PageData}) {
   const focus = route === 'attention';
   const subset = focus ? attention : sessions;
   const list = subset.filter(s => (filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
-    if (sort === 'Context')
-      return b.Usage.Tokens - a.Usage.Tokens; if (sort === 'Session name')
-      return label(a).localeCompare(label(b)); if (sort === 'Oldest state')
-      return a.Since - b.Since; const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4); return priority(a) - priority(b) || a.Since - b.Since || label(a).localeCompare(label(b));
+    const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4);
+    // Never seen active goes last, whichever way round.
+    if (sort === 'Last active' && !a.Activity !== !b.Activity) return a.Activity ? -1 : 1;
+    const ascending = sort === 'Context' ? a.Usage.Tokens - b.Usage.Tokens
+      : sort === 'Session name' ? label(a).localeCompare(label(b))
+      : sort === 'Oldest state' ? a.Since - b.Since
+      : sort === 'Last active' ? a.Activity - b.Activity
+      : priority(a) - priority(b) || a.Since - b.Since;
+    return (direction === 'desc' ? -ascending : ascending) || label(a).localeCompare(label(b));
   });
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Attention queue' : 'Session overview';
@@ -273,14 +285,16 @@ export default function Board({initial}:{initial:PageData}) {
           </label>
           <label>
             <ArrowDownUp size={14} />
-            <select aria-label="Sort sessions" value={sort} onChange={e => setSort(e.target.value)}>{['Priority', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
+            <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
         {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
-              <tr>{['Session / harness', 'State', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => <th key={k}>{k}</th>)}</tr>
+              <tr>{['Session / harness', 'State', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => { const by = columns[k]; return by
+                ? <th key={k} aria-sort={sort === by ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}><button className="colsort" onClick={() => sortBy(by)}>{k}{sort === by ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
+                : <th key={k}>{k}</th>})}</tr>
             </thead>
             <tbody>{list.map(s => <tr key={s.ID}>
               <td>
