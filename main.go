@@ -34,7 +34,13 @@ func handler(e *Engine, demo bool, web string) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/discovery", func(w http.ResponseWriter, r *http.Request) { v := discovery(); v["demo"] = demo; jsonOut(w, v) })
 	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoView()) })
-	m.HandleFunc("GET /api/github", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.owners.view()) })
+	m.HandleFunc("GET /api/github", func(w http.ResponseWriter, r *http.Request) {
+		if !e.ownerSignIn {
+			http.Error(w, "the GitHub listing requires owner sign-in", 403)
+			return
+		}
+		jsonOut(w, e.owners.view())
+	})
 	m.HandleFunc("GET /api/repositories/local", func(w http.ResponseWriter, r *http.Request) {
 		inventory := localInventory(e.repoSnapshot())
 		if demo {
@@ -394,6 +400,7 @@ func main() {
 		}
 	}()
 	e.split = remoteMode
+	e.ownerSignIn = access.enabled
 	e.release = releaseChecksum()
 	// The upgrade script records in a root-owned directory beside the releases.
 	if u, ok := readUpgrade(filepath.Join(releaseDir, "..", "..", "state")); ok {

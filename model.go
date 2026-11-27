@@ -199,6 +199,7 @@ type Engine struct {
 	repoFrame    repoFrame
 	repository   RepoBoard
 	owners       ownerCatalog
+	ownerSignIn  bool // reading owners' repositories needs it
 	census       census
 	floor        int64 // nonzero when history before this offset is missing
 	release      string

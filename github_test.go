@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,6 +61,24 @@ func TestOwnerToken(t *testing.T) {
 }
 
 func TestOwnerListingNeedsSignIn(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	e.owners.listings = []OwnerListing{{Name: "private-owner"}}
+	get := func() (int, string) {
+		w := httptest.NewRecorder()
+		handler(e, false, t.TempDir()).ServeHTTP(w, httptest.NewRequest("GET", "/api/github", nil))
+		return w.Code, w.Body.String()
+	}
+	if code, body := get(); code != 403 || strings.Contains(body, "private-owner") {
+		t.Fatal("served without owner sign-in", code, body)
+	}
+	e.ownerSignIn = true
+	if code, body := get(); code != 200 || !strings.Contains(body, "private-owner") {
+		t.Fatal("not served behind sign-in", code, body)
+	}
 	c := Config{GitHubOwners: []GitHubOwner{{Name: "o"}}}
 	if listsOwners(c, false, false) || listsOwners(c, true, true) || !listsOwners(c, false, true) {
 		t.Fatal("owners must be read only when sign-in is required, and not in the demo")

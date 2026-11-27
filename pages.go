@@ -212,7 +212,9 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 			v.Title = "Settings"
 		case "repositories":
 			v.Title = "Repositories"
-			v.Owners = e.owners.view()
+			if e.ownerSignIn {
+				v.Owners = e.owners.view()
+			}
 		default:
 			return v, false
 		}
