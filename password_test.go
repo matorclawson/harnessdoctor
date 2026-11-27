@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/hex"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -38,6 +40,20 @@ func (b *browser) password(user, password, next string) (int, string) {
 	b.s.t.Helper()
 	_, page := b.do("GET", "/login", nil)
 	return b.do("POST", "/login/password", url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}, "username": {user}, "password": {password}, "next": {next}})
+}
+
+// from makes this browser's requests arrive through a proxy for a client.
+func (b *browser) from(address string) *browser {
+	b.c.Transport = forwarded(address)
+	return b
+}
+
+type forwarded string
+
+func (f forwarded) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("X-Forwarded-For", string(f))
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 // open asks for a page as a browser does and returns the status and redirect.
@@ -168,28 +184,69 @@ func TestSetupPasswordAndClassicSignIn(t *testing.T) {
 
 func TestPasswordAttemptsAreLimited(t *testing.T) {
 	s, _ := passwordSite(t)
-	b := s.browser()
+	// A proxy appends the real client after anything the client sent itself.
+	guesser := s.browser().from("198.51.100.7, 100.64.0.1")
 	for i := 0; i < passwordPerMinute; i++ {
-		if code, _ := b.password("owner", "wrong password here", ""); code != 403 {
+		if code, _ := guesser.password("owner", "wrong password here", ""); code != 403 {
 			t.Fatal(i, code)
 		}
 	}
-	// Neither another browser nor the right password gets through the wait.
-	if code, page := s.browser().password("owner", testPassword, ""); code != 429 || !strings.Contains(page, "Try again in 1 minute") {
+	// Neither a new browser nor the right password gets that client through,
+	// whatever it puts first in the header.
+	if code, page := s.browser().from("203.0.113.9, 100.64.0.1").password("owner", testPassword, ""); code != 429 || !strings.Contains(page, "Too many wrong attempts. Try again in 1 minute") {
 		t.Fatal("not limited", code, page)
+	}
+	// Another device still signs in.
+	if code, page := s.browser().from("100.64.0.2").password("owner", testPassword, ""); code != 303 {
+		t.Fatal("one device locked the owner out", code, page)
 	}
 	// Signing in with a code is not affected.
 	if other := s.owner(); !other.signedIn() {
 		t.Fatal("code sign-in blocked")
 	}
+
 	s.a.passwords.Lock()
 	defer s.a.passwords.Unlock()
-	s.a.attempts = nil
-	for i := 0; i < passwordPerHour; i++ {
-		s.a.attempts = append(s.a.attempts, now()-1800)
+	fill := func(n int, from func(int) string) {
+		s.a.attempts = nil
+		for i := 0; i < n; i++ {
+			s.a.attempts = append(s.a.attempts, attempt{now() - 1800, from(i)})
+		}
 	}
-	if wait := s.a.passwordWait(); wait < 1700 || wait > 1800 {
+	one := func(int) string { return "100.64.0.1" }
+	fill(passwordPerHour, one)
+	if wait := s.a.passwordWait("100.64.0.1"); wait < 1700 || wait > 1800 {
 		t.Fatal("hourly limit", wait)
+	}
+	if wait := s.a.passwordWait("100.64.0.2"); wait != 0 {
+		t.Fatal("another client waits", wait)
+	}
+	// Many addresses share the server's limit.
+	fill(serverPerHour, func(i int) string { return strconv.Itoa(i) })
+	if wait := s.a.passwordWait("100.64.0.2"); wait < 1700 || wait > 1800 {
+		t.Fatal("server limit", wait)
+	}
+}
+
+func TestClientAddress(t *testing.T) {
+	for _, c := range []struct {
+		remote, header, want string
+	}{
+		{"127.0.0.1:50000", "", "127.0.0.1"},
+		{"127.0.0.1:50000", "100.64.0.1", "100.64.0.1"},
+		{"[::1]:50000", "198.51.100.7, fd7a::1", "fd7a::1"},
+		{"127.0.0.1:50000", "not an address", "127.0.0.1"},
+		// A direct connection cannot name another client.
+		{"100.64.0.5:50000", "100.64.0.1", "100.64.0.5"},
+	} {
+		r := httptest.NewRequest("GET", "/login", nil)
+		r.RemoteAddr = c.remote
+		if c.header != "" {
+			r.Header.Set("X-Forwarded-For", c.header)
+		}
+		if got := clientAddress(r); got != c.want {
+			t.Fatal(c.remote, c.header, got)
+		}
 	}
 }
 

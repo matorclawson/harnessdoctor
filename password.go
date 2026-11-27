@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"html/template"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,10 +30,13 @@ const (
 	passwordIterations = 600000
 	passwordShortest   = 12
 	passwordLongest    = 256
-	// Attempts are limited for the whole server: behind a proxy every browser
-	// has the same address. Signing in with a code is never limited by these.
+	// Attempts are limited for each client address, so that one device cannot
+	// keep the owner out, and for the whole server, so that many addresses
+	// cannot guess faster. Signing in with a code is never limited by these.
 	passwordPerMinute = 5
 	passwordPerHour   = 20
+	serverPerMinute   = 30
+	serverPerHour     = 100
 	// seenCookie says only that this browser was signed in before, so the
 	// sign-in page can explain why it is asking again.
 	seenCookie = "hd_seen"
@@ -105,22 +109,59 @@ func loadPassword(f *fleet) (*ownerPassword, error) {
 	return &p, nil
 }
 
-// passwordWait records one attempt, or returns the seconds to wait before one
-// is allowed. The caller holds a.passwords.
-func (a *access) passwordWait() int64 {
-	for len(a.attempts) > 0 && a.attempts[0] <= now()-3600 {
+type attempt struct {
+	at   int64
+	from string
+}
+
+// clientAddress names who is asking. A proxy on this host, such as tailscale
+// serve, adds the client's address last in X-Forwarded-For; earlier entries and
+// the header of a direct connection are whatever the client chose to send.
+func clientAddress(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if values := r.Header.Values("X-Forwarded-For"); len(values) > 0 {
+			list := strings.Split(values[len(values)-1], ",")
+			if forwarded := net.ParseIP(strings.TrimSpace(list[len(list)-1])); forwarded != nil {
+				return forwarded.String()
+			}
+		}
+	}
+	return host
+}
+
+// limitWait returns the seconds until attempts at these times, oldest first,
+// leave room for another.
+func limitWait(times []int64, perMinute, perHour int) int64 {
+	var wait int64
+	if n := len(times); n >= perHour {
+		wait = max(wait, times[n-perHour]+3600-now())
+	}
+	if n := len(times); n >= perMinute {
+		wait = max(wait, times[n-perMinute]+60-now())
+	}
+	return wait
+}
+
+// passwordWait records one attempt from a client, or returns the seconds it has
+// to wait before one is allowed. The caller holds a.passwords.
+func (a *access) passwordWait(from string) int64 {
+	for len(a.attempts) > 0 && a.attempts[0].at <= now()-3600 {
 		a.attempts = a.attempts[1:]
 	}
-	var wait int64
-	if n := len(a.attempts); n >= passwordPerHour {
-		wait = a.attempts[n-passwordPerHour] + 3600 - now()
+	var all, own []int64
+	for _, v := range a.attempts {
+		all = append(all, v.at)
+		if v.from == from {
+			own = append(own, v.at)
+		}
 	}
-	if n := len(a.attempts); n >= passwordPerMinute {
-		wait = max(wait, a.attempts[n-passwordPerMinute]+60-now())
-	}
+	wait := max(limitWait(own, passwordPerMinute, passwordPerHour), limitWait(all, serverPerMinute, serverPerHour))
 	if wait <= 0 {
-		a.attempts = append(a.attempts, now())
-		return 0
+		a.attempts = append(a.attempts, attempt{now(), from})
 	}
 	return wait
 }
@@ -202,7 +243,7 @@ func (a *access) passwordSignIn(w http.ResponseWriter, r *http.Request, f *fleet
 		a.showSignIn(w, r, 403, "")
 		return
 	}
-	if wait := a.passwordWait(); wait > 0 {
+	if wait := a.passwordWait(clientAddress(r)); wait > 0 {
 		w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
 		a.showSignIn(w, r, 429, waitText(wait))
 		return
@@ -276,7 +317,7 @@ func (a *access) savePassword(w http.ResponseWriter, r *http.Request, f *fleet, 
 			refuse(503, "The stored password cannot be read. Sign in with a code from the CLI to replace it.")
 			return
 		}
-		if wait := a.passwordWait(); wait > 0 {
+		if wait := a.passwordWait(clientAddress(r)); wait > 0 {
 			w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
 			refuse(429, waitText(wait))
 			return

@@ -46,7 +46,7 @@ type access struct {
 	fleet    *fleet
 	// passwords serializes password checks and changes, and guards attempts.
 	passwords  sync.Mutex
-	attempts   []int64
+	attempts   []attempt
 	iterations int
 }
 
