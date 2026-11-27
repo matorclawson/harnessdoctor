@@ -88,7 +88,7 @@ harnessdoctor repositories check
 
 This is the one command that reads a working tree. It runs `git status`, which, as when you run it yourself, may start Git's built-in `fsmonitor--daemon` where the repository enables it (the daemon then runs outside the collector's priority and budget) and may run clean filters the repository configures, such as Git LFS. A hook program named in `core.fsmonitor` is not run.
 
-**Every repository of an owner.** To list all repositories of chosen GitHub users or organisations on **Repositories**, whether or not anything is checked out, add this to the server's inventory and restart it:
+**Every repository of an owner.** To list all repositories of chosen GitHub users or organizations on **Repositories**, whether or not anything is checked out, add this to the server's inventory and restart it:
 
 ```json
 "githubOwners": [{"name": "your-org", "tokenFile": "/path/only/the/server/can/read"}]
@@ -115,7 +115,7 @@ Dostoevsky persists observation frames and the projection cursor on the reposito
 
 Every published observation is a typed Go struct. The record includes operational identifiers, tmux session names when a collector follows its tmux server, timing, process totals, counters, a rule ID and a 96-bit truncated SHA-256 fingerprint. Screen and message text are discarded at the collector boundary. `ps` supplies command basenames for matching in memory and never requests process arguments. `config/rules.json` contains ordered first-match regular expressions, each limited to the last non-empty lines of the screen. Rules change only with an upgrade. Direct terminal blockers take precedence over inferred states. Unavailable observations show as unknown. A repeated progress fingerprint is labeled **Possible loop** because a legitimate long-running command can look stationary.
 
-Samples run at one second after working observations and two seconds otherwise, plus I/O time. Unchanged facts coalesce with a 15-second heartbeat. A single process census is shared across sessions. Usage tailing consumes complete lines, checks truncation and rotation, and checkpoints offsets with the observation. Initial attachment starts at offset zero in chunks. Large historical files can take time to catch up. Lines over 1 MiB are skipped. Codex input already includes cached input. Claude input, cache creation and cache reads are summed. Turn latency uses Codex task start/complete records or Claude user-to-next-assistant timestamps, where available. Tool-result messages can affect the Claude estimate.
+The portable monitor samples each session one second after a working observation and two seconds otherwise, plus I/O time. A split collector instead sweeps all sessions every six seconds by default (`--interval`). Unchanged facts coalesce with a 15-second heartbeat. A single process census is shared across sessions. Usage tailing consumes complete lines, checks truncation and rotation, and checkpoints offsets with the observation. Initial attachment starts at offset zero in chunks. Large historical files can take time to catch up. Lines over 1 MiB are skipped. Codex input already includes cached input. Claude input, cache creation and cache reads are summed. Turn latency uses Codex task start/complete records or Claude user-to-next-assistant timestamps, where available. Tool-result messages can affect the Claude estimate.
 
 ## API and storage
 
