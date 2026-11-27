@@ -19,6 +19,8 @@ import (
 
 type Target struct {
 	ID, CLI, Host, Pane, Log, ProcessName, Checkout string
+	Name                                            string // current tmux name, if not the ID
+	Followed                                        bool   // added by following; leaves with it
 	Window                                          int
 }
 type Config struct {
@@ -27,6 +29,8 @@ type Config struct {
 	StaleSeconds, LoopSamples, AlertSeconds int
 	ContextFraction                         float64
 	MailURL, AlertURL                       string
+	Follow                                  bool   // keep Seats in step with tmux
+	TmuxServer                              string // which server Seats' panes belong to
 }
 type Pattern struct {
 	ID, State, Pattern string
@@ -98,6 +102,15 @@ type Mail struct {
 	Unread, Pending int
 	Oldest          int64
 }
+
+// Label is the name people know the session by. The ID stays with its pane.
+func (s Seat) Label() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.ID
+}
+
 type Usage struct {
 	Tokens                 int
 	At, Latency, TurnStart int64
@@ -106,6 +119,7 @@ type Usage struct {
 }
 type Seat struct {
 	ID, CLI, Host, State, Rule, Hash string
+	Name                             string `json:",omitempty"`
 	Since, Activity, At              int64
 	ProcessCount                     int
 	CPUTimeMS                        int64

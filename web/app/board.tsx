@@ -4,8 +4,11 @@ import {sessionURL,repositoryURL} from './urls';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Check, ChevronRight, House, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
+// The name people know a session by. Its ID, and so its address, stays with its pane.
+const label = (s: {ID: string; Name?: string}) => s.Name || s.ID;
 type Session = {
   ID: string;
+  Name?: string;
   CLI: string;
   Host: string;
   State: string;
@@ -172,11 +175,11 @@ export default function Board({initial}:{initial:PageData}) {
   const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host));
   const focus = route === 'attention';
   const subset = focus ? attention : sessions;
-  const list = subset.filter(s => (filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const list = subset.filter(s => (filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     if (sort === 'Context')
       return b.Usage.Tokens - a.Usage.Tokens; if (sort === 'Session name')
-      return a.ID.localeCompare(b.ID); if (sort === 'Oldest state')
-      return a.Since - b.Since; const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4); return priority(a) - priority(b) || a.Since - b.Since || a.ID.localeCompare(b.ID);
+      return label(a).localeCompare(label(b)); if (sort === 'Oldest state')
+      return a.Since - b.Since; const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4); return priority(a) - priority(b) || a.Since - b.Since || label(a).localeCompare(label(b));
   });
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Attention queue' : 'Session overview';
@@ -227,7 +230,7 @@ export default function Board({initial}:{initial:PageData}) {
       </> : selected ? <>
         <a className="back" href="/sessions">
           <ArrowLeft size={15} /> Session overview</a>
-        <h1>{selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo}/>} /> : <p>Loading session evidence…</p>}</> : <>
+        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>
             <h1>{where}</h1>
@@ -244,8 +247,8 @@ export default function Board({initial}:{initial:PageData}) {
             <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>
             <div className="total"><strong>{sessions.length}</strong><span>monitored session{sessions.length===1?'':'s'}</span></div>
             <div className="harness-grid">{[...new Set(sessions.map(s=>s.CLI))].sort().map(tool=>{
-              const group=sessions.filter(s=>s.CLI===tool).sort((a,b)=>a.ID.localeCompare(b.ID));
-              return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={band(s.State)} title={s.ID+' · '+names[s.State]} aria-label={s.ID+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
+              const group=sessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)));
+              return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={band(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
             })}</div>
             <div className="legend">{[['attention','Attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
           </section>
@@ -281,7 +284,7 @@ export default function Board({initial}:{initial:PageData}) {
             <tbody>{list.map(s => <tr key={s.ID}>
               <td>
                 <a href={sessionURL(s.ID)}>
-                  <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{s.ID}</strong><small>{s.CLI} · {s.Host}</small></span>
+                  <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{label(s)}</strong><small>{s.CLI} · {s.Host}</small></span>
                 </a>
                 {checkoutBySession.has(s.ID)&&<a className="rowbranch" title={checkoutBySession.get(s.ID)?.repo+' · '+checkoutBySession.get(s.ID)?.branch} href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{checkoutBySession.get(s.ID)?.branch}</a>}
               </td>
@@ -295,7 +298,7 @@ export default function Board({initial}:{initial:PageData}) {
               <td>{age(s.Activity, t)}</td>
               <td title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : '—'}</td>
               <td>
-                <a href={sessionURL(s.ID)} aria-label={'Inspect ' + s.ID}>
+                <a href={sessionURL(s.ID)} aria-label={'Inspect ' + label(s)}>
                   <ArrowUpRight size={16} />
                 </a>
               </td>
