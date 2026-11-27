@@ -34,11 +34,13 @@ type documentData struct {
 }
 type pageView struct {
 	documentData
-	Kind  string
-	Rows  []Seat
-	Repo  *RepoFact
-	Tree  *TreeFact
-	Query url.Values
+	Kind   string
+	Rows   []Seat
+	Repo   *RepoFact
+	Tree   *TreeFact
+	Query  url.Values
+	Owners []OwnerListing
+	Names  map[string]string // session ID to the name shown, where they differ
 }
 
 func segment(id string) string {
@@ -175,7 +177,12 @@ func sortRows(rows []Seat, by, dir string) {
 //go:embed pages.html
 var pageHTML string
 var snapshotTemplate = template.Must(template.New("document").Funcs(template.FuncMap{
-	"sessionPath": sessionPath, "repoPath": repoPath, "treePath": treePath, "statusName": statusName, "unknownWhy": unknownWhy, "branchState": branchState,
+	"sessionPath": sessionPath, "named": func(names map[string]string, id string) string {
+		if v := names[id]; v != "" {
+			return v
+		}
+		return id
+	}, "repoPath": repoPath, "treePath": treePath, "statusName": statusName, "unknownWhy": unknownWhy, "branchState": branchState,
 	"deref": func(n *int) int {
 		if n == nil {
 			return 0
@@ -234,6 +241,9 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 			v.Title = "Settings"
 		case "repositories":
 			v.Title = "Repositories"
+			if e.ownerSignIn {
+				v.Owners = e.owners.view()
+			}
 		default:
 			return v, false
 		}
@@ -289,6 +299,10 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 		return v, false
 	}
 	v.Sessions, v.Cursor = e.board()
+	v.Names = map[string]string{}
+	for _, s := range v.Sessions {
+		v.Names[s.ID] = s.Label()
+	}
 	if v.Kind == "sessions" || v.Kind == "attention" {
 		v.Rows = visibleRows(v.Sessions, v.Repos, v.Kind == "attention", v.Query)
 	}

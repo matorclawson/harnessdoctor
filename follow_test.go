@@ -117,3 +117,57 @@ func TestFollowedNameOnTheWire(t *testing.T) {
 		t.Fatal("a retirement carried a name")
 	}
 }
+
+// A hand-registered session that is not back at the first listing after a tmux
+// restart keeps its ID and settings for when it is.
+func TestFollowRestartWaits(t *testing.T) {
+	in := []byte(`{"follow":true,"tmuxServer":"1.1","staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120,
+	"sessions":[{"id":"alpha","host":"h","cli":"Codex","pane":"%1","log":"/l"}]}`)
+	pass := func(in []byte, listing ...string) ([]byte, []Target) {
+		t.Helper()
+		var panes []livePane
+		for i, name := range listing {
+			panes = append(panes, livePane{id: fmt.Sprintf("%%%d", i+3), command: "codex", session: name, active: true})
+		}
+		out, err := followInventory(in, "dev", "2.2", panes, "h")
+		if err != nil || out == nil {
+			t.Fatalf("no change: %v", err)
+		}
+		c, err := parseInventory(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out, c.Seats
+	}
+	first, seats := pass(in, "other")
+	if len(seats) != 1 || seats[0].ID == "alpha" || !strings.Contains(string(first), `"parked"`) {
+		t.Fatalf("not waiting: %s", first)
+	}
+	second, seats := pass(first, "other", "alpha")
+	if len(seats) != 2 || seats[1].ID != "alpha" || seats[1].Pane != "%4" || seats[1].Log != "/l" || strings.Contains(string(second), `"parked"`) {
+		t.Fatalf("not restored: %s", second)
+	}
+}
+
+// A session that comes back under a temporary name, and is then renamed on the
+// same pane, returns to its waiting row.
+func TestFollowRestartRenamedBack(t *testing.T) {
+	in := []byte(`{"follow":true,"tmuxServer":"1.1","staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120,
+	"sessions":[{"id":"alpha","host":"h","cli":"Codex","pane":"%1","log":"/l"}]}`)
+	pass := func(in []byte, name string) []byte {
+		t.Helper()
+		out, err := followInventory(in, "dev", "2.2", []livePane{{id: "%3", command: "codex", session: name, active: true}}, "h")
+		if err != nil || out == nil {
+			t.Fatalf("no change: %v", err)
+		}
+		return out
+	}
+	out := pass(pass(in, "temporary"), "alpha")
+	c, err := parseInventory(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Seats) != 1 || c.Seats[0].ID != "alpha" || c.Seats[0].Pane != "%3" || c.Seats[0].Log != "/l" || strings.Contains(string(out), `"parked"`) {
+		t.Fatalf("the waiting row did not return: %s", out)
+	}
+}

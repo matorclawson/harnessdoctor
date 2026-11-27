@@ -172,6 +172,7 @@ export default function Board({initial}:{initial:PageData}) {
   }, []);
   const selected = route.startsWith('session/') ? route.slice(8) : route.startsWith('seat/') ? route.slice(5) : '';
   const current = sessions.find(s => s.ID === selected);
+  const shown = (id: string) => sessions.find(s => s.ID === id)?.Name || id;
   useEffect(() => {
     if (!selected)
       return; const c = new AbortController(); setDetailError(false); get('/api/sessions/' + encodeURIComponent(selected), c.signal).then(setDetail).catch(() => {
@@ -223,7 +224,7 @@ export default function Board({initial}:{initial:PageData}) {
         <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
           <i />{status}{health.demo && " · Demo"}</span>
       </header>
-      <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline}/>:route === 'settings' ? <>
+      <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown}/>:route === 'settings' ? <>
         <h1>Settings</h1>
         <section className="panel setting">
           <h2>Appearance</h2>
@@ -242,7 +243,7 @@ export default function Board({initial}:{initial:PageData}) {
       </> : selected ? <>
         <a className="back" href="/sessions">
           <ArrowLeft size={15} /> Session overview</a>
-        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo}/>} /> : <p>Loading session evidence…</p>}</> : <>
+        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>
             <h1>{where}</h1>

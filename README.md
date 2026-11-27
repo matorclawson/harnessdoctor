@@ -23,7 +23,7 @@ Sign in to your server and open **Devices**. The page guides each step and shows
 - shows a session under its current tmux name. A row stays with its pane, so its address and history do not change. A name with spaces or other characters outside letters, digits, dots, hyphens and underscores is not shown.
 - retires a row whose pane has exited, including a dead pane tmux retains. This includes rows you registered by hand; their `log` and other settings go with them.
 
-If tmux cannot be listed, nothing changes. After the tmux server restarts, rows you registered by hand keep their IDs and are matched to sessions by name; rows that following added are replaced.
+If tmux cannot be listed, nothing changes. After the tmux server restarts, rows you registered by hand keep their IDs and are matched to sessions by name; one whose session is not back yet waits under `parked` in the inventory, settings and all, and returns with it. Delete it there if the session is gone for good. Rows that following added are replaced.
 
 Set `"follow": false`, or remove it, to stop. From its next check the collector stops reporting every row marked `followed`, even one you later registered again, and stops sending names, whether or not it can rewrite the file. It keeps reporting the other rows. Observations already queued are still delivered. The server drops a retired session from its board; records already in its journal, names included, stay until retention removes them.
 
@@ -107,6 +107,14 @@ harnessdoctor repositories check
 ```
 
 This is the one command that reads a working tree. It runs `git status`, which, as when you run it yourself, may start Git's built-in `fsmonitor--daemon` where the repository enables it (the daemon then runs outside the collector's priority and budget) and may run clean filters the repository configures, such as Git LFS. A hook program named in `core.fsmonitor` is not run.
+
+**Every repository of an owner.** To list all repositories of chosen GitHub users or organisations on **Repositories**, whether or not anything is checked out, add this to the server's inventory and restart it:
+
+```json
+"githubOwners": [{"name": "your-org", "tokenFile": "/path/only/the/server/can/read"}]
+```
+
+Each token file holds one token and has mode 0600; the server refuses one that others can read. Give it a fine-grained token for that owner with read access only. Without `tokenFile` the server uses its account's saved `gh` sign-in; `GH_TOKEN` and `GITHUB_TOKEN` in the server's environment are not used. Because the answers include private names, the server reads them only when owner sign-in is required (`-owner-secret-file`); without it `/api/github` refuses and the page shows no listing. The server sends only GraphQL queries, every 15 minutes for each owner (sooner after a failure, later when GitHub's rate limit is spent), keeps the answers in memory and shows them to a signed-in owner: names, open pull requests with their titles (up to ten each), the last merge and check states. A fine-grained token may not be able to read every check result; the page then says some facts are not readable and shows —. The last merge is taken from the five merged pull requests updated most recently.
 
 **Resource budget.** One Git process at a time, at background priority (`taskpolicy -b` on macOS, `ionice -c 3` elsewhere, and `nice`), resting four times as long as each command ran. A repository is read at most every five minutes, a slow one less often, up to hourly. A sweep gets 30 seconds of Git run time: no command runs past what is left, and the rest continues later. Scanning runs apart from session sampling. **Devices** shows the collector's CPU, disk operations and Git time. `harnessdoctor repositories off` stops it.
 
