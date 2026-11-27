@@ -2,8 +2,19 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.5.0 · unreleased
 
+- With no collector paired, signing in opens **Connect your first machine** with its command ready, and the empty pages link to it.
+- The command panels say which account to use.
+- Refusals name the account, the next step and the reason.
+- Every shown command is labelled with the account, the machine and whether it uses sudo.
+- Account commands refuse to run as root, and `collector pair` refuses beside a sign-in CLI.
+- An older collector CLI is asked to update before it can pair, and keeps its slot.
+- Devices is a short list in plain words with one **Add a device** button; expired and revoked devices are folded away.
+- `harnessdoctor collector start` runs the service for an existing pairing without pairing again.
+- `collector pair` sets a revoked credential aside by itself and pairs again.
+- The installer prints the real server address and says what an existing pairing needs.
+- The server says a device is revoked only to a request signed with its key.
 - The sessions table sorts by clicking a column heading, including **Last active**, in either direction.
 - The server can list every repository of chosen GitHub owners, with open pull requests, the last merge and checks.
 - Repository views show a session under its current name, and name sorting uses it.

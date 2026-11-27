@@ -82,7 +82,7 @@ func send(ctx context.Context, p profile, path string, in, out any) error {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return statusError{res.StatusCode}
+		return &refusedError{res.StatusCode, res.Header.Get(credentialHeader)}
 	}
 	return json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out)
 }
@@ -124,6 +124,9 @@ func collectorCommand(args []string) error {
 	if len(args) == 1 && args[0] == "status" {
 		return collectorStatus()
 	}
+	if len(args) > 0 && args[0] == "start" {
+		return collectorStart(args[1:], os.Stdout)
+	}
 	if len(args) > 0 && args[0] == "pair" {
 		return loginCommand(args[1:], true)
 	}
@@ -154,7 +157,7 @@ func collectorCommand(args []string) error {
 	tmuxSocket = *socket
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return errors.New("pair this collector first: harnessdoctor collector pair https://SERVER")
+		return errors.New("pair this machine first: in the browser open Devices, choose Add a device and run the command it shows")
 	}
 	info, err := os.Stat(path)
 	if err != nil || info.Mode().Perm()&0077 != 0 {

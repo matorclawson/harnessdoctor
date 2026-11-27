@@ -22,8 +22,7 @@ import (
 	"time"
 )
 
-// A hotfix keeps the three-part form that installed upgrade helpers accept.
-const version = "0.4.4-hotfix.1"
+const version = "0.5.0"
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -239,6 +238,7 @@ func main() {
 	if len(os.Args) > 1 {
 		first = os.Args[1]
 	}
+	must(rootRefusal(os.Getuid(), os.Args[1:]))
 	switch first {
 	case "discover", "server", "claim", "license", "count-pairings", "repositories":
 	default:

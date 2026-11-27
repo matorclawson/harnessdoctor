@@ -14,13 +14,45 @@ If tmux cannot be listed, nothing changes. After the tmux server restarts, rows 
 
 Set `"follow": false`, or remove it, to stop. From its next check the collector stops reporting every row marked `followed`, even one you later registered again, and stops sending names, whether or not it can rewrite the file. It keeps reporting the other rows. Observations already queued are still delivered. The server drops a retired session from its board; records already in its journal, names included, stay until retention removes them.
 
-To upgrade a collector later, run `harnessdoctor upgrade`. Update your sign-in CLI only from a release whose SHA256 you verify yourself.
+   **Run as:** your sessions' account, in the session's tmux pane · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+   ```sh
+   harnessdoctor register --harness none
+   ```
+
+To upgrade a collector later:
+
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+```sh
+harnessdoctor upgrade
+```
+
+ Update your sign-in CLI only from a release whose SHA256 you verify yourself.
 
 ## Register and run
 
-**Try the release.** Extract the runnable ZIP and run `./run -demo`. Open **http://127.0.0.1:8812/start** for the guide, or **/sessions** for the 24-session walkthrough. The runnable ZIP needs no Go or Node installation.
+**Try the release.** Extract the runnable ZIP and start the demo:
 
-**Monitor your own work.** From the release directory run `./install`, then use the absolute launcher path printed by the installer, or `harnessdoctor` if your user bin directory is on PATH. Start it without flags for a live monitor. Open **/start**. From the session's tmux pane, run:
+**Run as:** your own account · **Where:** the machine you build or try it on · **sudo:** no, do not use sudo
+
+```sh
+./run -demo
+```
+
+ Open **http://127.0.0.1:8812/start** for the guide, or **/sessions** for the 24-session walkthrough. The runnable ZIP needs no Go or Node installation.
+
+**Monitor your own work.** From the release directory:
+
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+```sh
+./install
+```
+
+Then use the absolute launcher path printed by the installer, or `harnessdoctor` if your user bin directory is on PATH. Start it without flags for a live monitor. Open **/start**. From the session's tmux pane, run:
+
+**Run as:** your sessions' account, in the session's tmux pane · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
 
 ```sh
 harnessdoctor register --harness none
@@ -28,17 +60,43 @@ harnessdoctor register --harness none
 
 Replace `none` with `codex`, `claude-code` or the name of whatever runs the session. Usage tracking reads Codex and Claude Code logs; other sessions are observed through their pane and processes.
 
-Use one command per session. The result contains a session ID and permalink. The running monitor reloads the inventory automatically. Outside the target pane, run `tmux list-panes -a -F '#{pane_id} #{session_name}'` on the same server and supply `--pane %N`. Registration also works before starting the daemon. To use the release without installing, use the absolute path to its `run` launcher consistently for the monitor and client. Installed and portable setups have separate inventories.
+Use one command per session. The result contains a session ID and permalink. The running monitor reloads the inventory automatically. Outside the target pane, list the panes with the command below and supply `--pane %N`. Registration also works before starting the daemon. To use the release without installing, use the absolute path to its `run` launcher consistently for the monitor and client. Installed and portable setups have separate inventories.
 
-**For scripts and agents (optional).** Run `harnessdoctor discover` for offline JSON capabilities or GET **/api/discovery** on a running instance. After registering, run `harnessdoctor status --id ID` for the first observed facts. [Agent onboarding](../AGENTS.md) includes retries, error handling, custom endpoints and the watch cursor workflow.
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
 
-**From a public source checkout.** Install Go 1.22+, Node 24 and npm, then run `make start`. The target builds the UI and local Go binary, then starts the live monitor. In another terminal use `/absolute/path/to/checkout/run register --harness codex --pane %N`. Source builds use portable paths by default.
+```sh
+tmux list-panes -a -F '#{pane_id} #{session_name}'
+```
+
+**For scripts and agents (optional).** The first command below gives offline JSON capabilities (or GET **/api/discovery** on a running instance); the second, after registering, the first observed facts. [Agent onboarding](../AGENTS.md) includes retries, error handling, custom endpoints and the watch cursor workflow.
+
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+```sh
+harnessdoctor discover
+harnessdoctor status --id ID
+```
+
+**From a public source checkout.** Install Go 1.22+, Node 24 and npm, then start from the checkout. The target builds the UI and local Go binary, then starts the live monitor. Register from another terminal. Source builds use portable paths by default.
+
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+```sh
+make start
+/absolute/path/to/checkout/run register --harness codex --pane %N
+```
 
 **Installation paths.** The installer uses `~/.local/bin/harnessdoctor` and versioned application files under `~/.local/share/harnessdoctor/releases`. Installed configuration lives in `~/.config/harnessdoctor/sessions.json` and journal data in `~/.local/state/harnessdoctor`. XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_STATE_HOME and HARNESSDOCTOR_BIN_DIR can override these locations. Reinstalling preserves user data. A portable start creates `config/sessions.json` on first use. Explicit inventory files must exist.
 
 ## Run the demo
 
-From the extracted project directory run `./run -demo`, then open **http://127.0.0.1:8812**. The archive includes the static UI and binaries for Apple silicon, Linux ARM64 and Linux AMD64. The 24-session walkthrough contains 12 working sessions, six idle sessions and six attention cases. Demo data lives under `data/demo`. The demo is a historical snapshot. Live collection uses `data/live`.
+From the extracted project directory start the demo, then open **http://127.0.0.1:8812**. The archive includes the static UI and binaries for Apple silicon, Linux ARM64 and Linux AMD64. The 24-session walkthrough contains 12 working sessions, six idle sessions and six attention cases. Demo data lives under `data/demo`. The demo is a historical snapshot. Live collection uses `data/live`.
+
+**Run as:** your own account · **Where:** the machine running the monitor · **sudo:** no, do not use sudo
+
+```sh
+./run -demo
+```
 
 ## Page URLs
 
@@ -60,11 +118,31 @@ Search, status, harness and sort travel in query parameters, for example `/sessi
 
 ## Connect your development machine
 
-1. For advanced configuration, use `config/example.json` as a reference for the active inventory. Add one entry per session, using a stable ID, host label, harness name and an exact tmux pane ID such as `%12`. Use `tmux list-panes -a -F '#{pane_id} #{session_name}'` under the identity that owns the tmux server.
+1. For advanced configuration, use `config/example.json` as a reference for the active inventory. Add one entry per session, using a stable ID, host label, harness name and an exact tmux pane ID such as `%12`. List the pane IDs under the identity that owns the tmux server.
+
+   **Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+   ```sh
+   tmux list-panes -a -F '#{pane_id} #{session_name}'
+   ```
+
 2. Set `log` to the current session JSONL file or a stable symlink to it. The collector tracks the inode and byte offset. Point the symlink at the next session on rollover. For Claude Code, set `window` to the deployed model window. Codex can report the window in usage records. A value of zero leaves the window unknown.
 3. Optionally set `processName` to the exact executable basename seen in the pane's process tree. With this setting a surviving shell can be distinguished from a surviving harness. Omit it for wrappers with changing executable names.
-4. Configure the mail bridge below, then run `./run`. The process needs access to the selected tmux server, logs and the host's ps utility. One instance observes its local host.
-5. In a second terminal, run `./run -board http://127.0.0.1:8812 -sort priority`. Sort choices are priority, age, context and name.
+4. Configure the mail bridge below, then start the monitor. The process needs access to the selected tmux server, logs and the host's ps utility. One instance observes its local host.
+
+   **Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+   ```sh
+   ./run
+   ```
+
+5. In a second terminal, show the board. Sort choices are priority, age, context and name.
+
+   **Run as:** your own account · **Where:** the machine running the monitor · **sudo:** no, do not use sudo
+
+   ```sh
+   ./run -board http://127.0.0.1:8812 -sort priority
+   ```
 
 The listener defaults to loopback. Remote viewing can use an SSH tunnel. The built-in API assumes a trusted local caller.
 
@@ -100,7 +178,13 @@ Each token file holds one token and has mode 0600; the server refuses one that o
 
 Each session can set an absolute `checkout` directory (a subdirectory is fine). With an empty value, the collector asks tmux for the pane’s current directory. Multiple sessions in the same checkout share one row. A GitHub origin identifies repositories across separate clones. Local-only repositories use a hash of the common Git directory. Unresolved sessions appear in their own list. A local worktree count includes registered, non-bare, non-prunable worktrees of the observed clones. A check counts changed paths (an untracked directory counts once), excluding ignored files and submodules. Git 2.36+ and support for `git worktree list --porcelain -z` are required for local collection.
 
-For GitHub.com metrics, install the GitHub CLI and run `gh auth status --hostname github.com` under the daemon's account. The CLI must have read access to each monitored repository. The collector queries origin branch refs, open/merged/lifetime PR counts, latest PR by creation time, and the latest default-branch commit. Open PR links are associated by head repository and branch. A tracked origin upstream uses its remote branch name. An unpublished local branch is checked against its local name. Fork-to-upstream PRs and enterprise hosts are outside this release. GitHub failures preserve the last successful values for a continuously observed repository, with a timestamp and status. Commit SHAs, local branch names, counts and timestamps are recorded. Commit messages, file names, patches and PR bodies stay out of the journal.
+For GitHub.com metrics, install the GitHub CLI and check its sign-in under the daemon's account. The CLI must have read access to each monitored repository. The collector queries origin branch refs, open/merged/lifetime PR counts, latest PR by creation time, and the latest default-branch commit. Open PR links are associated by head repository and branch. A tracked origin upstream uses its remote branch name. An unpublished local branch is checked against its local name. Fork-to-upstream PRs and enterprise hosts are outside this release. GitHub failures preserve the last successful values for a continuously observed repository, with a timestamp and status. Commit SHAs, local branch names, counts and timestamps are recorded. Commit messages, file names, patches and PR bodies stay out of the journal.
+
+**Run as:** the daemon's account · **Where:** the machine running the monitor or server · **sudo:** no, do not use sudo
+
+```sh
+gh auth status --hostname github.com
+```
 
 For worktrees on another monitored machine, configure one peer per host, for example `"peers":[{"name":"build-host","url":"http://127.0.0.1:18812"}]` for a tunnel to a second monitor. `GET /api/repositories/local` exposes local counts for discovered repositories. Peers need unique hostnames and an existing trusted connection. Remote counts cover participating hosts and their discovered clones. An unreachable, duplicate, stale or incomplete inventory shows an unknown count. Without peers the UI still shows GitHub branch counts independently.
 
@@ -138,7 +222,14 @@ The operator's deployed endpoint contract and mailbox credentials are pending. T
 
 ## Build and verify
 
-Use Go 1.22+ for the daemon. Run `make build` and `make test`. The only daemon module dependency is the vendored Dostoevsky engine. The UI uses the supplied Next.js 16, React 19, TypeScript 5.9, Tailwind 4 and Lucide versions. Node 24 is needed only to rebuild the static export with `make web`. The daemon serves the resulting directory directly. For a browser smoke test, run the demo and execute `node scripts/browser-smoke.mjs` with Playwright available. CHROME_BIN, PLAYWRIGHT_PACKAGE and DOCTOR_URL can override the test environment.
+Use Go 1.22+ for the daemon. Build and test with the commands below. The only daemon module dependency is the vendored Dostoevsky engine. The UI uses the supplied Next.js 16, React 19, TypeScript 5.9, Tailwind 4 and Lucide versions. Node 24 is needed only to rebuild the static export with `make web`. The daemon serves the resulting directory directly. For a browser smoke test, run the demo and execute `node scripts/browser-smoke.mjs` with Playwright available. CHROME_BIN, PLAYWRIGHT_PACKAGE and DOCTOR_URL can override the test environment.
+
+**Run as:** your own account · **Where:** your build machine · **sudo:** no, do not use sudo
+
+```sh
+make build
+make test
+```
 
 See [ACCEPTANCE.md](../ACCEPTANCE.md) for what has been verified and the fleet trials still open. The sketches under `upstream/` are separate proposed patches against the bundled Dostoevsky revision. The daemon consumes the unmodified engine.
 

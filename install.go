@@ -181,24 +181,19 @@ func installRelease() error {
 		return err
 	}
 	switched = true
-	if current, _, err := configDirs(); err == nil {
-		if chosen := os.Getenv("HARNESSDOCTOR_CONFIG_DIR"); chosen != "" {
-			current = chosen
-		}
-		if found := pairings(current); found != "" {
-			fmt.Printf("Existing %s pairing files are in %s. They were not checked with the server.\n", found, current)
-		} else {
-			fmt.Println("No pairing here yet.")
-		}
-	}
 	if collector {
-		if restartCollector() {
-			fmt.Println("Restarted the collector service.")
+		restarted := restartCollector()
+		fmt.Printf("Installed %s\n", target)
+		current, _, err := configDirs()
+		if chosen := os.Getenv("HARNESSDOCTOR_CONFIG_DIR"); chosen != "" {
+			current, err = chosen, nil
 		}
-		fmt.Printf("Installed %s\nPair this host: %s collector pair https://SERVER\n", target, target)
+		if err == nil {
+			installNextSteps(os.Stdout, current, strings.TrimRight(os.Getenv("HARNESSDOCTOR_SERVER"), "/"), target, restarted)
+		}
 		return nil
 	}
-	fmt.Printf("Installed %s\nStart the monitor: %s\nOpen %s/start\n", target, target, defaultMonitor)
+	fmt.Printf("Installed %s\nStart the monitor:\n%s\nOpen %s/start\n", target, shown(runSessions, target), defaultMonitor)
 	if !strings.Contains(":"+os.Getenv("PATH")+":", ":"+bin+":") {
 		fmt.Printf("Add %s to PATH to use harnessdoctor from any checkout.\n", bin)
 	}

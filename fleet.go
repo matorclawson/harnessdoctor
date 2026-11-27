@@ -182,7 +182,20 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	d := f.state.Devices[id]
 	ts, err := strconv.ParseInt(stamp, 10, 64)
 	sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("HD-Signature"))
-	if err != nil || ts < now()-60 || ts > now()+60 || !noncePattern.MatchString(nonce) || d == nil || d.Status == "revoked" || !ed25519.Verify(d.Public, signedText(id, r.Method, r.URL.Path, stamp, nonce, b), sig) {
+	// A device that is revoked says so only to a request signed with its key.
+	// Anyone else gets the same answer for a revoked ID as for an unknown one.
+	// ed25519.Verify needs the key this ID was paired with, so an unknown ID can
+	// never be authentic.
+	authentic := d != nil && len(d.Public) == ed25519.PublicKeySize && err == nil && ts >= now()-60 && ts <= now()+60 && noncePattern.MatchString(nonce) && ed25519.Verify(d.Public, signedText(id, r.Method, r.URL.Path, stamp, nonce, b), sig)
+	// Say when no later request can succeed, so that pairing can replace the
+	// credential by itself. A device still in use says nothing.
+	switch {
+	case authentic && d.Status == "revoked":
+		w.Header().Set(credentialHeader, "revoked")
+	case d == nil || d.Status == "revoked":
+		w.Header().Set(credentialHeader, "unknown")
+	}
+	if !authentic || d.Status == "revoked" {
 		http.Error(w, "invalid collector credentials", 403)
 		return
 	}
@@ -313,10 +326,12 @@ func (e *Engine) health(demo bool) map[string]any {
 	var stale, conflicts []string
 	var owned bool
 	var colour string
+	var paired int
 	if e.fleet != nil {
 		e.fleet.Lock()
 		owned = e.fleet.claimed()
 		colour = e.fleet.status()
+		paired = e.fleet.collectors()
 		for _, d := range e.fleet.state.Devices {
 			for sid := range d.Conflicts {
 				conflicts = append(conflicts, sid+" on collector "+d.ID)
@@ -336,6 +351,7 @@ func (e *Engine) health(demo bool) map[string]any {
 	if e.fleet != nil {
 		report["owned"] = owned
 		report["devices"] = colour
+		report["collectors"] = paired
 	}
 	return report
 }

@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"net/http"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 )
@@ -28,6 +27,8 @@ type flow struct {
 	host     string
 	message  string
 	received bool
+	first    bool
+	older    string
 }
 
 func scheme(r *http.Request) string {
@@ -100,6 +101,13 @@ type flowView struct {
 	Count    int
 	Received string
 	Feed     template.HTML
+	First    bool
+	Account  string
+	Alone    bool
+	Older    string
+	Server   string
+
+	InstallCmd, PairCmd, OwnerInstall, RunCmd, RegisterCmd, LoginCmd commandView
 }
 
 // findFlowRequest returns the request that used a flow's slot. The caller holds a.mu.
@@ -124,6 +132,10 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 	p := a.findFlowRequest(fl.id)
 	f.Lock()
 	defer f.Unlock()
+	v.First, v.Alone, v.Older, v.Server = fl.first, f.collectors() == 0, fl.older, version
+	if host, name := a.sessionAccount(f); name != "" {
+		v.Account = named(host, name)
+	}
 	switch {
 	case fl.device != "":
 		d := f.state.Devices[fl.device]
@@ -134,7 +146,7 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 		}
 		switch {
 		case d == nil || d.Status == "revoked":
-			v.Key, current, v.Message = "failed", paired, "This device was revoked. Choose Devices, add it again and run the new command."
+			v.Key, current, v.Message = "failed", paired, "This device was revoked. Choose Devices, then Add a device, and run the new command."
 		case fl.owner:
 			v.Key, current = "paired", len(names)
 		case d.Last == 0 || v.Count == 0:
@@ -157,11 +169,14 @@ func (a *access) flowState(fl *flow, f *fleet) flowView {
 	default:
 		if s, ok := a.slots[fl.slotKey]; ok && s.expires > now() {
 			v.Key, current = "waiting", 1
+			if fl.older != "" {
+				v.Key = "update"
+			}
 			break
 		}
 		v.Key, current = "failed", 1
 		if v.Message == "" {
-			v.Message = "This request expired or was cancelled. Choose Devices, add the device again and run the new command."
+			v.Message = "This request expired or was cancelled. Choose Devices, then Add a device, and run the new command."
 		}
 	}
 	v.Received = plural(v.Count, "session") + " received"
@@ -179,41 +194,30 @@ func (a *access) feedHTML() template.HTML {
 	return template.HTML(out.String())
 }
 
-var flowPage = template.Must(template.New("flow").Parse(`<h1>Add {{if eq .Kind "owner"}}your CLI{{else}}a collector{{end}}</h1>
+var flowPage = template.Must(template.New("flow").Parse(commandTemplate + `<h1>{{if .First}}Connect your first machine{{else}}Add {{if eq .Kind "owner"}}your CLI{{else}}a collector{{end}}{{end}}</h1>
+{{if .First}}<p class="reason">A collector is a small program on a machine that runs your sessions: it reports what they are doing to this server and cannot sign anyone in.</p>{{end}}
 <span id="live" data-stream="/devices/events?flow={{.ID}}" data-key="{{.Key}}"></span>
 <ol class="steps">{{range .Steps}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>
-{{if or (eq .Key "waiting") (eq .Key "paste") (eq .Key "approve") (eq .Key "codeb")}}<p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{end}}
+{{if or (eq .Key "waiting") (eq .Key "update") (eq .Key "paste") (eq .Key "approve") (eq .Key "codeb")}}<p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{end}}
 {{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}
 <section class="panel setting">
-{{if eq .Key "waiting"}}<h2>Run this command</h2><p>{{if eq .Kind "owner"}}In a Terminal window outside tmux, on your own computer and account. Install or update this CLI only from a release you verify: compare its SHA256 with the published value, then run ./FILE install --collector. Do not use the install command from this server for it.{{else}}On the machine that runs your sessions, in the account that runs them.{{end}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div><p role="status">Waiting for your terminal…</p>
+{{if or (eq .Key "waiting") (eq .Key "update")}}{{if eq .Kind "owner"}}<p><strong>Run this in your own account, outside tmux.</strong></p>
+<div class="step"><h2>1. Install the CLI from a release</h2><p>Download the release file named below, compare its SHA256 with the published value, then run this beside it.</p>{{template "cmd" .OwnerInstall}}</div>
+<div class="step"><h2>2. Pair it</h2><p>Run this and bring back the code it prints.</p>{{template "cmd" .PairCmd}}</div>
+{{else}}{{if .Older}}<p class="alert" role="alert"><strong>Update the CLI first.</strong> The CLI that just tried is {{.Older}}; this server is {{.Server}}. Run step 1, then step 2 again.</p>{{end}}<p><strong>Run this as the account that runs your sessions</strong> (the one that owns the tmux sessions){{if .Account}}, for example <strong>{{.Account}}</strong>{{else}}: the account you start your coding tools in{{end}}.</p>
+<div class="step"><h2>1. Install or update the CLI</h2><p>Paste this into a terminal on that machine.</p>{{template "cmd" .InstallCmd}}</div>
+<div class="step"><h2>2. Pair this machine</h2><p>When step 1 finishes, run this and bring back the code it prints.</p>{{template "cmd" .PairCmd}}</div>
+{{end}}<p role="status">Waiting for your terminal…</p>
 {{else if eq .Key "paste"}}<h2>Terminal connected</h2><p>{{.Host}}</p><form method="post" action="/devices/add/{{.ID}}/code"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Paste the code your terminal shows<input class="code" name="code" required autofocus autocomplete="off" spellcheck="false"></label><button class="action">Check code</button></form>
 {{else if eq .Key "approve"}}<h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p><p>Reported by the terminal: <strong>{{.Host}}</strong></p><p>Allow it only if you started this yourself.</p><form method="post" action="/devices/add/{{.ID}}/allow"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="grant" value="owner">Allow this CLI to sign in browsers</button></form>
 {{else if eq .Key "codeb"}}<h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p><p>Reported by the terminal: <strong>{{.Host}}</strong></p><p>Paste this code into your terminal:</p><p class="bigcode"><strong><code>{{.Code}}</code></strong></p><button type="button" class="action quiet" data-copy="{{.Code}}">Copy code</button><p role="status">This page finishes by itself.</p>
 {{else if eq .Key "finishing"}}<h2>Finishing…</h2><form id="auto" method="post" action="/devices/add/{{.ID}}/finish"><input type="hidden" name="csrf" value="{{.CSRF}}"><noscript><button class="action">Finish pairing</button></noscript></form>
-{{else if eq .Key "data"}}<h2>Paired ✓</h2><p role="status">Waiting for first data from {{.Host}}…</p><p>Your terminal is registering sessions and starting the collector.</p><details><summary>If nothing arrives</summary><p>Check the terminal's last message. To do it by hand, run:</p><div class="command"><code>harnessdoctor collector</code><button type="button" class="action quiet" data-copy="harnessdoctor collector">Copy</button></div><div class="command"><code>harnessdoctor register --harness none</code><button type="button" class="action quiet" data-copy="harnessdoctor register --harness none">Copy</button></div></details>
-{{else if eq .Key "paired"}}<h2>Paired ✓</h2><p>{{.Host}} can now sign you in. Run <code>harnessdoctor login</code> with this server's address whenever you need to.</p><p><a href="/sessions">View sessions</a></p>
-{{else if eq .Key "failed"}}<h2>Not paired</h2><p><a href="/devices">Back to Devices</a></p>
+{{else if eq .Key "data"}}<h2>Paired ✓</h2><p role="status">Waiting for first data from {{.Host}}…</p><p>Your terminal is registering sessions and starting the collector.</p><details><summary>If nothing arrives</summary><p>Check the terminal's last message. To do it by hand, run:</p>{{template "cmd" .RunCmd}}{{template "cmd" .RegisterCmd}}</details>
+{{else if eq .Key "paired"}}<h2>Paired ✓</h2><p>{{.Host}} can now sign you in. Whenever a browser needs it, run this command.</p>{{template "cmd" .LoginCmd}}{{if .Alone}}<p><a href="/connect"><strong>Next: connect your first machine</strong></a></p>{{else}}<p><a href="/sessions">View sessions</a></p>{{end}}
+{{else if eq .Key "failed"}}<h2>Not paired</h2><p>{{if and .Alone (ne .Kind "owner")}}<a href="/connect"><strong>Get a new command</strong></a>{{else}}<a href="/devices">Back to Devices</a>{{end}}</p>
 {{else}}<h2>Paired ✓</h2><p><a href="/sessions">{{.Received}} ✓</a></p>{{end}}
 </section>
 <section class="panel setting"><h2>Activity</h2><ul class="feed" id="feed">{{.Feed}}</ul></section>`))
-
-type deviceRow struct {
-	ID, Kind, Name, Health, Version, Upgrade string
-	Processed, Usage                         string
-	Revocable, Stale                         bool
-}
-
-type devicesView struct {
-	CSRF    string
-	Install string
-	Devices []deviceRow
-}
-
-var devicesPage = template.Must(template.New("devices").Parse(`<h1>Devices</h1>
-<section class="panel setting"><h2>Add a device</h2><p>What are you adding?</p><form method="post" action="/devices/add"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="kind" value="collector">Collector on a machine that runs sessions</button> <button class="action quiet" name="kind" value="owner">My own CLI for signing in</button></form><h3>First time on that machine? Choose which kind it is.</h3><p><strong>A collector machine</strong> (macOS or Linux). Install with:</p><div class="command"><code>{{.Install}}</code><button type="button" class="action quiet" data-copy="{{.Install}}">Copy</button></div><p><strong>Your own sign-in CLI.</strong> Do not use any command from this server. Take the CLI from a release, check that its SHA256 matches the published value, then run <code>./FILE install --collector</code>.</p></section>
-<section class="panel setting"><h2>Paired devices</h2>{{range .Devices}}<article><p><strong>{{.Kind}}</strong> · {{.Name}} · {{.Health}}{{if .Version}} · v{{.Version}}{{end}} · <code>{{.ID}}</code></p><p>{{.Processed}}</p>{{if .Usage}}<p>{{.Usage}}</p>{{end}}{{if .Stale}}<p class="alert" role="alert">Collector needs attention. Last heartbeat was over a minute ago.</p>{{end}}{{if .Upgrade}}<p class="alert" role="alert">Needs upgrade. On that host run: <code>{{.Upgrade}}</code></p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form>{{end}}</article>{{else}}<p>No devices paired.</p>{{end}}<p>Revoking a device also signs out the browsers it signed in.</p></section>
-<section class="panel setting"><h2>Owner access</h2><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out this browser</button></form><p></p><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere</button></form></section>
-<p><a href="/activity">See all activity</a></p>`))
 
 var activityPage = template.Must(template.New("activity").Parse(`<h1>Activity</h1><span id="live" data-stream="/devices/events" data-key=""></span><section class="panel setting"><ul class="feed" id="feed">{{.}}</ul></section>`))
 
@@ -252,37 +256,19 @@ func (a *access) shellFor(f *fleet, title, chosen string) shellView {
 	return view
 }
 
-func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf string) {
-	server := scheme(r) + "://" + r.Host
-	v := devicesView{CSRF: csrf, Install: installCommand(server)}
-	f.Lock()
-	for _, d := range f.state.Devices {
-		row := deviceRow{ID: d.ID, Kind: "Collector · sends observations", Name: named(d.Host, d.User), Health: d.Health(), Version: d.Version, Processed: plural(int(d.Next), "offset") + " processed · " + plural(int(d.Dropped), "observation") + " lost to retention", Revocable: d.Status != "revoked"}
-		if d.Owner {
-			row.Kind = "Owner CLI · signs in browsers"
-		}
-		row.Stale = !d.Owner && row.Health == "stale"
-		if !d.Owner && d.Status == "approved" {
-			row.Usage = usageSentence(d.Usage)
-		}
-		if d.Status == "approved" && !d.Owner && outdated(d.Version) {
-			row.Upgrade = installCommand(server) + "   (0.4.4 and later: harnessdoctor upgrade)"
-		}
-		v.Devices = append(v.Devices, row)
-	}
-	f.Unlock()
-	sort.Slice(v.Devices, func(i, j int) bool { return v.Devices[i].ID < v.Devices[j].ID })
-	render(w, 200, a.shellFor(f, "Devices", "devices"), devicesPage, v)
-}
-
 // addFlow reserves a slot for a guided addition. The slot only reserves
 // capacity: the owner still enters code A, and the terminal still needs code B.
-func (a *access) addFlow(w http.ResponseWriter, r *http.Request, token string) {
+func (a *access) addFlow(w http.ResponseWriter, r *http.Request, f *fleet, token string) {
 	kind := r.FormValue("kind")
 	if kind != "collector" && kind != "owner" {
 		http.Error(w, "choose what you are adding", 400)
 		return
 	}
+	a.newFlow(w, r, f, token, kind == "owner")
+}
+
+func (a *access) newFlow(w http.ResponseWriter, r *http.Request, f *fleet, token string, owner bool) {
+	first := !owner && needsCollector(f)
 	code, id := newCode(12), secret(12)
 	session, key := digest([]byte(token)), digest([]byte(code))
 	a.mu.Lock()
@@ -292,9 +278,9 @@ func (a *access) addFlow(w http.ResponseWriter, r *http.Request, token string) {
 		http.Error(w, "too many sign-ins in progress; wait a few minutes", 429)
 		return
 	}
-	fl := &flow{id: id, owner: kind == "owner", session: session, code: showCode(code), slotKey: key, started: now(), expires: now() + handshakeTTL}
+	fl := &flow{id: id, owner: owner, first: first, session: session, code: showCode(code), slotKey: key, started: now(), expires: now() + handshakeTTL}
 	a.flows[id] = fl
-	a.slots[key] = slot{session: session, expires: fl.expires, flow: id, owner: fl.owner}
+	a.slots[key] = slot{session: session, expires: fl.expires, flow: id, owner: owner}
 	a.mu.Unlock()
 	http.Redirect(w, r, "/devices/add/"+id, 303)
 }
@@ -322,7 +308,21 @@ func (a *access) showFlow(w http.ResponseWriter, r *http.Request, f *fleet, id, 
 	if fl.owner {
 		command = "harnessdoctor login --slot "
 	}
-	v.Command = command + fl.code + " " + scheme(r) + "://" + r.Host
+	server := scheme(r) + "://" + r.Host
+	v.Command = command + fl.code + " " + server
+	f.Lock()
+	label := a.flowLabel(fl, f)
+	f.Unlock()
+	pairLabel := label
+	if fl.owner {
+		pairLabel = runOwner
+	}
+	v.PairCmd = commandBlock(pairLabel, v.Command, fl.code, server)
+	v.InstallCmd = commandBlock(label, installCommand(server), server)
+	v.OwnerInstall = ownerInstall(r.UserAgent())
+	v.RunCmd = commandBlock(label, "harnessdoctor collector start")
+	v.RegisterCmd = commandBlock(runPane, "harnessdoctor register --harness none", "none")
+	v.LoginCmd = commandBlock(runOwner, "harnessdoctor login "+server, server)
 	a.mu.Unlock()
 	v.CSRF = a.mac(token)
 	v.Feed = a.feedHTML()
@@ -441,14 +441,18 @@ func (a *access) ownerPages(w http.ResponseWriter, r *http.Request, f *fleet, to
 	get, post := r.Method == "GET", r.Method == "POST"
 	parts := strings.Split(strings.TrimPrefix(path, "/devices/add/"), "/")
 	switch {
+	case get && path == "/devices/add":
+		render(w, 200, a.shellFor(f, "Add a device", "devices"), choosePage, a.mac(token))
 	case get && (path == "/devices" || path == "/collectors" || path == "/owner/sessions"):
 		a.devices(w, r, f, a.mac(token))
 	case get && path == "/activity":
 		render(w, 200, a.shellFor(f, "Activity", "activity"), activityPage, a.feedHTML())
 	case get && path == "/devices/events":
 		a.ownerStream(w, r, f, token)
+	case get && path == "/connect":
+		a.connect(w, r, f, token)
 	case post && path == "/devices/add":
-		a.addFlow(w, r, token)
+		a.addFlow(w, r, f, token)
 	case get && strings.HasPrefix(path, "/devices/add/") && len(parts) == 1:
 		a.showFlow(w, r, f, parts[0], token)
 	case post && strings.HasPrefix(path, "/devices/add/") && len(parts) == 2:

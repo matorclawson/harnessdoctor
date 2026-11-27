@@ -141,7 +141,7 @@ func installService(args []string, profile string, out io.Writer) error {
 		content = launchAgent(args, env, filepath.Join(filepath.Dir(profile), "collector.log"))
 	}
 	if _, err = os.Stat(path); err == nil {
-		fmt.Fprintln(out, "Keeping your existing service file: "+path)
+		fmt.Fprintln(out, "Keeping your existing service file, and the tmux server it names: "+path)
 	} else if os.IsNotExist(err) {
 		if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			return err
@@ -212,13 +212,20 @@ func setupCollector(ctx context.Context, path, socket string, out io.Writer) err
 		return fmt.Errorf("could not register tmux sessions: %w", err)
 	}
 	if count == 0 {
-		fmt.Fprintln(out, "No tmux sessions were found. Start them, then register each with: harnessdoctor register")
+		fmt.Fprintln(out, "No tmux sessions were found. Start them, then register each:\n"+shown(runPane, "harnessdoctor register --harness none"))
 	}
+	return startService(ctx, path, p, socket, count, out)
+}
+
+// startService runs the collector for an existing pairing. It reads and changes
+// no session list.
+func startService(ctx context.Context, path string, p profile, socket string, count int, out io.Writer) error {
 	var options []string
 	if socket != "" {
 		options = []string{"--tmux-socket", socket}
 	}
 	if os.Getenv("HARNESSDOCTOR_SERVICE") == "foreground" {
+		tmuxSocket = socket
 		fmt.Fprintf(out, "Collector running, %s. Leave this open.\n", plural(count, "session"))
 		return collectorCommand(options)
 	}
@@ -233,7 +240,7 @@ func setupCollector(ctx context.Context, path, socket string, out io.Writer) err
 		}
 	}
 	if err = installService(append([]string{binary, "collector"}, options...), path, out); err != nil {
-		return fmt.Errorf("could not start the background service. Run this and leave it open: harnessdoctor collector (%w)", err)
+		return fmt.Errorf("could not start the background service (%w). Run this and leave it open:\n%s", err, shown(runSessions, "harnessdoctor collector"))
 	}
 	if !awaitStatus(ctx, p, 45*time.Second, "live") {
 		return errors.New("the service started but has not reported yet. Check the Devices page; its log is beside the collector profile")

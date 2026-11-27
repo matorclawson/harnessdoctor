@@ -251,7 +251,7 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			return
 		}
 		path := r.URL.Path
-		if path == "/devices" || path == "/activity" || path == "/collectors" || path == "/owner/sessions" || strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/collectors/") {
+		if path == "/devices" || path == "/connect" || path == "/activity" || path == "/collectors" || path == "/owner/sessions" || strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/collectors/") {
 			if f == nil {
 				http.Error(w, "Start harnessdoctor server with an owner secret to pair devices.", 409)
 				return

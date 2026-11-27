@@ -97,7 +97,7 @@ function Meter({ s }: {
     </b>
   </span>;
 }
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{devices?:string;release?:string;upgraded?:string;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
@@ -254,6 +254,7 @@ export default function Board({initial}:{initial:PageData}) {
         {focus && health.recovery && <p role="alert">{health.recovery}</p>}
         {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
         {focus && health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}
+        {health.split && health.collectors===0 && <section className="panel setting"><h2>Connect your first machine</h2><p>No collector is paired yet, so there are no sessions to show.</p><a href="/connect"><strong>Connect a machine</strong> <ArrowUpRight size={14}/></a></section>}
         {!focus && sessions.filter(s=>s.State==='unknown').length*2>sessions.length && <section className="panel setting" role="alert"><h2>{sessions.filter(s=>s.State==='unknown').length} of {sessions.length} sessions have an unknown state</h2><p>{[...new Set(sessions.filter(s=>s.State==='unknown').map(s=>why(s)?.[0]||'No reason recorded'))].join(', ')}. If screens are not recognized, the state rules may be out of date for these harness versions; upgrade the collector. Open a session to see the rule and screen fingerprint.</p></section>}
         {!focus && <div className="overview-panels">
           <section className="monitor-card" aria-label="Sessions grouped by harness">
@@ -321,7 +322,7 @@ export default function Board({initial}:{initial:PageData}) {
           </table>
         </div> : <section className="empty">
           <img src="/brand/mator-searching.webp" alt="" />
-          <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href="/start">Connect your first session →</a></p>}{(query || filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
+          <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{(query || filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
     </main>
   </div>;
 }

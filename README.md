@@ -82,10 +82,26 @@ The collector runs on the machine hosting your sessions and the dashboard on a s
 
 Sign in to your server and open **Devices**. The page guides each step and shows one command at a time:
 
-1. **First choose.** For a collector machine, install with `curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`. For your own sign-in CLI, use no command from the server: install a release file whose SHA256 you verify, with `./FILE install --collector`.
+1. **First choose, then install.** For your own sign-in CLI, use no command from the server: take a release file whose SHA256 you verify.
+
+   For a collector machine:
+
+   **Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+   ```sh
+   curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER
+   ```
+
+   For your own sign-in CLI:
+
+   **Run as:** your own account, outside tmux · **Where:** your own computer · **sudo:** no, do not use sudo
+
+   ```sh
+   ./FILE install --collector
+   ```
 2. Choose what you are adding and **run the command shown**.
 3. **Paste the terminal's code** on the page, then the page's code into the terminal.
-4. A collector command then registers your running tmux sessions and starts the collector in the background. Add a later session with `harnessdoctor register --harness none` in its pane; replace `none` with `codex`, `claude-code` or your own.
+4. A collector command then registers your running tmux sessions and starts the collector in the background. Add a later session in its pane, replacing `none` with `codex`, `claude-code` or your own:
 
 The list of sessions is fixed at registration. A collector can instead [follow its tmux server](docs/using.md#keep-the-session-list-current), which also sends tmux session names, so it is off unless you switch it on.
 

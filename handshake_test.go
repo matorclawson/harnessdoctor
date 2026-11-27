@@ -822,7 +822,7 @@ func (b *browser) add(kind string) string {
 func (s *site) startSlot(public []byte, slot string) (int, string, string) {
 	body, _ := json.Marshal(map[string]any{"public": public, "telemetry": true})
 	var out struct{ Request, Code string }
-	status, _ := handshakePost(context.Background(), s.url, startPath, body, map[string]string{"HD-Slot": slot}, &out)
+	status, _ := handshakePost(context.Background(), s.url, startPath, body, map[string]string{"HD-Slot": slot, "HD-Version": version}, &out)
 	return status, out.Request, out.Code
 }
 
@@ -1175,7 +1175,7 @@ func TestOwnerCLIAdditionHasAllowStep(t *testing.T) {
 	here := "/devices/add/" + owner.match(page, `/devices/events\?flow=([0-9a-f]+)`)
 	body, _ := json.Marshal(map[string]any{"public": publicKey(t), "telemetry": false, "host": "some-host", "user": "someuser"})
 	var begun struct{ Request, Code string }
-	if _, err := handshakePost(context.Background(), s.url, startPath, body, map[string]string{"HD-Slot": slot}, &begun); err != nil {
+	if _, err := handshakePost(context.Background(), s.url, startPath, body, map[string]string{"HD-Slot": slot, "HD-Version": version}, &begun); err != nil {
 		t.Fatal(err)
 	}
 	_, page = owner.do("GET", here, nil)

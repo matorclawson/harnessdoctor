@@ -2,9 +2,13 @@
 
 One machine runs the server. The machine hosting your sessions runs the collector. The original portable monitor and demo remain available through `./run` and `./run -demo`.
 
+Every command below is labelled with the account, the machine and whether it uses sudo. The CLI refuses to run account commands as root.
+
 ## Start the server
 
 From the extracted server release, create the recovery key once. No person types or stores it elsewhere: it stays in this file, mode 0600, and is reused on later starts. The server refuses a file that is not 64 hexadecimal characters.
+
+**Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
 
 ```sh
 mkdir -p "$HOME/.config/harnessdoctor"
@@ -13,7 +17,15 @@ mkdir -p "$HOME/.config/harnessdoctor"
   -allowed-hosts server.example.ts.net
 ```
 
-Replace the example DNS name with the server's full Tailscale name, and use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind. **Do not open a route to the server yet:** complete [the first claim](#first-claim) on the server host, then run `tailscale serve --bg http://127.0.0.1:8812`. For direct HTTPS, claim on the loopback listener first, then restart with `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector. All non-loopback listeners require TLS, including listeners on tailnet IPs. Restrict access using the tailnet's access controls.
+Replace the example DNS name with the server's full Tailscale name, and use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind. **Do not open a route to the server yet:** complete [the first claim](#first-claim) on the server host, then open it with the command below. For direct HTTPS, claim on the loopback listener first, then restart with `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector.
+
+**Run as:** an administrator, with sudo · **Where:** the server · **sudo:** yes
+
+```sh
+sudo tailscale serve --bg http://127.0.0.1:8812
+```
+
+ All non-loopback listeners require TLS, including listeners on tailnet IPs. Restrict access using the tailnet's access controls.
 
 The server uses its local data directory for the journal, projection, collector public keys, approval state and delivery cursors. Configure GitHub CLI read access on this host and optionally configure alertURL and peers in the server inventory. The split server never probes tmux, usage logs or local Git checkouts. Use a separate data directory if also running the portable monitor.
 
@@ -37,9 +49,19 @@ Revoking a device on **Devices** rejects its next request and signs out the brow
 
 A new server has no owner, and only the recovery key file can claim it. Claim it on the server host before opening any route.
 
-1. The administrator runs, as the server's user: `./run claim --key "$HOME/.config/harnessdoctor/owner.key"`. It prints one link.
+1. Claim from the server. It prints one link.
+
+   **Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
+
+   ```sh
+   ./run claim --key "$HOME/.config/harnessdoctor/owner.key"
+   ```
 2. Open the link on the server host, select **Show my code**, and paste that code into the waiting terminal. The page signs in by itself. On a host without a browser, use `login --recovery-key-file` and the `curl` steps below.
 3. Open the route.
+
+   Without a browser on the host, complete the page with `curl`:
+
+   **Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
 
    ```sh
    jar=$(mktemp); base=http://127.0.0.1:8812
@@ -53,7 +75,23 @@ The server logs `ownership claimed`, and `/api/health` reports `owned`.
 
 ## Signing in
 
-With your own sign-in CLI, run `harnessdoctor login https://SERVER`, open the link it prints and paste its code; then paste the page's code back. Without one, the administrator runs `./run claim --server https://SERVER` after the route is open and sends you the link; you send back the code the page shows. Owner sessions last eight hours and end at a server restart.
+With your own sign-in CLI, run the first command, open the link it prints, paste its code and then paste the page's code back.
+
+**Run as:** your own account, outside tmux · **Where:** your own computer · **sudo:** no, do not use sudo
+
+```sh
+harnessdoctor login https://SERVER
+```
+
+Without one, the server's administrator runs the second after the route is open and sends you the link; you send back the code the page shows.
+
+**Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
+
+```sh
+./run claim --server https://SERVER
+```
+
+ Owner sessions last eight hours and end at a server restart.
 
 ## Which credential is safe where
 
@@ -69,16 +107,46 @@ An earlier draft ran the collector under a separate account with read-only tmux 
 
 ## Add devices
 
-In the signed-in browser open **Devices**. Each page there is a guide: it shows the install command, then one command for the device, waits for that terminal, takes its code and finishes by itself.
+Signing in while no collector is paired opens **Connect your first machine** with its command ready, and the overview and attention pages link to it. Otherwise, in the signed-in browser open **Devices**. Each page there is a guide: it shows the install command, then one command for the device, waits for that terminal, takes its code and finishes by itself.
 
 1. First decide which you are setting up, then install:
-   - **A collector machine:** run the install command from **Devices** (`curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`). It verifies the download against SHA256SUMS and offers to add `~/.local/bin` to your PATH.
-   - **Your own sign-in CLI:** use no command from the server. Take the CLI from a release, check that its SHA256 matches the published value, then run `./FILE install --collector`.
+   - **A collector machine:** run the install command from **Devices**:
+
+     **Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+     ```sh
+     curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER
+     ```
+
+     It verifies the download against SHA256SUMS and offers to add `~/.local/bin` to your PATH.
+   - **Your own sign-in CLI:** use no command from the server. Take the CLI from a release, check that its SHA256 matches the published value, then:
+
+     **Run as:** your own account, outside tmux · **Where:** your own computer · **sudo:** no, do not use sudo
+
+     ```sh
+     ./FILE install --collector
+     ```
 2. Choose **Collector** (in the account that runs your sessions) or **My own CLI** (outside tmux, in your own account), and run the command shown.
 3. Paste the terminal's code on that page and the page's code into the terminal. For your own CLI, select **Allow** first.
-4. `collector pair` then registers the active pane of each tmux session, installs and starts a LaunchAgent or systemd user service, and prints `Collector running, N sessions`. An existing service file is kept. Run it inside the tmux server you want monitored, or pass `--tmux-socket PATH`. `--manual` only pairs. On Linux, enable lingering (`loginctl enable-linger`) to keep the service after logout. The page finishes when the first sessions arrive.
+4. `collector pair` then registers the active pane of each tmux session, installs and starts a LaunchAgent or systemd user service, and prints `Collector running, N sessions`. An existing service file is kept. Run it inside the tmux server you want monitored, or pass `--tmux-socket PATH`. `--manual` only pairs. On Linux, enable lingering (command below) to keep the service after logout. The page finishes when the first sessions arrive.
+
+   **Run as:** an administrator, with sudo · **Where:** a Linux collector machine · **sudo:** yes
+
+   ```sh
+   sudo loginctl enable-linger YOUR-SESSIONS-ACCOUNT
+   ```
 
 `login` refuses to create or use `owner.json` inside tmux, or in an account that holds a collector profile or registered sessions; `--same-account` overrides this if you alone run programs there. `collector --tmux-socket PATH` optionally selects a tmux server by its socket.
+
+A pairing outlives upgrades. To start the background service for one without pairing again:
+
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+```sh
+harnessdoctor collector start
+```
+
+If the server has revoked or forgotten the stored credential, `collector pair` renames it to `collector.json.revoked-TIME` and pairs again; the signed-in owner still approves.
 
 ## Install the server so it can be upgraded
 
@@ -88,8 +156,29 @@ Every path the upgrade trusts must be owned by root and not writable by group or
 
 ## Upgrade
 
-Server: `sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip` (SHA256SUMS beside it); it backs up, checks health and rolls back by itself.
-Collector: `harnessdoctor upgrade`; its pairing is checked and kept. Sign-in CLI: only from a release whose SHA256 you verify yourself, then `./FILE install --collector --replace-sign-in-cli`; neither the server nor `install.sh` replaces it.
+Server, with SHA256SUMS beside the zip. It backs up, checks health and rolls back by itself.
+
+**Run as:** an administrator, with sudo · **Where:** the server · **sudo:** yes
+
+```sh
+sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip
+```
+
+Collector; its pairing is checked and kept.
+
+**Run as:** your sessions' account (e.g. `dev`) · **Where:** the machine that runs the sessions · **sudo:** no, do not use sudo
+
+```sh
+harnessdoctor upgrade
+```
+
+Sign-in CLI: only from a release whose SHA256 you verify yourself. Neither the server nor `install.sh` replaces it.
+
+**Run as:** your own account, outside tmux · **Where:** your own computer · **sudo:** no, do not use sudo
+
+```sh
+./FILE install --collector --replace-sign-in-cli
+```
 
 To 0.4.4-hotfix.1: upgrade the server first, then each collector with `harnessdoctor upgrade`; an older server rejects its repository reports. A collector that was stopped with `launchctl bootout` is installed but not started by the upgrade. Start it, on that machine, as the account that runs the sessions, without sudo:
 
@@ -106,6 +195,13 @@ The client appends observations to a local Dostoevsky journal before sending a s
 The server defaults to 30 days and a 1 GiB journal budget. Configure `-journal-age` and `-journal-bytes` on the server. It checks periodically, preserves the latest projection and sketch anchors, and retains alert delivery state. Give the journal spare disk space for a compaction rewrite. If the projection checkpoint is missing or rejected after compaction, the server rebuilds from the first retained record. `/api/health` and the attention page then report the offset where recovery started, and keep reporting it across restarts: history before that offset is missing. A watch cursor older than retention receives HTTP 410. Refresh the sessions snapshot and watch from its cursor. Keep the server data directory together during backup and restore. Owner access provides sign-out for this browser or all browsers. Sign in again after restarting the server. The CLI status command sends no credential and directs you to sign in on authenticated deployments.
 
 ## Build and verify
+
+**Run as:** your build account · **Where:** the build host · **sudo:** no, do not use sudo
+
+```sh
+make verify
+./scripts/package-release.sh
+```
 
 Run `make verify` with Go 1.22+, Node 24 and npm. The gate checks formatting, vet, race tests and the daemon build, audits the lock against web/lock-audit.tsv, then performs a clean UI installation with lifecycle scripts disabled and builds the static UI. A build host using an offline cache needs tarballs for its OS and architecture. Build a tagged release with `./scripts/package-release.sh` after verification. It emits both the portable release and individual collectors. The supplied base uses the organization's own build host.
 

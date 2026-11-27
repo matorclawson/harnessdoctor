@@ -20,17 +20,23 @@ func versionParts(v string) [3]int {
 	return out
 }
 
-// outdated reports whether a collector's reported version is below the minimum.
-// Collectors that report none are from 0.4.3, which is still supported.
-func outdated(v string) bool {
+// before reports whether v is an earlier release than other. No version is
+// earlier than any.
+func before(v, other string) bool {
 	if v == "" {
-		return false
+		return true
 	}
-	a, b := versionParts(v), versionParts(minCollector)
+	a, b := versionParts(v), versionParts(other)
 	for i := range a {
 		if a[i] != b[i] {
 			return a[i] < b[i]
 		}
 	}
 	return false
+}
+
+// outdated reports whether a collector's reported version is below the minimum.
+// Collectors that report none are from 0.4.3, which is still supported.
+func outdated(v string) bool {
+	return v != "" && before(v, minCollector)
 }

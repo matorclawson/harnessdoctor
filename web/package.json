@@ -1,6 +1,6 @@
 {
   "name": "harnessdoctor",
-  "version": "0.4.4-hotfix.1",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": {

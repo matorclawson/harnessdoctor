@@ -318,6 +318,20 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 				}
 				return
 			}
+			// An older collector CLI would run an older flow. Keep the slot so the
+			// updated CLI can use the same command.
+			if fl := a.flows[reserved.flow]; fl != nil && in.Telemetry {
+				had := label(r.Header.Get("HD-Version"))
+				if r.Header.Get("HD-Version") == "" {
+					had = "an earlier release"
+				}
+				if before(r.Header.Get("HD-Version"), version) {
+					fl.older = had
+					http.Error(w, "this collector CLI is older than the server; update it, then run the command again", http.StatusUpgradeRequired)
+					return
+				}
+				fl.older = ""
+			}
 			delete(a.slots, key)
 			p.slot = true
 			p.flow = reserved.flow
@@ -457,6 +471,9 @@ type signInView struct {
 	CSRF    string
 	Server  string
 	Message string
+
+	OwnerLabel string
+
 	Code    string
 	Scope   string
 	Steps   []step
@@ -488,14 +505,14 @@ func confirmSteps(p *pairing) []stepView {
 	return stepper(names, 4, false)
 }
 
-var signInPage = template.Must(template.New("signin").Parse(`{{define "stepper"}}<ol class="steps">{{range .}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>{{end}}<h1>{{if .Claim}}Claim this server{{else}}Sign in to Harnessdoctor{{end}}</h1>{{template "stepper" .Stepper}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}{{if .Claim}}<section class="panel setting"><h2>The server terminal is waiting</h2><p>Continue only if you or your administrator just ran harnessdoctor claim.</p><form method="post" action="/login/claim"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="claim" value="{{.Claim}}"><button class="action">Show my code</button></form></section>{{else}}<section class="panel setting"><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Paste the code your terminal shows<input class="code" required autofocus name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="action">Check code</button></form>{{if not .Request}}<p>No code yet? With your own sign-in CLI, run <code>harnessdoctor login {{.Server}}</code>. The first sign-in on a new server is started by its administrator with <code>harnessdoctor claim</code>.</p>{{end}}</section>{{if not .Request}}<p role="note">{{.Scope}}</p>{{range .Steps}}<section class="panel setting"><h2>{{.Title}}</h2><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div><p>{{.Note}}</p></section>{{end}}{{end}}{{end}}`))
+var signInPage = template.Must(template.New("signin").Parse(`{{define "stepper"}}<ol class="steps">{{range .}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>{{end}}<h1>{{if .Claim}}Claim this server{{else}}Sign in to Harnessdoctor{{end}}</h1>{{template "stepper" .Stepper}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}{{if .Claim}}<section class="panel setting"><h2>The server terminal is waiting</h2><p>Continue only if you or your administrator just ran harnessdoctor claim.</p><form method="post" action="/login/claim"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="claim" value="{{.Claim}}"><button class="action">Show my code</button></form></section>{{else}}<section class="panel setting"><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><label>Paste the code your terminal shows<input class="code" required autofocus name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="action">Check code</button></form>{{if not .Request}}<p>No code yet? With your own sign-in CLI, run the command below. The first sign-in on a new server is started by its administrator with <code>harnessdoctor claim</code>.</p><div class="cmdblock"><p class="runas">{{.OwnerLabel}}</p><div class="command"><code>harnessdoctor login <mark>{{.Server}}</mark></code><button type="button" class="action quiet" data-copy="harnessdoctor login {{.Server}}">Copy</button></div></div>{{end}}</section>{{if not .Request}}<p role="note">{{.Scope}}</p>{{range .Steps}}<section class="panel setting"><h2>{{.Title}}</h2><div class="cmdblock"><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div></div><p>{{.Note}}</p></section>{{end}}{{end}}{{end}}`))
 
 var confirmPage = template.Must(template.New("confirm").Parse(`<h1>{{if .Choose}}Allow an owner CLI?{{else}}Paste this code in your CLI{{end}}</h1><span id="live" data-stream="/login/events" data-key="{{.Key}}"></span><ol class="steps">{{range .Stepper}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol><p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p>{{if .Server}}<p>Reported by the terminal: <strong>{{.Server}}</strong></p>{{end}}</section>{{if .Choose}}<section class="panel setting"><p>Allow it only if you started this yourself. Otherwise close this page and nothing is paired.</p><form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="grant" value="owner">Allow this CLI to sign in browsers</button></form></section>{{else}}<section class="panel setting"><p class="bigcode"><strong><code>{{.Code}}</code></strong></p><button type="button" class="action quiet" data-copy="{{.Code}}">Copy code</button><p>Paste it only into a terminal where you started this sign-in yourself. This page finishes by itself.</p><noscript><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button class="action">Continue</button></form></noscript></section>{{end}}`))
 
 func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, message string) {
 	t := a.cookie(w, r, "login")
 	server := scheme(r) + "://" + r.Host
-	view := signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server)}
+	view := signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server), OwnerLabel: runOwner}
 	view.Request = label(r.URL.Query().Get("request"))
 	view.Claim = label(r.URL.Query().Get("claim"))
 	current := 0
@@ -720,7 +737,7 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		a.attribute(a.cookie(w, r, "owner"), p.signer, f)
 		a.feed.add("A browser signed in as owner.")
 	}
-	http.Redirect(w, r, "/sessions", 303)
+	http.Redirect(w, r, landing(f), 303)
 }
 
 // choose records the owner's explicit decision to pair an owner CLI. Only the
@@ -761,7 +778,11 @@ func (a *access) activate(w http.ResponseWriter, r *http.Request, f *fleet, p *p
 		a.showSignIn(w, r, 403, "The sign-in that approved this device has ended, so nothing was paired. Sign in again and restart pairing from the CLI.")
 		return
 	}
-	http.Redirect(w, r, "/devices", 303)
+	to := "/devices"
+	if !p.telemetry && needsCollector(f) {
+		to = "/connect"
+	}
+	http.Redirect(w, r, to, 303)
 }
 
 // complete pairs an enrolled device only while the approving owner session is the
