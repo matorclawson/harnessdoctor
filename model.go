@@ -29,8 +29,9 @@ type Config struct {
 	StaleSeconds, LoopSamples, AlertSeconds int
 	ContextFraction                         float64
 	MailURL, AlertURL                       string
-	Follow                                  bool   // keep Seats in step with tmux
-	TmuxServer                              string // which server Seats' panes belong to
+	GitHubOwners                            []GitHubOwner // list all their repositories
+	Follow                                  bool          // keep Seats in step with tmux
+	TmuxServer                              string        // which server Seats' panes belong to
 }
 type Pattern struct {
 	ID, State, Pattern string
@@ -197,6 +198,8 @@ type Engine struct {
 	split        bool
 	repoFrame    repoFrame
 	repository   RepoBoard
+	owners       ownerCatalog
+	ownerSignIn  bool // reading owners' repositories needs it
 	census       census
 	floor        int64 // nonzero when history before this offset is missing
 	release      string
