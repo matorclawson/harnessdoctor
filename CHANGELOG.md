@@ -70,7 +70,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## 0.4.0 · council candidate · 25 November 2026
 
-- Split host-side tmux, process, usage and Git observations from ENG-UK's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
+- Split host-side tmux, process, usage and Git observations from the server's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
 - Added owner sign-in, exact Host checks, CSRF-protected forms, ten-minute enrollment tokens, two-sided code comparison and immediate revocation. Ed25519 signatures cover method, route, device ID, timestamp, nonce and body digest.
 - Added a bounded Dostoevsky outbox with ordered batches, persisted acknowledgments, explicit drop counts and restart-safe deduplication. Added server retention, stale collector attention and a privacy-schema regression test.
 - Fixed installer reuse of incomplete releases, invalid or duplicate inventory panes, and omitted session history and chart points on direct HTML loads.
