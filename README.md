@@ -13,17 +13,17 @@ Harnessdoctor watches sessions running in tmux and puts them on one page: what e
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/attention-dark.png">
-  <img src="docs/img/attention-light.png" alt="The attention queue listing sessions awaiting approval, signed out or out of quota">
+  <img src="docs/img/attention-light.png" alt="The attention queue listing six sessions, among them one awaiting approval, one signed out and one out of quota">
 </picture>
 
 *The attention queue: only what needs a person.*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/session-dark.png">
-  <img src="docs/img/session-light.png" alt="One session: why it needs attention, its context use and its status history">
+  <img src="docs/img/session-light.png" alt="One session: why it needs attention, its current checkout and its context use">
 </picture>
 
-*One session: the reason, the context use and the history of its states.*
+*One session: the reason, the checkout it is in and how full its context is.*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/repository-dark.png">
