@@ -401,6 +401,16 @@ func main() {
 	}()
 	e.split = remoteMode
 	e.ownerSignIn = access.enabled
+	if !*demo {
+		// Before serving and before anything reads GitHub.
+		tokens := false
+		for _, o := range c.GitHubOwners {
+			tokens = tokens || o.TokenFile != ""
+		}
+		if ghBinary, e.ghProblem = settleGH(ctx, c.GHPath, tokens); e.ghProblem != "" {
+			log.Print(e.ghProblem)
+		}
+	}
 	e.release = releaseChecksum()
 	// The upgrade script records in a root-owned directory beside the releases.
 	if u, ok := readUpgrade(filepath.Join(releaseDir, "..", "..", "state")); ok {

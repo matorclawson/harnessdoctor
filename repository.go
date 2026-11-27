@@ -311,6 +311,9 @@ func readRemote(ctx context.Context, r RepoFact) (*RemoteFact, string) {
 	if r.Slug == "" {
 		return nil, "No GitHub origin"
 	}
+	if ghBinary == "" {
+		return nil, "GitHub CLI unavailable"
+	}
 	set := map[string]bool{}
 	for _, t := range r.Trees {
 		if len(t.Sessions) > 0 && t.RemoteBranch != "" {
@@ -329,7 +332,7 @@ func readRemote(ctx context.Context, r RepoFact) (*RemoteFact, string) {
 	names := strings.Split(r.Slug, "/")
 	c, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(c, "gh", "api", "--hostname", "github.com", "graphql", "-f", "query="+strings.Replace(remoteQuery, "BRANCH_FIELDS", fields.String(), 1), "-f", "owner="+names[0], "-f", "repo="+names[1])
+	cmd := exec.CommandContext(c, ghBinary, "api", "--hostname", "github.com", "graphql", "-f", "query="+strings.Replace(remoteQuery, "BRANCH_FIELDS", fields.String(), 1), "-f", "owner="+names[0], "-f", "repo="+names[1])
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
 	raw, err := cmd.Output()
 	if err != nil {

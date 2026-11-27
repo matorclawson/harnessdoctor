@@ -30,6 +30,7 @@ type Config struct {
 	ContextFraction                         float64
 	MailURL, AlertURL                       string
 	GitHubOwners                            []GitHubOwner // list all their repositories
+	GHPath                                  string        // absolute path of gh; empty looks on PATH
 	Follow                                  bool          // keep Seats in step with tmux
 	TmuxServer                              string        // which server Seats' panes belong to
 }
@@ -200,6 +201,7 @@ type Engine struct {
 	repository   RepoBoard
 	owners       ownerCatalog
 	ownerSignIn  bool // reading owners' repositories needs it
+	ghProblem    string
 	census       census
 	floor        int64 // nonzero when history before this offset is missing
 	release      string

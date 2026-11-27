@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## 0.5.0 · unreleased
 
+- The server inventory can name `gh` by absolute path (`ghPath`). The server checks it at startup and its health report says when GitHub cannot be read.
 - With no collector paired, signing in opens **Connect your first machine** with its command ready, and the empty pages link to it.
 - The command panels say which account to use.
 - Refusals name the account, the next step and the reason.

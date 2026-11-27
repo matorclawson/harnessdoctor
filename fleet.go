@@ -348,6 +348,9 @@ func (e *Engine) health(demo bool) map[string]any {
 	}
 	report := map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts, "recovery": recovery}
 	report["release"], report["upgraded"] = e.release, e.upgraded
+	if e.ghProblem != "" {
+		report["github"] = e.ghProblem
+	}
 	if e.fleet != nil {
 		report["owned"] = owned
 		report["devices"] = colour
