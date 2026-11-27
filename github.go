@@ -1,0 +1,289 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// The server lists every repository of the owners named in its inventory,
+// whether or not a session has a checkout of it. It only reads: the requests are
+// GraphQL queries, and nothing is written to disk or the journal.
+
+type GitHubOwner struct {
+	Name      string
+	TokenFile string // private file holding a read-only token; empty uses gh's sign-in
+}
+
+type OwnerPR struct {
+	Number    int
+	Title     string
+	Draft     bool
+	UpdatedAt time.Time
+	Checks    string
+}
+type OwnerRepo struct {
+	Name                    string
+	Archived, Fork, Private bool
+	PushedAt                time.Time
+	Checks                  string // of the default branch's head
+	Open                    int
+	PRs                     []OwnerPR // the most recently updated open ones
+	MergedNumber            int
+	MergedAt                time.Time
+}
+type OwnerListing struct {
+	Name, Status string
+	At           int64 // when Repos were read
+	Repos        []OwnerRepo
+}
+
+type ownerCatalog struct {
+	sync.RWMutex
+	listings []OwnerListing
+}
+
+func (c *ownerCatalog) view() []OwnerListing {
+	c.RLock()
+	defer c.RUnlock()
+	return append([]OwnerListing{}, c.listings...)
+}
+
+const ownerQuery = `query($owner:String!,$after:String){repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt
+defaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}
+open:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}
+merged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}`
+
+// maxOwnerPages bounds one owner to a thousand repositories. GitHub fails
+// larger pages of this query for an owner with many.
+const maxOwnerPages = 50
+
+var ownerName = regexp.MustCompile("^[A-Za-z0-9-]{1,39}$")
+
+type rollupCommit struct {
+	StatusCheckRollup *struct{ State string }
+}
+
+func (c rollupCommit) state() string {
+	if c.StatusCheckRollup == nil {
+		return ""
+	}
+	return strings.ToLower(c.StatusCheckRollup.State)
+}
+
+// decodeOwnerPage reads one response. partial says GitHub answered with errors
+// beside the data, as it does for facts a token may not read.
+func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool, err error) {
+	var reply struct {
+		Data struct {
+			RepositoryOwner *struct {
+				Repositories struct {
+					PageInfo struct {
+						HasNextPage bool
+						EndCursor   string
+					}
+					Nodes []*struct {
+						NameWithOwner                 string
+						IsArchived, IsFork, IsPrivate bool
+						PushedAt                      *time.Time
+						DefaultBranchRef              *struct{ Target rollupCommit }
+						Open                          *struct {
+							TotalCount int
+							Nodes      []*struct {
+								Number    int
+								Title     string
+								IsDraft   bool
+								UpdatedAt time.Time
+								Commits   struct {
+									Nodes []struct{ Commit rollupCommit }
+								}
+							}
+						}
+						Merged *struct {
+							Nodes []*struct {
+								Number   int
+								MergedAt time.Time
+							}
+						}
+					}
+				}
+			}
+		}
+		Errors []struct{ Message string }
+	}
+	if err = json.Unmarshal(raw, &reply); err != nil || reply.Data.RepositoryOwner == nil {
+		return nil, "", false, errors.New("owner not readable")
+	}
+	page := reply.Data.RepositoryOwner.Repositories
+	for _, n := range page.Nodes {
+		if n == nil {
+			continue
+		}
+		r := OwnerRepo{Name: n.NameWithOwner, Archived: n.IsArchived, Fork: n.IsFork, Private: n.IsPrivate}
+		if n.PushedAt != nil {
+			r.PushedAt = *n.PushedAt
+		}
+		if n.DefaultBranchRef != nil {
+			r.Checks = n.DefaultBranchRef.Target.state()
+		}
+		if n.Open != nil {
+			r.Open = n.Open.TotalCount
+			for _, p := range n.Open.Nodes {
+				if p == nil {
+					continue
+				}
+				pr := OwnerPR{Number: p.Number, Title: p.Title, Draft: p.IsDraft, UpdatedAt: p.UpdatedAt}
+				if len(p.Commits.Nodes) > 0 {
+					pr.Checks = p.Commits.Nodes[0].Commit.state()
+				}
+				r.PRs = append(r.PRs, pr)
+			}
+		}
+		// GitHub cannot order by merge time: take the latest of the merged
+		// pull requests updated most recently.
+		if n.Merged != nil {
+			for _, p := range n.Merged.Nodes {
+				if p != nil && p.MergedAt.After(r.MergedAt) {
+					r.MergedNumber, r.MergedAt = p.Number, p.MergedAt
+				}
+			}
+		}
+		repos = append(repos, r)
+	}
+	if page.PageInfo.HasNextPage {
+		cursor = page.PageInfo.EndCursor
+	}
+	return repos, cursor, len(reply.Errors) > 0, nil
+}
+
+// ownerToken reads a token file that only its owner can read. The token goes to
+// gh in its environment and nowhere else.
+func ownerToken(path string) (string, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return "", errors.New("token file not readable")
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return "", errors.New("token file must be a regular file with mode 0600")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, 4096))
+	token := strings.TrimSpace(string(b))
+	if err != nil || token == "" || strings.ContainsAny(token, " \t\r\n") {
+		return "", errors.New("token file does not hold one token")
+	}
+	return token, nil
+}
+
+type ownerFetch func(ctx context.Context, o GitHubOwner, cursor string) ([]byte, error)
+
+func ghOwnerPage(ctx context.Context, o GitHubOwner, cursor string) ([]byte, error) {
+	env := append(os.Environ(), "GH_PROMPT_DISABLED=1")
+	if o.TokenFile != "" {
+		token, err := ownerToken(o.TokenFile)
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, "GH_TOKEN="+token)
+	}
+	c, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	args := []string{"api", "--hostname", "github.com", "graphql", "-f", "query=" + ownerQuery, "-f", "owner=" + o.Name}
+	if cursor != "" {
+		args = append(args, "-f", "after="+cursor)
+	}
+	cmd := exec.CommandContext(c, "gh", args...)
+	cmd.Env = env
+	// gh prints the response even when it holds errors, and then fails.
+	raw, err := cmd.Output()
+	if len(raw) > 0 {
+		return raw, nil
+	}
+	if errors.Is(err, exec.ErrNotFound) {
+		return nil, errors.New("GitHub CLI unavailable")
+	}
+	return nil, errors.New("GitHub unavailable or sign-in required")
+}
+
+// readOwner lists one owner. A failure keeps what was read before, and says so.
+func readOwner(ctx context.Context, o GitHubOwner, previous OwnerListing, fetch ownerFetch) OwnerListing {
+	failed := func(why string) OwnerListing {
+		previous.Name, previous.Status = o.Name, why
+		return previous
+	}
+	if !ownerName.MatchString(o.Name) {
+		return failed("not a GitHub owner name")
+	}
+	out := OwnerListing{Name: o.Name, Status: "Read"}
+	cursor := ""
+	for page := 0; ; page++ {
+		if page == maxOwnerPages {
+			out.Status = "Cut at the most recently pushed repositories"
+			break
+		}
+		raw, err := fetch(ctx, o, cursor)
+		if err != nil {
+			return failed(err.Error())
+		}
+		repos, next, partial, err := decodeOwnerPage(raw)
+		if err != nil {
+			return failed(err.Error())
+		}
+		out.Repos = append(out.Repos, repos...)
+		if partial {
+			out.Status = "Some facts are not readable with this credential"
+		}
+		if cursor = next; cursor == "" {
+			break
+		}
+	}
+	// Active repositories of one's own first, each group by last push.
+	sort.SliceStable(out.Repos, func(i, j int) bool {
+		a, b := out.Repos[i], out.Repos[j]
+		if x, y := a.Archived || a.Fork, b.Archived || b.Fork; x != y {
+			return y
+		}
+		return a.PushedAt.After(b.PushedAt)
+	})
+	out.At = now()
+	return out
+}
+
+func (c *ownerCatalog) run(ctx context.Context, owners []GitHubOwner, fetch ownerFetch) {
+	listings := make([]OwnerListing, len(owners))
+	for i, o := range owners {
+		listings[i] = OwnerListing{Name: o.Name, Status: "Not read yet"}
+	}
+	publish := func() {
+		c.Lock()
+		c.listings = append([]OwnerListing{}, listings...)
+		c.Unlock()
+	}
+	publish()
+	for ctx.Err() == nil {
+		wait := 15 * time.Minute
+		for i, o := range owners {
+			started := now()
+			listings[i] = readOwner(ctx, o, listings[i], fetch)
+			if listings[i].At < started {
+				wait = 2 * time.Minute // it failed: GitHub often answers the next time
+			}
+			publish()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}

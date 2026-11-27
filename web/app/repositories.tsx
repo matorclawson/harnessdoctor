@@ -41,6 +41,19 @@ export function SessionRepo({board,session,demo}:{board:RepositoryBoard|null;ses
  return <section className="panel setting"><div className="repohead"><h2>Current checkout</h2><a href={idLink(repo.ID)}>{repo.Name} <ArrowUpRight size={15}/></a></div>{(tree.Sessions?.length||0)>1&&<p>Shared checkout · {tree.Sessions?.join(", ")}</p>}<div className="branchline"><GitBranch size={17}/><a href={treeURL(repo.ID,tree.ID)}>{tree.Branch||'Detached HEAD'}</a><span>{fileState(tree)}</span></div>{!!tree.Dirty&&<div className="change-kinds" aria-label="Changed paths by category">{Object.entries(tree.Changes||{}).filter(([,n])=>n>0).map(([k,n])=><span key={k}>{k} <b>{n}</b></span>)}</div>}<div className="repo-facts"><div><small>Checkout commit</small><code>{short(tree.Commit.SHA)||'—'}</code><span>{when(tree.Commit.At)}</span></div><div><small>Open PR for {tree.RemoteBranch||"this branch"}</small>{pr?<PRLink repo={repo} pr={pr} demo={demo}/>:<strong>{repo.Remote?'None observed':'Unknown'}</strong>}<span>{repo.GitHubStatus}</span></div></div></section>;
 }
 function PRLink({repo,pr,demo}:{repo:Repo;pr:PR;demo:boolean}){return demo?<strong>#{pr.Number} · {pr.State.toLowerCase()}</strong>:<a href={prUrl(repo.Slug,pr.Number)} target="_blank" rel="noreferrer">#{pr.Number} · {pr.State.toLowerCase()} <ArrowUpRight size={13}/></a>}
+type OwnerPR={Number:number;Title:string;Draft:boolean;Checks:string};
+type OwnerRepo={Name:string;Archived:boolean;Fork:boolean;Private:boolean;Checks:string;Open:number;PRs:OwnerPR[]|null;MergedNumber:number;MergedAt:string};
+type OwnerListing={Name:string;Status:string;At:number;Repos:OwnerRepo[]|null};
+// Every repository of the configured owners, checked out anywhere or not.
+function OwnerRepositories(){
+ const [owners,setOwners]=useState<OwnerListing[]>([]);
+ useEffect(()=>{const c=new AbortController();let timer:ReturnType<typeof setTimeout>;
+  async function refresh(){try{const r=await fetch('/api/github',{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error();const data:OwnerListing[]=await r.json();if(!c.signal.aborted)setOwners(data)}catch{}finally{if(!c.signal.aborted)timer=setTimeout(refresh,60000)}}
+  void refresh();return()=>{c.abort();clearTimeout(timer)}},[]);
+ const row=(r:OwnerRepo)=><p key={r.Name}><a href={'https://github.com/'+r.Name} target="_blank" rel="noreferrer">{r.Name}</a>{r.Private?' · private':''}{r.Fork?' · fork':''}{r.Archived?' · archived':''} · checks {r.Checks||'—'} · {r.Open} open{r.MergedNumber?' · last merge #'+r.MergedNumber+' '+r.MergedAt.slice(0,10):''}{r.PRs?.map(p=><span key={p.Number}><br/>#{p.Number} {p.Title}{p.Draft?' (draft)':''} · checks {p.Checks||'—'}</span>)}</p>;
+ return <>{owners.map(o=>{const all=o.Repos||[],active=all.filter(r=>!r.Fork&&!r.Archived),rest=all.filter(r=>r.Fork||r.Archived);return <section className="panel setting" key={o.Name}><div className="repohead"><h2>{o.Name} on GitHub</h2><small>{o.Status}{o.At?' · '+when(o.At):''}</small></div>{active.map(row)}{!!rest.length&&<details><summary>{rest.length} forks and archived</summary>{rest.map(row)}</details>}</section>})}</>;
+}
+
 export function Repositories({board,id,demo,offline}:{board:RepositoryBoard|null;id:string;demo:boolean;offline:boolean}){
  const repos=board?.Repos||[];const r=repos.find(x=>x.ID===id);const remote=r?.Remote;
  return <>{id&&<a className="back" href="/repositories"><ArrowLeft size={15}/> Repositories</a>}<h1>{id?(r?.Name||'Repository'): 'Repositories'}</h1>
@@ -53,6 +66,7 @@ export function Repositories({board,id,demo,offline}:{board:RepositoryBoard|null
  <p className="repo-note">To check whether a worktree is clean, run <code>harnessdoctor repositories check</code> inside it.</p>
  <section className="panel setting"><h2>Observed changes</h2>{(board?.History||[]).filter(h=>h.RepoID===r.ID).reverse().map((h,i)=><div className="change" key={i}><time>{when(h.At)}</time>{h.Detail}</div>)}</section></>:<p>Repository is outside the current inventory.</p>:<>
  {repos.length?<div className="repo-list">{repos.map(r=><a className="repo-item" key={r.ID} href={idLink(r.ID)}><div className="repo-name"><FolderGit2/><strong>{r.Name}</strong><ArrowUpRight size={16}/></div><div className="repo-summary"><span><GitBranch/>{r.Trees?.length??0} local worktree{r.Trees?.length===1?'':'s'}</span><span><GitPullRequest/>{r.Remote?.Open??'—'} open PR{r.Remote?.Open===1?'':'s'}</span><span><GitCommitHorizontal/>{short(r.LocalHead.SHA)||'—'} · {when(r.LocalHead.At)}</span></div>{!!r.Branches?.length&&<p>{totals(r.Branches)}</p>}<small>{r.GitHubStatus} · {r.Trees?.reduce((n,t)=>n+(t.Sessions?.length||0),0)} linked session{r.Trees?.reduce((n,t)=>n+(t.Sessions?.length||0),0)===1?'':'s'}</small></a>)}</div>:board?.At?<section className="panel setting"><h2>No repositories observed</h2><p>Start a session inside a Git checkout or set its checkout path in the inventory.</p></section>:null}
+ <OwnerRepositories/>
  {!!board?.Unmapped?.length&&<section className="panel setting"><h2>Sessions without a checkout</h2><p>{board.Unmapped.join(', ')}</p></section>}</>}</>;
 }
 

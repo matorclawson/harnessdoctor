@@ -108,6 +108,14 @@ harnessdoctor repositories check
 
 This is the one command that reads a working tree. It runs `git status`, which, as when you run it yourself, may start Git's built-in `fsmonitor--daemon` where the repository enables it (the daemon then runs outside the collector's priority and budget) and may run clean filters the repository configures, such as Git LFS. A hook program named in `core.fsmonitor` is not run.
 
+**Every repository of an owner.** To list all repositories of chosen GitHub users or organisations on **Repositories**, whether or not anything is checked out, add this to the server's inventory and restart it:
+
+```json
+"githubOwners": [{"name": "your-org", "tokenFile": "/path/only/the/server/can/read"}]
+```
+
+Each token file holds one token and has mode 0600; the server refuses one that others can read. Give it a fine-grained token for that owner with read access only. Without `tokenFile` the server uses its account's `gh` sign-in. The server sends only GraphQL queries, every 15 minutes, keeps the answers in memory and shows them to a signed-in owner: names, open pull requests with their titles (up to ten each), the last merge and check states. A fine-grained token may not be able to read every check result; the page then says some facts are not readable and shows —. The last merge is taken from the five merged pull requests updated most recently.
+
 **Resource budget.** One Git process at a time, at background priority (`taskpolicy -b` on macOS, `ionice -c 3` elsewhere, and `nice`), resting four times as long as each command ran. A repository is read at most every five minutes, a slow one less often, up to hourly. A sweep gets 30 seconds of Git run time: no command runs past what is left, and the rest continues later. Scanning runs apart from session sampling. **Devices** shows the collector's CPU, disk operations and Git time. `harnessdoctor repositories off` stops it.
 
 Each session can set an absolute `checkout` directory (a subdirectory is fine). With an empty value, the collector asks tmux for the pane’s current directory. Multiple sessions in the same checkout share one row. A GitHub origin identifies repositories across separate clones. Local-only repositories use a hash of the common Git directory. Unresolved sessions appear in their own list. A local worktree count includes registered, non-bare, non-prunable worktrees of the observed clones. A check counts changed paths (an untracked directory counts once), excluding ignored files and submodules. Git 2.36+ and support for `git worktree list --porcelain -z` are required for local collection.

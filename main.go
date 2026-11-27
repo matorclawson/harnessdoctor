@@ -34,6 +34,7 @@ func handler(e *Engine, demo bool, web string) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/discovery", func(w http.ResponseWriter, r *http.Request) { v := discovery(); v["demo"] = demo; jsonOut(w, v) })
 	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoView()) })
+	m.HandleFunc("GET /api/github", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.owners.view()) })
 	m.HandleFunc("GET /api/repositories/local", func(w http.ResponseWriter, r *http.Request) {
 		inventory := localInventory(e.repoSnapshot())
 		if demo {
@@ -434,6 +435,10 @@ func main() {
 		must(retireMissing(ctx, e, c))
 	}
 
+	if len(c.GitHubOwners) > 0 && !*demo {
+		wg.Add(1)
+		go func() { defer wg.Done(); e.owners.run(ctx, c.GitHubOwners, ghOwnerPage) }()
+	}
 	if remoteMode {
 		wg.Add(1)
 		go func() { defer wg.Done(); fleetServer.repositories(ctx, c) }()
