@@ -84,13 +84,13 @@ The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 060
 
 **Forgot it, or want it off?** Sign in with a code (**Sign in with a code from the CLI**) and choose a new one under **Account**; a session started by code or recovery key does not need the old password. Changing it signs out browsers that used the old one.
 
-**Turning it off.** **Sign out everywhere** also removes the password, and so does revoking the sign-in CLI whose session set it (a later change made while signed in with the password keeps that link). The administrator can instead delete `owner-password.json`. Each ends the sessions the password opened. A claim of a server with no owner discards any password left over.
+**Turning it off.** **Sign out everywhere** also removes the password, and so does revoking the sign-in CLI whose session set it (a later change made while signed in with the password keeps that link). The administrator can instead stop the server, delete `owner-password.json` and start it. Each ends the sessions the password opened. A revocation or a sign-out everywhere holds even if the file could not be removed. A claim of a server with no owner discards any password left over.
 
 **After a leak** of a password or a sign-in CLI, use **Sign out everywhere**, then check **Devices** and revoke every sign-in CLI you do not recognize: signing out does not revoke devices, and someone who was signed in could have added one.
 
 **Sign out** is under **Account**. An ended session returns you to `/login`, which says it expired and brings you back to the page you were on.
 
-An earlier release ignores the password file, so after a rollback you sign in by code.
+An earlier release ignores the password file, so after a rollback you sign in by code. It does not remove a password on **Sign out everywhere** either, and after upgrading again you may have to choose the password anew.
 
 **By code.** With your own sign-in CLI, run the first command, open the link it prints, paste its code and then paste the page's code back.
 

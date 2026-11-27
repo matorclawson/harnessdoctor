@@ -549,7 +549,7 @@ func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, 
 	view.Next = safeNext(next)
 	signedIn := a.session(r, "owner") != ""
 	if view.Owned {
-		stored, err := loadPassword(a.fleet)
+		stored, err := usablePassword(a.fleet)
 		view.HasPassword = stored != nil
 		if view.Message == "" && !signedIn && r.Method == "GET" {
 			if _, err := r.Cookie(seenCookie); err == nil {
@@ -803,7 +803,7 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		a.attribute(a.cookie(w, r, "owner"), p.signer, f)
 		a.feed.add("A browser signed in as owner.")
 		// Until a password exists, signing in by code offers to choose one.
-		if stored, err := loadPassword(f); stored == nil && err == nil {
+		if stored, err := usablePassword(f); stored == nil && err == nil {
 			to = "/account?next=" + url.QueryEscape(to)
 		}
 	}

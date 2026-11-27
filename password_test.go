@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -104,6 +105,9 @@ func TestSetupPasswordAndClassicSignIn(t *testing.T) {
 	_, page = s.browser().do("GET", "/login", nil)
 	if !strings.Contains(page, "No password is set yet") || strings.Contains(page, onboardingScope) || strings.Contains(page, `type="password"`) {
 		t.Fatal("claimed without a password", page)
+	}
+	if _, page = first.do("GET", "/devices", nil); strings.Contains(page, "turn off the password") {
+		t.Fatal("no password to turn off")
 	}
 	for _, short := range []string{"", "elevenchars"} {
 		if code, _ := first.choose("owner", "", short); code != 400 {
@@ -328,6 +332,7 @@ func TestPasswordDoesNotOutliveWhoSetIt(t *testing.T) {
 	if code, page := changer.choose("owner", second, testPassword); code != 303 {
 		t.Fatal(code, page)
 	}
+	saved, _ := os.ReadFile(passwordPath(s.f))
 	s.revoke(owner, id)
 	if _, err := os.Stat(passwordPath(s.f)); !os.IsNotExist(err) {
 		t.Fatal("password outlived the CLI that set it", err)
@@ -338,20 +343,46 @@ func TestPasswordDoesNotOutliveWhoSetIt(t *testing.T) {
 	if _, code = withPassword(testPassword); code != 403 {
 		t.Fatal("revoked password signs in", code)
 	}
+	// Even a file that was never removed signs nobody in.
+	restore := func(b []byte) {
+		t.Helper()
+		if err := os.WriteFile(passwordPath(s.f), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restore(saved)
+	if _, code = withPassword(testPassword); code != 403 || changer.signedIn() {
+		t.Fatal("a leftover file of a revoked CLI works", code)
+	}
 
 	// Signing out everywhere removes any password.
 	if code, page := owner.choose("owner", "", testPassword); code != 303 {
 		t.Fatal(code, page)
 	}
-	_, page := owner.do("GET", "/account", nil)
-	if !strings.Contains(page, "Sign out everywhere and turn off the password") {
-		t.Fatal("the button does not say what it does")
+	for _, path := range []string{"/account", "/devices"} {
+		if _, page := owner.do("GET", path, nil); !strings.Contains(page, "Sign out everywhere and turn off the password") {
+			t.Fatal("the button does not say what it does on", path)
+		}
 	}
+	saved, _ = os.ReadFile(passwordPath(s.f))
+	_, page := owner.do("GET", "/account", nil)
 	if code, _ := owner.do("POST", "/owner/revoke", url.Values{"csrf": {owner.match(page, `name="csrf" value="([^"]+)"`)}}); code != 303 {
 		t.Fatal(code)
 	}
 	if _, err := os.Stat(passwordPath(s.f)); !os.IsNotExist(err) {
 		t.Fatal("password outlived signing out everywhere", err)
+	}
+	// The record refuses it, also as read again after a restart.
+	restore(saved)
+	if _, code = withPassword(testPassword); code != 403 {
+		t.Fatal("a leftover file works after signing out everywhere", code)
+	}
+	reopened, err := openFleet(filepath.Dir(s.f.path), s.e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := usablePassword(reopened); p != nil || err != nil {
+		t.Fatal("a restart brought the password back", err)
 	}
 }
 
@@ -372,6 +403,21 @@ func TestPasswordChangeNeedsALiveSessionAtCommit(t *testing.T) {
 	}
 }
 
+func TestPasswordRemovedWhileChangingStaysRemoved(t *testing.T) {
+	s, _ := passwordSite(t)
+	b := s.browser()
+	if code, _ := b.password("owner", testPassword, ""); code != 303 {
+		t.Fatal(code)
+	}
+	s.a.beforeCommit = func() { os.Remove(passwordPath(s.f)) }
+	if code, page := b.choose("owner", testPassword, "another long password"); code != 403 || !strings.Contains(page, "nothing was saved") {
+		t.Fatal("saved over a removal", code, page)
+	}
+	if _, err := os.Stat(passwordPath(s.f)); !os.IsNotExist(err) {
+		t.Fatal("the password came back", err)
+	}
+}
+
 func TestPasswordPublishedByAFailedWrite(t *testing.T) {
 	s, owner := passwordSite(t)
 	other := s.browser()
@@ -379,11 +425,11 @@ func TestPasswordPublishedByAFailedWrite(t *testing.T) {
 		t.Fatal(code)
 	}
 	// The directory sync fails after the new file is in place.
-	s.a.write = func(path string, v any) error {
+	s.a.write = func(path string, v any) (bool, error) {
 		if err := atomicJSON(path, v); err != nil {
-			return err
+			return false, err
 		}
-		return errors.New("sync failed")
+		return true, errors.New("sync failed")
 	}
 	if code, page := owner.choose("owner", "", "another long password"); code != 503 || !strings.Contains(page, "The password was changed") {
 		t.Fatal(code, page)
@@ -391,7 +437,7 @@ func TestPasswordPublishedByAFailedWrite(t *testing.T) {
 	if other.signedIn() {
 		t.Fatal("the old password's session stayed")
 	}
-	s.a.write = func(string, any) error { return errors.New("disk full") }
+	s.a.write = func(string, any) (bool, error) { return false, errors.New("disk full") }
 	if code, page := owner.choose("owner", "", "a third long password"); code != 503 || !strings.Contains(page, "could not be saved") {
 		t.Fatal(code, page)
 	}

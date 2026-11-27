@@ -29,7 +29,8 @@ import (
 //
 // A password must not outlive what allowed it. It remembers who set it, goes
 // when that sign-in CLI is revoked or everyone is signed out, and a claim of an
-// unowned server discards any left over.
+// unowned server discards any left over. Removing the file is housekeeping: the
+// record of ownership refuses such a password even if the file stays.
 
 const (
 	passwordFile       = "owner-password.json"
@@ -57,6 +58,9 @@ type ownerPassword struct {
 	// sign-in CLI's device ID. A change made after signing in with the password
 	// keeps it.
 	SetBy string
+	// Epoch is the record's PasswordEpoch when the password was set. Signing out
+	// everywhere moves the record on.
+	Epoch int
 }
 
 // pbkdf2 is PBKDF2 with HMAC-SHA256, as in RFC 8018.
@@ -120,6 +124,42 @@ func loadPassword(f *fleet) (*ownerPassword, error) {
 	return &p, nil
 }
 
+// allows reports whether the record of ownership still stands behind a
+// password. The caller holds the fleet lock.
+func (f *fleet) allows(p *ownerPassword) bool {
+	if !f.claimed() || p.Epoch != f.state.PasswordEpoch {
+		return false
+	}
+	return p.SetBy == recoveryOrigin || f.signsIn(p.SetBy)
+}
+
+// usablePassword returns the password that works now, or nil when none does.
+func usablePassword(f *fleet) (*ownerPassword, error) {
+	stored, err := loadPassword(f)
+	if stored == nil || err != nil {
+		return nil, err
+	}
+	f.Lock()
+	defer f.Unlock()
+	if !f.allows(stored) {
+		return nil, nil
+	}
+	return stored, nil
+}
+
+// removeSynced removes a file and makes the removal durable.
+func removeSynced(path string) error {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	d, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
+}
+
 // endPasswordSessions signs out browsers that signed in with the password,
 // except keep. The caller holds a.mu.
 func (a *access) endPasswordSessions(keep string) {
@@ -144,16 +184,25 @@ func (a *access) dropPassword(f *fleet, by string) error {
 	if err == nil && (stored == nil || by != "" && stored.SetBy != by) {
 		return nil
 	}
-	if err = os.Remove(passwordPath(f)); err != nil && !os.IsNotExist(err) {
-		// Refuse it until a new one is saved.
-		a.passwordOff = true
-		log.Print("could not remove the sign-in password file")
-		a.feed.add("The sign-in password could not be removed. Delete owner-password.json on the server.")
-		return err
+	// A revoked CLI's password is already refused. For everyone, move the record
+	// on first, so that a file that stays is refused after a restart too.
+	var recorded error
+	if by == "" {
+		f.Lock()
+		f.state.PasswordEpoch++
+		if recorded = atomicJSON(f.path, f.state); recorded != nil {
+			f.failed = true
+		}
+		f.Unlock()
 	}
 	a.mu.Lock()
 	a.endPasswordSessions("")
 	a.mu.Unlock()
+	if err = errors.Join(recorded, removeSynced(passwordPath(f))); err != nil {
+		log.Print("could not turn off the sign-in password cleanly")
+		a.feed.add("The sign-in password could not be removed cleanly. Check the server's disk and delete owner-password.json.")
+		return err
+	}
 	a.feed.add("Password sign-in was turned off.")
 	return nil
 }
@@ -292,8 +341,8 @@ func (a *access) passwordSignIn(w http.ResponseWriter, r *http.Request, f *fleet
 		a.showSignIn(w, r, 403, "")
 		return
 	}
-	stored, err := loadPassword(f)
-	if err != nil || a.passwordOff {
+	stored, err := usablePassword(f)
+	if err != nil {
 		a.showSignIn(w, r, 503, "The stored password cannot be used. Sign in with a code from the CLI.")
 		return
 	}
@@ -343,7 +392,7 @@ func (a *access) needsCurrent(token string) bool {
 }
 
 func (a *access) showAccount(w http.ResponseWriter, r *http.Request, f *fleet, token string, status int, v accountView) {
-	stored, err := loadPassword(f)
+	stored, err := usablePassword(f)
 	if err != nil {
 		v.Message = "The stored password cannot be read. Saving a new one replaces it."
 	}
@@ -369,7 +418,7 @@ func (a *access) savePassword(w http.ResponseWriter, r *http.Request, f *fleet, 
 	a.passwords.Lock()
 	defer a.passwords.Unlock()
 	// A damaged file counts as none for a session that may replace it.
-	stored, err := loadPassword(f)
+	stored, err := usablePassword(f)
 	if (stored != nil || err != nil) && a.needsCurrent(token) {
 		if stored == nil {
 			refuse(503, "The stored password cannot be read. Sign in with a code from the CLI to replace it.")
@@ -423,16 +472,24 @@ func (a *access) savePassword(w http.ResponseWriter, r *http.Request, f *fleet, 
 	}
 	if from := a.origin[key]; from != "" && from != passwordOrigin {
 		made.SetBy = from
-	} else if stored != nil {
-		made.SetBy = stored.SetBy
+	} else {
+		// A password session changes only the password it was checked against:
+		// not one that was turned off or removed while this was prepared.
+		current, err := usablePassword(f)
+		if stored == nil || err != nil || current == nil || !bytes.Equal(current.Hash, stored.Hash) {
+			a.mu.Unlock()
+			a.showSignIn(w, r, 403, "The password was changed or turned off meanwhile, so nothing was saved.")
+			return
+		}
+		made.SetBy = current.SetBy
 	}
-	err = a.write(passwordPath(f), made)
-	// A write can fail after the new file is already in place. Once it is, the
-	// earlier password's browsers sign in again.
-	current, readErr := loadPassword(f)
-	published := readErr == nil && current != nil && bytes.Equal(current.Hash, made.Hash)
+	f.Lock()
+	made.Epoch = f.state.PasswordEpoch
+	f.Unlock()
+	// The writer says whether the new file is in place, which it can be even when
+	// the write fails. Once it is, the earlier password's browsers sign in again.
+	published, err := a.write(passwordPath(f), made)
 	if published {
-		a.passwordOff = false
 		a.endPasswordSessions(key)
 	}
 	a.mu.Unlock()

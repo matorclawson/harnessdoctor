@@ -84,7 +84,8 @@ func describe(d *device, server, agent string) (deviceRow, bool) {
 
 func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf string) {
 	server, agent := scheme(r)+"://"+r.Host, r.UserAgent()
-	v := devicesView{CSRF: csrf}
+	stored, _ := usablePassword(f)
+	v := devicesView{CSRF: csrf, HasPassword: stored != nil}
 	f.Lock()
 	for _, d := range f.state.Devices {
 		if row, active := describe(d, server, agent); active {

@@ -37,6 +37,9 @@ type fleetState struct {
 	Owners  map[string]string
 	Claimed int64
 	Devices map[string]*device
+	// PasswordEpoch moves on when everyone is signed out; a password set before
+	// is refused.
+	PasswordEpoch int `json:",omitempty"`
 }
 type fleet struct {
 	failed     bool
@@ -49,14 +52,21 @@ type fleet struct {
 }
 
 func atomicJSON(path string, v any) error {
+	_, err := writeJSON(path, v)
+	return err
+}
+
+// writeJSON replaces a file. It reports whether the new file is in place, which
+// it can be even when making that durable then fails.
+func writeJSON(path string, v any) (bool, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
-		return err
+		return false, err
 	}
 	dir := filepath.Dir(path)
 	f, err := os.CreateTemp(dir, ".state-")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.Remove(f.Name())
 	if _, err = f.Write(b); err == nil {
@@ -64,20 +74,20 @@ func atomicJSON(path string, v any) error {
 	}
 	end := f.Close()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if end != nil {
-		return end
+		return false, end
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
-		return err
+		return false, err
 	}
 	d, err := os.Open(dir)
 	if err != nil {
-		return err
+		return true, err
 	}
 	defer d.Close()
-	return d.Sync()
+	return true, d.Sync()
 }
 func openFleet(dir string, e *Engine) (*fleet, error) {
 	f := &fleet{path: filepath.Join(dir, "collectors.json"), e: e, state: fleetState{Devices: map[string]*device{}}}

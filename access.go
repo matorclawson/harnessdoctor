@@ -48,9 +48,7 @@ type access struct {
 	passwords  sync.Mutex
 	attempts   []attempt
 	iterations int
-	// passwordOff refuses a password that could not be removed.
-	passwordOff bool
-	write       func(string, any) error
+	write      func(string, any) (bool, error)
 	// beforeCommit lets a test act while a password change is being prepared.
 	beforeCommit func()
 }
@@ -63,7 +61,7 @@ func listenerAccess(bind, names, file string, tls bool) (*access, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}, flows: map[string]*flow{}, feed: &feed{}, iterations: passwordIterations, write: atomicJSON}
+	a := &access{sessions: map[string]int64{}, allowed: map[string]bool{}, key: secret(32), pending: map[string]*pairing{}, nonces: map[string]int64{}, origin: map[string]string{}, slots: map[string]slot{}, flows: map[string]*flow{}, feed: &feed{}, iterations: passwordIterations, write: writeJSON}
 	for _, s := range []string{"127.0.0.1", "::1", "localhost"} {
 		a.allowed[net.JoinHostPort(s, port)] = true
 	}
@@ -152,7 +150,7 @@ func (a *access) session(r *http.Request, kind string) string {
 		}
 		// A password session lasts only while there is a password.
 		if from == passwordOrigin && a.fleet != nil {
-			if stored, err := loadPassword(a.fleet); stored == nil || err != nil {
+			if stored, err := usablePassword(a.fleet); stored == nil || err != nil {
 				a.mu.Lock()
 				a.endPasswordSessions("")
 				a.mu.Unlock()
