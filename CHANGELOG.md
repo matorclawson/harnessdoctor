@@ -1,0 +1,112 @@
+# Harnessdoctor changelog
+
+Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
+
+## 0.4.4-hotfix.1 · 26 November 2026
+
+- Fixed: every session showed **Unknown**. tmux dropped the `%` from the label on each captured screen, so no capture was matched to its pane.
+- Fixed: without a message service, a session at its prompt showed **Unknown**.
+- State rules match current Claude Code and Codex screens. **Unknown** says why, and the overview says when most sessions are unknown.
+- Repository scanning no longer reads working trees. It reads refs, one Git process at a time at background priority, and is off until `harnessdoctor repositories on`.
+- **Repositories** shows local branches, including ones that are not checked out, as merged, pushed or unpushed, and which worktrees have a live session. Their names are sent to your server; large lists are truncated. Cleanliness is checked on request.
+- **Devices** shows the collector's CPU and disk use.
+- Repository reports and the server's board are size-bounded. A request the server refuses is split or dropped and counted, so it cannot hold back session states.
+
+## 0.4.4 · 25 November 2026
+
+- **Devices** replaces Collectors and Owner access. Adding a device is one guided page with one command, a stepper, live progress and an activity feed.
+- Codes are accepted from pasted commands, errors name the next action, and `harnessdoctor claim` prints one link for the first claim.
+- Collector onboarding finishes when the first sessions arrive. The sidebar shows device status and no longer wraps.
+- Fixed: a collector started without a UTF-8 locale, as under launchd, reported every session as stopped.
+- `collector pair` also registers running tmux sessions and starts the background service.
+- Profiles live in one place for every launcher; older files move there.
+- The server upgrade requires root, trusts only root-owned settings, rolls back after any failure past the stop and installs the next upgrade command. The sign-in CLI is not self-upgraded.
+- Installing never replaces a sign-in CLI unless `--replace-sign-in-cli` is given.
+- The server upgrade checks that its base directory is protected and that approved pairings are unchanged.
+- The upgrade reads the pairing record as the service account, with `harnessdoctor count-pairings`, following no links.
+- The same version reports success only when it is serving. Two copies of a profile or inventory block the move and any install.
+- A failed rollback stops, deletes nothing and gives the steps. The upgrade checks every path it trusts, repairs its own command and checks restored data ownership.
+- The old config directory becomes a link, so older launchers share one inventory.
+- The server serves a verified installer. `harnessdoctor upgrade` and `harnessdoctor-upgrade` upgrade with a backup, a check and rollback.
+
+## 0.4.3 · 25 November 2026
+
+- Sign-in and pairing use a double handshake: the CLI shows a code for the browser, and the browser shows a code for the CLI. The password form, the pairing token and the separate approval step are removed.
+- Collector credentials (`collector pair`), including those from 0.4.2, only send observations. Owner CLI credentials (`login`) only sign in browsers. A signed-in owner approves either.
+- Claiming a server needs a signature from its recovery key file. An upgraded server starts unowned.
+- Authorized sign-in requests have their own bounded allocation and are not evicted.
+- Onboarding says which credential is safe where. `login` refuses to create or use `owner.json` inside tmux, or in an account with a collector or registered sessions, unless `--same-account` is given. The separate collector account is withdrawn.
+- The recovery key must be 64 hexadecimal characters and is never typed or sent.
+- `--harness` accepts any name and defaults to `none`.
+- Onboarding on `/start`, in `/api/discovery` and in the README describes the same commands for people and agents.
+- A paired device that has never sent observations is listed as paired and is not reported stale.
+- Revoking a device ends the browser sessions it opened.
+- Approving a device never creates an owner session, and pairing completes only while the approving session is active.
+- **Add a device** reserves a place for an enrollment before the CLI starts (`--slot`).
+- The approval page states what a request grants, and pairing an owner CLI takes an explicit choice.
+- The server logs when ownership is claimed, and `/api/health` reports `owned`.
+- The profile directory is kept private, `--tmux-socket` optionally selects a tmux server, and registration keeps an inventory's permissions.
+
+## 0.4.2 · 25 November 2026
+
+- The correct owner key is accepted while wrong keys are throttled, so other callers cannot lock the owner out.
+- Agent instructions describe the HTTP 401 response of an authenticated server and the owner's sign-in route.
+- A recovery that starts partway through a trimmed journal is reported in `/api/health` and on the attention page.
+
+## 0.4.1 · 25 November 2026
+
+- Direct external listeners require TLS. Loopback behind Tailscale Serve remains the default. External HTTPS sessions use Secure cookies. Owner login is throttled, and the owner can sign out one or all browsers.
+- Pending approvals expire at the original token deadline. Re-pairing an expired device preserves its identity and outbox. Remote status explains when an owner sign-in is needed.
+- Compaction pins collector message identities until the delivery offset is durably acknowledged. If a trimmed store’s projection checkpoint is rejected, the server replays the retained journal from its first available record.
+- Generated session IDs distinguish collectors. Explicit conflicts appear on the attention page while other events in the batch proceed. Session lists, details and watch results show collector staleness and revocation.
+- The collector preserves branch identifiers with punctuation and non-ASCII characters, isolates invalid observations and retries individual panes after a grouped tmux failure.
+
+## 0.4.0 · council candidate · 25 November 2026
+
+- Split host-side tmux, process, usage and Git observations from ENG-UK's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
+- Added owner sign-in, exact Host checks, CSRF-protected forms, ten-minute enrollment tokens, two-sided code comparison and immediate revocation. Ed25519 signatures cover method, route, device ID, timestamp, nonce and body digest.
+- Added a bounded Dostoevsky outbox with ordered batches, persisted acknowledgments, explicit drop counts and restart-safe deduplication. Added server retention, stale collector attention and a privacy-schema regression test.
+- Fixed installer reuse of incomplete releases, invalid or duplicate inventory panes, and omitted session history and chart points on direct HTML loads.
+- Adopted the build host's age-audited lock and an offline-capable verification gate. See DEPLOYMENT.md for operating instructions.
+
+## 0.3.0 · 25 November 2026
+
+**Human onboarding.** A first live start creates an empty inventory with working thresholds. The monitor prints its /start URL. The browser guide covers installation, choosing Codex or Claude Code, registering a tmux pane and opening the session. Demo and live workspaces are labeled separately. The portable release still runs directly from its extracted directory. The optional per-user installer makes the launcher available from any checkout, installs into a versioned directory without sudo, and separates installed configuration and journals from application files.
+
+**Agent onboarding.** The discover command and GET /api/discovery expose versioned capability metadata, supported harnesses, CLI examples and read-only endpoints. The register command accepts an explicit pane or the current TMUX_PANE, verifies that tmux can see it, assigns a stable session ID and returns machine-readable status and links. Repeating the same registration is idempotent. Conflicting IDs or panes fail explicitly. Inventory updates use a file lock, an atomic rename and preservation of existing settings and records. The live daemon watches the inventory, joins its previous collectors and reconciles added or removed sessions. Invalid updates leave the last valid collectors running. The status command verifies a live daemon or reads a session and reports failures with a nonzero exit code. The repository includes agent instructions and a copyable first-run workflow.
+
+**Public distribution.** Records Dreamhuggers Pte. Ltd., Singapore, as the company behind the project and rodriveracom/harnessdoctor as its intended repository. Retains contributor attribution and the MIT project license, adds dependency and font notices, and declares MIT in the UI package metadata. The public source export excludes the operator's intake brief and upstream Git bundle. Tagged-release tooling builds a source archive and runnable distribution for Apple silicon, Linux AMD64 and Linux ARM64.
+
+## 0.2.1 · 25 November 2026
+
+- Replaced fragment-based screen navigation with Go-served HTML documents for the session overview, attention queue, session details, repository directory, repository details, individual worktrees and settings. Each document includes its title, resource data and navigation before JavaScript runs.
+- Added clean permalinks, native navigation, shareable search/harness/status/sort parameters, repository-scoped worktree URLs, canonical redirects and HTTP 404s for resources outside the inventory.
+- Migrated earlier fragment bookmarks in JavaScript-enabled browsers. Verified direct HTML reads with JavaScript disabled, independent tabs, refresh, Back/Forward, filters, old bookmarks and error responses.
+
+## 0.2.0 · 25 November 2026
+
+- Linked sessions to their configured checkout or their tmux pane's current directory. Discovered shared Git directories and linked worktrees, deduplicated sessions sharing a checkout, and tracked branches, HEAD SHAs, commit times and changed path counts. Classifies changes as source, tests, documentation, infrastructure or other files. Git paths and diff contents stay out of the journal.
+- Added a repository directory, repository details, checkout information on the session page, and session-to-repository navigation. Added repository and local-inventory APIs and a three-repository demo.
+- Added read-only GitHub.com queries through the GitHub CLI for remote branches, open/merged/lifetime PR counts, the latest PR and creation time, the default-branch commit, and same-repository open PRs for monitored branches. Retains the most recent successful values when a continuing repository becomes inaccessible.
+- Counted monitored worktrees on configured peers. Reports unknown coverage for missing, stale, duplicate or incomplete reports. Remote worktrees and GitHub branches have distinct fields.
+- Added a Dostoevsky repository topic, checkpoint recovery and the latest 96 observed changes across the workspace. Added a daily distinct-checkout-commit estimate using HyperLogLog and estimated median/P90 time to merge using the upstream latency histogram. Estimates apply to observed revisions and the current merged-PR sample.
+- Verified real Git worktree ownership and changed-path classification, peer freshness, sketch recovery and daily rotation, browser navigation and opening a 0.1.1 journal. GitHub responses were tested with fixtures.
+
+## 0.1.1 · 25 November 2026
+
+- Adopted “harness” for the coding tool and “session” for a monitored instance throughout the main UI. Added /api/sessions, the sessions inventory key and related CLI terminology. Kept the 0.1.0 APIs, inventory names and links compatible.
+- Redesigned the overview around activity grouped by harness and a list of conditions needing attention. Added shortcuts to affected sessions, readable diagnoses with suggested next actions, context-window percentages and expandable transition evidence. Updated the demo to use project-style session names.
+- Reviewed desktop light/dark layouts and the phone attention queue. Tested the issue-to-diagnosis flow, search, appearance persistence, compatibility and responsive layout.
+
+## 0.1.0 · 25 November 2026
+
+- Created the MIT-licensed Go monitor around the supplied Dostoevsky revision. Added a read-only tmux collector for Codex and Claude Code, ordered versioned screen rules, process-tree sampling, incremental usage-log parsing and optional mailbox observation. The collector persists classified facts and fingerprints while discarding screen and message text.
+- Added working, idle, unknown, stale, permission, sign-in, quota, high-context, possible-loop and stopped-process conditions. Recorded state transitions, rule evidence, context trends, activity times, process facts, usage and mail counts.
+- Implemented durable observations, bounded in-memory history, a validated projection checkpoint, replay after restart, cursor-based HTTP long polling, health/version endpoints and a sortable terminal board.
+- Added sustained-condition alert delivery with idempotency keys and persisted delivery tracking. Exposed the optional OpenAgentInbox bridge contract.
+- Built the static Next.js/React/TypeScript/Tailwind board using local Dreamhuggers design assets and fonts. Added the session directory, attention queue, detail charts and timeline, search/sort controls, system/light/dark appearance, mobile layouts and a 24-session walkthrough.
+- Packaged source, platform binaries and test receipts. Prepared six independent upstream Dostoevsky proposals covering approximate counts, membership, similarity, duration distributions, heavy hitters and decay. Their patches and benchmarks are included separately from the engine used by the daemon.
+
+## Deployment acceptance
+
+Real-fleet classifier calibration, installed mailbox integration, authenticated GitHub access, remote-host coverage and the production ARM performance targets require deployment-specific measurements. See ACCEPTANCE.md for the distinction between local test results and fleet acceptance.

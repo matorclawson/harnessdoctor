@@ -1,0 +1,14 @@
+
+⏺ Example transcript text.
+  Example transcript text.
+
+⏺ Example transcript text.
+  ⎿ Example transcript text.
+     Example transcript text.
+
+✳ Billowing… (1m 36s · ↓ 8.8k tokens)
+        ✔ Update installed · /restart to apply
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt · 1 feedback draft

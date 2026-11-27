@@ -1,0 +1,20 @@
+{
+  "sessions": [
+    {
+      "id": "api-refactor",
+      "cli": "Codex",
+      "host": "dev-machine",
+      "pane": "%0",
+      "log": "",
+      "window": 0,
+      "checkout": ""
+    }
+  ],
+  "staleSeconds": 300,
+  "contextFraction": 0.85,
+  "loopSamples": 6,
+  "alertSeconds": 120,
+  "mailURL": "",
+  "alertURL": "",
+  "peers": []
+}

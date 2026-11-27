@@ -1,0 +1,14 @@
+  Example transcript text.
+
+  Worked for 59s • 12:55
+
+  ↳ Example transcript text.
+           Example transcript text.
+           Example transcript text.
+
+
+
+› Ask Codex to do anything
+
+  GPT-6.2-Sol medium · /home/example/project · Example task
+  ← for agents · ? for shortcuts

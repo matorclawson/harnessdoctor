@@ -1,0 +1,323 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	d "github.com/rodriveracom/dostoevsky"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+)
+
+type Target struct {
+	ID, CLI, Host, Pane, Log, ProcessName, Checkout string
+	Window                                          int
+}
+type Config struct {
+	Peers                                   []Peer
+	Seats                                   []Target
+	StaleSeconds, LoopSamples, AlertSeconds int
+	ContextFraction                         float64
+	MailURL, AlertURL                       string
+}
+type Pattern struct {
+	ID, State, Pattern string
+	// Lines limits the match to that many non-empty lines at the bottom of the
+	// screen, where a harness draws its current state. Zero means the whole screen.
+	Lines int
+	re    *regexp.Regexp
+}
+type Rules struct {
+	Version  int
+	Revision string
+	Rules    []Pattern
+}
+
+func loadRules(path string) (Rules, error) {
+	var r Rules
+	b, e := os.ReadFile(path)
+	if e != nil {
+		return r, e
+	}
+	return decodeRules(b)
+}
+func decodeRules(b []byte) (Rules, error) {
+	var r Rules
+	var e error
+	if e = json.Unmarshal(b, &r); e != nil {
+		return r, e
+	}
+	if r.Version < 1 || r.Version > 2 || len(r.Rules) == 0 {
+		return r, errors.New("invalid rules version or empty rules")
+	}
+	for i := range r.Rules {
+		p := &r.Rules[i]
+		p.re, e = regexp.Compile(p.Pattern)
+		if e != nil {
+			return r, e
+		}
+	}
+	return r, nil
+}
+func (r Rules) classify(screen []byte) (string, string, string) {
+	sum := sha256.Sum256(screen)
+	hash := hex.EncodeToString(sum[:12])
+	for _, p := range r.Rules {
+		if p.re.Match(bottom(screen, p.Lines)) {
+			return p.State, p.ID, hash
+		}
+	}
+	return "unknown", "screen.unrecognized", hash
+}
+
+// bottom returns the last n non-empty lines of a screen, or all of it for zero.
+func bottom(screen []byte, n int) []byte {
+	if n <= 0 {
+		return screen
+	}
+	var kept [][]byte
+	lines := bytes.Split(screen, []byte("\n"))
+	for i := len(lines) - 1; i >= 0 && len(kept) < n; i-- {
+		if len(bytes.TrimSpace(lines[i])) > 0 {
+			kept = append(kept, lines[i])
+		}
+	}
+	slices.Reverse(kept)
+	return bytes.Join(kept, []byte("\n"))
+}
+
+type Mail struct {
+	Unread, Pending int
+	Oldest          int64
+}
+type Usage struct {
+	Tokens                 int
+	At, Latency, TurnStart int64
+	Offset                 int64
+	File                   uint64
+}
+type Seat struct {
+	ID, CLI, Host, State, Rule, Hash string
+	Since, Activity, At              int64
+	ProcessCount                     int
+	CPUTimeMS                        int64
+	Window, Repeats, PID             int
+	Usage                            Usage
+	Mail                             *Mail
+}
+type Point struct {
+	At     int64
+	Tokens int
+}
+type Transition struct {
+	At                int64
+	State, Rule, Hash string
+}
+type Detail struct {
+	Seat    Seat
+	History []Transition
+	Points  []Point
+}
+
+func bounded[T any](a []T, v T) []T {
+	if len(a) >= 96 {
+		copy(a, a[1:])
+		a = a[:95]
+	}
+	return append(a, v)
+}
+func derive(prev Seat, s Seat, c Config) Seat {
+	if s.Hash != "" && s.Hash != prev.Hash || s.Usage.At > prev.Usage.At {
+		s.Activity = s.At
+	} else {
+		s.Activity = prev.Activity
+	}
+	if s.State == "working" && s.Hash == prev.Hash && s.Usage.At == prev.Usage.At {
+		s.Repeats = prev.Repeats + 1
+	}
+	switch s.State {
+	case "idle-ok", "working", "unknown":
+		if s.Hash == "" {
+			break
+		}
+		switch {
+		case s.State == "idle-ok" && s.Mail != nil && s.Mail.Pending+s.Mail.Unread > 0 && s.Mail.Oldest > 0 && s.At-s.Mail.Oldest >= int64(c.StaleSeconds):
+			s.State = "stale"
+			s.Rule = "mail.unanswered"
+		case s.Window > 0 && float64(s.Usage.Tokens) >= float64(s.Window)*c.ContextFraction:
+			s.State = "context-heavy"
+			s.Rule = "context.threshold"
+		case s.State == "working" && s.Repeats >= c.LoopSamples:
+			s.State = "looping"
+			s.Rule = "progress.unchanged"
+		case s.State == "unknown" && prev.Hash != "" && (prev.Hash != s.Hash || s.Usage.At > prev.Usage.At):
+			s.State = "working"
+			s.Rule = "activity.changed"
+		// Without a message service there are no messages to wait for. Idle is
+		// only in doubt when a configured service does not answer.
+		case s.State == "idle-ok" && s.Mail == nil && c.MailURL != "":
+			s.State = "unknown"
+			s.Rule = "mail.unavailable"
+		}
+	}
+	s.Since = prev.Since
+	if s.State != prev.State || s.Since == 0 {
+		s.Since = s.At
+	}
+	return s
+}
+
+var part = d.Partition{Topic: "seat-observations"}
+
+type Engine struct {
+	checkpointMu sync.Mutex
+	fleet        *fleet
+	split        bool
+	repoFrame    repoFrame
+	repository   RepoBoard
+	census       census
+	floor        int64 // nonzero when history before this offset is missing
+	release      string
+	upgraded     string
+	dir          string
+	mu           sync.RWMutex
+	node         *d.Node
+	seats        map[string]*Detail
+	next         int64
+}
+
+func open(dir string) (*Engine, error) {
+	n, e := d.Open(dir, d.Config{Node: "doctor", Nodes: []string{"doctor"}, Topics: map[string]int{part.Topic: 1, "seat-alerts": 1, repoPartition.Topic: 1}})
+	if e != nil {
+		return nil, e
+	}
+	en := &Engine{dir: dir, node: n, seats: map[string]*Detail{}}
+	en.restoreCheckpoint()
+	if en.next == 0 {
+		ctx := context.Background()
+		// Discover a retained offset or the end without assuming the old checkpoint exists.
+		hi := int64(1)
+		for {
+			_, err := n.Read(ctx, part, hi, false)
+			if !errors.Is(err, d.ErrExpired) {
+				break
+			}
+			hi *= 2
+		}
+		floor, err := firstKept(ctx, n, part, hi)
+		if err != nil {
+			n.Close()
+			return nil, err
+		}
+		en.next = floor
+		en.floor = floor
+	}
+	if err := en.restoreRepos(); err != nil {
+		n.Close()
+		return nil, err
+	}
+	for {
+		rec, err := n.Read(context.Background(), part, en.next, false)
+		if errors.Is(err, d.ErrEmpty) {
+			return en, nil
+		}
+		if err == nil {
+			var s Seat
+			err = json.Unmarshal(rec.Value, &s)
+			if err == nil {
+				en.apply(s, rec.Offset)
+				continue
+			}
+		}
+		n.Close()
+		return nil, err
+	}
+}
+func (e *Engine) apply(s Seat, off int64) {
+	if s.State == "retired" {
+		delete(e.seats, s.ID)
+		e.next = off + 1
+		return
+	}
+	v := e.seats[s.ID]
+	if v == nil {
+		v = &Detail{}
+		e.seats[s.ID] = v
+	}
+	if s.State != v.Seat.State {
+		v.History = bounded(v.History, Transition{s.Since, s.State, s.Rule, s.Hash})
+	}
+	if s.Usage.At > 0 && s.Usage.At != v.Seat.Usage.At {
+		v.Points = bounded(v.Points, Point{s.Usage.At, s.Usage.Tokens})
+	}
+	v.Seat = s
+	e.next = off + 1
+}
+func (e *Engine) put(ctx context.Context, s Seat) error {
+	return e.putID(ctx, s, "")
+}
+func (e *Engine) putID(ctx context.Context, s Seat, id string) error {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	rec, err := e.node.Publish(ctx, part.Topic, d.Message{Key: s.ID, Value: b, ID: id})
+	if err == nil && rec.Offset >= e.next {
+		e.apply(s, rec.Offset)
+	}
+	return err
+}
+func (e *Engine) prior(id string) Seat {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if v := e.seats[id]; v != nil {
+		return v.Seat
+	}
+	return Seat{}
+}
+func (e *Engine) board() ([]Seat, int64) {
+	e.mu.RLock()
+	cursor := e.next
+	a := make([]Seat, 0, len(e.seats))
+	for _, v := range e.seats {
+		a = append(a, v.Seat)
+	}
+	e.mu.RUnlock()
+	e.showCollectorState(a)
+	sort.Slice(a, func(i, j int) bool {
+		if rank(a[i].State) != rank(a[j].State) {
+			return rank(a[i].State) < rank(a[j].State)
+		}
+		return a[i].ID < a[j].ID
+	})
+	return a, cursor
+}
+func rank(s string) int {
+	switch s {
+	case "gone", "auth-required", "quota-exhausted":
+		return 0
+	case "collector-stale", "collector-revoked", "stale", "waiting-for-approval", "context-heavy", "looping":
+		return 1
+	case "unknown":
+		return 2
+	default:
+		return 3
+	}
+}
+func now() int64 { return time.Now().Unix() }
+func must(e error) {
+	if e != nil {
+		fmt.Fprintln(os.Stderr, e)
+		os.Exit(1)
+	}
+}

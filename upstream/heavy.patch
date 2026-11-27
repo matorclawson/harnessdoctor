@@ -1,0 +1,128 @@
+diff --git a/sketch/heavy.go b/sketch/heavy.go
+new file mode 100644
+index 0000000..6ae9728
+--- /dev/null
++++ b/sketch/heavy.go
+@@ -0,0 +1,64 @@
++package sketch
++
++import "sort"
++
++// Heavy keeps 32 Space-Saving entries. Count-Error <= true frequency <= Count.
++// Keys outside a full summary occur at most as often as its smallest counter.
++type HeavyEntry struct{ Key, Count, Error uint64 }
++type Heavy struct{ Entries []HeavyEntry }
++
++func (s *Heavy) minimum() int {
++	m := 0
++	for i, v := range s.Entries {
++		if v.Count < s.Entries[m].Count {
++			m = i
++		}
++	}
++	return m
++}
++func (s *Heavy) Add(key uint64) {
++	for i, v := range s.Entries {
++		if v.Key == key {
++			s.Entries[i].Count++
++			return
++		}
++	}
++	if len(s.Entries) < 32 {
++		s.Entries = append(s.Entries, HeavyEntry{Key: key, Count: 1})
++		return
++	}
++	i := s.minimum()
++	m := s.Entries[i].Count
++	s.Entries[i] = HeavyEntry{key, m + 1, m}
++}
++func (s Heavy) floor() uint64 {
++	if len(s.Entries) < 32 {
++		return 0
++	}
++	return s.Entries[s.minimum()].Count
++}
++func (s *Heavy) Merge(t *Heavy) {
++	a, b := s.floor(), t.floor()
++	entries := make(map[uint64]HeavyEntry, 64)
++	for _, v := range s.Entries {
++		entries[v.Key] = HeavyEntry{v.Key, v.Count + b, v.Error + b}
++	}
++	for _, v := range t.Entries {
++		if old, ok := entries[v.Key]; ok {
++			entries[v.Key] = HeavyEntry{v.Key, old.Count - b + v.Count, old.Error - b + v.Error}
++		} else {
++			entries[v.Key] = HeavyEntry{v.Key, v.Count + a, v.Error + a}
++		}
++	}
++	out := make([]HeavyEntry, 0, len(entries))
++	for _, v := range entries {
++		out = append(out, v)
++	}
++	sort.Slice(out, func(i, j int) bool {
++		if out[i].Count == out[j].Count {
++			return out[i].Key < out[j].Key
++		}
++		return out[i].Count > out[j].Count
++	})
++	s.Entries = append([]HeavyEntry(nil), out[:min(32, len(out))]...)
++}
+diff --git a/sketch/heavy_test.go b/sketch/heavy_test.go
+new file mode 100644
+index 0000000..c1c3d6b
+--- /dev/null
++++ b/sketch/heavy_test.go
+@@ -0,0 +1,52 @@
++package sketch
++
++import (
++	"encoding/json"
++	"reflect"
++	"testing"
++)
++
++func TestHeavyMergeCheckpoint(t *testing.T) {
++	var s, other Heavy
++	counts := map[uint64]uint64{}
++	for i := 0; i < 10000; i++ {
++		k := uint64(i % 177)
++		if i%4 == 0 {
++			k = 1
++		}
++		counts[k]++
++		if i%3 == 0 {
++			s.Add(k)
++		} else {
++			other.Add(k)
++		}
++	}
++	s.Merge(&other)
++	hot := false
++	for _, v := range s.Entries {
++		if v.Key == 1 {
++			hot = true
++		}
++		if counts[v.Key] > v.Count || counts[v.Key] < v.Count-v.Error {
++			t.Fatal(v)
++		}
++	}
++	if !hot || len(s.Entries) > 32 {
++		t.Fatal(s)
++	}
++	b, e := json.Marshal(s)
++	if e != nil {
++		t.Fatal(e)
++	}
++	var restored Heavy
++	if json.Unmarshal(b, &restored) != nil || !reflect.DeepEqual(s, restored) {
++		t.Fatal("checkpoint")
++	}
++}
++func BenchmarkHeavyAdd(b *testing.B) {
++	var s Heavy
++	b.ReportAllocs()
++	for i := 0; i < b.N; i++ {
++		s.Add(uint64(i % 128))
++	}
++}

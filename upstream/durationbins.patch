@@ -1,0 +1,113 @@
+diff --git a/sketch/durationbins.go b/sketch/durationbins.go
+new file mode 100644
+index 0000000..8da4896
+--- /dev/null
++++ b/sketch/durationbins.go
+@@ -0,0 +1,60 @@
++package sketch
++
++import (
++	"math"
++	"math/bits"
++)
++
++// DurationBins counts positive integer nanoseconds with 64 subdivisions per power of two.
++// Quantile returns an upper bound less than 1/64 above the observed nonzero value.
++type DurationBins struct {
++	Zero  uint64
++	Bins  [64 * 64]uint64
++	Count uint64
++}
++
++func (s *DurationBins) Add(n uint64) {
++	s.Count++
++	if n == 0 {
++		s.Zero++
++		return
++	}
++	e := bits.Len64(n) - 1
++	var i uint64
++	if e < 6 {
++		i = (n - (1 << e)) << (6 - e)
++	} else {
++		i = (n - (1 << e)) >> (e - 6)
++	}
++	s.Bins[e*64+int(i)]++
++}
++func (s *DurationBins) Merge(t *DurationBins) {
++	s.Count += t.Count
++	s.Zero += t.Zero
++	for i, n := range t.Bins {
++		s.Bins[i] += n
++	}
++}
++func (s *DurationBins) Quantile(q float64) uint64 {
++	if s.Count == 0 || math.IsNaN(q) {
++		return 0
++	}
++	rank := uint64(math.Ceil(min(1, max(0, q)) * float64(s.Count)))
++	rank = max(uint64(1), rank)
++	n := s.Zero
++	if n >= rank {
++		return 0
++	}
++	for i, c := range s.Bins {
++		n += c
++		if n < rank {
++			continue
++		}
++		e, k := i/64, i%64
++		if e < 6 {
++			return (1 << e) + uint64(k>>(6-e))
++		}
++		return (uint64(1) << e) + (uint64(k+1) << (e - 6)) - 1
++	}
++	return ^uint64(0)
++}
+diff --git a/sketch/durationbins_test.go b/sketch/durationbins_test.go
+new file mode 100644
+index 0000000..6228087
+--- /dev/null
++++ b/sketch/durationbins_test.go
+@@ -0,0 +1,41 @@
++package sketch
++
++import (
++	"encoding/json"
++	"reflect"
++	"testing"
++)
++
++func TestDurationBinsMergeCheckpoint(t *testing.T) {
++	var s, other DurationBins
++	for i := 1; i <= 10000; i++ {
++		if i%2 == 0 {
++			s.Add(uint64(i))
++		} else {
++			other.Add(uint64(i))
++		}
++	}
++	s.Merge(&other)
++	for i := 1; i <= 100; i++ {
++		want := uint64(i * 100)
++		got := s.Quantile(float64(i) / 100)
++		if got < want || got > want+want/64+1 {
++			t.Fatal(i, got, want)
++		}
++	}
++	b, e := json.Marshal(s)
++	if e != nil {
++		t.Fatal(e)
++	}
++	var restored DurationBins
++	if json.Unmarshal(b, &restored) != nil || !reflect.DeepEqual(s, restored) {
++		t.Fatal("checkpoint")
++	}
++}
++func BenchmarkDurationBinsAdd(b *testing.B) {
++	var s DurationBins
++	b.ReportAllocs()
++	for i := 0; i < b.N; i++ {
++		s.Add(uint64(i))
++	}
++}

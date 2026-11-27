@@ -1,0 +1,11 @@
+/data/
+/bin/
+/config/seats.json
+/web/.next/
+/web/node_modules
+/web/out/
+/web/*.tsbuildinfo
+/receipts/
+/config/sessions.json
+/config/*.json.lock
+/dist/

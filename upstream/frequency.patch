@@ -1,0 +1,89 @@
+diff --git a/sketch/frequency.go b/sketch/frequency.go
+new file mode 100644
+index 0000000..d56fa1f
+--- /dev/null
++++ b/sketch/frequency.go
+@@ -0,0 +1,39 @@
++package sketch
++
++// Frequency uses four independent salted hash rows of 1024 saturating counters.
++// Each row may overcount on collision. Estimate returns the smallest row count.
++// JSON encodes all counters, allowing direct checkpointing.
++type Frequency struct{ Rows [4][1024]uint64 }
++
++func frequencyBucket(key uint64, row int) uint64 {
++	x := key + uint64(row+1)*0x9e3779b97f4a7c15
++	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
++	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
++	return (x ^ (x >> 31)) & 1023
++}
++func frequencySum(a, b uint64) uint64 {
++	if ^uint64(0)-a < b {
++		return ^uint64(0)
++	}
++	return a + b
++}
++func (s *Frequency) Add(key uint64) {
++	for i := range s.Rows {
++		j := frequencyBucket(key, i)
++		s.Rows[i][j] = frequencySum(s.Rows[i][j], 1)
++	}
++}
++func (s *Frequency) Estimate(key uint64) uint64 {
++	n := ^uint64(0)
++	for i := range s.Rows {
++		n = min(n, s.Rows[i][frequencyBucket(key, i)])
++	}
++	return n
++}
++func (s *Frequency) Merge(t *Frequency) {
++	for i := range s.Rows {
++		for j := range s.Rows[i] {
++			s.Rows[i][j] = frequencySum(s.Rows[i][j], t.Rows[i][j])
++		}
++	}
++}
+diff --git a/sketch/frequency_test.go b/sketch/frequency_test.go
+new file mode 100644
+index 0000000..b2e0728
+--- /dev/null
++++ b/sketch/frequency_test.go
+@@ -0,0 +1,38 @@
++package sketch
++
++import (
++	"encoding/json"
++	"reflect"
++	"testing"
++)
++
++func TestFrequencyMergeCheckpoint(t *testing.T) {
++	var s, other Frequency
++	for i := 0; i < 10000; i++ {
++		s.Add(uint64(i % 240))
++		other.Add(uint64(i % 240))
++	}
++	s.Merge(&other)
++	for k := 0; k < 240; k++ {
++		expect := 2 * uint64((9999-k)/240+1)
++		got := s.Estimate(uint64(k))
++		if got < expect || got > expect+32 {
++			t.Fatal(k, got, expect)
++		}
++	}
++	b, e := json.Marshal(s)
++	if e != nil {
++		t.Fatal(e)
++	}
++	var restored Frequency
++	if json.Unmarshal(b, &restored) != nil || !reflect.DeepEqual(s, restored) {
++		t.Fatal("checkpoint")
++	}
++}
++func BenchmarkFrequencyAdd(b *testing.B) {
++	var s Frequency
++	b.ReportAllocs()
++	for i := 0; i < b.N; i++ {
++		s.Add(uint64(i))
++	}
++}

@@ -1,0 +1,112 @@
+# Run Harnessdoctor across two hosts
+
+ENG-UK runs the server. The machine hosting your sessions runs the collector. The original portable monitor and demo remain available through `./run` and `./run -demo`.
+
+## Start ENG-UK
+
+From the extracted server release, create the recovery key once. No person types or stores it elsewhere: it stays in this file, mode 0600, and is reused on later starts. The server refuses a file that is not 64 hexadecimal characters.
+
+```sh
+mkdir -p "$HOME/.config/harnessdoctor"
+(umask 077; set -C; openssl rand -hex 32 > "$HOME/.config/harnessdoctor/owner.key")
+./run server -owner-secret-file "$HOME/.config/harnessdoctor/owner.key" \
+  -allowed-hosts eng-uk.example.ts.net
+```
+
+Replace the example DNS name with ENG-UK's full Tailscale name, and use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind. **Do not open a route to the server yet:** complete [the first claim](#first-claim) on the server host, then run `tailscale serve --bg http://127.0.0.1:8812`. For direct HTTPS, claim on the loopback listener first, then restart with `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector. All non-loopback listeners require TLS, including listeners on tailnet IPs. Restrict access using the tailnet's access controls.
+
+The server uses its local data directory for the journal, projection, collector public keys, approval state and delivery cursors. Configure GitHub CLI read access on this host and optionally configure alertURL and peers in the server inventory. The split server never probes tmux, usage logs or local Git checkouts. Use a separate data directory if also running the portable monitor.
+
+## Credentials
+
+Sign-in and pairing are a double handshake: the CLI shows code A, a browser takes it and shows code B, and the CLI takes B. There is no password. A request expires after ten minutes and each code works once. Five wrong web codes cancel a request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
+
+| Credential | Created by | Can do | Cannot do |
+|---|---|---|---|
+| Collector | `collector pair`, approved in a signed-in browser | Send observations | Sign anyone in |
+| Owner CLI | `login`, approved in a signed-in browser | Sign in browsers | Send observations |
+| Recovery key file | The server's administrator | Claim a new server and sign in a browser | Pair a device |
+
+Collectors paired by an earlier release keep sending observations and cannot sign anyone in. The page beside code B says what the request grants: a collector, an owner CLI or a sign-in of that browser. For an owner CLI it first asks you to allow it, and shows no code until you do. Approving a device never signs a browser in. The page finishes by itself, and the device is paired only while the approving owner session is still active; if that session ended, nothing is paired.
+
+Anyone who can reach the server can start anonymous requests, and a flood can push an unapproved one out. To prevent that, select **Add a device** on **Devices** first and pass the code it shows as `--slot CODE` to `collector pair` or `login`. A slot works once, lasts ten minutes and ends if you sign out. It reserves a place only: you still enter code A.
+
+Revoking a device on **Devices** rejects its next request and signs out the browsers it signed in. Devices it did not itself sign in are unaffected, so review the list after revoking an owner CLI. Anything able to read an owner CLI profile (`owner.json`) can become the owner. Anything able to read a collector profile (`collector.json`) can send false observations.
+
+## First claim
+
+A new server has no owner, and only the recovery key file can claim it. Claim it on the server host before opening any route.
+
+1. The administrator runs, as the server's user: `./run claim --key "$HOME/.config/harnessdoctor/owner.key"`. It prints one link.
+2. Open the link on the server host, select **Show my code**, and paste that code into the waiting terminal. The page signs in by itself. On a host without a browser, use `login --recovery-key-file` and the `curl` steps below.
+3. Open the route.
+
+   ```sh
+   jar=$(mktemp); base=http://127.0.0.1:8812
+   csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)
+   curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode "code=CODE_A" -o /dev/null $base/login
+   curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'
+   curl -s -c "$jar" -b "$jar" -o /dev/null $base/login/confirm; rm "$jar"
+   ```
+
+The server logs `ownership claimed`, and `/api/health` reports `owned`.
+
+## Signing in
+
+With your own sign-in CLI, run `harnessdoctor login https://SERVER`, open the link it prints and paste its code; then paste the page's code back. Without one, the administrator runs `./run claim --server https://SERVER` after the route is open and sends you the link; you send back the code the page shows. Owner sessions last eight hours and end at a server restart.
+
+## Which credential is safe where
+
+| File | Keep it in | If a program there reads it |
+|---|---|---|
+| `collector.json` | The account that runs your sessions | It can forge or suppress that host's observations. This risk is accepted. |
+| `owner.json` | Your own account on your own computer. Never a seat or service account | It becomes the owner |
+| Recovery key | The server's service user | It becomes the owner |
+
+Agents in the session account can read the collector profile and control the collector. They can forge or suppress this host's telemetry for **every session attributed to the host**, so treat what a host reports as only as trustworthy as the programs on it. `owner.json` lives only in the operator's own account.
+
+An earlier draft ran the collector under a separate account with read-only tmux sharing (`server-access -r`). That setup is **withdrawn**: tmux refuses a read-only client the commands the collector needs.
+
+## Add devices
+
+In the signed-in browser open **Devices**. Each page there is a guide: it shows the install command, then one command for the device, waits for that terminal, takes its code and finishes by itself.
+
+1. First decide which you are setting up, then install:
+   - **A collector machine:** run the install command from **Devices** (`curl -fsSL https://SERVER/install.sh | sh -s -- https://SERVER`). It verifies the download against SHA256SUMS and offers to add `~/.local/bin` to your PATH.
+   - **Your own sign-in CLI:** use no command from the server. Take the CLI from a release, check that its SHA256 matches the published value, then run `./FILE install --collector`.
+2. Choose **Collector** (in the account that runs your sessions) or **My own CLI** (outside tmux, in your own account), and run the command shown.
+3. Paste the terminal's code on that page and the page's code into the terminal. For your own CLI, select **Allow** first.
+4. `collector pair` then registers the active pane of each tmux session, installs and starts a LaunchAgent or systemd user service, and prints `Collector running, N sessions`. An existing service file is kept. Run it inside the tmux server you want monitored, or pass `--tmux-socket PATH`. `--manual` only pairs. On Linux, enable lingering (`loginctl enable-linger`) to keep the service after logout. The page finishes when the first sessions arrive.
+
+`login` refuses to create or use `owner.json` inside tmux, or in an account that holds a collector profile or registered sessions; `--same-account` overrides this if you alone run programs there. `collector --tmux-socket PATH` optionally selects a tmux server by its socket.
+
+## Install the server so it can be upgraded
+
+Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, and point the service file at `/opt/harnessdoctor/current/run server ...`. Set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`, owned by root and not writable by others. The upgrade refuses a service file that does not run `current`.
+
+Every path the upgrade trusts must be owned by root and not writable by group or others, together with every directory above it: `upgrade.env`, the service file, the service command if any, `BASE`, `BASE/releases`, `BASE/state`, `BASE/backups` and the directory of `harnessdoctor-upgrade`. `BASE` and these directories must not be links. The data directory belongs to the service account and its path must be absolute. The upgrade reads the pairing record as that account (`sudo -u`, or `runuser`) with the new release's `count-pairings`, so that account must be able to run files under `BASE/releases`. Running the version already selected succeeds only if it is serving; otherwise the script prints how to start it and exits with an error. If a rollback cannot finish, the script says `ROLLBACK FAILED`, deletes nothing and prints the remaining steps.
+
+## Upgrade
+
+Server: `sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip` (SHA256SUMS beside it); it backs up, checks health and rolls back by itself.
+Collector: `harnessdoctor upgrade`; its pairing is checked and kept. Sign-in CLI: only from a release whose SHA256 you verify yourself, then `./FILE install --collector --replace-sign-in-cli`; neither the server nor `install.sh` replaces it.
+
+To 0.4.4-hotfix.1: upgrade the server first, then each collector with `harnessdoctor upgrade`; an older server rejects its repository reports. A collector that was stopped with `launchctl bootout` is installed but not started by the upgrade. Start it, on that machine, as the account that runs the sessions, without sudo:
+
+```
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ac.zeo.harnessdoctor.collector.plist
+```
+
+## Delivery and operations
+
+The collector samples every six seconds by default. Set `--interval` to change this. It shares a tmux inventory, batched captures and process census across sessions. Repository scanning is off by default (`harnessdoctor repositories on` turns it on) and runs within the budget described in the README. Load test, on a build host: `HD_LOAD=1 go test -run TestRepositoryLoad -v -timeout 20m`. Capture text, local paths, changed filenames and process arguments stay on the collector. Wire observations contain classification identifiers, fingerprints, counters, timestamps and Git identifiers. Usage file identity and byte offsets stay in the collector's durable delivery checkpoints.
+
+The client appends observations to a local Dostoevsky journal before sending a signed batch. Defaults are 64 observations per request, 256 MiB of retained record frames and seven days. Set `--batch`, `--outbox-bytes` and `--outbox-age` on the collector. The byte budget excludes store metadata and temporary space for rewriting retained frames. Retention drops the oldest records and reports the discarded range and count. The server counts only offsets it actually missed. Pending and disconnected devices use the same queue. Idle clients contact the server about every ten seconds. A missing heartbeat for 60 seconds produces one item per collector on the attention page.
+
+The server defaults to 30 days and a 1 GiB journal budget. Configure `-journal-age` and `-journal-bytes` on the server. It checks periodically, preserves the latest projection and sketch anchors, and retains alert delivery state. Give the journal spare disk space for a compaction rewrite. If the projection checkpoint is missing or rejected after compaction, the server rebuilds from the first retained record. `/api/health` and the attention page then report the offset where recovery started, and keep reporting it across restarts: history before that offset is missing. A watch cursor older than retention receives HTTP 410. Refresh the sessions snapshot and watch from its cursor. Keep the server data directory together during backup and restore. Owner access provides sign-out for this browser or all browsers. Sign in again after restarting the server. The CLI status command sends no credential and directs you to sign in on authenticated deployments.
+
+## Build and verify
+
+Run `make verify` with Go 1.22+, Node 24 and npm. The gate checks formatting, vet, race tests and the daemon build, audits the lock against web/lock-audit.tsv, then performs a clean UI installation with lifecycle scripts disabled and builds the static UI. A build host using an offline cache needs tarballs for its OS and architecture. Build a tagged release with `./scripts/package-release.sh` after verification. It emits both the portable release and individual collectors. The supplied base uses the organization's own build host.
+
+If an older and a newer config directory both hold a profile or inventory, install and every other command stop and print the commands to keep one. Nothing is moved or replaced until you choose.

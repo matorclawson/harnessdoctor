@@ -1,0 +1,95 @@
+diff --git a/sketch/membership.go b/sketch/membership.go
+new file mode 100644
+index 0000000..49cd459
+--- /dev/null
++++ b/sketch/membership.go
+@@ -0,0 +1,30 @@
++package sketch
++
++// Membership is a 16-Kibit Bloom filter with seven double-hashed probes.
++// Callers supply a uniformly distributed 64-bit hash. Equal parameters make OR merge exact.
++type Membership struct{ Bits [256]uint64 }
++
++func (s *Membership) Add(hash uint64) {
++	pos, step := hash>>32, (hash&0xffffffff)|1
++	for i := 0; i < 7; i++ {
++		j := pos & 16383
++		s.Bits[j>>6] |= 1 << (j & 63)
++		pos += step
++	}
++}
++func (s *Membership) Contains(hash uint64) bool {
++	pos, step := hash>>32, (hash&0xffffffff)|1
++	for i := 0; i < 7; i++ {
++		j := pos & 16383
++		if s.Bits[j>>6]&(1<<(j&63)) == 0 {
++			return false
++		}
++		pos += step
++	}
++	return true
++}
++func (s *Membership) Merge(t *Membership) {
++	for i := range s.Bits {
++		s.Bits[i] |= t.Bits[i]
++	}
++}
+diff --git a/sketch/membership_test.go b/sketch/membership_test.go
+new file mode 100644
+index 0000000..966cb29
+--- /dev/null
++++ b/sketch/membership_test.go
+@@ -0,0 +1,53 @@
++package sketch
++
++import (
++	"encoding/json"
++	"reflect"
++	"testing"
++)
++
++func TestMembershipMergeCheckpoint(t *testing.T) {
++	var s, other Membership
++	h := func(i int) uint64 {
++		x := uint64(i) * 0x9e3779b97f4a7c15
++		x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
++		return x ^ (x >> 31)
++	}
++	for i := 0; i < 1000; i++ {
++		if i%2 == 0 {
++			s.Add(h(i))
++		} else {
++			other.Add(h(i))
++		}
++	}
++	s.Merge(&other)
++	for i := 0; i < 1000; i++ {
++		if !s.Contains(h(i)) {
++			t.Fatal(i)
++		}
++	}
++	fp := 0
++	for i := 1000; i < 11000; i++ {
++		if s.Contains(h(i)) {
++			fp++
++		}
++	}
++	if fp > 20 {
++		t.Fatal(fp)
++	}
++	b, e := json.Marshal(s)
++	if e != nil {
++		t.Fatal(e)
++	}
++	var restored Membership
++	if json.Unmarshal(b, &restored) != nil || !reflect.DeepEqual(s, restored) {
++		t.Fatal("checkpoint")
++	}
++}
++func BenchmarkMembershipAdd(b *testing.B) {
++	var s Membership
++	b.ReportAllocs()
++	for i := 0; i < b.N; i++ {
++		s.Add(uint64(i) * 0x9e3779b97f4a7c15)
++	}
++}

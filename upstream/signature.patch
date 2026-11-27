@@ -1,0 +1,79 @@
+diff --git a/sketch/signature.go b/sketch/signature.go
+new file mode 100644
+index 0000000..e8db0e1
+--- /dev/null
++++ b/sketch/signature.go
+@@ -0,0 +1,34 @@
++package sketch
++
++import "math/bits"
++
++// Signature accumulates a SimHash from uniformly hashed features. Multiplicities are weights.
++// Keep the signed votes until merging is complete. Zero-vote ties yield a zero bit.
++type Signature struct{ Votes [64]int64 }
++
++func (s *Signature) Add(h uint64) {
++	for i := range s.Votes {
++		if h&(1<<i) != 0 {
++			s.Votes[i]++
++		} else {
++			s.Votes[i]--
++		}
++	}
++}
++func (s *Signature) Merge(t *Signature) {
++	for i := range s.Votes {
++		s.Votes[i] += t.Votes[i]
++	}
++}
++func (s *Signature) Fingerprint() uint64 {
++	var h uint64
++	for i, v := range s.Votes {
++		if v > 0 {
++			h |= 1 << i
++		}
++	}
++	return h
++}
++func (s *Signature) Distance(t *Signature) int {
++	return bits.OnesCount64(s.Fingerprint() ^ t.Fingerprint())
++}
+diff --git a/sketch/signature_test.go b/sketch/signature_test.go
+new file mode 100644
+index 0000000..1ecd07b
+--- /dev/null
++++ b/sketch/signature_test.go
+@@ -0,0 +1,33 @@
++package sketch
++
++import (
++	"encoding/json"
++	"reflect"
++	"testing"
++)
++
++func TestSignatureMergeCheckpoint(t *testing.T) {
++	var s, other Signature
++	s.Add(7)
++	other.Add(15)
++	other.Add(15)
++	s.Merge(&other)
++	if s.Fingerprint() != 15 || s.Distance(&other) != 0 {
++		t.Fatal(s)
++	}
++	b, e := json.Marshal(s)
++	if e != nil {
++		t.Fatal(e)
++	}
++	var restored Signature
++	if json.Unmarshal(b, &restored) != nil || !reflect.DeepEqual(s, restored) {
++		t.Fatal("checkpoint")
++	}
++}
++func BenchmarkSignatureAdd(b *testing.B) {
++	var s Signature
++	b.ReportAllocs()
++	for i := 0; i < b.N; i++ {
++		s.Add(uint64(i))
++	}
++}

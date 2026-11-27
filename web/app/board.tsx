@@ -1,0 +1,341 @@
+'use client';
+import Start from './start-guide';
+import {sessionURL,repositoryURL} from './urls';
+import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Check, ChevronRight, House, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
+type Session = {
+  ID: string;
+  CLI: string;
+  Host: string;
+  State: string;
+  Rule: string;
+  Hash: string;
+  Since: number;
+  Activity: number;
+  At: number;
+  Window: number;
+  ProcessCount?: number;
+  CPUTimeMS?: number;
+  Usage: {
+    Tokens: number;
+    At: number;
+    Latency?: number;
+  };
+  Mail: null | {
+    Unread: number;
+    Pending: number;
+    Oldest: number;
+  };
+};
+type Detail = {
+  Session: Session;
+  History: {
+    At: number;
+    State: string;
+    Rule: string;
+    Hash: string;
+  }[] | null;
+  Points: {
+    At: number;
+    Tokens: number;
+  }[] | null;
+};
+const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context nearly full', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
+const reasons: Record<string, string> = {
+  "permission.dialog": "The terminal is waiting for an approval decision.",
+  "auth.prompt": "The harness is asking someone to sign in.",
+  "quota.banner": "The harness reported that its usage limit was reached.",
+  "mail.unanswered": "This session is idle with messages waiting beyond the configured time limit.",
+  "progress.unchanged": "The progress screen repeated without a new usage observation.",
+  "context.threshold": "The most recent input crossed the context threshold for this session.",
+  "process.missing": "The configured harness executable is absent from the pane process tree.",
+  "pane.dead": "tmux reports that the pane process exited.",
+  "pane.missing": "The configured pane is absent from a successful tmux inventory.",
+  "mail.unavailable": "This session is at the prompt. Message counts are unavailable.",
+  "turn.progress": "The terminal shows a turn in progress.",
+  "prompt.ready": "The terminal is at its input prompt.",
+  "pane.unavailable": "The collector could not read the configured pane.",
+  "capture.unavailable": "The collector could not capture the pane.",
+  "activity.changed": "The collector detected a change in the terminal or token usage.",
+  "screen.unrecognized": "The terminal did not match a configured rule."
+};
+// Why a state could not be told, and what to try.
+const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
+const why=(s:{State:string;Rule:string})=>s.State==='unknown'||s.State==='collector-stale'?unknownWhy[s.Rule]:undefined;
+const noContext='Not available: no usage log is configured for this session.';
+const noMail='Not available: no message service is configured.';
+const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
+const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.'};
+const band = (s: string) => ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
+const age = (ts: number, t: number) => {
+  if (!ts)
+    return '—'; const n = Math.max(0, t - ts); return n < 60 ? n + 's' : n < 3600 ? Math.floor(n / 60) + 'm' : n < 86400 ? Math.floor(n / 3600) + 'h' : Math.floor(n / 86400) + 'd';
+};
+const tokens = (n: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+const clock = (n: number) => new Date(n * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+async function get(path: string, signal?: AbortSignal) {
+  const res = await fetch(path, { signal, cache: 'no-store' }); if (!res.ok)
+    throw Error(String(res.status)); return res.json();
+}
+function Badge({ s }: {
+  s: string;
+}) {
+  return <span className={'badge ' + band(s)}>
+    <i />{names[s] || s}</span>;
+}
+function Meter({ s }: {
+  s: Session;
+}) {
+  return <span className="meter">
+    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : '—'}</span>
+    <b>
+      <i style={{ width: (s.Window ? Math.min(100, 100 * s.Usage.Tokens / s.Window) : 0) + '%', background: s.State === 'context-heavy' ? 'var(--orange)' : undefined }} />
+    </b>
+  </span>;
+}
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{devices?:string;release?:string;upgraded?:string;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export default function Board({initial}:{initial:PageData}) {
+  const route=initial.route;
+  const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name'};
+  const harnessKey=(s:string)=>s.toLowerCase().replaceAll(' ','-');
+  const params=new URLSearchParams(window.location.search);
+  const [sessions,setSessions]=useState(initial.sessions), [health,setHealth]=useState(initial.health),[status,setStatus]=useState('Connected'),[detail,setDetail]=useState(initial.detail),[detailError,setDetailError]=useState(false);
+  const [query,setQuery]=useState(params.get('q')||''),[filter,setFilter]=useState(params.get('status')||'all'),[sort,setSort]=useState(sortLabels[params.get('sort')||'priority']||'Priority'),[cli,setCli]=useState(initial.sessions.find(s=>harnessKey(s.CLI)===harnessKey(params.get('harness')||''))?.CLI||params.get('harness')||'All harnesses');
+  const [theme,setTheme]=useState('System'),[mobile,setMobile]=useState(false),[t,setTime]=useState(Math.floor(Date.now()/1000));
+  const {board:repoBoard,offline:repoOffline}=useRepositories(initial.repos);
+  useEffect(()=>{if(route!==''&&route!=='attention')return;
+   const url=new URL(location.href);
+   for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all']]){
+    if(value===base)url.searchParams.delete(key);else url.searchParams.set(key,value)
+   }
+   if(url.href!==location.href)history.replaceState(history.state,'',url);
+  },[query,cli,sort,filter,route]);
+  const checkoutBySession=useMemo(()=>{
+    const entries=new Map<string,{repo:string;branch:string;id:string}>();
+    for(const repo of repoBoard?.Repos||[])for(const tree of repo.Trees||[])for(const id of tree.Sessions||[])entries.set(id,{repo:repo.Name,branch:tree.Branch||'Detached HEAD',id:repo.ID});
+    return entries;
+  },[repoBoard]);
+  const isRepo=route==="repositories"||route.startsWith("repository/")||route==="worktree";
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'System'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key === 'k') {
+        ev.preventDefault();
+        input.current?.focus();
+      } if (ev.key === 'Escape')
+        setMobile(false);
+    } addEventListener('keydown', key); return () => { removeEventListener('keydown', key); clearInterval(tick); };
+  }, []);
+  useEffect(() => {
+    const c = new AbortController(); async function run() {
+      let refreshed=0; let cursor: number | undefined=initial.cursor; while (!c.signal.aborted) {
+        try {
+          if (cursor === undefined || (initial.health.split && Date.now()-refreshed>=10000)) {
+            setHealth(await get('/api/health', c.signal)); refreshed=Date.now();
+            const b = await get('/api/sessions', c.signal);
+            setSessions(b.sessions);
+            cursor = b.cursor;
+          }
+          setStatus('Connected');
+          const v = await get('/api/watch?cursor=' + cursor, c.signal);
+          cursor = v.cursor;
+          if (v.changes?.length)
+            setSessions(prev => {
+              const byId = new Map(prev.map(s => [s.ID, s])); for (const s of v.changes) {
+                if (s.State === "retired")
+                  byId.delete(s.ID);
+                else
+                  byId.set(s.ID, s);
+              } return [...byId.values()];
+            });
+        }
+        catch {
+          if (c.signal.aborted)
+            return;
+          setStatus('Reconnecting');
+          cursor = undefined;
+          await new Promise(r => setTimeout(r, 1200));
+        }
+      }
+    } void run(); return () => c.abort();
+  }, []);
+  const selected = route.startsWith('session/') ? route.slice(8) : route.startsWith('seat/') ? route.slice(5) : '';
+  const current = sessions.find(s => s.ID === selected);
+  useEffect(() => {
+    if (!selected)
+      return; const c = new AbortController(); setDetailError(false); get('/api/sessions/' + encodeURIComponent(selected), c.signal).then(setDetail).catch(() => {
+        if (!c.signal.aborted)
+          setDetailError(true);
+      }); return () => c.abort();
+  }, [selected, current?.At, current?.State, status]);
+  const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host));
+  const focus = route === 'attention';
+  const subset = focus ? attention : sessions;
+  const list = subset.filter(s => (filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+    if (sort === 'Context')
+      return b.Usage.Tokens - a.Usage.Tokens; if (sort === 'Session name')
+      return a.ID.localeCompare(b.ID); if (sort === 'Oldest state')
+      return a.Since - b.Since; const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4); return priority(a) - priority(b) || a.Since - b.Since || a.ID.localeCompare(b.ID);
+  });
+  function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
+  const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Attention queue' : 'Session overview';
+  const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
+  return <div className="shell">
+    <header className="mobilehead">
+      <button aria-label="Open navigation" onClick={() => setMobile(!mobile)}>
+        <Menu />
+      </button>
+      <img src="/mark.svg" alt="" />Harnessdoctor</header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => setMobile(false)} />}
+    <aside className={mobile ? 'open' : ''}>
+      <div className="brand">
+        <img src="/mark.svg" alt="" />Harnessdoctor</div>
+      <small className="sectionlabel">WORKSPACE</small>
+      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{health?.split && link('activity', 'Activity', <Fingerprint/>)}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}</nav>
+      <div className="sidefoot">
+        <Radio size={17} />
+        <div>
+          <strong>{health.demo ? 'Demo workspace' : health.split?'Collector workspace':'Local workspace'}</strong>
+          <small>Monitor {health.version ? 'v' + health.version : 'unavailable'}</small>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <header className="top">
+        <span>
+          <House size={14} /> Workspace <ChevronRight size={13} /> <strong>{where}</strong>
+        </span>
+        <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
+          <i />{status}{health.demo && " · Demo"}</span>
+      </header>
+      <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline}/>:route === 'settings' ? <>
+        <h1>Settings</h1>
+        <section className="panel setting">
+          <h2>Appearance</h2>
+          <p>Choose how Harnessdoctor looks on this device.</p>
+          <div className="choices">{['System', 'Light', 'Dark'].map((v, i) => {
+            const Icon = [Monitor, Sun, Moon][i]; return <button aria-pressed={theme === v} key={v} onClick={() => { setTheme(v); localStorage.setItem('hd-theme', v); document.documentElement.dataset.theme = v; }}>
+              <Icon size={19} />{v}{theme === v && <Check size={14} />}</button>;
+          })}</div>
+        </section>
+        <section className="panel setting">
+          <h2>About</h2>
+          <p>Version {health.version || '—'} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
+          <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
+          <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
+        </section>
+      </> : selected ? <>
+        <a className="back" href="/sessions">
+          <ArrowLeft size={15} /> Session overview</a>
+        <h1>{selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo}/>} /> : <p>Loading session evidence…</p>}</> : <>
+        <div className="title">
+          <div>
+            <h1>{where}</h1>
+          </div>
+          <span className="host">
+            <Monitor size={15} />{hosts.size} {hosts.size === 1 ? 'host' : 'hosts'}</span>
+        </div>
+        {focus && health.recovery && <p role="alert">{health.recovery}</p>}
+        {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
+        {focus && health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}
+        {!focus && sessions.filter(s=>s.State==='unknown').length*2>sessions.length && <section className="panel setting" role="alert"><h2>{sessions.filter(s=>s.State==='unknown').length} of {sessions.length} sessions have an unknown state</h2><p>{[...new Set(sessions.filter(s=>s.State==='unknown').map(s=>why(s)?.[0]||'No reason recorded'))].join(', ')}. If screens are not recognized, the state rules may be out of date for these harness versions; upgrade the collector. Open a session to see the rule and screen fingerprint.</p></section>}
+        {!focus && <div className="overview-panels">
+          <section className="monitor-card" aria-label="Sessions grouped by harness">
+            <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>
+            <div className="total"><strong>{sessions.length}</strong><span>monitored session{sessions.length===1?'':'s'}</span></div>
+            <div className="harness-grid">{[...new Set(sessions.map(s=>s.CLI))].sort().map(tool=>{
+              const group=sessions.filter(s=>s.CLI===tool).sort((a,b)=>a.ID.localeCompare(b.ID));
+              return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={band(s.State)} title={s.ID+' · '+names[s.State]} aria-label={s.ID+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
+            })}</div>
+            <div className="legend">{[['attention','Attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
+          </section>
+          <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open attention queue" href="/attention"><ArrowUpRight size={18}/></a></div>
+          {attention.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/attention?q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
+          </section>
+        </div>}
+        <div className="tabletitle">
+          <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
+          <span>{subset.length} session{subset.length===1?'':'s'}</span>
+        </div>
+        <div className="controls">
+          <label className="search">
+            <Search size={16} />
+            <input ref={input} placeholder="Search sessions…" aria-label="Search sessions" value={query} onChange={e => setQuery(e.target.value)} />
+            <kbd>⌘ K</kbd>
+          </label>
+          <label>
+            <SlidersHorizontal size={14} />
+            <select aria-label="Harness" value={cli} onChange={e => setCli(e.target.value)}>{['All harnesses', ...new Set(sessions.map(s=>s.CLI))].map(v => <option key={v}>{v}</option>)}</select>
+          </label>
+          <label>
+            <ArrowDownUp size={14} />
+            <select aria-label="Sort sessions" value={sort} onChange={e => setSort(e.target.value)}>{['Priority', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
+          </label>
+        </div>
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
+        {list.length ? <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>{['Session / harness', 'State', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => <th key={k}>{k}</th>)}</tr>
+            </thead>
+            <tbody>{list.map(s => <tr key={s.ID}>
+              <td>
+                <a href={sessionURL(s.ID)}>
+                  <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{s.ID}</strong><small>{s.CLI} · {s.Host}</small></span>
+                </a>
+                {checkoutBySession.has(s.ID)&&<a className="rowbranch" title={checkoutBySession.get(s.ID)?.repo+' · '+checkoutBySession.get(s.ID)?.branch} href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{checkoutBySession.get(s.ID)?.branch}</a>}
+              </td>
+              <td>
+                <Badge s={s.State} />{why(s)&&<small className="why" title={why(s)![1]}>{why(s)![0]}</small>}
+              </td>
+              <td>{age(s.Since, t)}</td>
+              <td>
+                <Meter s={s} />
+              </td>
+              <td>{age(s.Activity, t)}</td>
+              <td title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : '—'}</td>
+              <td>
+                <a href={sessionURL(s.ID)} aria-label={'Inspect ' + s.ID}>
+                  <ArrowUpRight size={16} />
+                </a>
+              </td>
+            </tr>)}</tbody>
+          </table>
+        </div> : <section className="empty">
+          <img src="/brand/mator-searching.webp" alt="" />
+          <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href="/start">Connect your first session →</a></p>}{(query || filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
+    </main>
+  </div>;
+}
+function SessionView({ d, t, checkout }: {
+  checkout:React.ReactNode;
+  d: Detail;
+  t: number;
+}) {
+  const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
+    <div className="detailmeta">
+      <Badge s={s.State} />{s.CLI} · {s.Host}</div>
+    <section className={"diagnosis "+band(s.State)}><div><h2>{s.State==='context-heavy' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Rule <code>{s.Rule||'none'}</code> · screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
+    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : '—'], ['Unread messages', s.Mail?.Unread ?? '—'], ['Pending messages', s.Mail?.Pending ?? '—']].map(([k, v]) => <section key={k}>
+      <small>{k}</small>
+      <strong>{v}</strong>
+    </section>)}</div>
+    <section className="panel setting">
+      <div className="charthead"><h2>Context usage</h2>{s.Window>0 && s.Usage.At>0 && <span>{tokens(s.Usage.Tokens)} / {tokens(s.Window)} tokens</span>}</div>{points.length > 1 ? <>
+        <svg className="chart" viewBox="0 0 600 100" preserveAspectRatio="none" role="img" aria-label="Context tokens by observation time">
+          <path d="M0 25H600 M0 50H600 M0 75H600" stroke="var(--line)" fill="none" />
+          <polyline points={points.map(p => ((p.At - first) / Math.max(1, last - first) * 600) + ',' + (97 - 94 * p.Tokens / max)).join(' ')} fill="none" stroke="var(--teal)" strokeWidth="3" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <p>{clock(first)} – {clock(last)} · scale 0–{tokens(max)} tokens</p>
+      </> : <p>Waiting for more usage samples.</p>}</section>
+    {(!!s.ProcessCount || !!s.Usage.Latency || !!s.Mail?.Oldest) && <section className="panel setting">
+      <h2>Latest observation</h2>{!!s.ProcessCount && <p>{s.ProcessCount} processes in the pane tree · {((s.CPUTimeMS || 0) / 1000).toFixed(1)} s of accumulated CPU time</p>}<p>{s.Usage.Latency ? `Last measured turn · ${(s.Usage.Latency / 1000).toFixed(1)} s` : "Turn latency unavailable"} · {s.Mail?.Oldest ? `Oldest unanswered message · ${age(s.Mail.Oldest, t)}` : "Message age unavailable"}</p>
+    </section>}
+    <section className="panel setting">
+      <h2>Status history</h2>{[...(d.History || [])].reverse().map((h, i) => <div className="transition" key={i}>
+        <time>{clock(h.At)}</time>
+        <Badge s={h.State} />
+        <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
+      </div>)}</section>
+  </>;
+}

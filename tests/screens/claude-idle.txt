@@ -1,0 +1,14 @@
+
+✻ Brewed for 1m 34s · done 1:08 PM
+  ⎿ Example transcript text.
+  ⎿ Example transcript text.
+  ⎿ Example transcript text.
+  ⎿ Example transcript text.
+  ⎿ Example transcript text.
+
+⏺ Example transcript text.
+        ✔ Update installed · /restart to apply
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
