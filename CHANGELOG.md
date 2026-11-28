@@ -4,6 +4,9 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## 0.5.1 · unreleased
 
+- The first sign-in needs only a browser. The administrator runs `sudo harnessdoctor-upgrade setup` on the server, opens the single-use link it prints and chooses a username and password; nothing is installed on your computer. The same command replaces a forgotten password and signs everyone out.
+- `/login` shows that command, with CLI codes and `claim` under **Other ways to sign in**. A new server's `/login` no longer lists collector setup steps.
+- `login` refused in the account that runs your sessions says in one line to use a browser.
 - The sign-in form sits in the middle of wide screens.
 
 ## 0.5.0 · unreleased

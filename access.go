@@ -45,10 +45,12 @@ type access struct {
 	feed     *feed
 	fleet    *fleet
 	// passwords serializes password checks and changes, and guards attempts.
-	passwords  sync.Mutex
-	attempts   []attempt
-	iterations int
-	write      func(string, any) (bool, error)
+	passwords sync.Mutex
+	attempts  []attempt
+	// setupAttempts counts wrong setup codes, apart from password attempts.
+	setupAttempts []attempt
+	iterations    int
+	write         func(string, any) (bool, error)
 	// beforeCommit lets a test act while a password change is being prepared.
 	beforeCommit func()
 }
@@ -188,7 +190,7 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		}
 		// These routes are the sign-in itself and carry no fleet data.
 		if a.enabled {
-			signIn := r.URL.Path == "/login" || r.URL.Path == "/login/confirm" || r.URL.Path == "/login/password"
+			signIn := r.URL.Path == "/setup" || r.URL.Path == "/login" || r.URL.Path == "/login/confirm" || r.URL.Path == "/login/password"
 			handshake := r.URL.Path == startPath || r.URL.Path == finishPath
 			if (signIn || handshake) && f == nil {
 				http.Error(w, "Start harnessdoctor server to sign in.", 409)
@@ -209,6 +211,12 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				return
 			case r.URL.Path == "/login" && r.Method == "GET":
 				a.showSignIn(w, r, 200, "")
+				return
+			case r.URL.Path == "/setup" && r.Method == "GET" && f != nil:
+				a.showSetup(w, r, 200, setupView{})
+				return
+			case r.URL.Path == "/setup" && r.Method == "POST" && f != nil:
+				a.finishSetup(w, r, f)
 				return
 			case r.URL.Path == "/login/password" && r.Method == "POST":
 				a.passwordSignIn(w, r, f)
@@ -275,6 +283,10 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			}
 			a.mu.Unlock()
 			if r.URL.Path == "/owner/revoke" {
+				if err := a.dropSetupLink(f); err != nil {
+					http.Error(w, "Everyone was signed out, but an unused setup link could not be removed. Delete setup-code.json on the server.", 503)
+					return
+				}
 				if err := a.dropPassword(f, ""); err != nil {
 					http.Error(w, "Everyone was signed out, but the password file could not be removed. Delete owner-password.json on the server.", 503)
 					return

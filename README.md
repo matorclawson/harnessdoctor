@@ -76,11 +76,11 @@ flowchart LR
 
 ## Run it across two machines
 
-The collector runs on the machine hosting your sessions and the dashboard on a server. You need a terminal and a browser, and type every step yourself. To set up the server and claim it, follow [Start the server](DEPLOYMENT.md).
+The collector runs on the machine hosting your sessions and the dashboard on a server. You need a terminal and a browser, and type every step yourself. To set up the server, follow [Start the server](DEPLOYMENT.md); the first sign-in needs only a browser and the server's administrator.
 
 **Which credential goes where.** The collector credential only sends observations and belongs in the account that runs your sessions. Agents in that account can forge or suppress telemetry for every session attributed to the host. The sign-in CLI (`harnessdoctor login`) grants owner access and belongs in an account of your own that no agent or other person uses. See [which credential is safe where](DEPLOYMENT.md#which-credential-is-safe-where).
 
-Sign in to your server (with your username and password once you have chosen them, [or a code from your CLI](DEPLOYMENT.md#signing-in)) and open **Devices**. The page guides each step and shows one command at a time:
+Sign in to your server (with your username and password once you have chosen them, [how to set them](DEPLOYMENT.md#first-claim)) and open **Devices**. The page guides each step and shows one command at a time:
 
 1. **First choose, then install.** For your own sign-in CLI, use no command from the server: take a release file whose SHA256 you verify.
 

@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.5.0"
+const version = "0.5.1"
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -240,7 +240,7 @@ func main() {
 	}
 	must(rootRefusal(os.Getuid(), os.Args[1:]))
 	switch first {
-	case "discover", "server", "claim", "license", "count-pairings", "repositories":
+	case "discover", "server", "claim", "setup", "license", "count-pairings", "repositories":
 	default:
 		// Messages go to stderr so that JSON output stays clean.
 		must(migrateConfig(os.Stderr))
@@ -262,6 +262,9 @@ func main() {
 			return
 		case "claim":
 			must(claimCommand(os.Args[2:]))
+			return
+		case "setup":
+			must(setupCommand(os.Args[2:], os.Stdout))
 			return
 		case "login":
 			must(loginCommand(os.Args[2:], false))
@@ -423,6 +426,13 @@ func main() {
 		fleetServer, err = openFleet(*dir, e)
 		must(err)
 		fleetServer.signInOnly = !remoteMode
+		// Without this the setup command cannot print a link; the rest works.
+		if !*demo {
+			address := setupAddress{Public: publicAddress(*addr, *names, *cert != "")}
+			if err := atomicJSON(filepath.Join(filepath.Dir(fleetServer.path), setupAddressFile), address); err != nil {
+				log.Print("could not record the address for setup links: ", err)
+			}
+		}
 		if remoteMode {
 			e.fleet = fleetServer
 		}

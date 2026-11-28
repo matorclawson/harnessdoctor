@@ -17,7 +17,7 @@ mkdir -p "$HOME/.config/harnessdoctor"
   -allowed-hosts server.example.ts.net
 ```
 
-Replace the example DNS name with the server's full Tailscale name, and use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind. **Do not open a route to the server yet:** complete [the first claim](#first-claim) on the server host, then open it with the command below. For direct HTTPS, claim on the loopback listener first, then restart with `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector.
+Replace the example DNS name with the server's full Tailscale name, and use the exact authority (including a nondefault port) in `-allowed-hosts`. Keep the default loopback bind. Open the route with the command below, then make [the first sign-in](#first-claim); until then the server has no owner and only someone who can use its recovery key file can make one. For direct HTTPS, restart with `-listen IP:8812 -tls-cert server.pem -tls-key server.key` and connect using a name covered by the certificate and trusted by the collector, and name it in `-allowed-hosts`.
 
 **Run as:** an administrator, with sudo · **Where:** the server · **sudo:** yes
 
@@ -31,14 +31,15 @@ The server uses its local data directory for the journal, projection, collector 
 
 ## Credentials
 
-Pairing, and signing in with a CLI, are a double handshake: the CLI shows code A, a browser takes it and shows code B, and the CLI takes B. The owner can also choose a username and password for signing in (see [Signing in](#signing-in)). A request expires after ten minutes and each code works once. Five wrong web codes cancel a request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
+The owner sets a username and password from a [setup link](#first-claim). Pairing, and signing in with a CLI, are a double handshake: the CLI shows code A, a browser takes it and shows code B, and the CLI takes B. See also [Signing in](#signing-in). A request expires after ten minutes and each code works once. Five wrong web codes cancel a request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
 
 | Credential | Created by | Can do | Cannot do |
 |---|---|---|---|
 | Collector | `collector pair`, approved in a signed-in browser | Send observations | Sign anyone in |
 | Owner CLI | `login`, approved in a signed-in browser | Sign in browsers | Send observations |
 | Recovery key file | The server's administrator | Claim a new server and sign in a browser | Pair a device |
-| Password | A signed-in owner, under **Account** | Sign in a browser, with full owner access | Claim a new server, or be set by someone who is not signed in |
+| Setup link | The server's administrator, with `harnessdoctor-upgrade setup` | Claim a new server, set or replace the password and sign everyone else out; once, within 15 minutes | Pair or revoke a device |
+| Password | The setup link, or a signed-in owner under **Account** | Sign in a browser, with full owner access | Claim a new server |
 
 Collectors paired by an earlier release keep sending observations and cannot sign anyone in. The page beside code B says what the request grants: a collector, an owner CLI or a sign-in of that browser. For an owner CLI it first asks you to allow it, and shows no code until you do. Approving a device never signs a browser in. The page finishes by itself, and the device is paired only while the approving owner session is still active; if that session ended, nothing is paired.
 
@@ -48,17 +49,31 @@ Revoking a device on **Devices** rejects its next request and signs out the brow
 
 ## First claim
 
-A new server has no owner, and only the recovery key file can claim it. Claim it on the server host before opening any route.
+A new server has no owner. The first sign-in needs a browser and the server's administrator: no CLI to install and no key to copy.
 
-1. Claim from the server. It prints one link.
+1. In your own terminal on the server, run the command that `/login` shows. For [a managed install](#install-the-server-so-it-can-be-upgraded) it is:
+
+   **Run as:** an administrator · **Where:** the server · **sudo:** yes
+
+   ```sh
+   sudo harnessdoctor-upgrade setup
+   ```
+
+   On a managed install that has never been upgraded the command is not installed yet; use `sudo sh /opt/harnessdoctor/current/upgrade.sh setup`. From an extracted release, as the account that runs the server, use `./run setup DATA`, where `DATA` is the server's `-data` directory (`data` unless you chose one).
+2. Open the link it prints and choose a username and password. You are signed in.
+
+The link works once, for 15 minutes; a newer one replaces it. Its code sits after the `#`, which browsers do not send in the request line, and the server stores only the code's hash. Whoever opens the link first can become the owner, so run the command yourself and do not paste the link anywhere. The command runs the release as the account that owns the data directory and never as root: a server whose data belongs to root must first be given its own account. Wrong codes against an outstanding link are limited apart from password attempts. It is shown only in a terminal, so that it does not end up in a log or a saved output; this stops accidents, not someone with root. The upgrade never prints a link. Whoever can use `sudo` on the server can become the owner, so do not give an agent's account that right.
+
+**Other ways.** The recovery key still claims a server, with `./run claim` below, without a password.
+
+1. As the server's service user, claim from the server. It prints one link.
 
    **Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
 
    ```sh
    ./run claim --key "$HOME/.config/harnessdoctor/owner.key"
    ```
-2. Open the link on the server host, select **Show my code**, and paste that code into the waiting terminal. The page signs in by itself. On a host without a browser, use `login --recovery-key-file` and the `curl` steps below.
-3. Open the route.
+2. Open the link, select **Show my code**, and paste that code into the waiting terminal. The page signs in by itself. On a host without a browser, use `login --recovery-key-file` and the `curl` steps below.
 
    Without a browser on the host, complete the page with `curl`:
 
@@ -78,11 +93,11 @@ The server logs `ownership claimed`, and `/api/health` reports `owned`.
 
 `/login` asks for the owner's username and password. There is one owner account. A server with no owner shows setup instead, and setup is not shown again once an owner exists.
 
-**Choose the password.** The first sign-in by code, including the one that claims a new server, offers it; later, use **Account**. It needs at least 12 characters. Until one is set, `/login` asks for a code from a CLI. A server upgraded from an earlier release starts without a password.
+**Choose the password.** The [setup link](#first-claim) chooses it; a session signed in by code can also do so under **Account**. It needs at least 12 characters. Until one is set, `/login` shows the setup command. A server upgraded from an earlier release starts without a password.
 
 The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 0600) in its data directory. Password attempts are limited to five a minute and twenty an hour for each client address, and thirty a minute and a hundred an hour for the whole server; a refused browser is told how long to wait. The limits are held in memory. Behind a proxy on the server host, such as `tailscale serve`, the client address is the last entry of `X-Forwarded-For`; a proxy that does not add it makes everyone share one address. Where the proxy does add it, one device on its own cannot keep you from signing in with the password; devices that share an address share its limit. This has not been checked against a live `tailscale serve`. Several together, or a program on the server host that forges the header, can use up the server limit; signing in with a code is never limited by it.
 
-**Forgot it, or want it off?** Sign in with a code (**Sign in with a code from the CLI**) and choose a new one under **Account**; a session started by code or recovery key does not need the old password. Changing it signs out browsers that used the old one.
+**Forgot it, or want it off?** Run the [setup command](#first-claim) again: its link replaces the password and signs every browser out. Or sign in by code and choose a new one under **Account**; a session started by code or recovery key does not need the old password.
 
 **Turning it off.** **Sign out everywhere** also removes the password, and so does revoking the sign-in CLI whose session set it (a later change made while signed in with the password keeps that link). The administrator can instead stop the server, delete `owner-password.json` and start it. Each ends the sessions the password opened. A revocation or a sign-out everywhere holds even if the file could not be removed. A claim of a server with no owner discards any password left over.
 
@@ -92,7 +107,7 @@ The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 060
 
 An earlier release ignores the password file, so after a rollback you sign in by code. It does not remove a password on **Sign out everywhere** either, and after upgrading again you may have to choose the password anew.
 
-**By code.** With your own sign-in CLI, run the first command, open the link it prints, paste its code and then paste the page's code back.
+**By code.** If you already have an approved sign-in CLI, run this, open the link it prints, paste its code and then paste the page's code back. A newly installed CLI is approved only from a signed-in browser, so it cannot make the first sign-in.
 
 **Run as:** your own account, outside tmux · **Where:** your own computer · **sudo:** no, do not use sudo
 
@@ -100,15 +115,7 @@ An earlier release ignores the password file, so after a rollback you sign in by
 harnessdoctor login https://SERVER
 ```
 
-Without one, the server's administrator runs the second after the route is open and sends you the link; you send back the code the page shows.
-
-**Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
-
-```sh
-./run claim --server https://SERVER
-```
-
- Owner sessions last eight hours and end at a server restart.
+Owner sessions last eight hours and end at a server restart.
 
 ## Which credential is safe where
 

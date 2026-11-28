@@ -18,12 +18,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
-// The owner may sign in with a username and password. A password is only set by
-// a browser that is already signed in, so the first owner still proves
-// possession of the server's recovery key. The server keeps a salted PBKDF2
+// The owner may sign in with a username and password. A password is set by a
+// browser that is already signed in, or from a setup link that only someone who
+// can run commands as the server's account can make. The server keeps a salted PBKDF2
 // hash in its own file, which earlier releases leave alone. Removing that file
 // turns password sign-in off and ends the sessions it opened.
 //
@@ -247,11 +246,16 @@ func limitWait(times []int64, perMinute, perHour int) int64 {
 // passwordWait records one attempt from a client, or returns the seconds it has
 // to wait before one is allowed. The caller holds a.passwords.
 func (a *access) passwordWait(from string) int64 {
-	for len(a.attempts) > 0 && a.attempts[0].at <= now()-3600 {
-		a.attempts = a.attempts[1:]
+	return attemptWait(&a.attempts, from)
+}
+
+// attemptWait applies the limits to one list of attempts.
+func attemptWait(list *[]attempt, from string) int64 {
+	for len(*list) > 0 && (*list)[0].at <= now()-3600 {
+		*list = (*list)[1:]
 	}
 	var all, own []int64
-	for _, v := range a.attempts {
+	for _, v := range *list {
 		all = append(all, v.at)
 		if v.from == from {
 			own = append(own, v.at)
@@ -259,7 +263,7 @@ func (a *access) passwordWait(from string) int64 {
 	}
 	wait := max(limitWait(own, passwordPerMinute, passwordPerHour), limitWait(all, serverPerMinute, serverPerHour))
 	if wait <= 0 {
-		a.attempts = append(a.attempts, attempt{now(), from})
+		*list = append(*list, attempt{now(), from})
 	}
 	return wait
 }
@@ -269,7 +273,7 @@ func (a *access) passwordWait(from string) int64 {
 func (a *access) passed() { a.attempts = a.attempts[:len(a.attempts)-1] }
 
 func waitText(seconds int64) string {
-	return "Too many wrong attempts. Try again in " + plural(int((seconds+59)/60), "minute") + ", or sign in with a code from the CLI."
+	return "Too many wrong attempts. Try again in " + plural(int((seconds+59)/60), "minute") + "."
 }
 
 // safeNext keeps a return address that names a page of this server.
@@ -320,9 +324,10 @@ func markSeen(w http.ResponseWriter, r *http.Request, age int) {
 
 type passwordView struct {
 	CSRF, Message, User, Next string
+	Setup                     runBlock
 }
 
-var passwordSignInPage = template.Must(template.New("password").Parse(`<div class="signin"><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><form method="post" action="/login/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" autocomplete="username" autocapitalize="none" spellcheck="false"{{if not .User}} autofocus{{end}}></label><label>Password<input class="field" required type="password" name="password" autocomplete="current-password"{{if .User}} autofocus{{end}}></label><button class="action">Sign in</button></form></section><p><a href="/login?method=code{{if .Next}}&amp;next={{.Next}}{{end}}">Sign in with a code from the CLI</a></p><p class="reason">Forgot the password? Sign in with a code, then choose a new one under Account.</p></div>`))
+var passwordSignInPage = template.Must(template.New("password").Parse(ownerCommand + `<div class="signin"><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><form method="post" action="/login/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" autocomplete="username" autocapitalize="none" spellcheck="false"{{if not .User}} autofocus{{end}}></label><label>Password<input class="field" required type="password" name="password" autocomplete="current-password"{{if .User}} autofocus{{end}}></label><button class="action">Sign in</button></form></section><p class="reason">Forgot the password? On the server, an administrator runs:</p>{{template "setupcommand" .Setup}}<p><a href="/login?method=code{{if .Next}}&amp;next={{.Next}}{{end}}">Other ways to sign in</a></p></div>`))
 
 // passwordSignIn checks a username and password and signs the browser in.
 func (a *access) passwordSignIn(w http.ResponseWriter, r *http.Request, f *fleet) {
@@ -343,7 +348,7 @@ func (a *access) passwordSignIn(w http.ResponseWriter, r *http.Request, f *fleet
 	}
 	stored, err := usablePassword(f)
 	if err != nil {
-		a.showSignIn(w, r, 503, "The stored password cannot be used. Sign in with a code from the CLI.")
+		a.showSignIn(w, r, 503, "The stored password cannot be used. Set a new one from the server.")
 		return
 	}
 	if stored == nil {
@@ -358,7 +363,7 @@ func (a *access) passwordSignIn(w http.ResponseWriter, r *http.Request, f *fleet
 	password := r.FormValue("password")
 	if len(password) > passwordLongest || !stored.matches(strings.TrimSpace(r.FormValue("username")), password) {
 		a.feed.add("A password sign-in failed.")
-		a.showSignIn(w, r, 403, "Wrong username or password.")
+		a.showSignIn(w, r, 403, "Wrong username or password. Forgot it? Use the command below on the server.")
 		return
 	}
 	a.passed()
@@ -378,9 +383,10 @@ type accountView struct {
 	CSRF, Message, User, Next string
 	// Set says a password exists, and Current that changing it needs it.
 	Set, Current, Saved bool
+	Setup               runBlock
 }
 
-var accountPage = template.Must(template.New("account").Parse(`<h1>Account</h1>{{if .Saved}}<p role="status">Password saved.</p>{{end}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>Signed in as owner</h2><div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action">Sign out</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere{{if .Set}} and turn off the password{{end}}</button></form></div></section><section class="panel setting signin"><h2>{{if .Set}}Change the password{{else}}Choose a username and password{{end}}</h2>{{if not .Set}}<p>Next time, sign in with them instead of a code from the CLI.</p>{{end}}<form method="post" action="/account/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>{{if .Current}}<label>Current password<input class="field" required type="password" name="current" autocomplete="current-password"></label>{{end}}<label>New password, at least 12 characters<input class="field" required type="password" name="password" minlength="12" autocomplete="new-password"></label><label>New password again<input class="field" required type="password" name="repeat" minlength="12" autocomplete="new-password"></label><button class="action">Save password</button></form>{{if .Next}}<p><a href="{{.Next}}">Skip for now</a></p>{{end}}</section>`))
+var accountPage = template.Must(template.New("account").Parse(ownerCommand + `<h1>Account</h1>{{if .Saved}}<p role="status">Password saved.</p>{{end}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>Signed in as owner</h2><div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action">Sign out</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere{{if .Set}} and turn off the password{{end}}</button></form></div>{{if .Set}}<p class="reason">Sign out everywhere also removes the password. You will need to run this on the server to set a new one:</p>{{template "setupcommand" .Setup}}{{end}}</section><section class="panel setting signin"><h2>{{if .Set}}Change the password{{else}}Choose a username and password{{end}}</h2>{{if not .Set}}<p>Next time, sign in with them instead of a code from the CLI.</p>{{end}}<form method="post" action="/account/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>{{if .Current}}<label>Current password<input class="field" required type="password" name="current" autocomplete="current-password"></label>{{end}}<label>New password, at least 12 characters<input class="field" required type="password" name="password" minlength="12" autocomplete="new-password"></label><label>New password again<input class="field" required type="password" name="repeat" minlength="12" autocomplete="new-password"></label><button class="action">Save password</button></form>{{if .Next}}<p><a href="{{.Next}}">Skip for now</a></p>{{end}}</section>`))
 
 // needsCurrent reports whether this session must give the current password. A
 // session from a code or the recovery key may replace a forgotten one.
@@ -397,6 +403,7 @@ func (a *access) showAccount(w http.ResponseWriter, r *http.Request, f *fleet, t
 		v.Message = "The stored password cannot be read. Saving a new one replaces it."
 	}
 	v.CSRF = a.mac(token)
+	v.Setup = a.runBlock()
 	if stored != nil {
 		v.Set, v.Current = true, a.needsCurrent(token)
 		if v.User == "" {
@@ -421,7 +428,7 @@ func (a *access) savePassword(w http.ResponseWriter, r *http.Request, f *fleet, 
 	stored, err := usablePassword(f)
 	if (stored != nil || err != nil) && a.needsCurrent(token) {
 		if stored == nil {
-			refuse(503, "The stored password cannot be read. Sign in with a code from the CLI to replace it.")
+			refuse(503, "The stored password cannot be read. Set a new one from the server.")
 			return
 		}
 		if wait := a.passwordWait(clientAddress(r)); wait > 0 {
@@ -436,21 +443,8 @@ func (a *access) savePassword(w http.ResponseWriter, r *http.Request, f *fleet, 
 		}
 		a.passed()
 	}
-	switch {
-	case user == "" || user != label(user):
-		refuse(400, "Choose a username of up to 64 printable characters.")
-		return
-	case utf8.RuneCountInString(password) < passwordShortest:
-		refuse(400, "The new password needs at least 12 characters.")
-		return
-	case len(password) > passwordLongest:
-		refuse(400, "The new password is too long.")
-		return
-	case password != r.FormValue("repeat"):
-		refuse(400, "The two new passwords differ.")
-		return
-	case strings.EqualFold(password, user):
-		refuse(400, "The password must differ from the username.")
+	if problem := newPasswordProblem(user, password, r.FormValue("repeat")); problem != "" {
+		refuse(400, problem)
 		return
 	}
 	made, err := newPassword(user, password, a.iterations)

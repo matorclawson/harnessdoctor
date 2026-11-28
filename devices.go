@@ -41,6 +41,7 @@ func scheme(r *http.Request) string {
 var codeShapes = map[int]*regexp.Regexp{
 	8:  regexp.MustCompile(`\b[0-9A-Za-z]{4}-[0-9A-Za-z]{4}\b`),
 	12: regexp.MustCompile(`\b[0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4}\b`),
+	16: regexp.MustCompile(`\b[0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4}\b`),
 }
 
 var codeText = regexp.MustCompile("^[0-9A-Z]+$")

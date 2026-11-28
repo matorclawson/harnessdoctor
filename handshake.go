@@ -483,8 +483,6 @@ type signInView struct {
 	Server  string
 	Message string
 
-	OwnerLabel string
-
 	Code    string
 	Scope   string
 	Steps   []step
@@ -494,6 +492,12 @@ type signInView struct {
 	Claim   string
 	Key     string
 	Next    string
+	// Command sets a password, and Other opens the other
+	// ways to sign in.
+	Command runBlock
+	Other   bool
+	// FirstSteps shows the steps for a server that has no owner.
+	FirstSteps bool
 	// Owned says setup is over, and HasPassword that a password can be used.
 	Owned, HasPassword bool
 	Stepper            []stepView
@@ -519,7 +523,7 @@ func confirmSteps(p *pairing) []stepView {
 	return stepper(names, 4, false)
 }
 
-var signInPage = template.Must(template.New("signin").Parse(`{{define "stepper"}}<ol class="steps">{{range .}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>{{end}}<h1>{{if .Claim}}Claim this server{{else if .Owned}}Sign in with a code from the CLI{{else}}Sign in to Harnessdoctor{{end}}</h1>{{template "stepper" .Stepper}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}{{if .Claim}}<section class="panel setting"><h2>The server terminal is waiting</h2><p>Continue only if you or your administrator just ran harnessdoctor claim.</p><form method="post" action="/login/claim"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="claim" value="{{.Claim}}"><button class="action">Show my code</button></form></section>{{else}}<section class="panel setting"><h2>Code from your CLI</h2><form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Paste the code your terminal shows<input class="code" required autofocus name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="action">Check code</button></form>{{if not .Request}}{{if .Owned}}<p>No code yet? With your own sign-in CLI, run the command below, or ask the server's administrator to run <code>harnessdoctor claim</code>.</p>{{else}}<p>No code yet? With your own sign-in CLI, run the command below. The first sign-in on a new server is started by its administrator with <code>harnessdoctor claim</code>.</p>{{end}}<div class="cmdblock"><p class="runas">{{.OwnerLabel}}</p><div class="command"><code>harnessdoctor login <mark>{{.Server}}</mark></code><button type="button" class="action quiet" data-copy="harnessdoctor login {{.Server}}">Copy</button></div></div>{{end}}</section>{{if .HasPassword}}<p><a href="/login{{if .Next}}?next={{.Next}}{{end}}">Sign in with your password</a></p>{{end}}{{if not (or .Request .Owned)}}<p role="note">{{.Scope}}</p>{{range .Steps}}<section class="panel setting"><h2>{{.Title}}</h2><div class="cmdblock"><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div></div><p>{{.Note}}</p></section>{{end}}{{end}}{{end}}`))
+var signInPage = template.Must(template.New("signin").Parse(ownerCommand + `{{define "stepper"}}<ol class="steps">{{range .}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>{{end}}<h1>{{if .Claim}}Claim this server{{else}}Sign in to Harnessdoctor{{end}}</h1>{{if or .Request .Claim}}{{template "stepper" .Stepper}}{{end}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}{{if .Claim}}<section class="panel setting"><h2>The server terminal is waiting</h2><p>Continue only if you or your administrator just ran harnessdoctor claim.</p><form method="post" action="/login/claim"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="claim" value="{{.Claim}}"><button class="action">Show my code</button></form></section>{{else}}{{if not .Request}}<section class="panel setting"><h2>{{if .HasPassword}}Forgot the password?{{else}}No password yet. On the server, an administrator runs:{{end}}</h2>{{template "setupcommand" .Command}}<p>Open the link it prints, then choose your username and password. Nothing to install.</p></section>{{end}}<details class="other"{{if .Other}} open{{end}}><summary>Other ways to sign in</summary><section class="panel setting"><h2>Code from your CLI</h2>{{if not .Request}}<p>For a sign-in CLI that is already approved, or after <code>harnessdoctor claim</code> on the server.</p>{{end}}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Paste the code your terminal shows<input class="code" required{{if .Request}} autofocus{{end}} name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="action">Check code</button></form></section></details>{{if .HasPassword}}<p><a href="/login{{if .Next}}?next={{.Next}}{{end}}">Sign in with your password</a></p>{{end}}{{if and .FirstSteps (not (or .Request .Owned))}}<p role="note">{{.Scope}}</p>{{range .Steps}}<section class="panel setting"><h2>{{.Title}}</h2><div class="cmdblock"><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div></div><p>{{.Note}}</p></section>{{end}}{{end}}{{end}}`))
 
 var confirmPage = template.Must(template.New("confirm").Parse(`<h1>{{if .Choose}}Allow an owner CLI?{{else}}Paste this code in your CLI{{end}}</h1><span id="live" data-stream="/login/events" data-key="{{.Key}}"></span><ol class="steps">{{range .Stepper}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol><p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p>{{if .Server}}<p>Reported by the terminal: <strong>{{.Server}}</strong></p>{{end}}</section>{{if .Choose}}<section class="panel setting"><p>Allow it only if you started this yourself. Otherwise close this page and nothing is paired.</p><form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="grant" value="owner">Allow this CLI to sign in browsers</button></form></section>{{else}}<section class="panel setting"><p class="bigcode"><strong><code>{{.Code}}</code></strong></p><button type="button" class="action quiet" data-copy="{{.Code}}">Copy code</button><p>Paste it only into a terminal where you started this sign-in yourself. This page finishes by itself.</p><noscript><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button class="action">Continue</button></form></noscript></section>{{end}}`))
 
@@ -538,10 +542,13 @@ func owned(f *fleet) bool {
 func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, message string) {
 	t := a.cookie(w, r, "login")
 	server := scheme(r) + "://" + r.Host
-	view := signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server), OwnerLabel: runOwner}
+	view := signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server)}
 	view.Request = label(r.URL.Query().Get("request"))
 	view.Claim = label(r.URL.Query().Get("claim"))
 	view.Owned = owned(a.fleet)
+	view.FirstSteps = r.URL.Path == "/start"
+	view.Command = a.runBlock()
+	view.Other = view.Request != "" || r.URL.Query().Get("method") == "code" || r.URL.Path != "/login" && r.URL.Path != "/start" || r.Method == "POST"
 	next := r.URL.Query().Get("next")
 	if r.Method == "POST" {
 		next = r.PostFormValue("next")
@@ -549,7 +556,8 @@ func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, 
 	view.Next = safeNext(next)
 	signedIn := a.session(r, "owner") != ""
 	if view.Owned {
-		stored, err := usablePassword(a.fleet)
+		// A password that cannot be read counts as none here.
+		stored, _ := usablePassword(a.fleet)
 		view.HasPassword = stored != nil
 		if view.Message == "" && !signedIn && r.Method == "GET" {
 			if _, err := r.Cookie(seenCookie); err == nil {
@@ -559,15 +567,12 @@ func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, 
 		// A CLI's link, a signed-in owner and anyone who asks get the code form.
 		byCode := view.Request != "" || view.Claim != "" || signedIn || r.URL.Query().Get("method") == "code" || r.URL.Path == "/login" && r.Method == "POST" || r.URL.Path == "/login/claim" || r.URL.Path == "/login/confirm"
 		if view.HasPassword && !byCode {
-			form := passwordView{CSRF: view.CSRF, Message: view.Message, Next: view.Next}
+			form := passwordView{CSRF: view.CSRF, Message: view.Message, Next: view.Next, Setup: view.Command}
 			if r.URL.Path == "/login/password" {
 				form.User = label(r.PostFormValue("username"))
 			}
 			render(w, status, shellView{Title: "Sign in"}, passwordSignInPage, form)
 			return
-		}
-		if stored == nil && err == nil && view.Message == "" && !byCode {
-			view.Message = "No password is set yet. Sign in with a code once, then choose one."
 		}
 	}
 	current := 0
@@ -717,9 +722,11 @@ func (a *access) bind(f *fleet, p *pairing, owner string) (string, int, string) 
 	if !allowed {
 		p.approver = ""
 		if !claimed {
-			return "", 403, "This server has no owner yet. The first sign-in is started with the server's recovery key file: the administrator runs harnessdoctor claim."
+			command, _ := a.setupHint()
+			return "", 403, "This server has no owner yet. On the server, run: " + command
 		}
-		return "", 403, "This server already has an owner. Sign in with your own CLI first, or ask the owner to add this device under Devices."
+		command, _ := a.setupHint()
+		return "", 403, "This server already has an owner, and a new CLI is approved only from a signed-in browser. To sign in, run on the server: " + command
 	}
 	browser := secret(32)
 	p.browser = digest([]byte(browser))

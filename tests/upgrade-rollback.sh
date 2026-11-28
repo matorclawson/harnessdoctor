@@ -185,6 +185,12 @@ paired || fail 'collector lost its pairing'
 next=$work/bin/harnessdoctor-upgrade
 [ -x "$next" ] || fail 'the command for the next upgrade was not installed'
 
+echo '4. the setup command prints no link outside a terminal' >&2
+if sh "$next" setup >"$work/setup.log" 2>&1; then fail 'setup wrote a link to a file'; fi
+grep -q 'only in a terminal' "$work/setup.log" || fail 'setup did not reach the release'
+grep -q "running as uid $(id -u))" "$work/setup.log" || fail 'setup did not run as the owner of the data'
+grep -q '/setup#' "$work/setup.log" && fail 'a link reached the log'
+
 echo '4a. a missing or broken upgrade command is repaired' >&2
 echo broken >"$next"
 sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'broken helper not repaired'
