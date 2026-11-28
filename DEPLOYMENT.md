@@ -90,7 +90,7 @@ The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 060
 
 **Sign out** is under **Account**. An ended session returns you to `/login`, which says it expired and brings you back to the page you were on.
 
-An earlier release ignores the password file, so after a rollback you sign in by code. After upgrading again, the same password works unless **Sign out everywhere** was ever used; then the password is refused, even one chosen afterwards, and you sign in by code and choose a new one. The earlier release does not remove or turn off a password, so one turned off shortly before a rollback may work again: to rule that out, stop the server and delete `live/owner-password.json` under the data directory before upgrading again.
+An earlier release ignores the password file, so after a rollback you sign in by code. After upgrading again, the same password works unless **Sign out everywhere** was ever used while a password was set; then the password is refused, even one chosen afterwards, and you sign in by code and choose a new one. If the server reported that **Sign out everywhere** could not remove the password file, that old password may work again after the round trip (from reading the code, not tested): stop the server and delete `live/owner-password.json` under the data directory before upgrading again.
 
 **By code.** With your own sign-in CLI, run the first command, open the link it prints, paste its code and then paste the page's code back.
 
