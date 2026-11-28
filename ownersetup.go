@@ -150,26 +150,93 @@ func setupHint(release, executable, data string) (command, runAs string) {
 	if err != nil {
 		physical = release
 	}
-	// A managed install runs from BASE/releases/VERSION, selected by
-	// BASE/current. An installed CLI also has a releases directory, but no
-	// current link.
-	if releases := filepath.Dir(physical); filepath.Base(releases) == "releases" {
-		current := filepath.Join(filepath.Dir(releases), "current")
-		selected, err := filepath.EvalSymlinks(current)
-		script := filepath.Join(current, "upgrade.sh")
-		if err == nil && selected == physical && fileExists(script) {
-			if b, err := os.ReadFile(upgradeHelper); err == nil && bytes.Contains(b, []byte("harnessdoctor-upgrade setup")) {
-				return "sudo " + upgradeHelper + " setup", runAdministrator
-			}
-			return "sudo sh " + shellWord(script) + " setup", runAdministrator
-		}
+	if command := managedCommand(physical, executable); command != "" {
+		return command, runAdministrator
 	}
 	// Any other install: the running program itself, with its data.
 	abs, err := filepath.Abs(data)
-	if err != nil || executable == "" || !fileExists(executable) {
+	if err != nil || !runnable(executable) {
 		return "", noSetupCommand
 	}
 	return shellWord(executable) + " setup " + shellWord(abs), runServerAccount
+}
+
+// managedCommand is the sudo command of a managed install, or nothing. The page
+// tells an administrator to run it as root, so it is given only when, as
+// upgrade.sh requires, no other account could have written what would run.
+func managedCommand(release, executable string) string {
+	// A managed install runs from BASE/releases/VERSION, selected by
+	// BASE/current. An installed CLI also has a releases directory, but no
+	// current link.
+	releases := filepath.Dir(release)
+	if filepath.Base(releases) != "releases" {
+		return ""
+	}
+	current := filepath.Join(filepath.Dir(releases), "current")
+	if selected, err := filepath.EvalSymlinks(current); err != nil || selected != release {
+		return ""
+	}
+	program, err := filepath.EvalSymlinks(executable)
+	if err != nil || !strings.HasPrefix(program, release+string(filepath.Separator)) {
+		return ""
+	}
+	if !trustedDirs(release) || ownedBy(current) == nil {
+		return ""
+	}
+	script := ownedBy(filepath.Join(release, "upgrade.sh"))
+	if script == nil || !script.Mode().IsRegular() || script.Mode().Perm()&0400 == 0 {
+		return ""
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(upgradeHelper)); err == nil && trustedDirs(dir) {
+		helper := ownedBy(upgradeHelper)
+		if helper != nil && helper.Mode().IsRegular() && helper.Mode().Perm()&0100 != 0 {
+			if b, err := os.ReadFile(upgradeHelper); err == nil && bytes.Contains(b, []byte("harnessdoctor-upgrade setup")) {
+				return "sudo " + upgradeHelper + " setup"
+			}
+		}
+	}
+	return "sudo sh " + shellWord(filepath.Join(current, "upgrade.sh")) + " setup"
+}
+
+// trustedUID owns a managed install, and trustedTop is where the walk up its
+// directories ends. Tests, which cannot own files as root, change both.
+var (
+	trustedUID = 0
+	trustedTop = "/"
+)
+
+// ownedBy describes path, without following a link, if the trusted account owns
+// it and, unless it is a link, nobody else can write it.
+func ownedBy(path string) os.FileInfo {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != trustedUID || info.Mode()&os.ModeSymlink == 0 && info.Mode().Perm()&0022 != 0 {
+		return nil
+	}
+	return info
+}
+
+// trustedDirs reports whether dir and every directory above it are trusted.
+func trustedDirs(dir string) bool {
+	for {
+		info := ownedBy(dir)
+		if info == nil || !info.IsDir() {
+			return false
+		}
+		if dir == trustedTop || dir == filepath.Dir(dir) {
+			return true
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// runnable reports whether path is a program that can be run.
+func runnable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
 }
 
 const noSetupCommand = "This install cannot offer a first sign-in from this page: the server cannot tell which command would work. See DEPLOYMENT.md, First claim."

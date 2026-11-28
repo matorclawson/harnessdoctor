@@ -239,10 +239,13 @@ func TestSetupNeedsATerminal(t *testing.T) {
 }
 
 func TestSetupHint(t *testing.T) {
-	saved := upgradeHelper
-	defer func() { upgradeHelper = saved }()
+	saved, savedUID, savedTop := upgradeHelper, trustedUID, trustedTop
+	defer func() { upgradeHelper, trustedUID, trustedTop = saved, savedUID, savedTop }()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(base, 0700); err != nil {
 		t.Fatal(err)
 	}
 	release := filepath.Join(base, "releases", "9.9.9")
@@ -269,6 +272,15 @@ func TestSetupHint(t *testing.T) {
 	if err = os.Symlink("releases/9.9.9", filepath.Join(base, "current")); err != nil {
 		t.Fatal(err)
 	}
+	// A tree an account made for itself looks managed and must not be run as
+	// root.
+	if os.Getuid() != 0 {
+		if command, runAs = setupHint(release, executable, "/srv/hd"); command != executable+" setup /srv/hd" || runAs != runServerAccount {
+			t.Fatal("a lookalike was recommended for sudo", command)
+		}
+	}
+	// From here the tests' own account stands in for root, up to base.
+	trustedUID, trustedTop = os.Getuid(), base
 	// Managed, with no helper yet or one from an earlier release.
 	for _, old := range []string{"", "#!/bin/sh\n"} {
 		if old != "" {
@@ -282,6 +294,36 @@ func TestSetupHint(t *testing.T) {
 	os.WriteFile(upgradeHelper, script, 0700)
 	if command, _ = setupHint(filepath.Join(base, "current"), executable, "/var/lib/hd"); command != "sudo "+upgradeHelper+" setup" {
 		t.Fatal(command)
+	}
+	// Anything another account could write, or a program from elsewhere, ends
+	// the sudo command.
+	managed := filepath.Join(base, "current")
+	for _, path := range []string{base, filepath.Join(base, "releases"), release, filepath.Join(release, "upgrade.sh")} {
+		if err = os.Chmod(path, 0720); err != nil {
+			t.Fatal(err)
+		}
+		if command, _ = setupHint(managed, executable, "/srv/hd"); strings.HasPrefix(command, "sudo") {
+			t.Fatal("writable, yet recommended for sudo", path, command)
+		}
+		if err = os.Chmod(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := filepath.Join(base, "elsewhere")
+	if err = os.WriteFile(outside, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if command, _ = setupHint(managed, outside, "/srv/hd"); command != outside+" setup /srv/hd" {
+		t.Fatal("program outside the release", command)
+	}
+	// A helper that is writable or cannot run is passed over for the script.
+	for _, mode := range []os.FileMode{0720, 0600} {
+		if err = os.Chmod(upgradeHelper, mode); err != nil {
+			t.Fatal(err)
+		}
+		if command, _ = setupHint(managed, executable, "/srv/hd"); command != "sudo sh "+base+"/current/upgrade.sh setup" {
+			t.Fatal(mode, command)
+		}
 	}
 	// An unpacked release or a build: real paths, quoted, and no placeholder.
 	portable := filepath.Join(base, "my release")
@@ -297,7 +339,11 @@ func TestSetupHint(t *testing.T) {
 		t.Fatal(command, runAs)
 	}
 	// With no program to name, the page says so instead of guessing.
-	for _, gone := range []string{"", filepath.Join(portable, "removed")} {
+	plain := filepath.Join(portable, "not-executable")
+	if err = os.WriteFile(plain, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{"", filepath.Join(portable, "removed"), plain, portable} {
 		if command, runAs = setupHint(portable, gone, "/srv/hd"); command != "" || runAs != noSetupCommand {
 			t.Fatal(command, runAs)
 		}
