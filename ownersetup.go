@@ -117,8 +117,10 @@ func setupCommand(args []string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("could not lock the link's record. Run this as the server's account (%w)", err)
 	}
-	defer unlock()
-	if err = atomicJSON(filepath.Join(dir, setupCodeFile), setupCode{Hash: hash[:], Expires: now() + setupMinutes*60}); err != nil {
+	err = atomicJSON(filepath.Join(dir, setupCodeFile), setupCode{Hash: hash[:], Expires: now() + setupMinutes*60})
+	// Released before anything is printed: a stalled terminal must not hold it.
+	unlock()
+	if err != nil {
 		return fmt.Errorf("could not write the link's record. Run this as the server's account (%w)", err)
 	}
 	if _, err = os.Stat(filepath.Join(dir, passwordFile)); err == nil {
@@ -234,13 +236,13 @@ func (a *access) dropSetupLink(f *fleet) error {
 	if f == nil {
 		return nil
 	}
-	a.passwords.Lock()
-	defer a.passwords.Unlock()
 	unlock, err := lockSetup(filepath.Dir(f.path))
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	a.passwords.Lock()
+	defer a.passwords.Unlock()
 	return removeSynced(filepath.Join(filepath.Dir(f.path), setupCodeFile))
 }
 
@@ -275,16 +277,17 @@ func (a *access) finishSetup(w http.ResponseWriter, r *http.Request, f *fleet) {
 		refuse(403, "That form expired. Try again.")
 		return
 	}
-	a.passwords.Lock()
-	defer a.passwords.Unlock()
 	// The setup command is another process: the record stays locked from its
-	// check until it is spent.
+	// check until it is spent. It is taken before a.passwords, so that waiting
+	// for it never delays password sign-in.
 	unlock, err := lockSetup(filepath.Dir(f.path))
 	if err != nil {
 		refuse(503, "The password could not be saved. Check the server's disk, then try again.")
 		return
 	}
 	defer unlock()
+	a.passwords.Lock()
+	defer a.passwords.Unlock()
 	codePath := filepath.Join(filepath.Dir(f.path), setupCodeFile)
 	var issued setupCode
 	b, err := os.ReadFile(codePath)
