@@ -88,6 +88,7 @@ trusted_dir "$base/releases"
 if [ "${1:-}" = setup ]; then
  [ $# -eq 1 ] || die 'usage: harnessdoctor-upgrade setup'
  if [ "$(uname -s)" = Darwin ]; then account=$(stat -f %u "$data"); else account=$(stat -c %u "$data"); fi
+ [ "$account" != 0 ] || die "setup never runs as root, and $data belongs to root. Give it to the account that runs the server."
  cd /
  if [ "$account" = "$(id -u)" ]; then exec "$base/current/run" setup "$data"
  elif command -v sudo >/dev/null 2>&1; then exec sudo -u "#$account" -- "$base/current/run" setup "$data"

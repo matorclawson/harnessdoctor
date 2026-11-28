@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // setupLink runs the setup command as the server's account would, in a
@@ -141,12 +142,80 @@ func TestSetupLinkExpiresAndIsLimited(t *testing.T) {
 	if status, _ := s.browser().setup(code, "owner", testPassword, testPassword); status != 403 || owned(s.f) {
 		t.Fatal("expired link", status)
 	}
+}
+
+// Wrong codes are counted only against a live link, apart from passwords, and
+// never keep the right code out.
+func TestSetupFailuresHaveTheirOwnBudget(t *testing.T) {
+	s := newSite(t)
+	s.a.iterations = 1000
+	// With no link outstanding there is nothing to guess and nothing counted.
+	for range 2 * passwordPerMinute {
+		if status, _ := s.browser().setup("wrong", "owner", testPassword, testPassword); status != 403 {
+			t.Fatal("no link", status)
+		}
+	}
+	code, _ := s.setupLink()
+	if status, _ := s.browser().setup(code, "owner", testPassword, testPassword); status != 303 {
+		t.Fatal(status)
+	}
+	code, _ = s.setupLink()
 	last := 0
 	for range passwordPerMinute + 1 {
 		last, _ = s.browser().setup("wrong", "owner", testPassword, testPassword)
 	}
 	if last != 429 {
 		t.Fatal("guessing is not limited", last)
+	}
+	if status, _ := s.browser().password("owner", testPassword, ""); status != 303 {
+		t.Fatal("setup failures stopped password sign-in", status)
+	}
+	if status, page := s.browser().setup(code, "owner", testPassword+" new", testPassword+" new"); status != 303 {
+		t.Fatal("the right code was refused", status, page)
+	}
+}
+
+func TestSetupWaitsForTheRecordLock(t *testing.T) {
+	saved := isTerminal
+	isTerminal = func(any) bool { return true }
+	defer func() { isTerminal = saved }()
+	data := t.TempDir()
+	live := filepath.Join(data, "live")
+	if err := os.Mkdir(live, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := atomicJSON(filepath.Join(live, setupAddressFile), setupAddress{Public: "https://server.example.invalid"}); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockSetup(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- setupCommand([]string{data}, io.Discard) }()
+	select {
+	case err = <-done:
+		t.Fatal("issued while the record was held", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case err = <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("never issued")
+	}
+}
+
+func TestSetupNeverRunsAsRoot(t *testing.T) {
+	saved := currentUID
+	currentUID = func() int { return 0 }
+	defer func() { currentUID = saved }()
+	var out bytes.Buffer
+	if err := setupCommand([]string{t.TempDir()}, &out); err == nil || !strings.Contains(err.Error(), "never runs as root") || out.Len() != 0 {
+		t.Fatal(err)
 	}
 }
 
@@ -197,10 +266,16 @@ func TestSetupHint(t *testing.T) {
 	if command, _ := setupHint(filepath.Join(base, "current"), "/var/lib/hd"); command != "sudo "+upgradeHelper+" setup" {
 		t.Fatal(command)
 	}
+	// An unpacked release shows no folder of the server's account.
 	portable := filepath.Join(base, "my release")
-	command, runAs := setupHint(portable, "/srv/it's data")
-	if command != "'"+portable+"/run' setup '/srv/it'\\''s data'" || runAs != runServerAccount {
-		t.Fatal(command, runAs)
+	for data, want := range map[string]string{filepath.Join(portable, "data"): "./run setup data", "/srv/it's data": "./run setup DATA"} {
+		command, runAs := setupHint(portable, data)
+		if command != want || !strings.HasPrefix(runAs, runServerAccount) || strings.Contains(command+runAs, base) {
+			t.Fatal(command, runAs)
+		}
+	}
+	if got := shellWord("/srv/it's data"); got != "'/srv/it'\\''s data'" {
+		t.Fatal(got)
 	}
 }
 

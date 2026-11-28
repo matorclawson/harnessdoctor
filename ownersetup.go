@@ -62,6 +62,8 @@ func publicAddress(listen, names string, direct bool) string {
 	return "http://" + net.JoinHostPort(host, port)
 }
 
+var currentUID = os.Getuid
+
 // isTerminal reports whether a person can be reading f.
 var isTerminal = func(f any) bool {
 	file, ok := f.(*os.File)
@@ -81,14 +83,18 @@ func setupCommand(args []string, out io.Writer) error {
 	if len(args) != 1 {
 		return errors.New(setupUsage)
 	}
+	uid := currentUID()
+	if uid == 0 {
+		return errors.New("setup never runs as root. Run it as the account that runs the server, which should own the data directory")
+	}
 	// A link in a log or a saved output would hand the server to its reader.
 	if !isTerminal(out) {
-		return errors.New("the link is shown only in a terminal, so that it is not saved to a file or a log. Run this command yourself in a terminal, without redirecting its output")
+		return fmt.Errorf("the link is shown only in a terminal, so that it is not saved to a file or a log. Run this command yourself in a terminal, without redirecting its output (running as uid %d)", uid)
 	}
 	dir := filepath.Join(args[0], "live")
 	// Files written by another account could not be read or spent by the server.
 	if info, err := os.Stat(dir); err == nil {
-		if owner, ok := info.Sys().(*syscall.Stat_t); ok && int(owner.Uid) != os.Getuid() {
+		if owner, ok := info.Sys().(*syscall.Stat_t); ok && int(owner.Uid) != uid {
 			return fmt.Errorf("run this as the account that owns %s", dir)
 		}
 	}
@@ -106,7 +112,12 @@ func setupCommand(args []string, out io.Writer) error {
 	}
 	code := newCode(setupCodeLength)
 	hash := sha256.Sum256([]byte(code))
-	// A newer link replaces an unused one.
+	// A newer link replaces an unused one, and never while one is being used.
+	unlock, err := lockSetup(dir)
+	if err != nil {
+		return fmt.Errorf("could not lock the link's record. Run this as the server's account (%w)", err)
+	}
+	defer unlock()
 	if err = atomicJSON(filepath.Join(dir, setupCodeFile), setupCode{Hash: hash[:], Expires: now() + setupMinutes*60}); err != nil {
 		return fmt.Errorf("could not write the link's record. Run this as the server's account (%w)", err)
 	}
@@ -125,8 +136,9 @@ const (
 	runServerAccount = "Run as: the account that runs the server · On: the server · No sudo"
 )
 
-// setupHint is the command that works as written on this server, and who runs
-// it. data is the server's -data directory.
+// setupHint is the command for this server and who runs it. data is the
+// server's -data directory. Anyone who reaches /login sees it, so it never
+// carries the folders of an install run from an unpacked release.
 func setupHint(release, data string) (command, runAs string) {
 	if abs, err := filepath.Abs(release); err == nil {
 		release = abs
@@ -142,10 +154,14 @@ func setupHint(release, data string) (command, runAs string) {
 		}
 		return "sudo sh " + shellWord(filepath.Join(filepath.Dir(releases), "current", "upgrade.sh")) + " setup", runAdministrator
 	}
-	if abs, err := filepath.Abs(data); err == nil {
-		data = abs
+	name := "DATA"
+	if abs, err := filepath.Abs(data); err == nil && abs == filepath.Join(release, "data") {
+		name = "data"
 	}
-	return shellWord(filepath.Join(release, "run")) + " setup " + shellWord(data), runServerAccount
+	if name == "DATA" {
+		return "./run setup DATA", runServerAccount + " · In its release folder; DATA is its -data folder"
+	}
+	return "./run setup data", runServerAccount + " · In its release folder"
 }
 
 // shellWord quotes s for a POSIX shell when it needs it.
@@ -220,7 +236,25 @@ func (a *access) dropSetupLink(f *fleet) error {
 	}
 	a.passwords.Lock()
 	defer a.passwords.Unlock()
+	unlock, err := lockSetup(filepath.Dir(f.path))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	return removeSynced(filepath.Join(filepath.Dir(f.path), setupCodeFile))
+}
+
+// lockSetup holds the link's record against other processes and requests.
+func lockSetup(dir string) (unlock func(), err error) {
+	file, err := os.OpenFile(filepath.Join(dir, "setup.lock"), os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		file.Close()
+		return nil, err
+	}
+	return func() { file.Close() }, nil
 }
 
 const deadLink = "That link no longer works. Make a new one on the server:"
@@ -243,6 +277,14 @@ func (a *access) finishSetup(w http.ResponseWriter, r *http.Request, f *fleet) {
 	}
 	a.passwords.Lock()
 	defer a.passwords.Unlock()
+	// The setup command is another process: the record stays locked from its
+	// check until it is spent.
+	unlock, err := lockSetup(filepath.Dir(f.path))
+	if err != nil {
+		refuse(503, "The password could not be saved. Check the server's disk, then try again.")
+		return
+	}
+	defer unlock()
 	codePath := filepath.Join(filepath.Dir(f.path), setupCodeFile)
 	var issued setupCode
 	b, err := os.ReadFile(codePath)
@@ -250,12 +292,16 @@ func (a *access) finishSetup(w http.ResponseWriter, r *http.Request, f *fleet) {
 		err = json.Unmarshal(b, &issued)
 	}
 	hash := sha256.Sum256([]byte(extractCode(entered, setupCodeLength)))
-	if err != nil || issued.Expires <= time.Now().Unix() || !hmac.Equal(hash[:], issued.Hash) {
-		// Only wrong codes are limited: a flood cannot lock out the right one.
-		if wait := a.passwordWait(clientAddress(r)); wait > 0 {
-			w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
-			refuse(429, waitText(wait))
-			return
+	live := err == nil && issued.Expires > time.Now().Unix()
+	if !live || !hmac.Equal(hash[:], issued.Hash) {
+		// Only wrong codes against a live link are counted, apart from
+		// password attempts: the right code and the password always get in.
+		if live {
+			if wait := attemptWait(&a.setupAttempts, clientAddress(r)); wait > 0 {
+				w.Header().Set("Retry-After", strconv.FormatInt(wait, 10))
+				refuse(429, waitText(wait))
+				return
+			}
 		}
 		again = setupView{Dead: true}
 		refuse(403, deadLink)

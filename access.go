@@ -47,6 +47,8 @@ type access struct {
 	// passwords serializes password checks and changes, and guards attempts.
 	passwords  sync.Mutex
 	attempts   []attempt
+	// setupAttempts counts wrong setup codes, apart from password attempts.
+	setupAttempts []attempt
 	iterations int
 	write      func(string, any) (bool, error)
 	// beforeCommit lets a test act while a password change is being prepared.

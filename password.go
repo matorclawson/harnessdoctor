@@ -246,11 +246,16 @@ func limitWait(times []int64, perMinute, perHour int) int64 {
 // passwordWait records one attempt from a client, or returns the seconds it has
 // to wait before one is allowed. The caller holds a.passwords.
 func (a *access) passwordWait(from string) int64 {
-	for len(a.attempts) > 0 && a.attempts[0].at <= now()-3600 {
-		a.attempts = a.attempts[1:]
+	return attemptWait(&a.attempts, from)
+}
+
+// attemptWait applies the limits to one list of attempts.
+func attemptWait(list *[]attempt, from string) int64 {
+	for len(*list) > 0 && (*list)[0].at <= now()-3600 {
+		*list = (*list)[1:]
 	}
 	var all, own []int64
-	for _, v := range a.attempts {
+	for _, v := range *list {
 		all = append(all, v.at)
 		if v.from == from {
 			own = append(own, v.at)
@@ -258,7 +263,7 @@ func (a *access) passwordWait(from string) int64 {
 	}
 	wait := max(limitWait(own, passwordPerMinute, passwordPerHour), limitWait(all, serverPerMinute, serverPerHour))
 	if wait <= 0 {
-		a.attempts = append(a.attempts, attempt{now(), from})
+		*list = append(*list, attempt{now(), from})
 	}
 	return wait
 }
