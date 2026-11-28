@@ -59,7 +59,7 @@ A new server has no owner. The first sign-in needs a browser and the server's ad
    sudo harnessdoctor-upgrade setup
    ```
 
-   On a managed install that has never been upgraded the command is not installed yet; use `sudo sh /opt/harnessdoctor/current/upgrade.sh setup`. For any other install, `/login` shows the full path of the running program and its data directory; run it as shown, as the account that runs the server. Anyone who can reach `/login` sees those paths.
+   On a managed install that has never been upgraded the command is not installed yet; `/login` then shows `sudo sh` with the release's own `upgrade.sh` and `setup`. For any other install, `/login` shows the full path of the running program and its data directory; run it as shown, as the account that runs the server. Anyone who can reach `/login` sees those paths.
 2. Open the link it prints and choose a username and password. You are signed in.
 
 The link works once, for 15 minutes; a newer one replaces it. Its code sits after the `#`, which browsers do not send in the request line, and the server stores only the code's hash. Whoever opens the link first can become the owner, so run the command yourself and do not paste the link anywhere. The command runs the release as the account that owns the data directory and never as root: a server whose data belongs to root must first be given its own account. Wrong codes against an outstanding link are limited apart from password attempts. It is shown only in a terminal, so that it does not end up in a log or a saved output; this stops accidents, not someone with root. The upgrade never prints a link. Whoever can use `sudo` on the server can become the owner, so do not give an agent's account that right.

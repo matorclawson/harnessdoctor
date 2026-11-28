@@ -187,7 +187,11 @@ func managedCommand(release, executable string) string {
 	if script == nil || !script.Mode().IsRegular() || script.Mode().Perm()&0400 == 0 {
 		return ""
 	}
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(upgradeHelper)); err == nil && trustedDirs(dir) {
+	// What is printed is what was checked: a link on the way to a printed path
+	// could lead elsewhere. So the helper is named only if no part of its path
+	// is a link, and the script by the release directory itself.
+	dir := filepath.Dir(upgradeHelper)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved == dir && trustedDirs(dir) {
 		helper := ownedBy(upgradeHelper)
 		if helper != nil && helper.Mode().IsRegular() && helper.Mode().Perm()&0100 != 0 {
 			if b, err := os.ReadFile(upgradeHelper); err == nil && bytes.Contains(b, []byte("harnessdoctor-upgrade setup")) {
@@ -195,7 +199,7 @@ func managedCommand(release, executable string) string {
 			}
 		}
 	}
-	return "sudo sh " + shellWord(filepath.Join(current, "upgrade.sh")) + " setup"
+	return "sudo sh " + shellWord(filepath.Join(release, "upgrade.sh")) + " setup"
 }
 
 // trustedUID owns a managed install, and trustedTop is where the walk up its

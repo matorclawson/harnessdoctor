@@ -287,7 +287,7 @@ func TestSetupHint(t *testing.T) {
 			os.WriteFile(upgradeHelper, []byte(old), 0700)
 		}
 		command, runAs = setupHint(filepath.Join(base, "current"), executable, "/var/lib/hd")
-		if command != "sudo sh "+base+"/current/upgrade.sh setup" || runAs != runAdministrator {
+		if command != "sudo sh "+release+"/upgrade.sh setup" || runAs != runAdministrator {
 			t.Fatal(command, runAs)
 		}
 	}
@@ -321,9 +321,48 @@ func TestSetupHint(t *testing.T) {
 		if err = os.Chmod(upgradeHelper, mode); err != nil {
 			t.Fatal(err)
 		}
-		if command, _ = setupHint(managed, executable, "/srv/hd"); command != "sudo sh "+base+"/current/upgrade.sh setup" {
+		if command, _ = setupHint(managed, executable, "/srv/hd"); command != "sudo sh "+release+"/upgrade.sh setup" {
 			t.Fatal(mode, command)
 		}
+	}
+	if err = os.Chmod(upgradeHelper, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// A link on the way to the helper, even one that leads to it now, is not
+	// printed.
+	bin := filepath.Join(base, "bin")
+	if err = os.Mkdir(bin, 0700); err == nil {
+		err = os.Rename(upgradeHelper, filepath.Join(bin, "helper"))
+	}
+	if err == nil {
+		err = os.Symlink("bin", filepath.Join(base, "linked"))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgradeHelper = filepath.Join(base, "linked", "helper")
+	if command, _ = setupHint(managed, executable, "/srv/hd"); command != "sudo sh "+release+"/upgrade.sh setup" {
+		t.Fatal("a path through a link was printed", command)
+	}
+	// Nor is current, which here passes through a directory others can write.
+	loose := filepath.Join(base, "loose")
+	if err = os.Mkdir(loose, 0700); err == nil {
+		err = os.Symlink(release, filepath.Join(loose, "hop"))
+	}
+	if err == nil {
+		err = os.Chmod(loose, 0720)
+	}
+	if err == nil {
+		err = os.Remove(managed)
+	}
+	if err == nil {
+		err = os.Symlink(filepath.Join("loose", "hop"), managed)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command, _ = setupHint(release, executable, "/srv/hd"); strings.Contains(command, "current") || strings.Contains(command, "loose") {
+		t.Fatal("an unchecked path was printed", command)
 	}
 	// An unpacked release or a build: real paths, quoted, and no placeholder.
 	portable := filepath.Join(base, "my release")
