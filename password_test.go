@@ -90,7 +90,7 @@ func TestSetupPasswordAndClassicSignIn(t *testing.T) {
 	s := newSite(t)
 	s.a.iterations = 1000
 	_, page := s.browser().do("GET", "/login", nil)
-	if !strings.Contains(page, onboardingScope) || strings.Contains(page, `type="password"`) {
+	if !strings.Contains(page, "Sign in from the server") || !strings.Contains(page, " sign-in ") || strings.Contains(page, onboardingScope) || strings.Contains(page, `type="password"`) {
 		t.Fatal("an unowned server must show setup, not a password form")
 	}
 	first := s.browser()
@@ -127,7 +127,7 @@ func TestSetupPasswordAndClassicSignIn(t *testing.T) {
 
 	b := s.browser()
 	_, page = b.do("GET", "/login", nil)
-	for _, want := range []string{`action="/login/password"`, `autocomplete="username"`, `autocomplete="current-password"`, "Sign in with a code from the CLI"} {
+	for _, want := range []string{`action="/login/password"`, `autocomplete="username"`, `autocomplete="current-password"`, "Sign in without it"} {
 		if !strings.Contains(page, want) {
 			t.Fatal("sign-in page lacks", want)
 		}

@@ -119,20 +119,19 @@ func monitoredAccount(profile string) bool {
 }
 
 // ownerRefusal guards against putting owner.json where monitored programs could
-// read it. It names the account, the next step and why. It prevents mistakes; a
+// read it, and says in one line how to sign in instead. It prevents mistakes; a
 // program can still change its own environment.
-func ownerRefusal(profile, command string) error {
-	host, name := reporter()
+func ownerRefusal(profile, server string) error {
 	var situation string
 	switch {
 	case monitoredAccount(profile):
-		situation = fmt.Sprintf("This is %s on %s, where your sessions run.\nNext: switch to your own account (su - YOUR-ACCOUNT), outside tmux, then:\n%s", name, host, shown(runOwner, command))
+		situation = "your sessions run in this account"
 	case os.Getenv("TMUX") != "" || os.Getenv("TMUX_PANE") != "":
-		situation = fmt.Sprintf("This is a tmux window of %s on %s, where your sessions run.\nNext: open a new Terminal window outside tmux, in your own account, then:\n%s", name, host, shown(runOwner, command))
+		situation = "this is a tmux window"
 	default:
 		return nil
 	}
-	return fmt.Errorf("refusing to create or use owner.json.\n%s\nWhy: anything that can read that file becomes the owner, and the programs here could.\nIf the CLI is not installed in your account, install it there from a release you verify. If you alone run programs in this account, add --same-account instead", situation)
+	return fmt.Errorf("refusing to create or use owner.json: %s. To sign in, open %s/login in a browser and follow it", situation, server)
 }
 
 // loginCommand pairs an owner CLI, or with telemetry a collector. They keep
@@ -157,7 +156,7 @@ func loginCommand(args []string, telemetry bool) error {
 	if !telemetry {
 		// The recovery path stores nothing, so it needs no guard.
 		if *recovery == "" && !*same {
-			if err := ownerRefusal(path, strings.TrimSpace("harnessdoctor login "+strings.Join(args, " "))); err != nil {
+			if err := ownerRefusal(path, strings.TrimRight(fs.Arg(0), "/")); err != nil {
 				return err
 			}
 		}

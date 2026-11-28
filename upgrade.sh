@@ -1,5 +1,6 @@
 #!/bin/sh
 # Upgrade a Harnessdoctor server:   sudo harnessdoctor-upgrade RELEASE.zip
+# Sign in to it in a browser:       sudo harnessdoctor-upgrade sign-in
 # or, from an unpacked release:     sudo sh upgrade.sh [RELEASE.zip]
 #
 # A managed install always needs root and reads its settings only from
@@ -19,7 +20,7 @@ if [ -n "$prefix" ]; then
  fault=${HARNESSDOCTOR_TEST_FAIL:-}
 else
  [ "$(id -u)" = 0 ] || die "Run as: an administrator · On: the server · Needs sudo
-  sudo $0 RELEASE.zip"
+  sudo $0 ${1:-RELEASE.zip}"
  trusted=0
  settings=/etc/harnessdoctor/upgrade.env
  helper=/usr/local/bin/harnessdoctor-upgrade
@@ -81,6 +82,17 @@ case "$data" in /*) ;; *) die "HARNESSDOCTOR_DATA must be an absolute path: $dat
 # The releases, the switch and the record are only as safe as their directory.
 trusted_dir "$base"
 trusted_dir "$base/releases"
+# Sign a person in: print a link and wait for the code its page shows. It runs
+# the serving release as the account that owns the data, never as root.
+if [ "${1:-}" = sign-in ]; then
+ [ $# -eq 1 ] || die 'usage: harnessdoctor-upgrade sign-in'
+ if [ "$(uname -s)" = Darwin ]; then account=$(stat -f %u "$data"); else account=$(stat -c %u "$data"); fi
+ cd /
+ if [ "$account" = "$(id -u)" ]; then exec "$base/current/run" sign-in "$data"
+ elif command -v sudo >/dev/null 2>&1; then exec sudo -u "#$account" -- "$base/current/run" sign-in "$data"
+ else exec runuser -u "$(id -nu "$account")" -- "$base/current/run" sign-in "$data"
+ fi
+fi
 for path in "$base/state" "$base/backups"; do
  [ ! -e "$path" ] && [ ! -L "$path" ] || trusted_dir "$path"
 done
@@ -385,6 +397,7 @@ for kept in "$base"/backups/*; do
  if [ -d "$kept" ] && [ ! -L "$kept" ] && [ "$kept" != "$backup" ]; then rm -rf "$kept"; fi
 done
 echo "Upgraded $old to $new. Checked: the version is serving, ownership is $before as before, and $count approved device pairings are on record as before. Browsers sign in again."
+echo "To sign in from this server: sudo $helper sign-in"
 if [ -n "$helper_failed" ]; then
  echo "The upgrade is done, but $helper could not be replaced. Fix that path, then:" >&2
  echo "Run as: an administrator · On: the server · Needs sudo" >&2

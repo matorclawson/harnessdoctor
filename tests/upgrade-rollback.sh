@@ -183,6 +183,10 @@ paired || fail 'collector lost its pairing'
 next=$work/bin/harnessdoctor-upgrade
 [ -x "$next" ] || fail 'the command for the next upgrade was not installed'
 
+echo '4. signing in from the server prints a link and waits for its code' >&2
+sh "$next" sign-in </dev/null >"$work/signin.log" 2>&1 || true
+grep -q '/login?claim=' "$work/signin.log" || fail 'sign-in printed no link'
+
 echo '4a. a missing or broken upgrade command is repaired' >&2
 echo broken >"$next"
 sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'broken helper not repaired'

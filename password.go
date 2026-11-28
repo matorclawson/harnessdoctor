@@ -322,7 +322,7 @@ type passwordView struct {
 	CSRF, Message, User, Next string
 }
 
-var passwordSignInPage = template.Must(template.New("password").Parse(`<div class="signin"><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><form method="post" action="/login/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" autocomplete="username" autocapitalize="none" spellcheck="false"{{if not .User}} autofocus{{end}}></label><label>Password<input class="field" required type="password" name="password" autocomplete="current-password"{{if .User}} autofocus{{end}}></label><button class="action">Sign in</button></form></section><p><a href="/login?method=code{{if .Next}}&amp;next={{.Next}}{{end}}">Sign in with a code from the CLI</a></p><p class="reason">Forgot the password? Sign in with a code, then choose a new one under Account.</p></div>`))
+var passwordSignInPage = template.Must(template.New("password").Parse(`<div class="signin"><h1>Sign in to Harnessdoctor</h1>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><form method="post" action="/login/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" autocomplete="username" autocapitalize="none" spellcheck="false"{{if not .User}} autofocus{{end}}></label><label>Password<input class="field" required type="password" name="password" autocomplete="current-password"{{if .User}} autofocus{{end}}></label><button class="action">Sign in</button></form></section><p class="reason">Forgot the password? <a href="/login?method=code{{if .Next}}&amp;next={{.Next}}{{end}}">Sign in without it</a>, then choose a new one under Account.</p></div>`))
 
 // passwordSignIn checks a username and password and signs the browser in.
 func (a *access) passwordSignIn(w http.ResponseWriter, r *http.Request, f *fleet) {
@@ -343,7 +343,7 @@ func (a *access) passwordSignIn(w http.ResponseWriter, r *http.Request, f *fleet
 	}
 	stored, err := usablePassword(f)
 	if err != nil {
-		a.showSignIn(w, r, 503, "The stored password cannot be used. Sign in with a code from the CLI.")
+		a.showSignIn(w, r, 503, "The stored password cannot be used. Sign in from the server and choose a new one.")
 		return
 	}
 	if stored == nil {
@@ -421,7 +421,7 @@ func (a *access) savePassword(w http.ResponseWriter, r *http.Request, f *fleet, 
 	stored, err := usablePassword(f)
 	if (stored != nil || err != nil) && a.needsCurrent(token) {
 		if stored == nil {
-			refuse(503, "The stored password cannot be read. Sign in with a code from the CLI to replace it.")
+			refuse(503, "The stored password cannot be read. Sign in from the server to replace it.")
 			return
 		}
 		if wait := a.passwordWait(clientAddress(r)); wait > 0 {
