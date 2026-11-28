@@ -722,11 +722,9 @@ func (a *access) bind(f *fleet, p *pairing, owner string) (string, int, string) 
 	if !allowed {
 		p.approver = ""
 		if !claimed {
-			command, _ := a.setupHint()
-			return "", 403, "This server has no owner yet. On the server, run: " + command
+			return "", 403, "This server has no owner yet. " + a.setupAdvice()
 		}
-		command, _ := a.setupHint()
-		return "", 403, "This server already has an owner, and a new CLI is approved only from a signed-in browser. To sign in, run on the server: " + command
+		return "", 403, "This server already has an owner, and a new CLI is approved only from a signed-in browser. " + a.setupAdvice()
 	}
 	browser := secret(32)
 	p.browser = digest([]byte(browser))

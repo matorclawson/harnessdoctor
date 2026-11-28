@@ -138,33 +138,133 @@ const (
 	runServerAccount = "Run as: the account that runs the server · On: the server · No sudo"
 )
 
-// setupHint is the command for this server and who runs it. data is the
-// server's -data directory. Anyone who reaches /login sees it, so it never
-// carries the folders of an install run from an unpacked release.
-func setupHint(release, data string) (command, runAs string) {
+// setupHint is the command that works as written on this install, and who runs
+// it. release is where the server runs from, executable the running program and
+// data the server's -data directory. command is empty when there is none to
+// give, and runAs then says so.
+func setupHint(release, executable, data string) (command, runAs string) {
+	// The upgrader makes BASE/current readable by root alone, and macOS then
+	// refuses the server's account to read where it points, although it may
+	// follow it. So the working directory is asked of the kernel, which answers
+	// without links, and not taken from PWD.
+	if release == "." {
+		if dir, err := syscall.Getwd(); err == nil {
+			release = dir
+		}
+	}
 	if abs, err := filepath.Abs(release); err == nil {
 		release = abs
 	}
-	physical := release
-	if p, err := filepath.EvalSymlinks(release); err == nil {
-		physical = p
+	physical, err := filepath.EvalSymlinks(release)
+	if err != nil {
+		physical = release
 	}
-	// A managed install runs from BASE/releases/VERSION through BASE/current.
-	if releases := filepath.Dir(physical); filepath.Base(releases) == "releases" {
-		if b, err := os.ReadFile(upgradeHelper); err == nil && bytes.Contains(b, []byte("harnessdoctor-upgrade setup")) {
-			return "sudo " + upgradeHelper + " setup", runAdministrator
-		}
-		return "sudo sh " + shellWord(filepath.Join(filepath.Dir(releases), "current", "upgrade.sh")) + " setup", runAdministrator
+	if command := managedCommand(physical, executable); command != "" {
+		return command, runAdministrator
 	}
-	name := "DATA"
-	if abs, err := filepath.Abs(data); err == nil && abs == filepath.Join(release, "data") {
-		name = "data"
+	// Any other install: the running program itself, with its data.
+	abs, err := filepath.Abs(data)
+	if err != nil || !runnable(executable) {
+		return "", noSetupCommand
 	}
-	if name == "DATA" {
-		return "./run setup DATA", runServerAccount + " · In its release folder; DATA is its -data folder"
-	}
-	return "./run setup data", runServerAccount + " · In its release folder"
+	return shellWord(executable) + " setup " + shellWord(abs), runServerAccount
 }
+
+// managedCommand is the sudo command of a managed install, or nothing. The page
+// tells an administrator to run it as root, so it is given only when, as
+// upgrade.sh requires, no other account could have written what would run.
+func managedCommand(release, executable string) string {
+	// A managed install runs from BASE/releases/VERSION, selected by
+	// BASE/current. An installed CLI also has a releases directory, but no
+	// current link.
+	releases := filepath.Dir(release)
+	if filepath.Base(releases) != "releases" {
+		return ""
+	}
+	// Compared by following, never by reading a link: see setupHint.
+	current := filepath.Join(filepath.Dir(releases), "current")
+	if !sameDir(current, release) {
+		return ""
+	}
+	if dir := filepath.Dir(executable); !sameDir(dir, release) && !sameDir(dir, filepath.Join(release, "bin")) {
+		return ""
+	}
+	if !trustedDirs(release) || ownedBy(current) == nil {
+		return ""
+	}
+	script := ownedBy(filepath.Join(release, "upgrade.sh"))
+	if script == nil || !script.Mode().IsRegular() || script.Mode().Perm()&0400 == 0 {
+		return ""
+	}
+	// What is printed is what was checked: a link on the way to a printed path
+	// could lead elsewhere. So the helper is named only if no part of its path
+	// is a link, and the script by the release directory itself.
+	dir := filepath.Dir(upgradeHelper)
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil && resolved == dir && trustedDirs(dir) {
+		helper := ownedBy(upgradeHelper)
+		if helper != nil && helper.Mode().IsRegular() && helper.Mode().Perm()&0100 != 0 {
+			if b, err := os.ReadFile(upgradeHelper); err == nil && bytes.Contains(b, []byte("harnessdoctor-upgrade setup")) {
+				return "sudo " + upgradeHelper + " setup"
+			}
+		}
+	}
+	return "sudo sh " + shellWord(filepath.Join(release, "upgrade.sh")) + " setup"
+}
+
+// sameDir reports whether two paths lead to one directory.
+func sameDir(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil || !x.IsDir() {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
+}
+
+// trustedUID owns a managed install, and trustedTop is where the walk up its
+// directories ends. Tests, which cannot own files as root, change both.
+var (
+	trustedUID = 0
+	trustedTop = "/"
+)
+
+// ownedBy describes path, without following a link, if the trusted account owns
+// it and, unless it is a link, nobody else can write it.
+func ownedBy(path string) os.FileInfo {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != trustedUID || info.Mode()&os.ModeSymlink == 0 && info.Mode().Perm()&0022 != 0 {
+		return nil
+	}
+	return info
+}
+
+// trustedDirs reports whether dir and every directory above it are trusted.
+func trustedDirs(dir string) bool {
+	for {
+		info := ownedBy(dir)
+		if info == nil || !info.IsDir() {
+			return false
+		}
+		if dir == trustedTop || dir == filepath.Dir(dir) {
+			return true
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// runnable reports whether path is a program that can be run.
+func runnable(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0
+}
+
+const noSetupCommand = "This install cannot offer a first sign-in from this page: the server cannot tell which command would work. See DEPLOYMENT.md, First claim."
+
+var serverExecutable = os.Executable
 
 // shellWord quotes s for a POSIX shell when it needs it.
 func shellWord(s string) string {
@@ -180,7 +280,20 @@ func (a *access) setupHint() (command, runAs string) {
 	if a.fleet != nil {
 		data = filepath.Dir(filepath.Dir(a.fleet.path))
 	}
-	return setupHint(releaseDir, data)
+	executable, err := serverExecutable()
+	if err != nil {
+		executable = ""
+	}
+	return setupHint(releaseDir, executable, data)
+}
+
+// setupAdvice is one sentence that points at the command.
+func (a *access) setupAdvice() string {
+	command, none := a.setupHint()
+	if command == "" {
+		return none
+	}
+	return "To sign in, run on the server: " + command
 }
 
 type runBlock struct{ Command, RunAs string }
@@ -191,7 +304,7 @@ func (a *access) runBlock() runBlock {
 }
 
 // ownerCommand is the one command, ready to copy.
-const ownerCommand = `{{define "setupcommand"}}<div class="cmdblock"><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div></div>{{end}}`
+const ownerCommand = `{{define "setupcommand"}}{{if .Command}}<div class="cmdblock"><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div></div>{{else}}<p class="alert">{{.RunAs}}</p>{{end}}{{end}}`
 
 type setupView struct {
 	CSRF, Message, User string

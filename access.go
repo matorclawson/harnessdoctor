@@ -188,6 +188,14 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			io.WriteString(w, shellCSS())
 			return
 		}
+		// The sign-in pages use these fonts, so they load before anyone signs in.
+		if publicFonts[r.URL.Path] && (r.Method == "GET" || r.Method == "HEAD") {
+			// Their names carry no version, so they are kept a month, not for good.
+			w.Header().Set("Cache-Control", "public, max-age=2592000")
+			w.Header().Set("Content-Type", "font/woff2")
+			inner.ServeHTTP(w, r)
+			return
+		}
 		// These routes are the sign-in itself and carry no fleet data.
 		if a.enabled {
 			signIn := r.URL.Path == "/setup" || r.URL.Path == "/login" || r.URL.Path == "/login/confirm" || r.URL.Path == "/login/password"

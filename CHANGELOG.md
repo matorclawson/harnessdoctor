@@ -8,6 +8,8 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - `/login` shows that command, with CLI codes and `claim` under **Other ways to sign in**. A new server's `/login` no longer lists collector setup steps.
 - `login` refused in the account that runs your sessions says in one line to use a browser.
 - The sign-in form sits in the middle of wide screens.
+- The sign-in pages load their fonts and have a tab icon before you sign in.
+- A setup link pasted into an open setup tab fills the form.
 
 ## 0.5.0 · unreleased
 
