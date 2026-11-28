@@ -120,7 +120,11 @@ if(menu){menu.onclick=function(){drawer(!aside.classList.contains('open'))};scri
 function tick(){var t=document.getElementById('timer');if(!t)return;var n=Math.floor(Date.now()/1000);var left=Number(t.dataset.expires)-n;t.textContent='Elapsed '+Math.max(0,n-Number(t.dataset.started))+' s'+(left>0?' · expires in '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):' · expired')}
 tick();setInterval(tick,1000);
 document.querySelectorAll('[data-copy]').forEach(function(b){b.onclick=function(){navigator.clipboard.writeText(b.dataset.copy).then(function(){b.textContent='Copied'})}});
-var code=document.getElementById('setup-code');if(code&&location.hash){code.value=location.hash.slice(1);history.replaceState(null,'',location.pathname)}
+var code=document.getElementById('setup-code');
+function takeCode(){if(code&&location.hash){code.value=location.hash.slice(1);history.replaceState(null,'',location.pathname)}}
+takeCode();
+// A link pasted into a tab already on /setup changes only the fragment, so nothing reloads. Without a form, load one: the query makes it a new address and never resends a form.
+if(location.pathname==='/setup'){addEventListener('hashchange',function(){if(code){takeCode()}else if(location.hash){location.replace('/setup?new'+location.hash)}})}
 var auto=document.getElementById('auto');if(auto){auto.submit();return}
 if(!live)return;
 var source=new EventSource(live.dataset.stream);
