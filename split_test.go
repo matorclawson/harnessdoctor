@@ -67,6 +67,25 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 			t.Fatal(p, w.Code)
 		}
 	}
+	// The sign-in pages' fonts and icon load before anyone signs in: every font
+	// the stylesheet names reaches the file server (empty here, so 404).
+	fonts := regexp.MustCompile(`url\('(/fonts/[^']+)'\)`).FindAllStringSubmatch(shellCSS(), -1)
+	if len(fonts) != len(publicFonts) {
+		t.Fatal("stylesheet fonts differ from the public ones", fonts)
+	}
+	for _, font := range fonts {
+		if w := req(api, "GET", font[1], nil, nil); w.Code != 404 {
+			t.Fatal(font[1], w.Code)
+		}
+	}
+	for _, p := range []string{"/fonts/OFL-space-grotesk.txt", "/fonts/", "/fonts/other.woff2"} {
+		if w := req(api, "GET", p, nil, nil); w.Code != 401 {
+			t.Fatal(p, w.Code)
+		}
+	}
+	if w := req(api, "GET", "/login", nil, nil); !strings.Contains(w.Body.String(), `rel="icon" type="image/svg+xml" href="data:image/svg+xml,`) {
+		t.Fatal("the sign-in page names no icon, so the browser asks for /favicon.ico")
+	}
 	r := httptest.NewRequest("GET", "http://foreign.example:8812/api/health", nil)
 	w := httptest.NewRecorder()
 	api.ServeHTTP(w, r)
