@@ -556,7 +556,8 @@ func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, 
 	view.Next = safeNext(next)
 	signedIn := a.session(r, "owner") != ""
 	if view.Owned {
-		stored, err := usablePassword(a.fleet)
+		// A password that cannot be read counts as none here.
+		stored, _ := usablePassword(a.fleet)
 		view.HasPassword = stored != nil
 		if view.Message == "" && !signedIn && r.Method == "GET" {
 			if _, err := r.Cookie(seenCookie); err == nil {
