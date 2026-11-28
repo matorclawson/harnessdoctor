@@ -18,6 +18,7 @@ type deviceRow struct {
 
 type devicesView struct {
 	CSRF             string
+	HasPassword      bool
 	Active, Inactive []deviceRow
 	Hidden           string
 }
@@ -83,7 +84,8 @@ func describe(d *device, server, agent string) (deviceRow, bool) {
 
 func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf string) {
 	server, agent := scheme(r)+"://"+r.Host, r.UserAgent()
-	v := devicesView{CSRF: csrf}
+	stored, _ := usablePassword(f)
+	v := devicesView{CSRF: csrf, HasPassword: stored != nil}
 	f.Lock()
 	for _, d := range f.state.Devices {
 		if row, active := describe(d, server, agent); active {
@@ -118,7 +120,7 @@ var devicesPage = template.Must(template.New("devices").Funcs(template.FuncMap{
 }).Parse(commandTemplate + `{{define "rows"}}<table class="devices"><thead><tr><th>Name</th><th>Kind</th><th>Status</th><th>Last seen</th><th><span class="sr">Actions</span></th></tr></thead><tbody>{{range .Rows}}<tr><td data-label="Name"><strong>{{.Name}}</strong></td><td data-label="Kind">{{.Kind}}</td><td data-label="Status"><span class="state {{.Tone}}">{{.Status}}</span></td><td data-label="Last seen">{{.Seen}}</td><td class="actions"><details class="menu"><summary aria-label="Actions for {{.Name}}">⋯</summary><div><p>Details</p><p>ID <code>{{.ID}}</code></p>{{if .Version}}<p>CLI version {{.Version}}</p>{{end}}{{if .Usage}}<p>{{.Usage}}</p>{{end}}{{if .Lost}}<p>{{.Lost}}</p>{{end}}{{if .Revocable}}<form method="post" action="/collectors/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button class="action quiet">Revoke</button></form><p>Revoking also signs out the browsers it signed in.</p>{{end}}</div></details></td></tr>{{if .Update}}<tr class="note"><td colspan="5"><p>{{.Note}}</p>{{template "cmd" .Update}}</td></tr>{{end}}{{end}}</tbody></table>{{end}}<h1>Devices</h1>
 <p><a class="action primary" href="/devices/add">Add a device</a></p>
 <section class="panel setting">{{if .Active}}{{template "rows" (rows .Active .CSRF)}}{{else}}<p>No devices yet.</p>{{end}}{{if .Inactive}}<details class="inactive"><summary>Show {{.Hidden}}</summary>{{template "rows" (rows .Inactive .CSRF)}}</details>{{end}}</section>
-<div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out this browser</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere</button></form><a href="/activity">See all activity</a></div>`))
+<div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out this browser</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere{{if .HasPassword}} and turn off the password{{end}}</button></form><a href="/activity">See all activity</a></div>`))
 
 var choosePage = template.Must(template.New("choose").Parse(`<h1>Add a device</h1>
 <p class="reason">Step 1: choose what you are adding.</p>

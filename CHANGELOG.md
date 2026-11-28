@@ -2,6 +2,12 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.5.1 · unreleased
+
+- `/login` is a username and password sign-in for the owner. Choose them after the first sign-in or under **Account**; signing in with a code from the CLI stays available.
+- The page says when your session expired, returns you to the page you were on, and **Account** has sign-out.
+- Setup is shown only while the server has no owner.
+
 ## 0.5.0 · unreleased
 
 - The server inventory can name `gh` by absolute path (`ghPath`). The server checks it at startup and its health report says when GitHub cannot be read.

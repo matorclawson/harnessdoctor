@@ -45,7 +45,7 @@ func (s *site) signInWithRecovery(b *browser) string {
 func TestFirstSignInLandsOnAddingACollector(t *testing.T) {
 	s := newSite(t)
 	b := s.browser()
-	if to := s.signInWithRecovery(b); to != "/connect" {
+	if to := s.signInWithRecovery(b); to != "/account?next=%2Fconnect" {
 		t.Fatal("landed on", to)
 	}
 	flow := b.location("/connect")
@@ -88,7 +88,7 @@ func TestFirstSignInLandsOnAddingACollector(t *testing.T) {
 	}
 
 	s.pair(b, true)
-	if to := s.signInWithRecovery(s.browser()); to != "/sessions" {
+	if to := s.signInWithRecovery(s.browser()); to != "/account?next=%2Fsessions" {
 		t.Fatal("with a collector, landed on", to)
 	}
 	if to := b.location("/connect"); to != "/sessions" {

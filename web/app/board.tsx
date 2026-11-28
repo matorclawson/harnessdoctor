@@ -160,9 +160,14 @@ export default function Board({initial}:{initial:PageData}) {
               } return [...byId.values()];
             });
         }
-        catch {
+        catch (e) {
           if (c.signal.aborted)
             return;
+          // The session ended: sign in again and come back to this page.
+          if (e instanceof Error && e.message === '401') {
+            location.assign('/login?next=' + encodeURIComponent(location.pathname + location.search));
+            return;
+          }
           setStatus('Reconnecting');
           cursor = undefined;
           await new Promise(r => setTimeout(r, 1200));
@@ -207,7 +212,7 @@ export default function Board({initial}:{initial:PageData}) {
       <div className="brand">
         <img src="/mark.svg" alt="" />Harnessdoctor</div>
       <small className="sectionlabel">WORKSPACE</small>
-      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{health?.split && link('activity', 'Activity', <Fingerprint/>)}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}</nav>
+      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{health?.split && link('activity', 'Activity', <Fingerprint/>)}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}{health?.split && link('account','Account',<KeyRound/>)}</nav>
       <div className="sidefoot">
         <Radio size={17} />
         <div>
