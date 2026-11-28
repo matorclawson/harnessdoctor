@@ -33,9 +33,11 @@ work=$(cd "$work" && pwd -P)
 mkdir -p "$work/base/releases" "$work/data" "$work/config" "$work/collector" "$work/etc" "$work/units" "$work/home"
 chmod 0755 "$work/base" "$work/base/releases"
 # A second person's account: its own HOME and tmux directory, no other settings.
+# tmux runs session commands through SHELL, or the account's own shell; a
+# service account's is often /usr/bin/false, which ends the session at once.
 cat >"$work/full" <<FULL
 #!/bin/sh
-exec env HOME="$work/home" TMUX_TMPDIR="$sockets" XDG_CONFIG_HOME= XDG_DATA_HOME= HARNESSDOCTOR_CONFIG_DIR= HARNESSDOCTOR_DATA_DIR= HARNESSDOCTOR_BIN_DIR= HARNESSDOCTOR_NO_PATH_PROMPT=1 TMUX= TMUX_PANE= "\$@"
+exec env HOME="$work/home" SHELL=/bin/sh TMUX_TMPDIR="$sockets" XDG_CONFIG_HOME= XDG_DATA_HOME= HARNESSDOCTOR_CONFIG_DIR= HARNESSDOCTOR_DATA_DIR= HARNESSDOCTOR_BIN_DIR= HARNESSDOCTOR_NO_PATH_PROMPT=1 TMUX= TMUX_PANE= "\$@"
 FULL
 chmod 0755 "$work/full"
 od -An -N32 -tx1 /dev/urandom | tr -d ' \n' >"$work/config/owner.key"

@@ -27,7 +27,9 @@ mkdirSync(shots, { recursive: true });
 
 const clean = () => {
   const home = mkdtempSync(join(tmpdir(), 'hd-walk-'));
-  return { PATH: process.env.PATH, HOME: home, USER: 'walkthrough', HARNESSDOCTOR_CONFIG_DIR: join(home, 'config'), TMUX_TMPDIR: home };
+  // tmux runs what is in a session through SHELL, or the account's own shell.
+  // A service account's is often /usr/bin/false, which ends the session at once.
+  return { PATH: process.env.PATH, SHELL: '/bin/sh', HOME: home, USER: 'walkthrough', HARNESSDOCTOR_CONFIG_DIR: join(home, 'config'), TMUX_TMPDIR: home };
 };
 const children = [];
 function terminal(args, env, program = binary) {
