@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -294,6 +296,35 @@ func TestSetupHint(t *testing.T) {
 	os.WriteFile(upgradeHelper, script, 0700)
 	if command, _ = setupHint(filepath.Join(base, "current"), executable, "/var/lib/hd"); command != "sudo "+upgradeHelper+" setup" {
 		t.Fatal(command)
+	}
+	// On macOS a link without read permission cannot be read by those it
+	// excludes, though they may follow it: the upgrader leaves current like
+	// that for the server's account. The command must not depend on reading it,
+	// nor on PWD, which names the link.
+	if runtime.GOOS == "darwin" {
+		link := filepath.Join(base, "current")
+		before, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PWD", link)
+		if err = os.Chdir(link); err != nil {
+			t.Fatal(err)
+		}
+		if err = exec.Command("chmod", "-h", "000", link).Run(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = os.Readlink(link); err == nil && os.Getuid() != 0 {
+			t.Fatal("the link can still be read, so this proves nothing")
+		}
+		command, runAs = setupHint(".", filepath.Join(link, "harnessdoctor"), "/var/lib/hd")
+		restored := exec.Command("chmod", "-h", "700", link).Run()
+		if err = os.Chdir(before); err != nil || restored != nil {
+			t.Fatal(err, restored)
+		}
+		if command != "sudo "+upgradeHelper+" setup" || runAs != runAdministrator {
+			t.Fatal("an unreadable current link hid the managed command", command)
+		}
 	}
 	// Anything another account could write, or a program from elsewhere, ends
 	// the sudo command.

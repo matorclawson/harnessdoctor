@@ -143,6 +143,15 @@ const (
 // data the server's -data directory. command is empty when there is none to
 // give, and runAs then says so.
 func setupHint(release, executable, data string) (command, runAs string) {
+	// The upgrader makes BASE/current readable by root alone, and macOS then
+	// refuses the server's account to read where it points, although it may
+	// follow it. So the working directory is asked of the kernel, which answers
+	// without links, and not taken from PWD.
+	if release == "." {
+		if dir, err := syscall.Getwd(); err == nil {
+			release = dir
+		}
+	}
 	if abs, err := filepath.Abs(release); err == nil {
 		release = abs
 	}
@@ -172,12 +181,12 @@ func managedCommand(release, executable string) string {
 	if filepath.Base(releases) != "releases" {
 		return ""
 	}
+	// Compared by following, never by reading a link: see setupHint.
 	current := filepath.Join(filepath.Dir(releases), "current")
-	if selected, err := filepath.EvalSymlinks(current); err != nil || selected != release {
+	if !sameDir(current, release) {
 		return ""
 	}
-	program, err := filepath.EvalSymlinks(executable)
-	if err != nil || !strings.HasPrefix(program, release+string(filepath.Separator)) {
+	if dir := filepath.Dir(executable); !sameDir(dir, release) && !sameDir(dir, filepath.Join(release, "bin")) {
 		return ""
 	}
 	if !trustedDirs(release) || ownedBy(current) == nil {
@@ -200,6 +209,16 @@ func managedCommand(release, executable string) string {
 		}
 	}
 	return "sudo sh " + shellWord(filepath.Join(release, "upgrade.sh")) + " setup"
+}
+
+// sameDir reports whether two paths lead to one directory.
+func sameDir(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil || !x.IsDir() {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
 }
 
 // trustedUID owns a managed install, and trustedTop is where the walk up its
