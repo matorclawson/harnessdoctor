@@ -20,9 +20,9 @@ import (
 	"strings"
 )
 
-// The owner may sign in with a username and password. A password is only set by
-// a browser that is already signed in, so the first owner still proves
-// possession of the server's recovery key. The server keeps a salted PBKDF2
+// The owner may sign in with a username and password. A password is set by a
+// browser that is already signed in, or from a setup link that only someone who
+// can run commands as the server's account can make. The server keeps a salted PBKDF2
 // hash in its own file, which earlier releases leave alone. Removing that file
 // turns password sign-in off and ends the sessions it opened.
 //

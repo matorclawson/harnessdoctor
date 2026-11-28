@@ -31,14 +31,15 @@ The server uses its local data directory for the journal, projection, collector 
 
 ## Credentials
 
-Pairing, and signing in with a CLI, are a double handshake: the CLI shows code A, a browser takes it and shows code B, and the CLI takes B. The owner can also choose a username and password for signing in (see [Signing in](#signing-in)). A request expires after ten minutes and each code works once. Five wrong web codes cancel a request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
+The owner sets a username and password from a [setup link](#first-claim). Pairing, and signing in with a CLI, are a double handshake: the CLI shows code A, a browser takes it and shows code B, and the CLI takes B. See also [Signing in](#signing-in). A request expires after ten minutes and each code works once. Five wrong web codes cancel a request. After eight wrong CLI codes in a minute, further wrong ones receive HTTP 429, while a correct code is still accepted. Requests are held in memory, so a restart cancels them.
 
 | Credential | Created by | Can do | Cannot do |
 |---|---|---|---|
 | Collector | `collector pair`, approved in a signed-in browser | Send observations | Sign anyone in |
 | Owner CLI | `login`, approved in a signed-in browser | Sign in browsers | Send observations |
 | Recovery key file | The server's administrator | Claim a new server and sign in a browser | Pair a device |
-| Password | A signed-in owner, under **Account** | Sign in a browser, with full owner access | Claim a new server, or be set by someone who is not signed in |
+| Setup link | The server's administrator, with `harnessdoctor-upgrade setup` | Claim a new server, set or replace the password and sign everyone else out; once, within 15 minutes | Pair or revoke a device |
+| Password | The setup link, or a signed-in owner under **Account** | Sign in a browser, with full owner access | Claim a new server |
 
 Collectors paired by an earlier release keep sending observations and cannot sign anyone in. The page beside code B says what the request grants: a collector, an owner CLI or a sign-in of that browser. For an owner CLI it first asks you to allow it, and shows no code until you do. Approving a device never signs a browser in. The page finishes by itself, and the device is paired only while the approving owner session is still active; if that session ended, nothing is paired.
 
