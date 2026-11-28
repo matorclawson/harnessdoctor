@@ -105,7 +105,7 @@ func TestSetupFromALink(t *testing.T) {
 	if status, _ := s.browser().password("owner", testPassword, ""); status == 303 {
 		t.Fatal("the old password still works")
 	}
-	_, page := again.do("GET", "/account", nil)
+	_, page = again.do("GET", "/account", nil)
 	if !strings.Contains(page, "You will need to run this on the server") {
 		t.Fatal("no warning before signing out everywhere", page)
 	}

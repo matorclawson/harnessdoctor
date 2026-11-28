@@ -483,8 +483,6 @@ type signInView struct {
 	Server  string
 	Message string
 
-	OwnerLabel string
-
 	Code    string
 	Scope   string
 	Steps   []step
@@ -544,7 +542,7 @@ func owned(f *fleet) bool {
 func (a *access) showSignIn(w http.ResponseWriter, r *http.Request, status int, message string) {
 	t := a.cookie(w, r, "login")
 	server := scheme(r) + "://" + r.Host
-	view := signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server), OwnerLabel: runOwner}
+	view := signInView{CSRF: a.mac(t), Server: server, Message: message, Scope: onboardingScope, Steps: onboardingSteps(server)}
 	view.Request = label(r.URL.Query().Get("request"))
 	view.Claim = label(r.URL.Query().Get("claim"))
 	view.Owned = owned(a.fleet)
