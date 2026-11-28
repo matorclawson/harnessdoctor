@@ -1,6 +1,6 @@
 #!/bin/sh
 # Upgrade a Harnessdoctor server:   sudo harnessdoctor-upgrade RELEASE.zip
-# Sign in to it in a browser:       sudo harnessdoctor-upgrade sign-in
+# Set the owner password:           sudo harnessdoctor-upgrade setup
 # or, from an unpacked release:     sudo sh upgrade.sh [RELEASE.zip]
 #
 # A managed install always needs root and reads its settings only from
@@ -82,15 +82,16 @@ case "$data" in /*) ;; *) die "HARNESSDOCTOR_DATA must be an absolute path: $dat
 # The releases, the switch and the record are only as safe as their directory.
 trusted_dir "$base"
 trusted_dir "$base/releases"
-# Sign a person in: print a link and wait for the code its page shows. It runs
-# the serving release as the account that owns the data, never as root.
-if [ "${1:-}" = sign-in ]; then
- [ $# -eq 1 ] || die 'usage: harnessdoctor-upgrade sign-in'
+# harnessdoctor-upgrade setup: print a single-use link for choosing the owner's
+# password. The serving release runs as the account that owns the data, never as
+# root, and shows the link only in a terminal.
+if [ "${1:-}" = setup ]; then
+ [ $# -eq 1 ] || die 'usage: harnessdoctor-upgrade setup'
  if [ "$(uname -s)" = Darwin ]; then account=$(stat -f %u "$data"); else account=$(stat -c %u "$data"); fi
  cd /
- if [ "$account" = "$(id -u)" ]; then exec "$base/current/run" sign-in "$data"
- elif command -v sudo >/dev/null 2>&1; then exec sudo -u "#$account" -- "$base/current/run" sign-in "$data"
- else exec runuser -u "$(id -nu "$account")" -- "$base/current/run" sign-in "$data"
+ if [ "$account" = "$(id -u)" ]; then exec "$base/current/run" setup "$data"
+ elif command -v sudo >/dev/null 2>&1; then exec sudo -u "#$account" -- "$base/current/run" setup "$data"
+ else exec runuser -u "$(id -nu "$account")" -- "$base/current/run" setup "$data"
  fi
 fi
 for path in "$base/state" "$base/backups"; do
@@ -397,7 +398,7 @@ for kept in "$base"/backups/*; do
  if [ -d "$kept" ] && [ ! -L "$kept" ] && [ "$kept" != "$backup" ]; then rm -rf "$kept"; fi
 done
 echo "Upgraded $old to $new. Checked: the version is serving, ownership is $before as before, and $count approved device pairings are on record as before. Browsers sign in again."
-echo "To sign in from this server: sudo $helper sign-in"
+[ -f "$data/live/owner-password.json" ] || echo "Set the owner password: sudo $helper setup"
 if [ -n "$helper_failed" ]; then
  echo "The upgrade is done, but $helper could not be replaced. Fix that path, then:" >&2
  echo "Run as: an administrator · On: the server · Needs sudo" >&2

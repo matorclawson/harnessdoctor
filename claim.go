@@ -37,11 +37,6 @@ func claimCommand(args []string) error {
 // claim proves possession of the recovery key, prints one link and takes the
 // code the opened page shows.
 func claim(ctx context.Context, server, keyFile string, in io.Reader, out io.Writer) error {
-	return claimVia(ctx, server, server, keyFile, in, out)
-}
-
-// claimVia talks to server and prints a link at public.
-func claimVia(ctx context.Context, server, public, keyFile string, in io.Reader, out io.Writer) error {
 	key, err := os.ReadFile(keyFile)
 	if err != nil {
 		return fmt.Errorf("cannot read the recovery key. Run this as the server's user, or pass --key with the file the server was started with (%w)", err)
@@ -58,10 +53,10 @@ func claimVia(ctx context.Context, server, public, keyFile string, in io.Reader,
 	if err != nil {
 		return nextAction(status, server, err)
 	}
-	fmt.Fprintf(out, "Open this link in your browser:\n  %s/login?claim=%s\nSelect Show my code, then paste that code here. The link expires in ten minutes.\n", public, begun.View)
+	fmt.Fprintf(out, "Open this link, or send it to the owner:\n  %s/login?claim=%s\nThe page shows a code. Paste it here. The link expires in ten minutes.\n", server, begun.View)
 	if _, err = confirmCodes(ctx, server, begun.Request, in, out); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "Signed in. Continue in the browser.")
+	fmt.Fprintln(out, "Claimed. The owner's browser signs in by itself.")
 	return nil
 }

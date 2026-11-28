@@ -115,7 +115,7 @@ func TestRefusalNamesAccountAndNextStep(t *testing.T) {
 	if strings.Contains(err.Error(), "\n") {
 		t.Fatal("refusal is not one line", err)
 	}
-	for _, want := range []string{"your sessions run in this account", "open http://127.0.0.1:1/login in a browser"} {
+	for _, want := range []string{"your sessions run in this account", "You do not need this to sign in: open http://127.0.0.1:1/login in a browser"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatal("refusal lacks", want, err)
 		}

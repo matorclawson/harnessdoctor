@@ -48,20 +48,43 @@ Revoking a device on **Devices** rejects its next request and signs out the brow
 
 ## First claim
 
-A new server has no owner. The first sign-in is started on the server host by its administrator, and needs only a browser: no CLI to install and no key to copy.
+A new server has no owner. The first sign-in needs a browser and the server's administrator: no CLI to install and no key to copy.
 
-1. In a terminal on the server, run the command that `/login` shows. For [a managed install](#install-the-server-so-it-can-be-upgraded) it is:
+1. In your own terminal on the server, run the command that `/login` shows. For [a managed install](#install-the-server-so-it-can-be-upgraded) it is:
 
    **Run as:** an administrator · **Where:** the server · **sudo:** yes
 
    ```sh
-   sudo harnessdoctor-upgrade sign-in
+   sudo harnessdoctor-upgrade setup
    ```
 
-   On a managed install that has never been upgraded the command is not installed yet; use `sudo sh /opt/harnessdoctor/current/upgrade.sh sign-in`. From an extracted release, as the account that runs the server, use `./run sign-in DATA`, where `DATA` is the server's `-data` directory (`data` unless you chose one).
-2. Open the link it prints, select **Show my code** and paste that code into the same terminal. The page signs in by itself and offers to choose a username and password.
+   On a managed install that has never been upgraded the command is not installed yet; use `sudo sh /opt/harnessdoctor/current/upgrade.sh setup`. From an extracted release, as the account that runs the server, use `./run setup DATA`, where `DATA` is the server's `-data` directory (`data` unless you chose one).
+2. Open the link it prints and choose a username and password. You are signed in.
 
-The command runs the release as the account that owns the data directory, never as root, and proves possession of the recovery key without sending it. The link alone grants nothing: the page's code has to be typed into the terminal that is waiting. Whoever can use `sudo` on the server can become the owner, so do not give an agent's account that right.
+The link works once, for 15 minutes; a newer one replaces it. Its code sits after the `#`, which browsers do not send in the request line, and the server stores only the code's hash. Whoever opens the link first can become the owner, so run the command yourself and do not paste the link anywhere. It is shown only in a terminal, so that it does not end up in a log or a saved output; this stops accidents, not someone with root. The upgrade never prints a link. Whoever can use `sudo` on the server can become the owner, so do not give an agent's account that right.
+
+**Other ways.** The recovery key still claims a server, with `./run claim` below, without a password.
+
+1. As the server's service user, claim from the server. It prints one link.
+
+   **Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
+
+   ```sh
+   ./run claim --key "$HOME/.config/harnessdoctor/owner.key"
+   ```
+2. Open the link, select **Show my code**, and paste that code into the waiting terminal. The page signs in by itself. On a host without a browser, use `login --recovery-key-file` and the `curl` steps below.
+
+   Without a browser on the host, complete the page with `curl`:
+
+   **Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
+
+   ```sh
+   jar=$(mktemp); base=http://127.0.0.1:8812
+   csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)
+   curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode "code=CODE_A" -o /dev/null $base/login
+   curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'
+   curl -s -c "$jar" -b "$jar" -o /dev/null $base/login/confirm; rm "$jar"
+   ```
 
 The server logs `ownership claimed`, and `/api/health` reports `owned`.
 
@@ -69,11 +92,11 @@ The server logs `ownership claimed`, and `/api/health` reports `owned`.
 
 `/login` asks for the owner's username and password. There is one owner account. A server with no owner shows setup instead, and setup is not shown again once an owner exists.
 
-**Choose the password.** The first sign-in from the server offers it; later, use **Account**. It needs at least 12 characters. Until one is set, `/login` shows how to sign in from the server. A server upgraded from an earlier release starts without a password.
+**Choose the password.** The [setup link](#first-claim) chooses it; a session signed in by code can also do so under **Account**. It needs at least 12 characters. Until one is set, `/login` shows the setup command. A server upgraded from an earlier release starts without a password.
 
 The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 0600) in its data directory. Password attempts are limited to five a minute and twenty an hour for each client address, and thirty a minute and a hundred an hour for the whole server; a refused browser is told how long to wait. The limits are held in memory. Behind a proxy on the server host, such as `tailscale serve`, the client address is the last entry of `X-Forwarded-For`; a proxy that does not add it makes everyone share one address. Where the proxy does add it, one device on its own cannot keep you from signing in with the password; devices that share an address share its limit. This has not been checked against a live `tailscale serve`. Several together, or a program on the server host that forges the header, can use up the server limit; signing in with a code is never limited by it.
 
-**Forgot it, or want it off?** On `/login` select **Sign in without it**, run the command shown on the server, and choose a new one under **Account**; a session started this way or by code does not need the old password. Changing it signs out browsers that used the old one.
+**Forgot it, or want it off?** Run the [setup command](#first-claim) again: its link replaces the password and signs every browser out. Or sign in by code and choose a new one under **Account**; a session started by code or recovery key does not need the old password.
 
 **Turning it off.** **Sign out everywhere** also removes the password, and so does revoking the sign-in CLI whose session set it (a later change made while signed in with the password keeps that link). The administrator can instead stop the server, delete `owner-password.json` and start it. Each ends the sessions the password opened. A revocation or a sign-out everywhere holds even if the file could not be removed. A claim of a server with no owner discards any password left over.
 
@@ -82,8 +105,6 @@ The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 060
 **Sign out** is under **Account**. An ended session returns you to `/login`, which says it expired and brings you back to the page you were on.
 
 An earlier release ignores the password file, so after a rollback you sign in by code. It does not remove a password on **Sign out everywhere** either, and after upgrading again you may have to choose the password anew.
-
-**From the server.** The command under [First claim](#first-claim) signs in a browser at any later time too. Someone else may run it and send you the link; you send back the code the page shows.
 
 **By code.** If you already have an approved sign-in CLI, run this, open the link it prints, paste its code and then paste the page's code back. A newly installed CLI is approved only from a signed-in browser, so it cannot make the first sign-in.
 

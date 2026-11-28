@@ -131,7 +131,7 @@ func ownerRefusal(profile, server string) error {
 	default:
 		return nil
 	}
-	return fmt.Errorf("refusing to create or use owner.json: %s. To sign in, open %s/login in a browser and follow it", situation, server)
+	return fmt.Errorf("refusing to create or use owner.json: %s. You do not need this to sign in: open %s/login in a browser", situation, server)
 }
 
 // loginCommand pairs an owner CLI, or with telemetry a collector. They keep

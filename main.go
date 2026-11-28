@@ -240,7 +240,7 @@ func main() {
 	}
 	must(rootRefusal(os.Getuid(), os.Args[1:]))
 	switch first {
-	case "discover", "server", "claim", "sign-in", "license", "count-pairings", "repositories":
+	case "discover", "server", "claim", "setup", "license", "count-pairings", "repositories":
 	default:
 		// Messages go to stderr so that JSON output stays clean.
 		must(migrateConfig(os.Stderr))
@@ -263,8 +263,8 @@ func main() {
 		case "claim":
 			must(claimCommand(os.Args[2:]))
 			return
-		case "sign-in":
-			must(signInCommand(os.Args[2:], os.Stdin, os.Stdout))
+		case "setup":
+			must(setupCommand(os.Args[2:], os.Stdout))
 			return
 		case "login":
 			must(loginCommand(os.Args[2:], false))
@@ -426,10 +426,11 @@ func main() {
 		fleetServer, err = openFleet(*dir, e)
 		must(err)
 		fleetServer.signInOnly = !remoteMode
-		if !*demo && *owner != "" {
-			// Signing in from the server is unavailable without this; the rest works.
-			if err := writeSignInDetails(filepath.Dir(fleetServer.path), *owner, *addr, *names, *cert != ""); err != nil {
-				log.Print("could not record how to sign in from this server: ", err)
+		// Without this the setup command cannot print a link; the rest works.
+		if !*demo {
+			address := setupAddress{Public: publicAddress(*addr, *names, *cert != "")}
+			if err := atomicJSON(filepath.Join(filepath.Dir(fleetServer.path), setupAddressFile), address); err != nil {
+				log.Print("could not record the address for setup links: ", err)
 			}
 		}
 		if remoteMode {

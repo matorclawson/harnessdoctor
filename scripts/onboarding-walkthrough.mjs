@@ -262,7 +262,7 @@ try {
   await page.goto(origin + '/devices');
   await page.getByText('Your session expired. Sign in again.').waitFor();
   await capture('sign-in-expired');
-  await page.getByRole('link', { name: 'Sign in without it' }).click();
+  await page.getByRole('link', { name: 'Other ways to sign in' }).click();
   await page.locator('input[name=code]').waitFor();
   await capture('sign-in-code');
   end();
