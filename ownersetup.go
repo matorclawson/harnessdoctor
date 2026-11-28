@@ -138,33 +138,43 @@ const (
 	runServerAccount = "Run as: the account that runs the server · On: the server · No sudo"
 )
 
-// setupHint is the command for this server and who runs it. data is the
-// server's -data directory. Anyone who reaches /login sees it, so it never
-// carries the folders of an install run from an unpacked release.
-func setupHint(release, data string) (command, runAs string) {
+// setupHint is the command that works as written on this install, and who runs
+// it. release is where the server runs from, executable the running program and
+// data the server's -data directory. command is empty when there is none to
+// give, and runAs then says so.
+func setupHint(release, executable, data string) (command, runAs string) {
 	if abs, err := filepath.Abs(release); err == nil {
 		release = abs
 	}
-	physical := release
-	if p, err := filepath.EvalSymlinks(release); err == nil {
-		physical = p
+	physical, err := filepath.EvalSymlinks(release)
+	if err != nil {
+		physical = release
 	}
-	// A managed install runs from BASE/releases/VERSION through BASE/current.
+	// A managed install runs from BASE/releases/VERSION, selected by
+	// BASE/current. An installed CLI also has a releases directory, but no
+	// current link.
 	if releases := filepath.Dir(physical); filepath.Base(releases) == "releases" {
-		if b, err := os.ReadFile(upgradeHelper); err == nil && bytes.Contains(b, []byte("harnessdoctor-upgrade setup")) {
-			return "sudo " + upgradeHelper + " setup", runAdministrator
+		current := filepath.Join(filepath.Dir(releases), "current")
+		selected, err := filepath.EvalSymlinks(current)
+		script := filepath.Join(current, "upgrade.sh")
+		if err == nil && selected == physical && fileExists(script) {
+			if b, err := os.ReadFile(upgradeHelper); err == nil && bytes.Contains(b, []byte("harnessdoctor-upgrade setup")) {
+				return "sudo " + upgradeHelper + " setup", runAdministrator
+			}
+			return "sudo sh " + shellWord(script) + " setup", runAdministrator
 		}
-		return "sudo sh " + shellWord(filepath.Join(filepath.Dir(releases), "current", "upgrade.sh")) + " setup", runAdministrator
 	}
-	name := "DATA"
-	if abs, err := filepath.Abs(data); err == nil && abs == filepath.Join(release, "data") {
-		name = "data"
+	// Any other install: the running program itself, with its data.
+	abs, err := filepath.Abs(data)
+	if err != nil || executable == "" || !fileExists(executable) {
+		return "", noSetupCommand
 	}
-	if name == "DATA" {
-		return "./run setup DATA", runServerAccount + " · In its release folder; DATA is its -data folder"
-	}
-	return "./run setup data", runServerAccount + " · In its release folder"
+	return shellWord(executable) + " setup " + shellWord(abs), runServerAccount
 }
+
+const noSetupCommand = "This install cannot offer a first sign-in from this page: the server cannot tell which command would work. See DEPLOYMENT.md, First claim."
+
+var serverExecutable = os.Executable
 
 // shellWord quotes s for a POSIX shell when it needs it.
 func shellWord(s string) string {
@@ -180,7 +190,20 @@ func (a *access) setupHint() (command, runAs string) {
 	if a.fleet != nil {
 		data = filepath.Dir(filepath.Dir(a.fleet.path))
 	}
-	return setupHint(releaseDir, data)
+	executable, err := serverExecutable()
+	if err != nil {
+		executable = ""
+	}
+	return setupHint(releaseDir, executable, data)
+}
+
+// setupAdvice is one sentence that points at the command.
+func (a *access) setupAdvice() string {
+	command, none := a.setupHint()
+	if command == "" {
+		return none
+	}
+	return "To sign in, run on the server: " + command
 }
 
 type runBlock struct{ Command, RunAs string }
@@ -191,7 +214,7 @@ func (a *access) runBlock() runBlock {
 }
 
 // ownerCommand is the one command, ready to copy.
-const ownerCommand = `{{define "setupcommand"}}<div class="cmdblock"><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div></div>{{end}}`
+const ownerCommand = `{{define "setupcommand"}}{{if .Command}}<div class="cmdblock"><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div></div>{{else}}<p class="alert">{{.RunAs}}</p>{{end}}{{end}}`
 
 type setupView struct {
 	CSRF, Message, User string

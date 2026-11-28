@@ -65,6 +65,10 @@ func TestSetupFromALink(t *testing.T) {
 			t.Fatal("sign-in page lacks", want, page)
 		}
 	}
+	// One page, one heading and one brand.
+	if strings.Count(page, "<h1") != 1 || strings.Count(page, `class="brand"`) != 1 || strings.Contains(page, " DATA") {
+		t.Fatal("repeated header or placeholder", page)
+	}
 	code, said := s.setupLink()
 	if strings.Contains(said, "replaces") {
 		t.Fatal(said)
@@ -241,41 +245,72 @@ func TestSetupHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.MkdirAll(filepath.Join(base, "releases", "9.9.9"), 0700); err != nil {
+	release := filepath.Join(base, "releases", "9.9.9")
+	if err = os.MkdirAll(release, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Symlink("releases/9.9.9", filepath.Join(base, "current")); err != nil {
-		t.Fatal(err)
-	}
-	upgradeHelper = filepath.Join(base, "helper")
-	// No helper yet, or one from an earlier release that cannot do this.
-	for _, old := range []string{"", "#!/bin/sh\n"} {
-		if old != "" {
-			os.WriteFile(upgradeHelper, []byte(old), 0700)
-		}
-		command, runAs := setupHint(filepath.Join(base, "current"), "/var/lib/hd")
-		if command != "sudo sh "+base+"/current/upgrade.sh setup" || runAs != runAdministrator {
-			t.Fatal(command, runAs)
-		}
-	}
+	executable := filepath.Join(release, "harnessdoctor")
 	script, err := os.ReadFile("upgrade.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	os.WriteFile(upgradeHelper, script, 0700)
-	if command, _ := setupHint(filepath.Join(base, "current"), "/var/lib/hd"); command != "sudo "+upgradeHelper+" setup" {
-		t.Fatal(command)
+	for path, content := range map[string][]byte{executable: nil, filepath.Join(release, "upgrade.sh"): script} {
+		if err = os.WriteFile(path, content, 0700); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// An unpacked release shows no folder of the server's account.
-	portable := filepath.Join(base, "my release")
-	for data, want := range map[string]string{filepath.Join(portable, "data"): "./run setup data", "/srv/it's data": "./run setup DATA"} {
-		command, runAs := setupHint(portable, data)
-		if command != want || !strings.HasPrefix(runAs, runServerAccount) || strings.Contains(command+runAs, base) {
+	upgradeHelper = filepath.Join(base, "helper")
+	// An installed CLI has a releases directory and no current link: it is told
+	// to run itself, never a managed script.
+	command, runAs := setupHint(release, executable, "/srv/hd")
+	if command != executable+" setup /srv/hd" || runAs != runServerAccount {
+		t.Fatal(command, runAs)
+	}
+	if err = os.Symlink("releases/9.9.9", filepath.Join(base, "current")); err != nil {
+		t.Fatal(err)
+	}
+	// Managed, with no helper yet or one from an earlier release.
+	for _, old := range []string{"", "#!/bin/sh\n"} {
+		if old != "" {
+			os.WriteFile(upgradeHelper, []byte(old), 0700)
+		}
+		command, runAs = setupHint(filepath.Join(base, "current"), executable, "/var/lib/hd")
+		if command != "sudo sh "+base+"/current/upgrade.sh setup" || runAs != runAdministrator {
 			t.Fatal(command, runAs)
 		}
 	}
-	if got := shellWord("/srv/it's data"); got != "'/srv/it'\\''s data'" {
-		t.Fatal(got)
+	os.WriteFile(upgradeHelper, script, 0700)
+	if command, _ = setupHint(filepath.Join(base, "current"), executable, "/var/lib/hd"); command != "sudo "+upgradeHelper+" setup" {
+		t.Fatal(command)
+	}
+	// An unpacked release or a build: real paths, quoted, and no placeholder.
+	portable := filepath.Join(base, "my release")
+	if err = os.Mkdir(portable, 0700); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(portable, "harnessdoctor")
+	if err = os.WriteFile(program, nil, 0700); err != nil {
+		t.Fatal(err)
+	}
+	command, runAs = setupHint(portable, program, "/srv/it's data")
+	if command != "'"+program+"' setup '/srv/it'\\''s data'" || runAs != runServerAccount || strings.Contains(command, "DATA") {
+		t.Fatal(command, runAs)
+	}
+	// With no program to name, the page says so instead of guessing.
+	for _, gone := range []string{"", filepath.Join(portable, "removed")} {
+		if command, runAs = setupHint(portable, gone, "/srv/hd"); command != "" || runAs != noSetupCommand {
+			t.Fatal(command, runAs)
+		}
+	}
+}
+
+func TestSignInPageStatesWhenThereIsNoCommand(t *testing.T) {
+	saved := serverExecutable
+	serverExecutable = func() (string, error) { return "", os.ErrNotExist }
+	defer func() { serverExecutable = saved }()
+	_, page := newSite(t).browser().do("GET", "/login", nil)
+	if !strings.Contains(page, "cannot offer a first sign-in from this page") || strings.Contains(page, "data-copy=\"\"") {
+		t.Fatal(page)
 	}
 }
 
