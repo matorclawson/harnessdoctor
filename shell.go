@@ -81,7 +81,7 @@ input.code{display:block;width:100%;max-width:26rem;padding:10px;margin:8px 0;bo
 .feed summary::before{content:"▸";width:6px;flex:0 0 6px}
 .feed details[open]>summary::before{content:"▾"}
 .feed li.plain,.feed ol li{padding-left:18px}
-.signin{max-width:26rem}.signin label{display:block;margin:0 0 12px}
+.public:has(.signin){max-width:28rem}.signin{max-width:26rem}.signin label{display:block;margin:0 0 12px}
 input.field{display:block;width:100%;padding:10px;margin-top:4px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:inherit}
 `
 
