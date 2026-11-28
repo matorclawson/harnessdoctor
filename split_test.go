@@ -47,6 +47,15 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 	var e *Engine
 	var f *fleet
 	var api http.Handler
+	web := t.TempDir()
+	if err := os.Mkdir(filepath.Join(web, "fonts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for font := range publicFonts {
+		if err := os.WriteFile(filepath.Join(web, filepath.FromSlash(font)), []byte("wOF2"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	reopen := func() {
 		var err error
 		e, err = open(dir)
@@ -58,7 +67,7 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.fleet = f
-		api = a.wrap(handler(e, false, t.TempDir()), f)
+		api = a.wrap(handler(e, false, web), f)
 	}
 	reopen()
 	defer func() { e.node.Close() }()
@@ -68,14 +77,15 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 		}
 	}
 	// The sign-in pages' fonts and icon load before anyone signs in: every font
-	// the stylesheet names reaches the file server (empty here, so 404).
+	// the stylesheet names is served, typed and cached.
 	fonts := regexp.MustCompile(`url\('(/fonts/[^']+)'\)`).FindAllStringSubmatch(shellCSS(), -1)
 	if len(fonts) != len(publicFonts) {
 		t.Fatal("stylesheet fonts differ from the public ones", fonts)
 	}
 	for _, font := range fonts {
-		if w := req(api, "GET", font[1], nil, nil); w.Code != 404 {
-			t.Fatal(font[1], w.Code)
+		w := req(api, "GET", font[1], nil, nil)
+		if w.Code != 200 || w.Header().Get("Content-Type") != "font/woff2" || w.Header().Get("Cache-Control") != "public, max-age=2592000" {
+			t.Fatal(font[1], w.Code, w.Header())
 		}
 	}
 	for _, p := range []string{"/fonts/OFL-space-grotesk.txt", "/fonts/", "/fonts/other.woff2"} {
