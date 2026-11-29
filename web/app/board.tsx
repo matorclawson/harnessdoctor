@@ -326,7 +326,7 @@ export default function Board({initial}:{initial:PageData}) {
             </tr>)}</tbody>
           </table>
         </div> : <section className="empty">
-          <img src="/brand/mator-searching.webp" alt="" />
+          <img src="/brand/searching.webp" alt="" />
           <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{(query || filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
     </main>
   </div>;

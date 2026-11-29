@@ -280,7 +280,7 @@ func TestInterruptedDemoSeed(t *testing.T) {
 	}
 	defer e.node.Close()
 	ctx := context.Background()
-	err = e.put(ctx, Seat{ID: "architect", CLI: "Codex", State: "working", Rule: "turn.progress", At: 1000, Since: 1000, Usage: Usage{At: 1000, Tokens: 19000}})
+	err = e.put(ctx, Seat{ID: "api-refactor", CLI: "Codex", State: "working", Rule: "turn.progress", At: 1000, Since: 1000, Usage: Usage{At: 1000, Tokens: 19000}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,27 @@ func TestInterruptedDemoSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, n := e.board()
-	if len(a) != 24 || n != 288 || len(e.seats["architect"].Points) != 12 {
+	if len(a) != 24 || n != 288 || len(e.seats["api-refactor"].Points) != 12 {
+		t.Fatal(len(a), n)
+	}
+}
+
+// An incomplete demo started under other names is refused, not resumed with a
+// second set of names.
+func TestInterruptedDemoSeedFromOtherNames(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	ctx := context.Background()
+	if err = e.put(ctx, Seat{ID: "earlier-name", CLI: "Codex", State: "working", Rule: "turn.progress", At: 1000, Since: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	if err = seed(ctx, e); err == nil {
+		t.Fatal("resumed another release's demo")
+	}
+	if a, n := e.board(); len(a) != 1 || n != 1 {
 		t.Fatal(len(a), n)
 	}
 }
