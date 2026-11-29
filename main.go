@@ -123,9 +123,6 @@ func seed(ctx context.Context, e *Engine) error {
 		if err = json.Unmarshal(rec.Value, &first); err != nil {
 			return err
 		}
-		if first.ID == "architect" {
-			names = strings.Fields("architect runtime merger messenger doorbell erp fetch ledger studio controller agenda recovery connect newsletter contentengine postit motion illustrator integrations publisher inbox planner research release")
-		}
 		base = first.At + 11*75
 	}
 	for i, name := range names {

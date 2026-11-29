@@ -1,24 +1,18 @@
-// packages/brand/src/tokens.ts
-//
-// Single source of truth for the Sovereign Agents / Prof Rod brand universe.
+// Brand tokens, the single source for theme.css.
 //
 // Colors are stored as HSL *triples* ("24 85% 55%") so they can be consumed
-// as CSS variables (hsl(var(--primary))) across any app in the monorepo.
-// Tailwind presets, Remotion components, and raw CSS all derive from here.
-//
-// When the Prof Rod brand document lands, we can add a `profrod` namespace
-// alongside the shared tokens without breaking apps/web.
+// as CSS variables (hsl(var(--primary))).
 
 /** HSL triple without the hsl() wrapper, e.g. "24 85% 55%". */
 export type HSLTriple = string;
 
-// Extracted to satisfy sonarjs/no-duplicate-string
+// Used more than once below.
 const WARM_CREAM = "42 30% 97%"; // #FAF7F0
 const NEAR_BLACK = "30 10% 15%"; // #2A2520
 
 /**
  * Raw color triples — the canonical values.
- * All consumers (web CSS vars, school Tailwind config, Remotion) read from here.
+ * Every consumer reads from here.
  */
 export const colorTokens = {
   // ── Neutrals ─────────────────────────────────────────────────────────────

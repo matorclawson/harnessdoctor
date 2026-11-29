@@ -280,7 +280,7 @@ func TestInterruptedDemoSeed(t *testing.T) {
 	}
 	defer e.node.Close()
 	ctx := context.Background()
-	err = e.put(ctx, Seat{ID: "architect", CLI: "Codex", State: "working", Rule: "turn.progress", At: 1000, Since: 1000, Usage: Usage{At: 1000, Tokens: 19000}})
+	err = e.put(ctx, Seat{ID: "api-refactor", CLI: "Codex", State: "working", Rule: "turn.progress", At: 1000, Since: 1000, Usage: Usage{At: 1000, Tokens: 19000}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestInterruptedDemoSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, n := e.board()
-	if len(a) != 24 || n != 288 || len(e.seats["architect"].Points) != 12 {
+	if len(a) != 24 || n != 288 || len(e.seats["api-refactor"].Points) != 12 {
 		t.Fatal(len(a), n)
 	}
 }

@@ -6,7 +6,8 @@ stage=$(pwd -P)
 test "$(id -u)" = 0
 os=$(uname -s)
 case "$os:$(uname -m)" in Darwin:arm64|Linux:aarch64) ;; *) exit 74;; esac
-test "$os" = Linux || test "$(hostname -s)" = ENG-UK-0006
+# On macOS, only on the machine named in HOST, which its operator writes.
+test "$os" = Linux || test "$(hostname -s)" = "$(cat HOST)"
 test "$os" = Darwin || { test "$(cat /proc/1/comm)" = systemd; test "$(ls /sys/class/net)" = lo; }
 for f in curl unzip python3; do command -v "$f" >/dev/null; done
 sum(){ if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
