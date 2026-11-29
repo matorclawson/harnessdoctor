@@ -123,6 +123,9 @@ func seed(ctx context.Context, e *Engine) error {
 		if err = json.Unmarshal(rec.Value, &first); err != nil {
 			return err
 		}
+		if first.ID != names[0] && e.next < int64(len(names)*12) {
+			return errors.New("this demo data was started by an earlier release and is incomplete: use an empty data directory")
+		}
 		base = first.At + 11*75
 	}
 	for i, name := range names {

@@ -293,6 +293,26 @@ func TestInterruptedDemoSeed(t *testing.T) {
 	}
 }
 
+// An incomplete demo started under other names is refused, not resumed with a
+// second set of names.
+func TestInterruptedDemoSeedFromOtherNames(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	ctx := context.Background()
+	if err = e.put(ctx, Seat{ID: "earlier-name", CLI: "Codex", State: "working", Rule: "turn.progress", At: 1000, Since: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	if err = seed(ctx, e); err == nil {
+		t.Fatal("resumed another release's demo")
+	}
+	if a, n := e.board(); len(a) != 1 || n != 1 {
+		t.Fatal(len(a), n)
+	}
+}
+
 func TestSessionAPIAliases(t *testing.T) {
 	e, err := open(t.TempDir())
 	if err != nil {

@@ -12,7 +12,7 @@ The two versions are fixed in the script. Put these in one directory:
 - `harnessdoctor-0.4.3-rc.1.zip` and `PREVIOUS.sha256`, its `sha256sum` line
 - `harnessdoctor-0.4.4-hotfix.1.zip` and `CANDIDATE.sha256`, its `sha256sum` line
 
-On macOS, also put there a file `HOST` holding the `hostname -s` of the disposable machine; the script refuses to run elsewhere.
+On macOS, also put there a file `HOST` holding the `hostname -s` of the disposable machine; the script refuses to run elsewhere. The work directory is made under `/opt`, which must exist.
 
 Then run `bash managed-test.sh /path/to/that/directory`. The guest needs `curl`, `unzip` and `python3`, plus `tmux` and `loginctl` for the user service.
 

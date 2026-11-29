@@ -6,8 +6,13 @@ stage=$(pwd -P)
 test "$(id -u)" = 0
 os=$(uname -s)
 case "$os:$(uname -m)" in Darwin:arm64|Linux:aarch64) ;; *) exit 74;; esac
-# On macOS, only on the machine named in HOST, which its operator writes.
-test "$os" = Linux || test "$(hostname -s)" = "$(cat HOST)"
+# host guard
+# On macOS, only on the machine named in HOST, which its operator writes. Both
+# names must be read and HOST must not be empty.
+if [[ "$os" = Darwin ]]; then
+  here=$(hostname -s) && allowed=$(cat HOST) && [[ -n "$allowed" && "$here" = "$allowed" ]] || exit 74
+fi
+# end of host guard
 test "$os" = Darwin || { test "$(cat /proc/1/comm)" = systemd; test "$(ls /sys/class/net)" = lo; }
 for f in curl unzip python3; do command -v "$f" >/dev/null; done
 sum(){ if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
@@ -31,8 +36,7 @@ else
   pid(){ systemctl show -p MainPID --value "$label"; }
 fi
 test ! -e "$unit" && test ! -L "$unit"
-if [[ "$os" = Darwin ]]; then fixture_parent=/opt/zeo/runtimes; else fixture_parent=/opt; fi
-work=$(mktemp -d "$fixture_parent/harnessdoctor-managed-6714.XXXXXXXX")
+work=$(mktemp -d /opt/harnessdoctor-managed-6714.XXXXXXXX)
 work=$(cd "$work"; pwd -P)
 unit_made=0 config_made=0
 cleanup() {
