@@ -192,33 +192,45 @@ func rememberPlaces(path string, targets []Target, places map[string]placement) 
 		if err = json.Unmarshal(raw[key], &rows); err != nil || len(rows) != len(c.Seats) {
 			return nil, err
 		}
-		holding := map[[2]string]int{}
-		for _, t := range c.Seats {
-			holding[[2]string{t.Host, t.Pane}]++
-		}
-		wrote := false
+		// A row moves whole: pane, session and server together, or not at all.
+		moving := map[int]placement{}
 		for i, t := range c.Seats {
 			was, ok := changed[t.ID]
-			// Leave a row that was edited since the sweep read it.
-			if !ok || t.Pane != was.Pane || t.Session != was.Session || t.Server != was.Server {
-				continue
-			}
-			p := places[t.ID]
-			if t.Session != p.session || t.Server != p.server {
-				setField(rows[i], "session", p.session)
-				setField(rows[i], "tmux", p.server)
-				wrote = true
-			}
-			// Two rows may not name one pane. A row that still holds this one
-			// moves first, and this row follows at the next sweep.
-			if p.pane != t.Pane && holding[[2]string{t.Host, p.pane}] == 0 {
-				setField(rows[i], "pane", p.pane)
-				holding[[2]string{t.Host, p.pane}]++
-				wrote = true
+			// Leave a row that was edited since the sweep read it. Its name is
+			// withheld from the sweep when following is off.
+			now := t
+			now.Name = was.Name
+			if ok && now == was {
+				moving[i] = places[t.ID]
 			}
 		}
-		if !wrote {
+		// Two rows may not name one pane. Judge by where every row would end up,
+		// so that rows can exchange panes; a refused row stays where it is, which
+		// can refuse another in turn.
+		for settled := false; !settled; {
+			settled = true
+			ends := map[[2]string]int{}
+			for i, t := range c.Seats {
+				pane := t.Pane
+				if p, ok := moving[i]; ok {
+					pane = p.pane
+				}
+				ends[[2]string{t.Host, pane}]++
+			}
+			for i, p := range moving {
+				if t := c.Seats[i]; p.pane != t.Pane && ends[[2]string{t.Host, p.pane}] > 1 {
+					delete(moving, i)
+					settled = false
+				}
+			}
+		}
+		if len(moving) == 0 {
 			return nil, nil
+		}
+		for i, p := range moving {
+			setField(rows[i], "pane", p.pane)
+			setField(rows[i], "session", p.session)
+			setField(rows[i], "tmux", p.server)
 		}
 		return writeRows(raw, key, rows)
 	})

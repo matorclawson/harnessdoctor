@@ -1,0 +1,10 @@
+[
+ {"name":"records.rows-exchange-panes",
+  "rows":[{"id":"a","host":"h","cli":"Codex","pane":"%1","session":"a","tmux":"10.1"},{"id":"b","host":"h","cli":"Codex","pane":"%2","session":"b","tmux":"10.1"}],
+  "places":{"a":{"pane":"%2","session":"a","server":"20.2"},"b":{"pane":"%1","session":"b","server":"20.2"}},
+  "expect":{"a":{"pane":"%2","session":"a","tmux":"20.2"},"b":{"pane":"%1","session":"b","tmux":"20.2"}}},
+ {"name":"records.a-refused-move-changes-nothing-in-the-row",
+  "rows":[{"id":"a","host":"h","cli":"Codex","pane":"%1","session":"a","tmux":"10.1"},{"id":"b","host":"h","cli":"Codex","pane":"%2"}],
+  "places":{"a":{"pane":"%2","session":"a","server":"20.2"}},
+  "expect":{"a":{"pane":"%1","session":"a","tmux":"10.1"},"b":{"pane":"%2","session":"","tmux":""}}}
+]

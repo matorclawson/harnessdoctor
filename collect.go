@@ -298,7 +298,10 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 	sameMail := s.Mail == nil && prev.Mail == nil || s.Mail != nil && prev.Mail != nil && *s.Mail == *prev.Mail
 	if a != b || !sameMail || s.At-prev.At >= 15 {
-		return e.put(ctx, s)
+		if err := e.put(ctx, s); err != nil {
+			return err
+		}
+		e.held().committed(s)
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,7 +53,7 @@ func TestContractTimes(t *testing.T) {
 		Steps []struct {
 			At, Activity      int64
 			State, Rule, Hash string
-			Restart           bool
+			Restart, Lost     bool
 			Want              struct{ Since, Activity int64 }
 		}
 	}
@@ -71,7 +72,10 @@ func TestContractTimes(t *testing.T) {
 			if s.Since != step.Want.Since || s.Activity != step.Want.Activity {
 				t.Errorf("%s step %d: since %d activity %d, want %d and %d", c.Name, i, s.Since, s.Activity, step.Want.Since, step.Want.Activity)
 			}
-			prev = s
+			if !step.Lost {
+				h.committed(s)
+				prev = s
+			}
 		}
 	}
 }
@@ -164,5 +168,182 @@ func TestFollowingKeepsAHandRegisteredRowOnARecreatedPane(t *testing.T) {
 	c, err := parseInventory(after)
 	if err != nil || len(c.Seats) != 1 || c.Seats[0].ID != "editor" || c.Seats[0].Pane != "%642" {
 		t.Fatal(err, c.Seats)
+	}
+}
+
+func TestContractFollow(t *testing.T) {
+	var cases []struct {
+		Name, Server string
+		Inventory    json.RawMessage
+		Panes        []struct {
+			ID, Session string
+			Active      bool
+		}
+		Expect struct {
+			Sessions []struct{ ID, Pane, Session string }
+			Parked   []string
+		}
+	}
+	contractCases(t, "collector/follow.json", &cases)
+	for _, c := range cases {
+		var panes []livePane
+		for _, p := range c.Panes {
+			panes = append(panes, livePane{id: p.ID, session: p.Session, active: p.Active})
+		}
+		after, err := followInventory(c.Inventory, "device", c.Server, panes, "h")
+		if err != nil || after == nil {
+			t.Fatal(c.Name, "no change:", err)
+		}
+		got, err := parseInventory(after)
+		if err != nil {
+			t.Fatal(c.Name, err)
+		}
+		var rest struct{ Parked []Target }
+		if err = json.Unmarshal(after, &rest); err != nil {
+			t.Fatal(c.Name, err)
+		}
+		if len(got.Seats) != len(c.Expect.Sessions) || len(rest.Parked) != len(c.Expect.Parked) {
+			t.Fatalf("%s: %s", c.Name, after)
+		}
+		for i, want := range c.Expect.Sessions {
+			if row := got.Seats[i]; row.ID != want.ID || row.Pane != want.Pane || row.Session != want.Session {
+				t.Errorf("%s: row %d is %+v, want %+v", c.Name, i, row, want)
+			}
+		}
+		for i, id := range c.Expect.Parked {
+			if rest.Parked[i].ID != id {
+				t.Errorf("%s: parked %+v, want %s", c.Name, rest.Parked, id)
+			}
+		}
+	}
+}
+
+func TestContractRecords(t *testing.T) {
+	var cases []struct {
+		Name   string
+		Rows   []map[string]any
+		Places map[string]struct{ Pane, Session, Server string }
+		Expect map[string]struct{ Pane, Session, Tmux string }
+	}
+	contractCases(t, "collector/records.json", &cases)
+	for _, c := range cases {
+		b, err := json.Marshal(map[string]any{"staleSeconds": 600, "loopSamples": 8, "alertSeconds": 60, "contextFraction": .85, "sessions": c.Rows})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(t.TempDir(), "sessions.json")
+		if err = os.WriteFile(path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		before, err := parseInventory(b)
+		if err != nil {
+			t.Fatal(c.Name, err)
+		}
+		places := map[string]placement{}
+		for id, p := range c.Places {
+			places[id] = placement{pane: p.Pane, session: p.Session, server: p.Server}
+		}
+		if err = rememberPlaces(path, before.Seats, places); err != nil {
+			t.Fatal(c.Name, err)
+		}
+		if b, err = os.ReadFile(path); err != nil {
+			t.Fatal(err)
+		}
+		after, err := parseInventory(b)
+		if err != nil {
+			t.Fatal(c.Name, err)
+		}
+		for _, row := range after.Seats {
+			if want := c.Expect[row.ID]; row.Pane != want.Pane || row.Session != want.Session || row.Server != want.Tmux {
+				t.Errorf("%s: %s is %s %q %q, want %+v", c.Name, row.ID, row.Pane, row.Session, row.Server, want)
+			}
+		}
+	}
+}
+
+// tmux lists a pane and then cannot give its screen.
+func TestContractCaptures(t *testing.T) {
+	var cases []struct{ Name, Failure, Rule string }
+	contractCases(t, "collector/captures.json", &cases)
+	rules, err := decodeRules(builtRules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		bin := t.TempDir()
+		t.Setenv("PATH", bin)
+		capture := "echo 'no such pane' >&2; exit 1"
+		if c.Failure == "timeout" {
+			capture = "exec /bin/sleep 5"
+		}
+		script := "#!/bin/sh\ncase \"$1\" in\nlist-panes) printf '%%1\\t0\\t10\\t500\\t1\\t10.1\\teditor\\t/tmp\\n';;\ncapture-pane) " + capture + ";;\n*) exit 1;;\nesac\n"
+		if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		sample := batchPanes(context.Background(), []Target{{ID: "editor", Pane: "%1"}}, rules)
+		p := sample.panes["%1"]
+		if p == nil || p.rule != c.Rule || p.state != "unknown" || sample.captureDetail == "" {
+			t.Errorf("%s: %+v %q", c.Name, p, sample.captureDetail)
+		}
+	}
+}
+
+// refusing stores nothing while fail is set.
+type refusing struct {
+	*Engine
+	fail bool
+}
+
+func (r *refusing) put(ctx context.Context, s Seat) error {
+	if r.fail {
+		return errors.New("not stored")
+	}
+	return r.Engine.put(ctx, s)
+}
+
+func TestRecoveryThatIsNotStoredKeepsInState(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	ctx := context.Background()
+	if err = e.put(ctx, Seat{ID: "one", State: "idle-ok", Rule: "prompt.ready", Hash: "aa", At: 100, Since: 100}); err != nil {
+		t.Fatal(err)
+	}
+	r := &refusing{Engine: e}
+	sweep := func(sample paneSample) error {
+		return collect(context.WithValue(ctx, paneKey{}, sample), Target{ID: "one", Pane: "%1"}, Config{LoopSamples: 8, ContextFraction: .85}, Rules{}, r)
+	}
+	readable := paneSample{available: true, panes: map[string]*sampledPane{"%1": {state: "idle-ok", rule: "prompt.ready", hash: "aa"}}}
+	if err = sweep(paneSample{problem: "tmux.timeout"}); err != nil {
+		t.Fatal(err)
+	}
+	r.fail = true
+	if sweep(readable) == nil {
+		t.Fatal("stored")
+	}
+	r.fail = false
+	if err = sweep(readable); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.prior("one"); got.Since != 100 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestFailedSaveIsRetried(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "later")
+	h := &holds{path: filepath.Join(dir, "held.json")}
+	prev := Seat{ID: "one", State: "idle-ok", Rule: "prompt.ready", Hash: "aa", At: 100, Since: 100}
+	unread := Seat{ID: "one", State: "unknown", Rule: "tmux.timeout", At: 200}
+	h.settle(prev, &unread)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h.settle(unread, &unread)
+	b, err := os.ReadFile(h.path)
+	if err != nil || !strings.Contains(string(b), `"Since":100`) {
+		t.Fatal(err, string(b))
 	}
 }

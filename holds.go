@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"log"
 	"os"
 	"sync"
 )
@@ -11,45 +12,85 @@ import (
 // read again, even after the collector has restarted.
 type holds struct {
 	sync.Mutex
-	path string
-	m    map[string]heldState
+	path            string
+	m               map[string]heldState
+	unsaved, failed bool            // the file is behind; and that was said
+	read            map[string]bool // sessions this process has read
 }
 
 func (h *holds) load() {
 	if h.m != nil {
 		return
 	}
-	h.m = map[string]heldState{}
+	h.m, h.read = map[string]heldState{}, map[string]bool{}
 	if b, err := os.ReadFile(h.path); err == nil && json.Unmarshal(b, &h.m) != nil || h.m == nil {
 		h.m = map[string]heldState{} // a damaged file loses only these times
 	}
 }
 
+// save writes the file if it is behind. A failure is tried again at the next
+// sweep.
 func (h *holds) save() {
-	if h.path != "" {
-		// Failing to save costs the times after a restart and nothing else.
-		_ = atomicJSON(h.path, h.m)
+	if !h.unsaved || h.path == "" {
+		return
+	}
+	if err := atomicJSON(h.path, h.m); err != nil {
+		if !h.failed {
+			log.Print("could not keep session times, which a restart would lose: ", err)
+		}
+		h.failed = true
+		return
+	}
+	h.unsaved, h.failed = false, false
+}
+
+func (h *holds) drop(id string) {
+	if _, kept := h.m[id]; kept {
+		delete(h.m, id)
+		h.unsaved = true
 	}
 }
 
 // settle keeps what prev was when s cannot be read, and gives s its earlier
-// time back when it can be read and shows the same screen in the same state.
+// time back when it can be read and shows the same screen in the same state. The
+// time is kept until committed says that s was stored.
+//
+// Last activity does not go back while this process runs. At its first reading
+// of a session, what tmux and the transcript say is believed over what an
+// earlier process stored.
 func (h *holds) settle(prev Seat, s *Seat) {
 	h.Lock()
 	defer h.Unlock()
 	h.load()
+	defer h.save()
 	if unreadable(s.Rule) {
 		if _, kept := h.m[s.ID]; !kept && !unreadable(prev.Rule) && prev.Hash != "" && prev.State != "gone" {
 			h.m[s.ID] = heldState{prev.State, prev.Hash, prev.Since}
-			h.save()
+			h.unsaved = true
 		}
 		return
 	}
-	if k, kept := h.m[s.ID]; kept {
-		if k.State == s.State && k.Hash == s.Hash {
-			s.Since = k.Since
-		}
-		delete(h.m, s.ID)
-		h.save()
+	if h.read[s.ID] {
+		s.Activity = max(s.Activity, min(prev.Activity, s.At))
 	}
+	h.read[s.ID] = true
+	k, kept := h.m[s.ID]
+	switch {
+	case !kept:
+	case prev.At != 0 && !unreadable(prev.Rule):
+		h.drop(s.ID) // left from before a reading that was stored
+	case k.State == s.State && k.Hash == s.Hash:
+		s.Since = k.Since
+	}
+}
+
+// committed forgets what was kept for a session whose reading is now stored.
+func (h *holds) committed(s Seat) {
+	h.Lock()
+	defer h.Unlock()
+	h.load()
+	if !unreadable(s.Rule) {
+		h.drop(s.ID)
+	}
+	h.save()
 }

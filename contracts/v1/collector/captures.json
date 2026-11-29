@@ -1,0 +1,4 @@
+[
+ {"name":"captures.a-screen-that-times-out-is-named","failure":"timeout","rule":"tmux.timeout"},
+ {"name":"captures.a-screen-tmux-refuses-is-not-captured","failure":"error","rule":"capture.unavailable"}
+]

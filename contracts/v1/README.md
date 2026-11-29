@@ -8,4 +8,16 @@ Input: inventory `rows` (as stored), the tmux `server` identity and its `panes`.
 
 ## `collector/times.json`: activity and time in state
 
-Input: successive observations of one session. `activity` is tmux's time of the last output, 0 if unknown. `restart` means the collector is restarted before that step. Expected after each step: `since` and `activity`.
+Input: successive observations of one session. `activity` is tmux's time of the last output, 0 if unknown. `restart` means the collector is restarted before that step. `lost` means the observation of that step was not stored. Expected after each step: `since` and `activity`.
+
+## `collector/follow.json`: hand-registered rows while following
+
+Input: an `inventory`, the tmux `server` identity and its `panes`; `active` marks the pane its session shows. Expected: the `sessions` rows in order, and the IDs of rows `parked` until their session can be watched.
+
+## `collector/records.json`: recording where sessions are
+
+Input: inventory `rows` and, by ID, the `places` a sweep found. Expected: every row's `pane`, `session` and `tmux`. A row changes in all three or in none.
+
+## `collector/captures.json`: a screen that cannot be captured
+
+Input: how capturing failed after tmux listed the pane (`timeout` or `error`). Expected: the `rule`.

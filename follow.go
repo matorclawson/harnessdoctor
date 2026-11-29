@@ -273,32 +273,23 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			}
 			// A hand-registered row keeps its chosen ID. Only the session name
 			// can carry it to a new server.
-			name := t.Name
-			if name == "" {
-				name = t.ID
-			}
-			pane = shown[name].id
+			pane = shown[sessionName(t)].id
 		}
 		found := byPane[pane]
 		if len(found) == 0 && !restarted && !t.Followed {
 			// The pane was recreated. A hand-registered row stays with its
-			// session; if that has no single place yet, the sweep says so.
-			name := t.Session
-			if name == "" {
-				name = t.Name
-			}
-			if name == "" {
-				name = t.ID
-			}
-			if p, back := shown[name]; back && !taken[p.id] && !paneTaken(c.Seats, p.id) {
+			// session.
+			if p, back := shown[sessionName(t)]; back && !taken[p.id] && !paneTaken(c.Seats, p.id) {
 				pane, found = p.id, byPane[p.id]
 			}
 		}
 		if len(found) == 0 || restarted && taken[pane] {
-			if restarted {
+			// The pane has exited, or its session is not back yet. A followed
+			// row goes; a hand-registered one waits, settings and all.
+			if !t.Followed {
 				waiting = append(waiting, rows[i])
 			}
-			continue // the pane has exited, or its session is not back yet
+			continue
 		}
 		p := found[0]
 		for _, f := range found {
@@ -307,8 +298,14 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 				p = f
 			}
 		}
+		for _, f := range found {
+			if f.session == t.Session {
+				p = f
+			}
+		}
 		taken[pane] = true
 		row := rows[i]
+		keepPlace(row, t, p.session, server)
 		setField(row, "pane", pane)
 		setField(row, "name", displayName(t.ID, p.session))
 		if cli := paneHarness(p.command); t.CLI == "none" && cli != "none" {
@@ -326,18 +323,23 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		}
 		here[t.ID] = true
 	}
-	for _, row := range waiting {
+	latest := map[string]int{} // an ID that waits twice keeps its later row
+	for i, row := range waiting {
 		t, err := rowTarget(row)
 		if err != nil {
 			return nil, err
 		}
-		if here[t.ID] {
+		latest[t.ID] = i
+	}
+	for i, row := range waiting {
+		t, err := rowTarget(row)
+		if err != nil {
+			return nil, err
+		}
+		if here[t.ID] || latest[t.ID] != i {
 			continue // registered again meanwhile
 		}
-		name := t.Name
-		if name == "" {
-			name = t.ID
-		}
+		name := sessionName(t)
 		p, back := shown[name]
 		if !back {
 			still = append(still, row)
@@ -371,6 +373,7 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		here[t.ID], covered[name], taken[p.id] = true, true, true
 		setField(row, "pane", p.id)
 		setField(row, "name", displayName(t.ID, name))
+		keepPlace(row, t, name, server)
 		next = append(next, row)
 	}
 	// As at pairing, a session with no row is added by the pane it shows.
@@ -406,6 +409,26 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		}
 	}
 	return writeRows(raw, key, next)
+}
+
+// sessionName is the tmux session a hand-registered row belongs to: the one it
+// was last found in, else the name it shows.
+func sessionName(t Target) string {
+	switch {
+	case t.Session != "":
+		return t.Session
+	case t.Name != "":
+		return t.Name
+	}
+	return t.ID
+}
+
+// keepPlace moves a recorded session and server along with the pane.
+func keepPlace(row map[string]json.RawMessage, t Target, session, server string) {
+	if !t.Followed && t.Session != "" {
+		setField(row, "session", session)
+		setField(row, "tmux", server)
+	}
 }
 
 // paneTaken reports whether a row already names the pane.

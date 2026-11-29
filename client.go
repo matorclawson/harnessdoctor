@@ -215,7 +215,7 @@ func collectorCommand(args []string) error {
 	var meter usageMeter
 	loaded := false
 	var lastCollectorConfig Config
-	var followError, tmuxError, placeError string
+	var followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
 		// Said once each time it changes, not on every sweep.
 		problem := ""
@@ -265,6 +265,12 @@ func collectorCommand(args []string) error {
 				fmt.Fprintln(os.Stderr, "tmux is answering again")
 			}
 			tmuxError = sample.detail
+		}
+		if sample.captureDetail != captureError {
+			if sample.captureDetail != "" {
+				fmt.Fprintln(os.Stderr, "a screen could not be captured:", sample.captureDetail)
+			}
+			captureError = sample.captureDetail
 		}
 		problem = ""
 		if err := rememberPlaces(*conf, c.Seats, sample.places); err != nil {

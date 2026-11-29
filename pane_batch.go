@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strconv"
 )
 
@@ -18,8 +19,10 @@ type paneSample struct {
 	available bool
 	problem   string // why not, as a rule
 	detail    string // and as tmux said it, for this machine's log
-	panes     map[string]*sampledPane
-	places    map[string]placement
+	// captureDetail is the first screen that could not be captured, for that log.
+	captureDetail string
+	panes         map[string]*sampledPane
+	places        map[string]placement
 }
 
 // pane is where a row's session was found, or "" if nowhere.
@@ -67,9 +70,17 @@ func samplePanes(ctx context.Context, targets []Target, r Rules, read func(Targe
 				if ctx.Err() != nil {
 					return
 				}
-				if raw, err := tmux(ctx, "capture-pane", "-p", "-t", id); err == nil {
-					p := s.panes[id]
+				raw, err := tmux(ctx, "capture-pane", "-p", "-t", id)
+				p := s.panes[id]
+				if err == nil {
 					p.state, p.rule, p.hash = r.classify(raw)
+					continue
+				}
+				if errors.Is(err, errTmuxTimeout) {
+					p.rule = "tmux.timeout"
+				}
+				if s.captureDetail == "" && ctx.Err() == nil {
+					s.captureDetail = "pane " + id + ": " + tmuxDetail(err)
 				}
 			}
 			return
