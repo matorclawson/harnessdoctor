@@ -290,7 +290,7 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			if name == "" {
 				name = t.ID
 			}
-			if p, back := shown[name]; back && !taken[p.id] && !named(c.Seats, p.id) {
+			if p, back := shown[name]; back && !taken[p.id] && !paneTaken(c.Seats, p.id) {
 				pane, found = p.id, byPane[p.id]
 			}
 		}
@@ -408,8 +408,8 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 	return writeRows(raw, key, next)
 }
 
-// named reports whether a row already names the pane.
-func named(rows []Target, pane string) bool {
+// paneTaken reports whether a row already names the pane.
+func paneTaken(rows []Target, pane string) bool {
 	return slices.ContainsFunc(rows, func(t Target) bool { return t.Pane == pane })
 }
 
