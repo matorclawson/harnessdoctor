@@ -2,14 +2,15 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## 0.5.2 · unreleased
+## 0.5.2 · 29 November 2026
 
 - A session is found by its tmux session name, so a recreated pane is no longer shown as **Process stopped**.
 - **Last active** and **In state** come from tmux's own activity time and survive unreadable sweeps and collector restarts.
 - When tmux cannot be read, the collector logs why once and the overview says the collector is degraded.
+- A single screen that cannot be captured is logged on the collector's machine.
 - With following on, a hand-registered session whose pane exits is no longer retired: it keeps its settings and history and moves to its session's next pane.
 
-## 0.5.1 · unreleased
+## 0.5.1 · 29 November 2026
 
 - The first sign-in needs only a browser. The administrator runs `sudo harnessdoctor-upgrade setup` on the server, opens the single-use link it prints and chooses a username and password; nothing is installed on your computer. The same command replaces a forgotten password and signs everyone out.
 - `/login` shows that command, with CLI codes and `claim` under **Other ways to sign in**. A new server's `/login` no longer lists collector setup steps.
