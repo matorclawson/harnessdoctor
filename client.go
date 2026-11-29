@@ -215,7 +215,7 @@ func collectorCommand(args []string) error {
 	var meter usageMeter
 	loaded := false
 	var lastCollectorConfig Config
-	var followError string
+	var followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
 		// Said once each time it changes, not on every sweep.
 		problem := ""
@@ -254,6 +254,32 @@ func collectorCommand(args []string) error {
 		}
 		scope.observe(follow)
 		sample := batchPanes(ctx, c.Seats, r)
+		if ctx.Err() != nil {
+			break
+		}
+		// Each said once when it changes.
+		if sample.detail != tmuxError {
+			if sample.detail != "" {
+				fmt.Fprintf(os.Stderr, "degraded: tmux could not be read (%s): %s\n", sample.problem, sample.detail)
+			} else {
+				fmt.Fprintln(os.Stderr, "tmux is answering again")
+			}
+			tmuxError = sample.detail
+		}
+		if sample.captureDetail != captureError {
+			if sample.captureDetail != "" {
+				fmt.Fprintln(os.Stderr, "a screen could not be captured:", sample.captureDetail)
+			}
+			captureError = sample.captureDetail
+		}
+		problem = ""
+		if err := rememberPlaces(*conf, c.Seats, sample.places); err != nil {
+			problem = err.Error()
+		}
+		if problem != "" && problem != placeError {
+			fmt.Fprintln(os.Stderr, "could not record where sessions are:", problem)
+		}
+		placeError = problem
 		sweep := context.WithValue(ctx, paneKey{}, sample)
 		active := map[string]bool{}
 		for _, t := range c.Seats {
@@ -278,7 +304,7 @@ func collectorCommand(args []string) error {
 		targets := append([]Target(nil), c.Seats...)
 		for i, t := range targets {
 			if t.Checkout == "" {
-				if p := sample.panes[t.Pane]; p != nil {
+				if p := sample.panes[sample.pane(t)]; p != nil {
 					targets[i].Checkout = p.path
 				} else {
 					targets[i].Checkout = "unknown"

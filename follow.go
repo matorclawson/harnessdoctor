@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -272,18 +273,28 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			}
 			// A hand-registered row keeps its chosen ID. Only the session name
 			// can carry it to a new server.
-			name := t.Name
-			if name == "" {
-				name = t.ID
-			}
-			pane = shown[name].id
+			pane = shown[sessionName(t)].id
 		}
 		found := byPane[pane]
-		if len(found) == 0 || restarted && taken[pane] {
-			if restarted {
-				waiting = append(waiting, rows[i])
+		if len(found) == 0 && !restarted && !t.Followed {
+			// The pane was recreated. A hand-registered row stays with its
+			// session.
+			if p, back := shown[sessionName(t)]; back && !taken[p.id] && !paneTaken(c.Seats, p.id) {
+				pane, found = p.id, byPane[p.id]
 			}
-			continue // the pane has exited, or its session is not back yet
+		}
+		if len(found) == 0 || restarted && taken[pane] {
+			// The pane has exited, or its session is not back yet. A row that
+			// was registered by hand stays: dropping it would retire the session
+			// and its history. After a tmux restart its pane ID means nothing,
+			// so it waits aside instead.
+			switch {
+			case restarted:
+				waiting = append(waiting, rows[i])
+			case !t.Followed:
+				next = append(next, rows[i])
+			}
+			continue
 		}
 		p := found[0]
 		for _, f := range found {
@@ -292,8 +303,14 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 				p = f
 			}
 		}
+		for _, f := range found {
+			if f.session == t.Session {
+				p = f
+			}
+		}
 		taken[pane] = true
 		row := rows[i]
+		keepPlace(row, t, p.session, server)
 		setField(row, "pane", pane)
 		setField(row, "name", displayName(t.ID, p.session))
 		if cli := paneHarness(p.command); t.CLI == "none" && cli != "none" {
@@ -311,18 +328,23 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		}
 		here[t.ID] = true
 	}
-	for _, row := range waiting {
+	latest := map[string]int{} // an ID that waits twice keeps its later row
+	for i, row := range waiting {
 		t, err := rowTarget(row)
 		if err != nil {
 			return nil, err
 		}
-		if here[t.ID] {
+		latest[t.ID] = i
+	}
+	for i, row := range waiting {
+		t, err := rowTarget(row)
+		if err != nil {
+			return nil, err
+		}
+		if here[t.ID] || latest[t.ID] != i {
 			continue // registered again meanwhile
 		}
-		name := t.Name
-		if name == "" {
-			name = t.ID
-		}
+		name := sessionName(t)
 		p, back := shown[name]
 		if !back {
 			still = append(still, row)
@@ -356,6 +378,7 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		here[t.ID], covered[name], taken[p.id] = true, true, true
 		setField(row, "pane", p.id)
 		setField(row, "name", displayName(t.ID, name))
+		keepPlace(row, t, name, server)
 		next = append(next, row)
 	}
 	// As at pairing, a session with no row is added by the pane it shows.
@@ -391,6 +414,31 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		}
 	}
 	return writeRows(raw, key, next)
+}
+
+// sessionName is the tmux session a hand-registered row belongs to: the one it
+// was last found in, else the name it shows.
+func sessionName(t Target) string {
+	switch {
+	case t.Session != "":
+		return t.Session
+	case t.Name != "":
+		return t.Name
+	}
+	return t.ID
+}
+
+// keepPlace moves a recorded session and server along with the pane.
+func keepPlace(row map[string]json.RawMessage, t Target, session, server string) {
+	if !t.Followed && t.Session != "" {
+		setField(row, "session", session)
+		setField(row, "tmux", server)
+	}
+}
+
+// paneTaken reports whether a row already names the pane.
+func paneTaken(rows []Target, pane string) bool {
+	return slices.ContainsFunc(rows, func(t Target) bool { return t.Pane == pane })
 }
 
 // writeRows renders an inventory, and refuses to produce one that would not load.

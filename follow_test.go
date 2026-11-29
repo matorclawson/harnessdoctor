@@ -54,13 +54,14 @@ func TestFollowInventory(t *testing.T) {
 	if strings.Contains(string(a), "private words") {
 		t.Fatal("a name outside the allowed characters was recorded")
 	}
-	// beta dies in place and gamma exits. A new pane under the name gamma gets
-	// its own ID, so it takes no earlier history.
+	// beta dies in place and gamma exits. beta was registered by hand and stays.
+	// A new pane under the name gamma gets its own ID, so it takes no earlier
+	// history.
 	b := step(a, "1.1",
 		line("1.1", "%1", "11", "0", "codex", "alpha-maintainer")+
 			line("1.1", "%2", "11", "1", "2.1.329", "beta")+
 			line("1.1", "%5", "11", "0", "codex", "gamma"),
-		"alpha|alpha-maintainer|%1|Codex|/l "+id("1.1", "%5")+"|gamma|%5|Codex|")
+		"alpha|alpha-maintainer|%1|Codex|/l beta||%2|Claude Code| "+id("1.1", "%5")+"|gamma|%5|Codex|")
 	if id("1.1", "%5") == id("1.1", "%3") || id("1.1", "%5") == followedID("other", "1.1", "%5") {
 		t.Fatal("IDs are shared between panes or collectors")
 	}

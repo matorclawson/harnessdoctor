@@ -181,20 +181,34 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	// Without a UTF-8 locale, as under launchd, tmux replaces the tabs and
 	// non-ASCII characters in its listings with "_" and no pane is recognised.
 	cmd.Env = append(os.Environ(), "LC_ALL=C.UTF-8")
-	return cmd.Output()
+	out, err := cmd.Output()
+	if err != nil && errors.Is(c.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+		err = errTmuxTimeout
+	}
+	return out, err
 }
 func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 	if sample, ok := ctx.Value(paneKey{}).(paneSample); ok {
 		s.State, s.Rule = "unknown", "pane.unavailable"
 		if !sample.available {
+			if sample.problem != "" {
+				s.Rule = sample.problem
+			}
 			return
 		}
-		p := sample.panes[t.Pane]
+		if found := sample.places[t.ID]; found.rule != "" {
+			s.State, s.Rule = "gone", found.rule
+			if found.rule == "pane.ambiguous" {
+				s.State = "unknown"
+			}
+			return
+		}
+		p := sample.panes[sample.pane(t)]
 		if p == nil {
 			s.State, s.Rule = "gone", "pane.missing"
 			return
 		}
-		s.PID = p.pid
+		s.PID, s.Activity = p.pid, min(p.activity, s.At)
 		if p.dead {
 			s.State, s.Rule = "gone", "pane.dead"
 			return
@@ -244,6 +258,7 @@ type observer interface {
 	prior(string) Seat
 	put(context.Context, Seat) error
 	processes() *census
+	held() *holds
 }
 
 func (e *Engine) processes() *census { return &e.census }
@@ -271,6 +286,7 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 
 	s = derive(prev, s, c)
+	e.held().settle(prev, &s)
 	// Coalesce identical facts. Keep a periodic heartbeat for the collector.
 	a, b := s, prev
 	a.At = b.At
@@ -282,7 +298,10 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 	sameMail := s.Mail == nil && prev.Mail == nil || s.Mail != nil && prev.Mail != nil && *s.Mail == *prev.Mail
 	if a != b || !sameMail || s.At-prev.At >= 15 {
-		return e.put(ctx, s)
+		if err := e.put(ctx, s); err != nil {
+			return err
+		}
+		e.held().committed(s)
 	}
 	return nil
 }

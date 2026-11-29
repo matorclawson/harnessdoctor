@@ -10,6 +10,7 @@ import (
 	"fmt"
 	d "github.com/rodriveracom/dostoevsky"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -20,6 +21,8 @@ import (
 type Target struct {
 	ID, CLI, Host, Pane, Log, ProcessName, Checkout string
 	Name                                            string // current tmux name, if not the ID
+	Session                                         string // tmux session the pane was last found in
+	Server                                          string `json:"tmux"` // and on which tmux server
 	Followed                                        bool   // added by following; leaves with it
 	Window                                          int
 }
@@ -151,9 +154,17 @@ func bounded[T any](a []T, v T) []T {
 	return append(a, v)
 }
 func derive(prev Seat, s Seat, c Config) Seat {
-	if s.Hash != "" && s.Hash != prev.Hash || s.Usage.At > prev.Usage.At {
+	switch {
+	case s.Activity > 0:
+		// tmux's own time of the last output, or the transcript's if later. It
+		// holds across unreadable sweeps and restarts of the collector.
+		s.Activity = max(s.Activity, min(s.Usage.At, s.At))
+	case prev.At == 0:
+		// A first look says nothing about when the session was last busy.
+		s.Activity = min(s.Usage.At, s.At)
+	case s.Hash != "" && prev.Hash != "" && s.Hash != prev.Hash || s.Usage.At > prev.Usage.At:
 		s.Activity = s.At
-	} else {
+	default:
 		s.Activity = prev.Activity
 	}
 	if s.State == "working" && s.Hash == prev.Hash && s.Usage.At == prev.Usage.At {
@@ -187,6 +198,16 @@ func derive(prev Seat, s Seat, c Config) Seat {
 	s.Since = prev.Since
 	if s.State != prev.State || s.Since == 0 {
 		s.Since = s.At
+		// An idle session seen for the first time has been idle since its last
+		// output.
+		if prev.Since == 0 && s.State == "idle-ok" && s.Activity > 0 {
+			s.Since = s.Activity
+		}
+	}
+	// Keep the last fingerprint through a sweep that read no screen, so that the
+	// next read is compared with it and not counted as activity.
+	if s.Hash == "" {
+		s.Hash = prev.Hash
 	}
 	return s
 }
@@ -194,6 +215,7 @@ func derive(prev Seat, s Seat, c Config) Seat {
 var part = d.Partition{Topic: "seat-observations"}
 
 type Engine struct {
+	unread       holds
 	checkpointMu sync.Mutex
 	fleet        *fleet
 	split        bool
@@ -219,6 +241,7 @@ func open(dir string) (*Engine, error) {
 		return nil, e
 	}
 	en := &Engine{dir: dir, node: n, seats: map[string]*Detail{}}
+	en.unread.path = filepath.Join(dir, "held.json")
 	en.restoreCheckpoint()
 	if en.next == 0 {
 		ctx := context.Background()
@@ -296,6 +319,7 @@ func (e *Engine) putID(ctx context.Context, s Seat, id string) error {
 	}
 	return err
 }
+func (e *Engine) held() *holds { return &e.unread }
 func (e *Engine) prior(id string) Seat {
 	e.mu.RLock()
 	defer e.mu.RUnlock()

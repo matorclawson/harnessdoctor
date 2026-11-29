@@ -1,0 +1,22 @@
+[
+ {"name":"follow.hand-row-moves-to-the-recreated-pane","server":"10.1",
+  "inventory":{"follow":true,"tmuxServer":"10.1","staleSeconds":600,"loopSamples":8,"alertSeconds":60,"contextFraction":0.85,"sessions":[{"id":"api-refactor","host":"h","cli":"Codex","pane":"%80","session":"work","tmux":"10.1"}]},
+  "panes":[{"id":"%642","session":"work","active":true}],
+  "expect":{"sessions":[{"id":"api-refactor","pane":"%642","session":"work"}],"parked":[]}},
+ {"name":"follow.hand-row-stays-while-its-session-has-no-pane-to-give","server":"10.1",
+  "inventory":{"follow":true,"tmuxServer":"10.1","staleSeconds":600,"loopSamples":8,"alertSeconds":60,"contextFraction":0.85,"sessions":[{"id":"editor","host":"h","cli":"Codex","pane":"%80","session":"editor","tmux":"10.1"}]},
+  "panes":[{"id":"%642","session":"editor","active":false}],
+  "expect":{"sessions":[{"id":"editor","pane":"%80","session":"editor"}],"parked":[]}},
+ {"name":"follow.waiting-row-returns-by-its-recorded-session","server":"10.1",
+  "inventory":{"follow":true,"tmuxServer":"10.1","staleSeconds":600,"loopSamples":8,"alertSeconds":60,"contextFraction":0.85,"sessions":[],"parked":[{"id":"api-refactor","host":"h","cli":"Codex","pane":"%80","session":"work","tmux":"10.1"}]},
+  "panes":[{"id":"%642","session":"work","active":true}],
+  "expect":{"sessions":[{"id":"api-refactor","pane":"%642","session":"work"}],"parked":[]}},
+ {"name":"follow.restarted-server-finds-the-recorded-session","server":"20.2",
+  "inventory":{"follow":true,"tmuxServer":"10.1","staleSeconds":600,"loopSamples":8,"alertSeconds":60,"contextFraction":0.85,"sessions":[{"id":"api-refactor","host":"h","cli":"Codex","pane":"%80","session":"work","tmux":"10.1"}]},
+  "panes":[{"id":"%3","session":"work","active":true}],
+  "expect":{"sessions":[{"id":"api-refactor","pane":"%3","session":"work"}],"parked":[]}},
+ {"name":"follow.followed-row-goes-and-hand-row-of-a-gone-session-stays","server":"10.1",
+  "inventory":{"follow":true,"tmuxServer":"10.1","staleSeconds":600,"loopSamples":8,"alertSeconds":60,"contextFraction":0.85,"sessions":[{"id":"editor","host":"h","cli":"Codex","pane":"%80","session":"editor","tmux":"10.1"},{"id":"pane-81-x","host":"h","cli":"none","pane":"%81","followed":true}]},
+  "panes":[{"id":"%90","session":"other","active":false}],
+  "expect":{"sessions":[{"id":"editor","pane":"%80","session":"editor"}],"parked":[]}}
+]

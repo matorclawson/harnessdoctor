@@ -30,7 +30,8 @@ func frameBytes(r d.Record) int64 {
 }
 
 type outbox struct {
-	lost int64
+	unread holds
+	lost   int64
 	sync.Mutex
 	node                     *d.Node
 	first, end, bytes, limit int64
@@ -49,6 +50,7 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 		return nil, err
 	}
 	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}}
+	q.unread.path = path + "-held.json"
 	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
 	pos, err := n.Position(ctx, outPart, outGroup)
 	if err != nil {
@@ -107,6 +109,7 @@ func applyLocal(m map[string]Seat, v entry) {
 	m[s.ID] = s
 }
 func (q *outbox) processes() *census   { return &q.census }
+func (q *outbox) held() *holds         { return &q.unread }
 func (q *outbox) prior(id string) Seat { q.Lock(); defer q.Unlock(); return q.last[id] }
 func (q *outbox) put(ctx context.Context, s Seat) error {
 	v := entry{Offset: s.Usage.Offset, File: s.Usage.File}
