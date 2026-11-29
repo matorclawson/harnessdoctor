@@ -4,11 +4,13 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## 0.5.2 · 29 November 2026
 
-- A session is found by its tmux session name, so a recreated pane is no longer shown as **Process stopped**.
-- **Last active** and **In state** come from tmux's own activity time and survive unreadable sweeps and collector restarts.
+- A hand-registered session is found by its tmux session name, so a recreated pane is no longer shown as **Process stopped**.
+- **Last active** comes from tmux's own activity time when the pane is alone in its window, or the transcript's if later; otherwise from a changed screen or new usage. Sweeps that cannot read a session no longer count as activity.
+- **In state** is kept through unreadable sweeps and collector restarts, if the session then reads as it did before.
 - When tmux cannot be read, the collector logs why once and the overview says the collector is degraded.
 - A single screen that cannot be captured is logged on the collector's machine.
-- With following on, a hand-registered session whose pane exits is no longer retired: it keeps its settings and history and moves to its session's next pane.
+- With following on, a hand-registered session whose pane exits is no longer retired while the same tmux server runs: it keeps its settings and history and moves to its session's next pane. After tmux itself restarts, a row whose session is not back yet waits under `parked`, as before.
+- Before taking a following collector back to 0.5.1, switch following off first: see [Upgrade](DEPLOYMENT.md#upgrade).
 
 ## 0.5.1 · 29 November 2026
 

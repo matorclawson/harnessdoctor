@@ -197,6 +197,14 @@ Collector; its pairing is checked and kept.
 harnessdoctor upgrade
 ```
 
+**Before taking a collector from 0.5.2 back to 0.5.1 or earlier**, if it [follows its tmux server](docs/using.md#keep-the-session-list-current): an older release, while following, removes a hand-registered row whose pane is gone, which 0.5.2 keeps. Do this first, on the collector's machine:
+
+1. Copy the collector's `sessions.json` somewhere safe.
+2. Set `"follow": false` in it and wait until the file no longer has `tmuxServer`. Rows that following added leave, and their history leaves the board. Hand-registered rows all stay.
+3. Go back to the older release.
+
+Leave following off while the older release runs. Switch it on again after upgrading to 0.5.2.
+
 Sign-in CLI: only from a release whose SHA256 you verify yourself. Neither the server nor `install.sh` replaces it.
 
 **Run as:** your own account, outside tmux · **Where:** your own computer · **sudo:** no, do not use sudo
