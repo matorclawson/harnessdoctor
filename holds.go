@@ -63,15 +63,15 @@ func (h *holds) settle(prev Seat, s *Seat) {
 	defer h.Unlock()
 	h.load()
 	defer h.save()
+	if h.read[s.ID] {
+		s.Activity = max(s.Activity, min(prev.Activity, s.At))
+	}
 	if unreadable(s.Rule) {
 		if _, kept := h.m[s.ID]; !kept && !unreadable(prev.Rule) && prev.Hash != "" && prev.State != "gone" {
 			h.m[s.ID] = heldState{prev.State, prev.Hash, prev.Since}
 			h.unsaved = true
 		}
 		return
-	}
-	if h.read[s.ID] {
-		s.Activity = max(s.Activity, min(prev.Activity, s.At))
 	}
 	h.read[s.ID] = true
 	k, kept := h.m[s.ID]

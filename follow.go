@@ -284,10 +284,15 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			}
 		}
 		if len(found) == 0 || restarted && taken[pane] {
-			// The pane has exited, or its session is not back yet. A followed
-			// row goes; a hand-registered one waits, settings and all.
-			if !t.Followed {
+			// The pane has exited, or its session is not back yet. A row that
+			// was registered by hand stays: dropping it would retire the session
+			// and its history. After a tmux restart its pane ID means nothing,
+			// so it waits aside instead.
+			switch {
+			case restarted:
 				waiting = append(waiting, rows[i])
+			case !t.Followed:
+				next = append(next, rows[i])
 			}
 			continue
 		}

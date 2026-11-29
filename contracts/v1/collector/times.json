@@ -25,7 +25,8 @@
  {"name":"times.last-active-does-not-go-back",
   "steps":[
    {"at":1000,"state":"working","rule":"turn.progress","hash":"aa","activity":900,"want":{"since":1000,"activity":900}},
-   {"at":1100,"state":"working","rule":"turn.progress","hash":"bb","activity":500,"want":{"since":1000,"activity":900}}]},
+   {"at":1100,"state":"working","rule":"turn.progress","hash":"bb","activity":500,"want":{"since":1000,"activity":900}},
+   {"at":1200,"state":"unknown","rule":"capture.unavailable","activity":300,"want":{"since":1200,"activity":900}}]},
  {"name":"times.a-restarted-collector-believes-tmux",
   "steps":[
    {"at":1000,"state":"working","rule":"turn.progress","hash":"aa","activity":990,"want":{"since":1000,"activity":990}},

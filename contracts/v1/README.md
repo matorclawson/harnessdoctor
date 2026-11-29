@@ -12,7 +12,7 @@ Input: successive observations of one session. `activity` is tmux's time of the 
 
 ## `collector/follow.json`: hand-registered rows while following
 
-Input: an `inventory`, the tmux `server` identity and its `panes`; `active` marks the pane its session shows. Expected: the `sessions` rows in order, and the IDs of rows `parked` until their session can be watched.
+Input: an `inventory`, the tmux `server` identity and its `panes`; `active` marks the pane its session shows. Expected: the `sessions` rows in order, and the IDs of rows `parked` after a tmux restart until their session is back. A hand-registered row is never removed while the same tmux server runs.
 
 ## `collector/records.json`: recording where sessions are
 
