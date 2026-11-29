@@ -1,4 +1,4 @@
-# Council acceptance
+# Acceptance
 
 ## Verified in the build workspace
 

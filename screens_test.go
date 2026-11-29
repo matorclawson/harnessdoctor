@@ -44,7 +44,7 @@ func TestCurrentScreens(t *testing.T) {
 		"claude auth":                          {claude("  ⎿  API Error: 401 token expired · Please run /login", "auto mode on"), "auth-required"},
 		"claude quota":                         {claude("  ⎿  You've hit your session limit · resets 3pm", "auto mode on"), "quota-exhausted"},
 		"codex placeholder":                    {codex("• Done.", "Ask Codex to do anything"), "idle-ok"},
-		"codex queued message":                 {codex("• Done.", "[Zeo Messenger] New org mail for seat x"), "idle-ok"},
+		"codex queued message":                 {codex("• Done.", "[Messenger] New mail for you"), "idle-ok"},
 		"codex working":                        {codex("• Working (34s • esc to interrupt)", "Ask Codex to do anything"), "working"},
 		"codex approval":                       {"  Would you like to run the following command?\n\n  $ make\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n", "waiting-for-approval"},
 		"codex auth":                           {"  Welcome to Codex\n\n› 1. Sign in with ChatGPT\n  2. Provide your own API key\n", "auth-required"},
