@@ -191,8 +191,11 @@ func TestContractFollow(t *testing.T) {
 			panes = append(panes, livePane{id: p.ID, session: p.Session, active: p.Active})
 		}
 		after, err := followInventory(c.Inventory, "device", c.Server, panes, "h")
-		if err != nil || after == nil {
-			t.Fatal(c.Name, "no change:", err)
+		if err != nil {
+			t.Fatal(c.Name, err)
+		}
+		if after == nil {
+			after = c.Inventory // nothing to change
 		}
 		got, err := parseInventory(after)
 		if err != nil {
