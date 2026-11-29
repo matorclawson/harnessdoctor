@@ -111,6 +111,8 @@ export default function Board({initial}:{initial:PageData}) {
   const harnessKey=(s:string)=>s.toLowerCase().replaceAll(' ','-');
   const params=new URLSearchParams(window.location.search);
   const [sessions,setSessions]=useState(initial.sessions), [health,setHealth]=useState(initial.health),[status,setStatus]=useState('Connected'),[detail,setDetail]=useState(initial.detail),[detailError,setDetailError]=useState(false);
+  // Unknown for a reason of its own. A tmux that cannot be read is said per host.
+  const unrecognized=sessions.filter(s=>s.State==='unknown'&&!s.Rule.startsWith('tmux.'));
   const [query,setQuery]=useState(params.get('q')||''),[filter,setFilter]=useState(params.get('status')||'all'),[sort,setSort]=useState(sortLabels[params.get('sort')||'priority']||'Priority'),[cli,setCli]=useState(initial.sessions.find(s=>harnessKey(s.CLI)===harnessKey(params.get('harness')||''))?.CLI||params.get('harness')||'All harnesses');
   const [dir,setDir]=useState(['asc','desc'].includes(params.get('dir')||'')?params.get('dir')!:'');
   const direction=dir||startDir[sort];
@@ -264,8 +266,8 @@ export default function Board({initial}:{initial:PageData}) {
         {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
         {focus && health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}
         {health.split && health.collectors===0 && <section className="panel setting"><h2>Connect your first machine</h2><p>No collector is paired yet, so there are no sessions to show.</p><a href="/connect"><strong>Connect a machine</strong> <ArrowUpRight size={14}/></a></section>}
-        {[...new Set(sessions.filter(s=>s.State==='unknown'&&s.Rule.startsWith('tmux.')).map(s=>s.Host))].map(host=><section key={host} className="panel setting" role="alert"><h2>Collector degraded on {host}</h2><p>It cannot read tmux, so session states there are unknown: {unknownWhy[sessions.find(s=>s.Host===host&&s.Rule.startsWith('tmux.'))!.Rule]?.[0]||'tmux could not be read'}.</p></section>)}
-        {!focus && sessions.filter(s=>s.State==='unknown').length*2>sessions.length && <section className="panel setting" role="alert"><h2>{sessions.filter(s=>s.State==='unknown').length} of {sessions.length} sessions have an unknown state</h2><p>{[...new Set(sessions.filter(s=>s.State==='unknown').map(s=>why(s)?.[0]||'No reason recorded'))].join(', ')}. If screens are not recognized, the state rules may be out of date for these harness versions; upgrade the collector. Open a session to see the rule and screen fingerprint.</p></section>}
+        {[...new Set(sessions.filter(s=>s.State==='unknown'&&s.Rule.startsWith('tmux.')).map(s=>s.Host))].map(host=><section key={host} className="panel setting" role="alert"><h2>Collector degraded on {host}</h2><p>It cannot read tmux for {sessions.filter(s=>s.Host===host&&s.Rule.startsWith('tmux.')).length} of its sessions, so their states are unknown: {unknownWhy[sessions.find(s=>s.Host===host&&s.Rule.startsWith('tmux.'))!.Rule]?.[0]||'tmux could not be read'}.</p></section>)}
+        {!focus && unrecognized.length*2>sessions.length && <section className="panel setting" role="alert"><h2>{unrecognized.length} of {sessions.length} sessions have an unknown state</h2><p>{[...new Set(unrecognized.map(s=>why(s)?.[0]||'No reason recorded'))].join(', ')}. If screens are not recognized, the state rules may be out of date for these harness versions; upgrade the collector. Open a session to see the rule and screen fingerprint.</p></section>}
         {!focus && <div className="overview-panels">
           <section className="monitor-card" aria-label="Sessions grouped by harness">
             <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>

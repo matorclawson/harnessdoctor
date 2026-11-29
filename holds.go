@@ -67,7 +67,7 @@ func (h *holds) settle(prev Seat, s *Seat) {
 		s.Activity = max(s.Activity, min(prev.Activity, s.At))
 	}
 	if unreadable(s.Rule) {
-		if _, kept := h.m[s.ID]; !kept && !unreadable(prev.Rule) && prev.Hash != "" && prev.State != "gone" {
+		if _, kept := h.m[s.ID]; !kept && prev.At != 0 && !unreadable(prev.Rule) {
 			h.m[s.ID] = heldState{prev.State, prev.Hash, prev.Since}
 			h.unsaved = true
 		}

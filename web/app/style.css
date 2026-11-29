@@ -35,3 +35,4 @@ td:first-child a.rowbranch{display:block;width:fit-content;max-width:200px;overf
 .branchrow{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .branchrow div{display:flex;gap:8px;align-items:center;min-width:0}
 .why{display:block;color:var(--muted);font-size:12px}
+.setting+.overview-panels{margin-top:16px}

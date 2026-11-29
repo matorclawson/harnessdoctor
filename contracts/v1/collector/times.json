@@ -30,5 +30,16 @@
  {"name":"times.a-restarted-collector-believes-tmux",
   "steps":[
    {"at":1000,"state":"working","rule":"turn.progress","hash":"aa","activity":990,"want":{"since":1000,"activity":990}},
-   {"at":1100,"state":"working","rule":"turn.progress","hash":"aa","activity":500,"restart":true,"want":{"since":1000,"activity":500}}]}
+   {"at":1100,"state":"working","rule":"turn.progress","hash":"aa","activity":500,"restart":true,"want":{"since":1000,"activity":500}}]},
+ {"name":"times.a-stopped-session-keeps-its-time-through-an-outage",
+  "steps":[
+   {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"want":{"since":400,"activity":400}},
+   {"at":1100,"state":"gone","rule":"pane.missing","want":{"since":1100,"activity":400}},
+   {"at":1200,"state":"unknown","rule":"tmux.failed","want":{"since":1200,"activity":400}},
+   {"at":2000,"state":"gone","rule":"pane.missing","restart":true,"want":{"since":1100,"activity":400}}]},
+ {"name":"times.a-session-never-read-keeps-its-stopped-time-too",
+  "steps":[
+   {"at":1000,"state":"gone","rule":"pane.missing","want":{"since":1000,"activity":0}},
+   {"at":1100,"state":"unknown","rule":"tmux.timeout","want":{"since":1100,"activity":0}},
+   {"at":2000,"state":"gone","rule":"pane.missing","want":{"since":1000,"activity":0}}]}
 ]
