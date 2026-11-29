@@ -96,7 +96,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Generated session IDs distinguish collectors. Explicit conflicts appear on the attention page while other events in the batch proceed. Session lists, details and watch results show collector staleness and revocation.
 - The collector preserves branch identifiers with punctuation and non-ASCII characters, isolates invalid observations and retries individual panes after a grouped tmux failure.
 
-## 0.4.0 · council candidate · 25 November 2026
+## 0.4.0 · release candidate · 25 November 2026
 
 - Split host-side tmux, process, usage and Git observations from the server's durable journal, GitHub queries, sketches, alerts and dashboard. Added standalone collectors for Apple silicon and Linux AMD64/ARM64.
 - Added owner sign-in, exact Host checks, CSRF-protected forms, ten-minute enrollment tokens, two-sided code comparison and immediate revocation. Ed25519 signatures cover method, route, device ID, timestamp, nonce and body digest.
