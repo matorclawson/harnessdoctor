@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -279,6 +280,20 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			pane = shown[name].id
 		}
 		found := byPane[pane]
+		if len(found) == 0 && !restarted && !t.Followed {
+			// The pane was recreated. A hand-registered row stays with its
+			// session; if that has no single place yet, the sweep says so.
+			name := t.Session
+			if name == "" {
+				name = t.Name
+			}
+			if name == "" {
+				name = t.ID
+			}
+			if p, back := shown[name]; back && !taken[p.id] && !named(c.Seats, p.id) {
+				pane, found = p.id, byPane[p.id]
+			}
+		}
 		if len(found) == 0 || restarted && taken[pane] {
 			if restarted {
 				waiting = append(waiting, rows[i])
@@ -391,6 +406,11 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		}
 	}
 	return writeRows(raw, key, next)
+}
+
+// named reports whether a row already names the pane.
+func named(rows []Target, pane string) bool {
+	return slices.ContainsFunc(rows, func(t Target) bool { return t.Pane == pane })
 }
 
 // writeRows renders an inventory, and refuses to produce one that would not load.

@@ -330,7 +330,8 @@ func runCollectors(ctx context.Context, e *Engine, c Config, r Rules) func() {
 		go func(t Target) {
 			defer wg.Done()
 			for group.Err() == nil {
-				if err := collect(group, t, c, r, e); err != nil && group.Err() == nil {
+				sweep := context.WithValue(group, paneKey{}, sweepOne(group, c.Seats, t, r))
+				if err := collect(sweep, t, c, r, e); err != nil && group.Err() == nil {
 					log.Print("observation write failed")
 				}
 				delay := time.Second

@@ -66,6 +66,14 @@ func unknownWhy(rule string) string {
 		return "Screen not recognized"
 	case "pane.unavailable", "capture.unavailable":
 		return "Pane not readable"
+	case "pane.ambiguous":
+		return "Several panes in this session"
+	case "tmux.timeout":
+		return "tmux did not answer in time"
+	case "tmux.missing":
+		return "tmux not found by the collector"
+	case "tmux.failed":
+		return "tmux reported an error"
 	case "mail.unavailable":
 		return "Message service not answering"
 	}

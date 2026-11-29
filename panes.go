@@ -1,0 +1,236 @@
+package main
+
+// A session is a tmux session on the collector's server. Pane IDs change when a
+// pane is recreated and start again from zero when tmux restarts, so a row's
+// pane is only where its session was last seen.
+//
+// Rows added by following are not resolved here: following owns their panes.
+// The session name kept in a row stays on this machine.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+const sweepFormat = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{window_activity}\t#{window_panes}\t#{pid}.#{start_time}\t#{session_name}\t#{pane_current_path}"
+
+// placement is where a row's session is in one sweep: a pane, or why none.
+type placement struct {
+	pane, rule      string
+	session, server string
+}
+
+var errTmuxTimeout = errors.New("tmux did not answer in time")
+
+// tmuxRule names why tmux could not be read.
+func tmuxRule(err error) string {
+	switch {
+	case errors.Is(err, errTmuxTimeout):
+		return "tmux.timeout"
+	case errors.Is(err, exec.ErrNotFound):
+		return "tmux.missing"
+	}
+	return "tmux.failed"
+}
+
+// tmuxDetail is for this machine's log only: it can name a socket path.
+func tmuxDetail(err error) string {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		if line, _, _ := strings.Cut(strings.TrimSpace(string(exit.Stderr)), "\n"); line != "" {
+			return line
+		}
+	}
+	return err.Error()
+}
+
+// unreadable reports a rule under which nothing was learned about a session.
+func unreadable(rule string) bool {
+	switch rule {
+	case "pane.unavailable", "capture.unavailable", "pane.ambiguous":
+		return true
+	}
+	return strings.HasPrefix(rule, "tmux.")
+}
+
+// parseSweep reads one list-panes -a in sweepFormat. Grouped sessions list a
+// pane once each.
+func parseSweep(listing []byte) (string, map[string]*sampledPane) {
+	server, panes := "", map[string]*sampledPane{}
+	for _, line := range strings.Split(string(listing), "\n") {
+		f := strings.SplitN(line, "\t", 8)
+		if len(f) != 8 || !exactPane.MatchString(f[0]) {
+			continue
+		}
+		server = f[5]
+		if p := panes[f[0]]; p != nil {
+			p.sessions = append(p.sessions, f[6])
+			continue
+		}
+		pid, _ := strconv.Atoi(f[2])
+		p := &sampledPane{pid: pid, dead: f[1] == "1", sessions: []string{f[6]}, path: f[7], state: "unknown", rule: "capture.unavailable"}
+		// A window's activity time speaks for a pane only when it is alone there.
+		if f[4] == "1" {
+			p.activity, _ = strconv.ParseInt(f[3], 10, 64)
+		}
+		panes[f[0]] = p
+	}
+	return server, panes
+}
+
+// locate finds the pane of every hand-registered row, by session name.
+func locate(targets []Target, server string, panes map[string]*sampledPane) map[string]placement {
+	sessions := map[string][]string{} // session name to its pane IDs
+	for id, p := range panes {
+		for _, s := range p.sessions {
+			sessions[s] = append(sessions[s], id)
+		}
+	}
+	for _, ids := range sessions {
+		slices.Sort(ids)
+	}
+	in := func(pane, session string) bool {
+		p := panes[pane]
+		return p != nil && slices.Contains(p.sessions, session)
+	}
+	out := map[string]placement{}
+	claimed := map[string]bool{}
+	var moved []Target
+	var wanted []string
+	for _, t := range targets {
+		if t.Followed {
+			claimed[t.Pane] = true
+			continue
+		}
+		restarted := t.Server != "" && t.Server != server
+		want := t.Session
+		if want == "" {
+			// A row written before sessions were recorded.
+			name := t.Name
+			if name == "" {
+				name = t.ID
+			}
+			switch {
+			case in(t.Pane, name) || len(sessions[name]) > 0 || panes[t.Pane] == nil:
+				want = name
+			default:
+				want = panes[t.Pane].sessions[0]
+			}
+		} else if len(sessions[want]) == 0 && !restarted && t.Server != "" && panes[t.Pane] != nil {
+			want = panes[t.Pane].sessions[0] // renamed, on the same tmux server
+		}
+		if !restarted && in(t.Pane, want) && !claimed[t.Pane] {
+			claimed[t.Pane] = true
+			out[t.ID] = placement{pane: t.Pane, session: want, server: server}
+			continue
+		}
+		moved = append(moved, t)
+		wanted = append(wanted, want)
+	}
+	// Rows whose pane is gone take what their session has that no other row holds.
+	for i, t := range moved {
+		var free []string
+		dead := false
+		for _, id := range sessions[wanted[i]] {
+			switch {
+			case panes[id].dead:
+				dead = true
+			case !claimed[id]:
+				free = append(free, id)
+			}
+		}
+		switch {
+		case len(free) == 1:
+			claimed[free[0]] = true
+			out[t.ID] = placement{pane: free[0], session: wanted[i], server: server}
+		case len(free) > 1:
+			out[t.ID] = placement{rule: "pane.ambiguous"}
+		case dead:
+			out[t.ID] = placement{rule: "pane.dead"}
+		default:
+			out[t.ID] = placement{rule: "pane.missing"}
+		}
+	}
+	return out
+}
+
+// rememberPlaces records where each row's session was found, so that a later
+// sweep, or a restarted collector, can find it again.
+func rememberPlaces(path string, targets []Target, places map[string]placement) error {
+	changed := map[string]Target{}
+	for _, t := range targets {
+		p, ok := places[t.ID]
+		if ok && p.rule == "" && (t.Session != p.session || t.Server != p.server || t.Pane != p.pane) {
+			changed[t.ID] = t
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	return editInventory(path, func(b []byte) ([]byte, error) {
+		c, err := parseInventory(b)
+		if err != nil {
+			return nil, err
+		}
+		var raw map[string]json.RawMessage
+		if err = json.Unmarshal(b, &raw); err != nil {
+			return nil, err
+		}
+		key := "sessions"
+		for k := range raw {
+			if strings.EqualFold(k, "sessions") || strings.EqualFold(k, "seats") {
+				key = k
+				break
+			}
+		}
+		var rows []map[string]json.RawMessage
+		if err = json.Unmarshal(raw[key], &rows); err != nil || len(rows) != len(c.Seats) {
+			return nil, err
+		}
+		holding := map[[2]string]int{}
+		for _, t := range c.Seats {
+			holding[[2]string{t.Host, t.Pane}]++
+		}
+		wrote := false
+		for i, t := range c.Seats {
+			was, ok := changed[t.ID]
+			// Leave a row that was edited since the sweep read it.
+			if !ok || t.Pane != was.Pane || t.Session != was.Session || t.Server != was.Server {
+				continue
+			}
+			p := places[t.ID]
+			if t.Session != p.session || t.Server != p.server {
+				setField(rows[i], "session", p.session)
+				setField(rows[i], "tmux", p.server)
+				wrote = true
+			}
+			// Two rows may not name one pane. A row that still holds this one
+			// moves first, and this row follows at the next sweep.
+			if p.pane != t.Pane && holding[[2]string{t.Host, p.pane}] == 0 {
+				setField(rows[i], "pane", p.pane)
+				holding[[2]string{t.Host, p.pane}]++
+				wrote = true
+			}
+		}
+		if !wrote {
+			return nil, nil
+		}
+		return writeRows(raw, key, rows)
+	})
+}
+
+// heldState is what a session was when it last could be read.
+type heldState struct {
+	State, Hash string
+	Since       int64
+}
+
+// sweepOne reads the panes of every row to place them, and the screen of one.
+func sweepOne(ctx context.Context, targets []Target, one Target, r Rules) paneSample {
+	return samplePanes(ctx, targets, r, func(t Target) bool { return t.ID == one.ID })
+}

@@ -1,0 +1,19 @@
+[
+ {"name":"times.unreadable-sweeps-do-not-reset-activity-or-in-state",
+  "steps":[
+   {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"want":{"since":400,"activity":400}},
+   {"at":1100,"state":"unknown","rule":"tmux.timeout","want":{"since":1100,"activity":400}},
+   {"at":9000,"state":"unknown","rule":"tmux.timeout","restart":true,"want":{"since":1100,"activity":400}},
+   {"at":9100,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"want":{"since":400,"activity":400}}]},
+ {"name":"times.without-tmux-activity-an-unreadable-sweep-is-not-activity",
+  "steps":[
+   {"at":1000,"state":"working","rule":"turn.progress","hash":"aa","want":{"since":1000,"activity":0}},
+   {"at":1010,"state":"working","rule":"turn.progress","hash":"bb","want":{"since":1000,"activity":1010}},
+   {"at":1100,"state":"unknown","rule":"capture.unavailable","want":{"since":1100,"activity":1010}},
+   {"at":9100,"state":"working","rule":"turn.progress","hash":"bb","restart":true,"want":{"since":1000,"activity":1010}}]},
+ {"name":"times.changed-screen-after-an-outage-starts-in-state-again",
+  "steps":[
+   {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":900,"want":{"since":900,"activity":900}},
+   {"at":1100,"state":"unknown","rule":"tmux.failed","want":{"since":1100,"activity":900}},
+   {"at":2000,"state":"idle-ok","rule":"prompt.ready","hash":"cc","activity":1900,"want":{"since":2000,"activity":1900}}]}
+]

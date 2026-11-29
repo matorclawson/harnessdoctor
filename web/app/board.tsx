@@ -54,7 +54,11 @@ const reasons: Record<string, string> = {
   "context.threshold": "The most recent input crossed the context threshold for this session.",
   "process.missing": "The configured harness executable is absent from the pane process tree.",
   "pane.dead": "tmux reports that the pane process exited.",
-  "pane.missing": "The configured pane is absent from a successful tmux inventory.",
+  "pane.missing": "tmux no longer has this session or its pane.",
+  "pane.ambiguous": "The session has several panes and none is the recorded one.",
+  "tmux.timeout": "tmux did not answer the collector in time.",
+  "tmux.missing": "The collector could not find tmux.",
+  "tmux.failed": "tmux reported an error to the collector.",
   "mail.unavailable": "This session is at the prompt. Message counts are unavailable.",
   "turn.progress": "The terminal shows a turn in progress.",
   "prompt.ready": "The terminal is at its input prompt.",
@@ -64,7 +68,7 @@ const reasons: Record<string, string> = {
   "screen.unrecognized": "The terminal did not match a configured rule."
 };
 // Why a state could not be told, and what to try.
-const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
+const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'pane.ambiguous':['Several panes in this session','Its recorded pane is gone and the session has more than one. Register the pane to watch.'],'tmux.timeout':['tmux did not answer in time','The collector is degraded. See its log on that machine.'],'tmux.missing':['tmux not found','Check the PATH of the collector service.'],'tmux.failed':['tmux reported an error','The collector log on that machine has the message.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
 const why=(s:{State:string;Rule:string})=>s.State==='unknown'||s.State==='collector-stale'?unknownWhy[s.Rule]:undefined;
 const noContext='Not available: no usage log is configured for this session.';
 const noMail='Not available: no message service is configured.';
@@ -260,6 +264,7 @@ export default function Board({initial}:{initial:PageData}) {
         {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
         {focus && health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}
         {health.split && health.collectors===0 && <section className="panel setting"><h2>Connect your first machine</h2><p>No collector is paired yet, so there are no sessions to show.</p><a href="/connect"><strong>Connect a machine</strong> <ArrowUpRight size={14}/></a></section>}
+        {[...new Set(sessions.filter(s=>s.State==='unknown'&&s.Rule.startsWith('tmux.')).map(s=>s.Host))].map(host=><section key={host} className="panel setting" role="alert"><h2>Collector degraded on {host}</h2><p>It cannot read tmux, so session states there are unknown: {unknownWhy[sessions.find(s=>s.Host===host&&s.Rule.startsWith('tmux.'))!.Rule]?.[0]||'tmux could not be read'}.</p></section>)}
         {!focus && sessions.filter(s=>s.State==='unknown').length*2>sessions.length && <section className="panel setting" role="alert"><h2>{sessions.filter(s=>s.State==='unknown').length} of {sessions.length} sessions have an unknown state</h2><p>{[...new Set(sessions.filter(s=>s.State==='unknown').map(s=>why(s)?.[0]||'No reason recorded'))].join(', ')}. If screens are not recognized, the state rules may be out of date for these harness versions; upgrade the collector. Open a session to see the rule and screen fingerprint.</p></section>}
         {!focus && <div className="overview-panels">
           <section className="monitor-card" aria-label="Sessions grouped by harness">
@@ -339,7 +344,7 @@ function SessionView({ d, t, checkout }: {
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
-    <section className={"diagnosis "+band(s.State)}><div><h2>{s.State==='context-heavy' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Rule <code>{s.Rule||'none'}</code> · screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
+    <section className={"diagnosis "+band(s.State)}><div><h2>{s.State==='context-heavy' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
     {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : '—'], ['Unread messages', s.Mail?.Unread ?? '—'], ['Pending messages', s.Mail?.Pending ?? '—']].map(([k, v]) => <section key={k}>
       <small>{k}</small>
       <strong>{v}</strong>
