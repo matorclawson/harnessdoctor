@@ -95,7 +95,7 @@ The server logs `ownership claimed`, and `/api/health` reports `owned`.
 
 **Choose the password.** The [setup link](#first-claim) chooses it; a session signed in by code can also do so under **Account**. It needs at least 12 characters. Until one is set, `/login` shows the setup command. A server upgraded from an earlier release starts without a password.
 
-The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 0600) in its data directory. Password attempts are limited to five a minute and twenty an hour for each client address, and thirty a minute and a hundred an hour for the whole server; a refused browser is told how long to wait. The limits are held in memory. Behind a proxy on the server host, such as `tailscale serve`, the client address is the last entry of `X-Forwarded-For`; a proxy that does not add it makes everyone share one address. Where the proxy does add it, one device on its own cannot keep you from signing in with the password; devices that share an address share its limit. This has not been checked against a live `tailscale serve`. Several together, or a program on the server host that forges the header, can use up the server limit; signing in with a code is never limited by it.
+The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 0600) in the `live/` subdirectory of its data directory (the server adds `live/` to the `-data` path). Password attempts are limited to five a minute and twenty an hour for each client address, and thirty a minute and a hundred an hour for the whole server; a refused browser is told how long to wait. The limits are held in memory. Behind a proxy on the server host, such as `tailscale serve`, the client address is the last entry of `X-Forwarded-For`; a proxy that does not add it makes everyone share one address. Where the proxy does add it, one device on its own cannot keep you from signing in with the password; devices that share an address share its limit. This has not been checked against a live `tailscale serve`. Several together, or a program on the server host that forges the header, can use up the server limit; signing in with a code is never limited by it.
 
 **Forgot it, or want it off?** Run the [setup command](#first-claim) again: its link replaces the password and signs every browser out. Or sign in by code and choose a new one under **Account**; a session started by code or recovery key does not need the old password.
 
@@ -105,7 +105,7 @@ The server stores a salted PBKDF2-SHA256 hash in `owner-password.json` (mode 060
 
 **Sign out** is under **Account**. An ended session returns you to `/login`, which says it expired and brings you back to the page you were on.
 
-An earlier release ignores the password file, so after a rollback you sign in by code. It does not remove a password on **Sign out everywhere** either, and after upgrading again you may have to choose the password anew.
+A release before 0.5.0 ignores the password file, so after a rollback to one you sign in by code. After upgrading again, the same password works unless **Sign out everywhere** was ever used while a password was set; then the password is refused, even one chosen afterwards, and you sign in by code and choose a new one. If the server reported that **Sign out everywhere** could not remove the password file, that old password may work again after the round trip (from reading the code, not tested): stop the server and delete `live/owner-password.json` under the data directory before upgrading again.
 
 **By code.** If you already have an approved sign-in CLI, run this, open the link it prints, paste its code and then paste the page's code back. A newly installed CLI is approved only from a signed-in browser, so it cannot make the first sign-in.
 
@@ -196,6 +196,14 @@ Collector; its pairing is checked and kept.
 ```sh
 harnessdoctor upgrade
 ```
+
+**Before taking a collector from 0.5.2 back to 0.5.1 or earlier**, if it [follows its tmux server](docs/using.md#keep-the-session-list-current): an older release, while following, removes a hand-registered row whose pane is gone, which 0.5.2 keeps. Do this first, on the collector's machine:
+
+1. Copy the collector's `sessions.json` somewhere safe.
+2. Set `"follow": false` in it and wait until the file no longer has `tmuxServer`. Rows that following added leave, and their history leaves the board. Hand-registered rows all stay.
+3. Go back to the older release.
+
+Leave following off while the older release runs. Switch it on again after upgrading to 0.5.2.
 
 Sign-in CLI: only from a release whose SHA256 you verify yourself. Neither the server nor `install.sh` replaces it.
 

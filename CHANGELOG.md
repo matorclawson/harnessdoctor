@@ -2,14 +2,17 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## 0.5.2 · unreleased
+## 0.5.2 · 29 November 2026
 
-- A session is found by its tmux session name, so a recreated pane is no longer shown as **Process stopped**.
-- **Last active** and **In state** come from tmux's own activity time and survive unreadable sweeps and collector restarts.
+- A hand-registered session is found by its tmux session name, so a recreated pane is no longer shown as **Process stopped**.
+- **Last active** comes from tmux's own activity time when the pane is alone in its window, or the transcript's if later; otherwise from a changed screen or new usage. Sweeps that cannot read a session no longer count as activity.
+- **In state** is kept through unreadable sweeps and collector restarts, if the session then reads as it did before.
 - When tmux cannot be read, the collector logs why once and the overview says the collector is degraded.
-- With following on, a hand-registered session whose pane exits is no longer retired: it keeps its settings and history and moves to its session's next pane.
+- A single screen that cannot be captured is logged on the collector's machine.
+- With following on, a hand-registered session whose pane exits is no longer retired while the same tmux server runs: it keeps its settings and history and moves to its session's next pane. After tmux itself restarts, a row whose session is not back yet waits under `parked`, as before.
+- Before taking a following collector back to 0.5.1, switch following off first: see [Upgrade](DEPLOYMENT.md#upgrade).
 
-## 0.5.1 · unreleased
+## 0.5.1 · 29 November 2026
 
 - The first sign-in needs only a browser. The administrator runs `sudo harnessdoctor-upgrade setup` on the server, opens the single-use link it prints and chooses a username and password; nothing is installed on your computer. The same command replaces a forgotten password and signs everyone out.
 - `/login` shows that command, with CLI codes and `claim` under **Other ways to sign in**. A new server's `/login` no longer lists collector setup steps.
@@ -23,6 +26,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - `/login` is a username and password sign-in for the owner. Choose them after the first sign-in or under **Account**; signing in with a code from the CLI stays available.
 - The page says when your session expired, returns you to the page you were on, and **Account** has sign-out.
 - Setup is shown only while the server has no owner.
+- Rolling back to 0.4.4-hotfix.1 and upgrading again keeps the password, unless **Sign out everywhere** was ever used while a password was set; then sign in by code and choose a new one.
 - The server inventory can name `gh` by absolute path (`ghPath`). The server checks it at startup and its health report says when GitHub cannot be read.
 - With no collector paired, signing in opens **Connect your first machine** with its command ready, and the empty pages link to it.
 - The command panels say which account to use.
