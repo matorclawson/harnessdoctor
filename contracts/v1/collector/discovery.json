@@ -21,5 +21,15 @@
   "panes":[{"id":"%3","session":"wake-helper","pid":30}],
   "processes":[
    {"pid":30,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat gamma notify listen -- wake.sh"}],
-  "keep":[],"passing":["gamma none"]}
+  "keep":[],"passing":["gamma none"]},
+ {"name":"discovery.a-session-of-shells-does-not-hide-its-seats-listener",
+  "rows":[],
+  "panes":[{"id":"%4","session":"delta","pid":40}],
+  "processes":[{"pid":40,"parent":1,"name":"zsh","command":"-zsh"},
+   {"pid":41,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat delta notify listen -- wake.sh"}],
+  "keep":[],"passing":["delta none"]},
+ {"name":"discovery.another-accounts-listener-is-not-listed",
+  "rows":[],"panes":[],
+  "processes":[{"pid":41,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat epsilon notify listen -- wake.sh","foreign":true}],
+  "keep":[],"passing":[]}
 ]

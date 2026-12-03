@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -109,6 +108,10 @@ func locate(targets []Target, server string, panes map[string]*sampledPane) map[
 			claimed[t.Pane] = true
 			continue
 		}
+		if t.Pane == "" { // listed for its mail listener alone
+			out[t.ID] = placement{rule: "pane.missing"}
+			continue
+		}
 		restarted := t.Server != "" && t.Server != server
 		want := t.Session
 		if want == "" {
@@ -151,7 +154,7 @@ func locate(targets []Target, server string, panes map[string]*sampledPane) map[
 			claimed[free[0]] = true
 			out[t.ID] = placement{pane: free[0], session: wanted[i], server: server}
 		case len(free) > 1:
-			out[t.ID] = placement{rule: "pane.ambiguous"}
+			out[t.ID] = placement{rule: "pane.ambiguous", session: wanted[i], server: server}
 		case dead:
 			out[t.ID] = placement{rule: "pane.dead"}
 		default:
@@ -174,26 +177,15 @@ func absent(rule string, listening bool) (string, string) {
 	return "gone", rule
 }
 
-var processCache struct {
-	sync.Mutex
-	at    time.Time
-	table []censusProcess
-}
-
-// readProcesses reads the process table at most once a second. Replaced in tests.
+// readProcesses reads the process table, each time after the panes it is to be
+// compared with: an older one can lack a runner just started. Replaced in tests.
 var readProcesses = func(ctx context.Context) []censusProcess {
-	processCache.Lock()
-	defer processCache.Unlock()
-	if processCache.table != nil && time.Since(processCache.at) < time.Second {
-		return processCache.table
-	}
 	c, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	table, err := processTable(c)
 	if err != nil {
 		return nil // nothing is claimed from a table that could not be read
 	}
-	processCache.at, processCache.table = time.Now(), table
 	return table
 }
 
@@ -233,6 +225,10 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 	}
 	for _, t := range targets {
 		place, placed := s.places[t.ID]
+		if runsHarness(t) && place.rule == "pane.ambiguous" {
+			s.settle(tree, t.ID, place, claimed)
+			continue
+		}
 		if !runsHarness(t) || placed && place.rule != "" && place.rule != "pane.dead" {
 			continue
 		}
@@ -269,6 +265,24 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 	}
 }
 
+// settle decides a session with several panes and none recorded: the one that
+// runs a harness, if only one does, or stopped if all hold only shells.
+func (s *paneSample) settle(tree processTree, id string, place placement, claimed map[string]bool) {
+	var running []string
+	for _, pane := range paneIDs(s.panes) {
+		if p := s.panes[pane]; slices.Contains(p.sessions, place.session) && !p.dead && !claimed[pane] && tree.harness(p.pid) != "" {
+			running = append(running, pane)
+		}
+	}
+	switch {
+	case len(running) == 1:
+		claimed[running[0]] = true
+		s.places[id] = placement{pane: running[0], session: place.session, server: place.server}
+	case len(running) == 0 && s.quietSession(tree, place.session):
+		s.places[id] = placement{rule: "harness.exited", session: place.session, server: place.server}
+	}
+}
+
 // quietSession reports whether a session's live panes all hold only shells.
 func (s paneSample) quietSession(tree processTree, session string) bool {
 	for _, p := range s.panes {
@@ -285,7 +299,7 @@ func (s paneSample) quietSession(tree processTree, session string) bool {
 func (s paneSample) needsProcesses(targets []Target) bool {
 	for _, t := range targets {
 		rule := s.places[t.ID].rule
-		if rule == "pane.missing" || rule == "pane.dead" || t.Pane == "" || runsHarness(t) && s.panes[s.pane(t)] != nil {
+		if rule == "pane.missing" || rule == "pane.dead" || rule == "pane.ambiguous" || t.Pane == "" || runsHarness(t) && s.panes[s.pane(t)] != nil {
 			return true
 		}
 	}

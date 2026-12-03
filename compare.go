@@ -54,7 +54,9 @@ func compare(targets []Target, seen map[string]Seat, r censusReport) []comparedR
 			c = censusSeat{Runner: "absent", Evidence: []string{}}
 		}
 		s := seen[t.ID]
-		rows = append(rows, comparedRow{name, t.ID, s.State, s.Rule, c.Runner, c.Evidence, agrees(s.State, c.Runner) && !(c.Runner == "running" && unreadable(s.Rule))})
+		rows = append(rows, comparedRow{name, t.ID, s.State, s.Rule, c.Runner, c.Evidence, agrees(s.State, c.Runner) && !(c.Runner == "running" && unreadable(s.Rule)) ||
+			// A row listed for its listener alone claims no runner of a session of shells.
+			t.Pane == "" && s.State == "no-runner" && c.Runner == "stopped"})
 	}
 	for _, c := range r.Seats {
 		if !listed[c.Name] {

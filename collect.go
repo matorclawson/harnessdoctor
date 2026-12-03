@@ -203,7 +203,7 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 			return
 		}
 		if found := sample.places[t.ID]; found.rule != "" {
-			if sample.blind && found.rule == "pane.missing" {
+			if sample.blind && (found.rule == "pane.missing" || found.rule == "pane.dead") {
 				s.Rule = "processes.unavailable"
 				return
 			}
@@ -225,6 +225,9 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 		}
 		if p.dead {
 			s.State, s.Rule = "gone", "pane.dead"
+			if sample.blind { // a run outside the pane cannot be ruled out
+				s.State, s.Rule = "unknown", "processes.unavailable"
+			}
 			return
 		}
 		if sample.exited[sample.pane(t)] && runsHarness(t) {

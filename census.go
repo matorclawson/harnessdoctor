@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -23,6 +24,7 @@ type censusProcess struct {
 	PID, Parent int
 	Name        string // the executable's name
 	Args        []string
+	Foreign     bool // belongs to another account: it names no seat
 }
 
 type censusPane struct {
@@ -88,7 +90,7 @@ func censusCLI(name string, args []string) string {
 // OpenAgentInbox client running "notify listen" or "listen". Words after "--"
 // belong to the program it wakes.
 func listenerSeat(p censusProcess) string {
-	if len(p.Args) == 0 || filepath.Base(p.Args[0]) != "openagentinbox-client" {
+	if p.Foreign || len(p.Args) == 0 || filepath.Base(p.Args[0]) != "openagentinbox-client" {
 		return ""
 	}
 	seat, words := "", []string{}
@@ -229,6 +231,7 @@ func takeCensus(processes []censusProcess, panes []censusPane) censusReport {
 		at, inPane, nested, starter := above(p)
 		switch {
 		case nested: // only the topmost harness counts
+		case !inPane && p.Foreign: // another account's work is not reported
 		case !inPane:
 			r.Headless = append(r.Headless, censusHarness{cli, p.PID, starter})
 		default:
@@ -293,19 +296,33 @@ func takeCensus(processes []censusProcess, panes []censusPane) censusReport {
 	return r
 }
 
+// collectionAccount is the account whose sessions are being read: the owner of
+// the tmux socket if one was named, else the one running this program.
+func collectionAccount() int {
+	if tmuxSocket != "" {
+		if info, err := os.Stat(tmuxSocket); err == nil {
+			if st, ok := info.Sys().(*syscall.Stat_t); ok {
+				return int(st.Uid)
+			}
+		}
+	}
+	return os.Getuid()
+}
+
 // processTable reads names and arguments separately: a name can hold spaces.
 func processTable(ctx context.Context) ([]censusProcess, error) {
-	read := func(format string) (map[int][2]string, error) {
-		out, err := exec.CommandContext(ctx, "ps", "-axww", "-o", "pid=,ppid=,"+format+"=").Output()
+	read := func(format string) (map[int][3]string, error) {
+		out, err := exec.CommandContext(ctx, "ps", "-axww", "-o", "pid=,ppid=,uid=,"+format+"=").Output()
 		if err != nil {
 			return nil, errors.New("the process table could not be read")
 		}
-		rows := map[int][2]string{}
+		rows := map[int][3]string{}
 		for _, line := range strings.Split(string(out), "\n") {
 			pid, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
 			parent, rest, _ := strings.Cut(strings.TrimSpace(rest), " ")
+			uid, rest, _ := strings.Cut(strings.TrimSpace(rest), " ")
 			if n, err := strconv.Atoi(pid); err == nil {
-				rows[n] = [2]string{parent, strings.TrimSpace(rest)}
+				rows[n] = [3]string{parent, uid, strings.TrimSpace(rest)}
 			}
 		}
 		return rows, nil
@@ -318,10 +335,11 @@ func processTable(ctx context.Context) ([]censusProcess, error) {
 	if err != nil {
 		return nil, err
 	}
+	account := strconv.Itoa(collectionAccount())
 	var table []censusProcess
 	for pid, v := range names {
 		parent, _ := strconv.Atoi(v[0])
-		table = append(table, censusProcess{pid, parent, filepath.Base(v[1]), strings.Fields(arguments[pid][1])})
+		table = append(table, censusProcess{pid, parent, filepath.Base(v[2]), strings.Fields(arguments[pid][2]), v[1] != account})
 	}
 	return table, nil
 }

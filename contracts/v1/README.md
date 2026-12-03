@@ -32,7 +32,7 @@ Input: inventory `rows`, tmux `panes` and the process table of one machine. Expe
 
 ## `collector/discovery.json`: rows for what nobody registered
 
-Input: inventory `rows`, tmux `panes` and the process table. Expected: the rows to `keep` (a session with a harness that no row covers) and the `passing` rows (a seat with only its mail listener), as ID, harness and pane. A restarted or renamed seat is not a second row, and the recorded number of a pane that is gone blocks nothing.
+Input: inventory `rows`, tmux `panes` and the process table, in which a `foreign` process belongs to another account. Expected: the rows to `keep` (a session with a harness that no row covers) and the `passing` rows (a seat with only its mail listener), as ID, harness and pane. A restarted or renamed seat is not a second row, and the recorded number of a pane that is gone blocks nothing.
 
 ## `collector/liveness.json`: a harness that is not in the recorded pane
 

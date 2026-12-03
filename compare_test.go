@@ -20,6 +20,7 @@ func TestContractBoardAgreesWithCensus(t *testing.T) {
 		Processes []struct {
 			PID, Parent   int
 			Name, Command string
+			Foreign       bool
 		}
 		Want map[string]struct{ State, Census string }
 	}
@@ -27,7 +28,7 @@ func TestContractBoardAgreesWithCensus(t *testing.T) {
 	for _, c := range cases {
 		var table []censusProcess
 		for _, p := range c.Processes {
-			table = append(table, censusProcess{p.PID, p.Parent, p.Name, strings.Fields(p.Command)})
+			table = append(table, censusProcess{p.PID, p.Parent, p.Name, strings.Fields(p.Command), p.Foreign})
 		}
 		var panes []censusPane
 		sample := paneSample{available: true, panes: map[string]*sampledPane{}}

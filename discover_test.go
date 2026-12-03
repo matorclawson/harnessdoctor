@@ -18,6 +18,7 @@ func TestContractDiscovery(t *testing.T) {
 		Processes []struct {
 			PID, Parent   int
 			Name, Command string
+			Foreign       bool
 		}
 		Keep, Passing []string
 	}
@@ -25,7 +26,7 @@ func TestContractDiscovery(t *testing.T) {
 	for _, c := range cases {
 		var table []censusProcess
 		for _, p := range c.Processes {
-			table = append(table, censusProcess{p.PID, p.Parent, p.Name, strings.Fields(p.Command)})
+			table = append(table, censusProcess{p.PID, p.Parent, p.Name, strings.Fields(p.Command), p.Foreign})
 		}
 		panes := map[string]*sampledPane{}
 		for _, p := range c.Panes {

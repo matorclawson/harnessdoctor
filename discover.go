@@ -47,11 +47,13 @@ func unregistered(c Config, server string, panes map[string]*sampledPane, table 
 		}
 	}
 	tree := treeOf(table)
-	sessions := map[string]bool{}
+	busy := map[string]bool{} // sessions where more than shells and listeners run
 	for _, id := range paneIDs(panes) {
 		p := panes[id]
 		for _, s := range p.sessions {
-			sessions[s] = true
+			if _, onlyShells := tree.under(p.pid); !p.dead && !onlyShells && listenerSeat(tree.byPID[p.pid]) != s {
+				busy[s] = true
+			}
 			if p.dead || named[s] || taken[id] || !validID(s) {
 				continue
 			}
@@ -70,7 +72,7 @@ func unregistered(c Config, server string, panes map[string]*sampledPane, table 
 		}
 	}
 	for _, p := range table {
-		if seat := listenerSeat(p); seat != "" && !named[seat] && !sessions[seat] {
+		if seat := listenerSeat(p); seat != "" && !named[seat] && !busy[seat] {
 			named[seat] = true
 			d.passing = append(d.passing, Target{ID: seat, CLI: "none", Host: host, Session: seat, Discovered: true})
 		}
@@ -212,12 +214,26 @@ func lookAround(ctx context.Context, c Config) (discovered, error) {
 
 // discoverSessions records in the inventory at path what discovery found, and
 // returns the rows for this sweep alone.
-func discoverSessions(ctx context.Context, path string, c Config) ([]Target, error) {
-	d, err := lookAround(ctx, c)
-	if err != nil || len(d.keep) == 0 {
-		return d.passing, err
+func discoverSessions(ctx context.Context, path string, c Config, f *finding) error {
+	if !c.Discover || c.Follow {
+		*f = finding{}
+		return nil
 	}
-	return d.passing, editInventory(path, func(b []byte) ([]byte, error) { return addRows(b, d) })
+	d, err := lookAround(ctx, c)
+	if err != nil {
+		return err // what was last seen stands
+	}
+	f.passing, f.looked = d.passing, true
+	if len(d.keep) == 0 {
+		return nil
+	}
+	return editInventory(path, func(b []byte) ([]byte, error) { return addRows(b, d) })
+}
+
+// finding is what discovery holds between sweeps.
+type finding struct {
+	passing []Target // the rows for one sweep, as last seen
+	looked  bool     // whether the machine has been looked at since this began
 }
 
 // stillPassing drops the rows for one sweep that the inventory, read again

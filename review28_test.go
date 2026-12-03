@@ -24,6 +24,7 @@ func TestContractLiveness(t *testing.T) {
 		Processes []struct {
 			PID, Parent   int
 			Name, Command string
+			Foreign       bool
 		}
 		Want map[string]struct{ State, Rule, Pane string }
 	}
@@ -31,7 +32,7 @@ func TestContractLiveness(t *testing.T) {
 	for _, c := range cases {
 		var table []censusProcess
 		for _, p := range c.Processes {
-			table = append(table, censusProcess{p.PID, p.Parent, p.Name, strings.Fields(p.Command)})
+			table = append(table, censusProcess{p.PID, p.Parent, p.Name, strings.Fields(p.Command), p.Foreign})
 		}
 		if c.NoProcesses {
 			table = nil
@@ -76,7 +77,7 @@ func TestAStaleNumberDoesNotBlockDiscoveryAndEarlierReleasesIgnoreFoundRows(t *t
 		t.Fatal(err)
 	}
 	panes := map[string]*sampledPane{"%1": {pid: 10, sessions: []string{"new"}}}
-	table := []censusProcess{{10, 1, "codex", []string{"codex"}}}
+	table := []censusProcess{{10, 1, "codex", []string{"codex"}, false}}
 	d := unregistered(c, "now", panes, table, "h")
 	b, err := addRows([]byte(discovering), d)
 	if err != nil || b == nil {
@@ -181,5 +182,21 @@ func TestExpectationsCatchWhatAgreementCannot(t *testing.T) {
 	}
 	if got := unexpected(map[string]string{"a": "stopped"}, rows); len(got) != 0 {
 		t.Fatal(got)
+	}
+}
+
+func TestAFailedLookKeepsWhatWasSeen(t *testing.T) {
+	wasProcesses := readProcesses
+	wasSocket := tmuxSocket
+	defer func() { readProcesses, tmuxSocket = wasProcesses, wasSocket }()
+	tmuxSocket = filepath.Join(t.TempDir(), "absent")
+	readProcesses = func(context.Context) []censusProcess { return nil }
+	f := finding{passing: []Target{{ID: "a"}}, looked: true}
+	c := Config{Discover: true}
+	if err := discoverSessions(context.Background(), "unused", c, &f); err == nil || len(f.passing) != 1 {
+		t.Fatal(f, err)
+	}
+	if err := discoverSessions(context.Background(), "unused", Config{}, &f); err != nil || f.passing != nil || f.looked {
+		t.Fatal("kept after discovery was switched off", f, err)
 	}
 }
