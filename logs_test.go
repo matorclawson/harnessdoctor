@@ -69,8 +69,8 @@ func TestTranscriptsAreFoundFromRunningHarnesses(t *testing.T) {
 		return map[int][]string{21: {"/x/other.log", "/x/rollout-2026-01-02-b.jsonl", "/x/rollout-2026-01-01-a.jsonl"}}
 	}
 	table := []censusProcess{
-		{10, 1, "zsh", []string{"-zsh"}}, {11, 10, "claude", []string{"claude"}},
-		{20, 1, "zsh", []string{"-zsh"}}, {21, 20, "codex", []string{"codex"}},
+		{10, 1, "zsh", []string{"-zsh"}, false}, {11, 10, "claude", []string{"claude"}, false},
+		{20, 1, "zsh", []string{"-zsh"}, false}, {21, 20, "codex", []string{"codex"}, false},
 	}
 	sample := paneSample{panes: map[string]*sampledPane{"%1": {pid: 10}, "%2": {pid: 20}}}
 	c := Config{FindLogs: true, Seats: []Target{{ID: "a", CLI: "Claude Code", Pane: "%1"}, {ID: "b", CLI: "Codex", Pane: "%2"}}}
