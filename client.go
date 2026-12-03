@@ -313,6 +313,7 @@ func collectorCommand(args []string) error {
 			}
 		}
 		sweep = context.WithValue(sweep, mailKey{}, counts)
+		sweep = context.WithValue(sweep, hostKey{}, hostName())
 		if c.FindLogs {
 			sweep = context.WithValue(sweep, logKey{}, logs.find(ctx, home, c, sample, readProcesses(ctx), time.Now()))
 		}

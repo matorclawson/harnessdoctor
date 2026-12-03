@@ -50,6 +50,10 @@ Input: an `answer` of the mail-counts command, the time `at` and the `stale` lim
 
 Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window.
 
+## `collector/hosts.json`: which machine a session is on
+
+Input: the name `measured` from the machine and the one `recorded` in the row. Expected: the host reported.
+
 ## `collector/runners.json`: a session with no pane
 
 Input: why no pane was found (`place`) and whether the seat's mail listener is running (`listening`). Expected: `state` and `rule`. A seat whose only trace is its listener is `no-runner`, never `gone`.
