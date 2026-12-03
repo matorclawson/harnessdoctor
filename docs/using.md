@@ -138,7 +138,7 @@ Search, status, harness and sort travel in query parameters, for example `/sessi
    tmux list-panes -a -F '#{pane_id} #{session_name}'
    ```
 
-2. Set `log` to the current session JSONL file or a stable symlink to it. The collector tracks the inode and byte offset. Point the symlink at the next session on rollover. For Claude Code, set `window` to the deployed model window. Codex can report the window in usage records. A value of zero leaves the window unknown.
+2. Set `log` to the current session JSONL file or a stable symlink to it. The collector tracks the inode and byte offset. A file it has not read before that is longer than 4 MiB is read from its last 4 MiB, from the first whole line there, so earlier turns do not appear in the history. Point the symlink at the next session on rollover. For Claude Code, set `window` to the deployed model window. Codex can report the window in usage records. A value of zero leaves the window unknown.
 3. Optionally set `processName` to the exact executable basename seen in the pane's process tree. With this setting a surviving shell can be distinguished from a surviving harness. Omit it for wrappers with changing executable names.
 4. Configure the mail bridge below, then start the monitor. The process needs access to the selected tmux server, logs and the host's ps utility. One instance observes its local host.
 
