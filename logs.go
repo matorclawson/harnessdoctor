@@ -337,5 +337,51 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 			found[id] = transcript{path, h.CLI, home}
 		}
 	}
+	return unshared(found, c)
+}
+
+// unshared drops every transcript that more than one row would show, however
+// each came by it: the file is told by what it is, not by the path to it. A
+// configured log keeps its file.
+func unshared(found map[string]transcript, c Config) map[string]transcript {
+	type file struct{ device, inode uint64 }
+	identity := func(info os.FileInfo) (file, bool) {
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return file{}, false
+		}
+		return file{uint64(st.Dev), uint64(st.Ino)}, true
+	}
+	rows := map[file]int{}
+	for _, t := range c.Seats {
+		if t.Log != "" {
+			if info, err := os.Stat(t.Log); err == nil {
+				if v, ok := identity(info); ok {
+					rows[v] += 2 // taken: no found row may have it
+				}
+			}
+		}
+	}
+	files := map[string]file{}
+	for id, t := range found {
+		f := openTranscript(t)
+		if f == nil {
+			continue
+		}
+		info, err := f.Stat()
+		f.Close()
+		if err != nil {
+			continue
+		}
+		if v, ok := identity(info); ok {
+			files[id] = v
+			rows[v]++
+		}
+	}
+	for id := range found {
+		if v, ok := files[id]; !ok || rows[v] > 1 {
+			delete(found, id)
+		}
+	}
 	return found
 }

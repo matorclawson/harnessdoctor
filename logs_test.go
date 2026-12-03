@@ -159,6 +159,41 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 	}
 }
 
+func TestOneTranscriptIsNeverShownForTwoRows(t *testing.T) {
+	home := t.TempDir()
+	one := filepath.Join(home, ".codex", "sessions", "2026", "rollout-a.jsonl")
+	two := filepath.Join(home, ".codex", "sessions", "2026", "rollout-b.jsonl")
+	write(t, one, "")
+	write(t, two, "")
+	// The same file by another path.
+	other := filepath.Join(home, ".codex-alt", "sessions")
+	if err := os.MkdirAll(filepath.Dir(other), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".codex", "sessions"), other); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(other, "2026", "rollout-a.jsonl")
+	wasOpen, wasStarts := openFiles, processStarts
+	defer func() { openFiles, processStarts = wasOpen, wasStarts }()
+	processStarts = func(context.Context, []int) map[int]time.Time { return nil }
+	table := []censusProcess{{10, 1, "codex", []string{"codex"}, false}, {20, 1, "codex", []string{"codex"}, false}, {30, 1, "codex", []string{"codex"}, false}}
+	sample := paneSample{panes: map[string]*sampledPane{"%1": {pid: 10, sessions: []string{"a"}}, "%2": {pid: 20, sessions: []string{"b"}}, "%3": {pid: 30, sessions: []string{"c"}}}}
+	c := Config{FindLogs: true, Seats: []Target{{ID: "a", CLI: "Codex", Pane: "%1"}, {ID: "b", CLI: "Codex", Pane: "%2"}, {ID: "c", CLI: "Codex", Pane: "%3"}}}
+	for _, second := range []string{one, alias} {
+		openFiles = func(context.Context, []int) map[int][]string {
+			return map[int][]string{10: {one}, 20: {second}, 30: {two}}
+		}
+		if got := findLogs(context.Background(), home, c, sample, table); len(got) != 1 || got["c"].path != two {
+			t.Fatal(second, got)
+		}
+	}
+	c.Seats[0].Log = two
+	if got := findLogs(context.Background(), home, c, sample, table); got["c"].path != "" {
+		t.Fatal("a configured log was given to another row:", got)
+	}
+}
+
 func TestNothingOldIsShownOnceATranscriptIsLost(t *testing.T) {
 	prev := Seat{Window: 1000, Usage: Usage{Tokens: 900, At: 1, File: 7, Offset: 3}}
 	s := prev
