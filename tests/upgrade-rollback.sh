@@ -147,6 +147,29 @@ rm "$probe/live/collectors.json"
 dd if=/dev/zero of="$probe/live/collectors.json" bs=1048576 count=17 2>/dev/null
 refused 'an oversized record'
 
+echo '1d. an unreadable pairing record is refused while the service still runs' >&2
+# A restart would read the same record, so nothing may be stopped for it.
+record=$work/data/live/collectors.json
+kill -STOP "$running"
+sleep 1
+serving_pid=$(cat "$work/pid")
+mv "$record" "$work/data/live/collectors.saved"
+printf '{"Devices":{}}' >"$work/data/live/collectors.elsewhere"
+ln -s collectors.elsewhere "$record"
+refusal=0
+sh "$upgrade" "$work/$name" >"$work/linked.out" 2>"$work/linked.log" || refusal=$?
+cat "$work/linked.log" >&2
+curl -s "$url/api/health" >&2; echo >&2
+rm "$record" "$work/data/live/collectors.elsewhere"
+mv "$work/data/live/collectors.saved" "$record"
+kill -CONT "$running"
+[ "$refusal" != 0 ] || fail 'a linked pairing record was accepted'
+grep -q 'The pairing record is not a readable regular file. Nothing changed' "$work/linked.log" || fail 'not refused before the service stopped'
+grep -q 'ROLLBACK' "$work/linked.log" && fail 'a rollback was attempted'
+[ "$(cat "$work/pid")" = "$serving_pid" ] || fail 'the running service was restarted'
+serving_old || fail 'a refusal changed something'
+[ ! -e "$work/base/releases/$new" ] || fail 'the refused release was left installed'
+
 echo '2. unsafe settings are refused' >&2
 chmod 0620 "$work/etc/upgrade.env"
 if sh "$upgrade" "$work/$name" 2>"$work/unsafe.log"; then fail 'group-writable settings accepted'; fi

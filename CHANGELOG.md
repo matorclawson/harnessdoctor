@@ -2,6 +2,10 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- A server upgrade that cannot read the pairing record now stops before it touches the running server. It used to stop it first and then report **ROLLBACK FAILED**. The installed `harnessdoctor-upgrade` has this check once this release is in; for the upgrade to it, run the release's own `upgrade.sh`.
+
 ## 0.5.3 · 3 December 2026
 
 - A Codex or Claude Code session whose harness has exited, leaving a shell in its pane, is shown as **Process stopped**.

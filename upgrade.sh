@@ -271,6 +271,14 @@ rm -rf "$base/releases/$new"
 cp -R "$tree" "$base/releases/$new"
 chmod -R a+rX,go-w "$base/releases/$new"
 
+# The pairing record, which also holds the claim, is read while the old release
+# still serves. If it cannot be read, nothing may be stopped: going back would
+# restart the old release on the same record.
+if [ "$(devices)" = unreadable ]; then
+ rm -rf "$base/releases/$new"
+ die 'The pairing record is not a readable regular file. Nothing changed: the running server was not stopped.'
+fi
+
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$base/backups"
 chmod 0700 "$base/backups"

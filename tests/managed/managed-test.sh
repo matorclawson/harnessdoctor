@@ -212,7 +212,8 @@ refusal=0
 sh "$work/new/harnessdoctor/upgrade.sh" "$work/harnessdoctor-0.4.4-hotfix.1.zip" > "$stage/UPGRADE-LINK.log" 2>&1 || refusal=$?
 cat "$stage/UPGRADE-LINK.log"
 test "$refusal" = 1
-grep -Fq 'The pairing record is not a readable regular file.' "$stage/UPGRADE-LINK.log"
+grep -Fq 'The pairing record is not a readable regular file. Nothing changed' "$stage/UPGRADE-LINK.log"
+if grep -Fq 'ROLLBACK' "$stage/UPGRADE-LINK.log"; then fail 'the refusal stopped the service'; fi
 test "$(readlink "$base/current")" = "releases/$old"
 test "$(sum "$inert_target")" = "$before_target"
 wait_for healthy
@@ -344,9 +345,9 @@ grep -Fq 'NOT serving' "$stage/OFFLINE-RERUN.log"
 grep -Fq '2. Check which release is selected:' "$stage/OFFLINE-RERUN.log"
 grep -Fq '4. Check ' "$stage/OFFLINE-RERUN.log"
 if [[ "$os" = Darwin ]]; then
-  grep -Fq '3. Start the service: launchctl bootstrap system ' "$stage/OFFLINE-RERUN.log"
+  grep -Fq 'sudo launchctl bootstrap system ' "$stage/OFFLINE-RERUN.log"
 else
-  grep -Fq '3. Start the service: systemctl start ' "$stage/OFFLINE-RERUN.log"
+  grep -Fq 'sudo systemctl start ' "$stage/OFFLINE-RERUN.log"
 fi
 if grep -Fq 'Already serving' "$stage/OFFLINE-RERUN.log"; then fail 'stopped rerun claimed success'; fi
 offline
