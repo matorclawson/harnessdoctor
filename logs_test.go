@@ -287,3 +287,20 @@ func TestAHelperPanesRunIsReadForItsListenersSeat(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestAnotherAccountsRunIsNeverReadForAListenersSeat(t *testing.T) {
+	table := []censusProcess{
+		{10, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "alpha", "listen"}, false}, {11, 10, "codex", []string{"codex"}, true},
+	}
+	sample := paneSample{panes: map[string]*sampledPane{"%1": {pid: 10, sessions: []string{"helper"}}}}
+	c := Config{FindLogs: true, Seats: []Target{{ID: "helper", CLI: "Codex", Pane: "%1"}, {ID: "alpha", CLI: "Codex", Session: "alpha"}}}
+	wasOpen := openFiles
+	defer func() { openFiles = wasOpen }()
+	openFiles = func(_ context.Context, pids []int) map[int][]string { t.Fatal("asked about", pids); return nil }
+	if got := findLogs(context.Background(), t.TempDir(), c, sample, table); len(got) != 0 {
+		t.Fatal(got)
+	}
+	if h := takeCensus(table, sample.censusPanes()).Headless; len(h) != 0 {
+		t.Fatal(h)
+	}
+}

@@ -170,20 +170,27 @@ func (t processTree) harness(pid int, own []string) string {
 // harnesses lists the harness processes from a pane's first process down,
 // nearest first.
 func (t processTree) harnesses(pid int, own []string) (found []censusProcess) {
+	type step struct {
+		pid   int
+		taken bool // below another seat's listener
+	}
 	seen := map[int]bool{}
-	for stack := []int{pid}; len(stack) > 0; {
-		id := stack[0]
-		stack = stack[1:]
-		p, ok := t.byPID[id]
-		if !ok || seen[id] || anothers(p, own) {
+	for queue := []step{{pid: pid}}; len(queue) > 0; {
+		at := queue[0]
+		queue = queue[1:]
+		p, ok := t.byPID[at.pid]
+		if !ok || seen[at.pid] {
 			continue
 		}
-		seen[id] = true
-		if censusCLI(p.Name, p.Args) != "" {
+		seen[at.pid] = true
+		taken := at.taken || anothers(p, own)
+		// Another account's process is never that seat's run, so it stays the
+		// pane's.
+		if censusCLI(p.Name, p.Args) != "" && (!taken || p.Foreign) {
 			found = append(found, p)
 		}
-		for _, child := range t.children[id] {
-			stack = append(stack, child.PID)
+		for _, child := range t.children[at.pid] {
+			queue = append(queue, step{child.PID, taken})
 		}
 	}
 	return found
@@ -254,9 +261,9 @@ func takeCensus(processes []censusProcess, panes []censusPane) censusReport {
 		switch {
 		case nested: // only the topmost harness counts
 		case !inPane && p.Foreign: // another account's work is not reported
-		// A run that another seat's listener started, at or below the first
-		// process of a pane, is that seat's.
-		case !inPane || starter != "" && starter != at.name:
+		// A run of this account that another seat's listener started, at or
+		// below the first process of a pane, is that seat's.
+		case !inPane || starter != "" && starter != at.name && !p.Foreign:
 			r.Headless = append(r.Headless, censusHarness{cli, p.PID, starter})
 		default:
 			sessions[at].Harnesses = append(sessions[at].Harnesses, censusHarness{CLI: cli, PID: p.PID})
