@@ -296,7 +296,7 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 			s.Usage = prev.Usage
 		}
 	}
-	s.Mail = mailFor(ctx, c.MailURL, t.ID)
+	s.Mail = mailOf(ctx, c, t)
 	paneFacts(ctx, t, r, &s)
 	count, cpu, matched, observed := e.processes().sample(ctx, s.PID, t.ProcessName)
 	s.ProcessCount = count

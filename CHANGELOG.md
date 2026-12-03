@@ -9,6 +9,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - With `"discover": true` the collector adds sessions and listener-only seats that nobody registered: see [Find sessions without registering them](docs/using.md#find-sessions-without-registering-them).
 - `harnessdoctor census` prints what runs on the machine, read apart from the board, and `census --compare` names every seat on which the two disagree.
 - The collector now reads process arguments, to find mail listeners. They are not stored or sent.
+- With `"mailSeat"` the collector shows unread and pending mail per seat, from an OpenAgentInbox server that offers counts: see [Show waiting mail](docs/using.md#show-waiting-mail).
 
 ## 0.5.2 · 29 November 2026
 

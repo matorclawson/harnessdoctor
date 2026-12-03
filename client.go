@@ -217,7 +217,8 @@ func collectorCommand(args []string) error {
 	loaded := false
 	var lastCollectorConfig Config
 	var found finding
-	var discoverError, followError, tmuxError, placeError, captureError string
+	var mail mailCounter
+	var mailError, discoverError, followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
 		// Said once each time it changes, not on every sweep.
 		problem := ""
@@ -294,6 +295,22 @@ func collectorCommand(args []string) error {
 		}
 		placeError = problem
 		sweep := context.WithValue(ctx, paneKey{}, sample)
+		counts, asked, mailErr := mail.read(ctx, c, time.Now())
+		if asked && ctx.Err() == nil {
+			problem = ""
+			if mailErr != nil {
+				problem = mailErr.Error()
+			}
+			if problem != mailError {
+				if problem != "" {
+					fmt.Fprintln(os.Stderr, "degraded:", problem)
+				} else {
+					fmt.Fprintln(os.Stderr, "mail counts are arriving again")
+				}
+				mailError = problem
+			}
+		}
+		sweep = context.WithValue(sweep, mailKey{}, counts)
 		active := map[string]bool{}
 		for _, t := range c.Seats {
 			active[t.ID] = true

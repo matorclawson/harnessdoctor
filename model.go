@@ -33,6 +33,7 @@ type Config struct {
 	StaleSeconds, LoopSamples, AlertSeconds int
 	ContextFraction                         float64
 	MailURL, AlertURL                       string
+	MailSeat, MailClient                    string        // read mail counts as this mailbox, through this program
 	GitHubOwners                            []GitHubOwner // list all their repositories
 	GHPath                                  string        // absolute path of gh; empty looks on PATH
 	Follow                                  bool          // keep Seats in step with tmux
@@ -196,7 +197,7 @@ func derive(prev Seat, s Seat, c Config) Seat {
 			s.Rule = "activity.changed"
 		// Without a message service there are no messages to wait for. Idle is
 		// only in doubt when a configured service does not answer.
-		case s.State == "idle-ok" && s.Mail == nil && c.MailURL != "":
+		case s.State == "idle-ok" && s.Mail == nil && (c.MailURL != "" || c.MailSeat != ""):
 			s.State = "unknown"
 			s.Rule = "mail.unavailable"
 		}

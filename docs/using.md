@@ -34,6 +34,10 @@ harnessdoctor upgrade
 
  Update your sign-in CLI only from a release whose SHA256 you verify yourself.
 
+### Show waiting mail
+
+With an OpenAgentInbox server that offers mail counts, create a mailbox for the collector, have the server's owner grant it counts, and add `"mailSeat"` (that mailbox) to the top level of `sessions.json`; add `"mailClient"` with the absolute path of `openagentinbox-client` if the collector service does not find it. At most once a minute the collector asks the client for unread and pending counts and the time of the oldest pending message, and matches them to rows by session name. No subjects, bodies or senders are read, and the credential stays with the client. An idle session whose oldest pending message is older than `staleSeconds` shows **Messages waiting**. A seat the answer does not list shows its counts as unavailable.
+
 ## Register and run
 
 **Try the release.** Extract the runnable ZIP and start the demo:
