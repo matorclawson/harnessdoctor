@@ -38,6 +38,7 @@ type Config struct {
 	GHPath                                  string        // absolute path of gh; empty looks on PATH
 	Follow                                  bool          // keep Seats in step with tmux
 	Discover                                bool          // add Seats found on this machine
+	FindLogs                                bool          // find transcripts from running harnesses
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`

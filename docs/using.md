@@ -34,6 +34,10 @@ harnessdoctor upgrade
 
  Update your sign-in CLI only from a release whose SHA256 you verify yourself.
 
+### Show context use without configuring logs
+
+Add `"findLogs": true` to the top level of `sessions.json`. A row without a `log` then takes the transcript of the harness running in its pane: Claude Code records each process's session under `~/.claude`, and Codex holds its rollout file open. The collector must run in the same account. Codex records its context window; for Claude Code the window comes from the model named in the transcript, and a model this release does not know shows tokens without a window. As with a configured log, only counts and times leave the machine.
+
 ### Show waiting mail
 
 With an OpenAgentInbox server that offers mail counts, create a mailbox for the collector, have the server's owner grant it counts, and add `"mailSeat"` (that mailbox) to the top level of `sessions.json`; add `"mailClient"` with the absolute path of `openagentinbox-client` if the collector service does not find it. At most once a minute the collector asks the client for unread and pending counts and the time of the oldest pending message, and matches them to rows by session name. No subjects, bodies or senders are read, and the credential stays with the client. An idle session whose oldest pending message is older than `staleSeconds` shows **Messages waiting**. A seat the answer does not list shows its counts as unavailable.

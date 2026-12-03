@@ -46,6 +46,10 @@ Input: a `command`. Expected: the `seat` it listens for, or none.
 
 Input: an `answer` of the mail-counts command, the time `at` and the `stale` limit in seconds. Expected: `rejected`, or the counts by mailbox in `seats`, and in `want` the state of an idle row of each name. A mailbox that is not listed is unknown, not empty.
 
+## `collector/usage.json`: context from transcript lines
+
+Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window.
+
 ## `collector/runners.json`: a session with no pane
 
 Input: why no pane was found (`place`) and whether the seat's mail listener is running (`listening`). Expected: `state` and `rule`. A seat whose only trace is its listener is `no-runner`, never `gone`.

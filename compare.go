@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 )
 
 type comparedRow struct {
@@ -20,6 +21,9 @@ type comparedRow struct {
 	Census   string   `json:"census"` // the census's runner, or "absent"
 	Evidence []string `json:"evidence"`
 	Agrees   bool     `json:"agrees"`
+	Tokens   int      `json:"tokens,omitempty"`
+	Window   int      `json:"window,omitempty"`
+	Log      string   `json:"log,omitempty"` // the transcript found; this output stays here
 }
 
 // agrees reports whether a state on the board can be true of what the census
@@ -54,7 +58,7 @@ func compare(targets []Target, seen map[string]Seat, r censusReport) []comparedR
 			c = censusSeat{Runner: "absent", Evidence: []string{}}
 		}
 		s := seen[t.ID]
-		rows = append(rows, comparedRow{name, t.ID, s.State, s.Rule, c.Runner, c.Evidence, agrees(s.State, c.Runner) && !(c.Runner == "running" && unreadable(s.Rule)) ||
+		rows = append(rows, comparedRow{Name: name, Row: t.ID, Board: s.State, Rule: s.Rule, Census: c.Runner, Evidence: c.Evidence, Agrees: agrees(s.State, c.Runner) && !(c.Runner == "running" && unreadable(s.Rule)) ||
 			// A row listed for its listener alone claims no runner of a session of shells.
 			t.Pane == "" && s.State == "no-runner" && c.Runner == "stopped"})
 	}
@@ -126,6 +130,20 @@ func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket stri
 		return errors.New("no conclusion: tmux or the process table could not be read")
 	}
 	rows := compare(c.Seats, observed(ctx, c.Seats, rules, sample), r)
+	var finder logFinder
+	home, _ := os.UserHomeDir()
+	found := finder.find(ctx, home, c, sample, readProcesses(ctx), time.Now())
+	for i := range rows {
+		for _, t := range c.Seats {
+			if t.ID != rows[i].Row || found[t.ID] == "" {
+				continue
+			}
+			window := 0
+			if u, err := tail(found[t.ID], t.CLI, Usage{}, &window); err == nil {
+				rows[i].Tokens, rows[i].Window, rows[i].Log = u.Tokens, window, found[t.ID]
+			}
+		}
+	}
 	different := 0
 	for _, row := range rows {
 		if !row.Agrees {

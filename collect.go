@@ -32,7 +32,11 @@ type usageLine struct {
 			Window int     `json:"model_context_window"`
 		}
 	}
-	Message struct{ Usage *counts }
+	IsSidechain bool
+	Message     struct {
+		Model string
+		Usage *counts
+	}
 }
 
 func parseUsage(line []byte, cli string, u *Usage, window *int) {
@@ -66,10 +70,13 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 			*window = v.Payload.Info.Window
 		}
 	case "Claude Code":
-		if v.Type != "assistant" || v.Message.Usage == nil {
+		if v.Type != "assistant" || v.Message.Usage == nil || v.IsSidechain || v.Message.Model == "<synthetic>" {
 			return
 		}
 		x := v.Message.Usage
+		if v.Message.Model != "" {
+			*window = claudeWindow(v.Message.Model)
+		}
 		n = x.Input + x.Creation + x.Cached
 	default:
 		return
@@ -84,6 +91,8 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 	u.At = t.Unix()
 	u.Tokens = n
 }
+
+const tailWindow = 4 << 20 // bytes of a transcript read in one sweep
 
 // Commit offsets only at whole lines. Oversized lines are drained without retaining their contents.
 func tail(path, cli string, u Usage, window *int) (Usage, error) {
@@ -100,6 +109,12 @@ func tail(path, cli string, u Usage, window *int) (Usage, error) {
 	if u.File != ino || u.Offset > st.Size() {
 		u = Usage{File: ino}
 	}
+	// Only the latest numbers matter, so a long transcript seen for the first
+	// time is read from near its end, from the first whole line there.
+	skip := false
+	if u.Offset == 0 && st.Size() > tailWindow {
+		u.Offset, skip = st.Size()-tailWindow, true
+	}
 	if st.Size() == u.Offset {
 		return u, nil
 	}
@@ -108,7 +123,7 @@ func tail(path, cli string, u Usage, window *int) (Usage, error) {
 	}
 	r := bufio.NewReaderSize(f, 65536)
 	start := u.Offset
-	for u.Offset-start < 4<<20 {
+	for u.Offset-start < tailWindow {
 		var line []byte
 		var length int64
 		for {
@@ -128,9 +143,10 @@ func tail(path, cli string, u Usage, window *int) (Usage, error) {
 			}
 			break
 		}
-		if length <= 1<<20 {
+		if length <= 1<<20 && !skip {
 			parseUsage(line, cli, &u, window)
 		}
+		skip = false
 		u.Offset += length
 	}
 	return u, nil
@@ -289,11 +305,19 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	if prev.Window > 0 && t.Window == 0 {
 		s.Window = prev.Window
 	}
+	configured := t.Window
+	if t.Log == "" {
+		found, _ := ctx.Value(logKey{}).(map[string]string)
+		t.Log = found[t.ID]
+	}
 	if t.Log != "" {
 		var err error
 		s.Usage, err = tail(t.Log, t.CLI, s.Usage, &s.Window)
 		if err != nil {
 			s.Usage = prev.Usage
+		}
+		if configured > 0 && t.CLI == "Claude Code" {
+			s.Window = configured // a window set by hand outranks the model's
 		}
 	}
 	s.Mail = mailOf(ctx, c, t)

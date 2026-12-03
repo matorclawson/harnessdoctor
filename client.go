@@ -218,6 +218,8 @@ func collectorCommand(args []string) error {
 	var lastCollectorConfig Config
 	var found finding
 	var mail mailCounter
+	var logs logFinder
+	home, _ := os.UserHomeDir()
 	var mailError, discoverError, followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
 		// Said once each time it changes, not on every sweep.
@@ -311,6 +313,9 @@ func collectorCommand(args []string) error {
 			}
 		}
 		sweep = context.WithValue(sweep, mailKey{}, counts)
+		if c.FindLogs {
+			sweep = context.WithValue(sweep, logKey{}, logs.find(ctx, home, c, sample, readProcesses(ctx), time.Now()))
+		}
 		active := map[string]bool{}
 		for _, t := range c.Seats {
 			active[t.ID] = true

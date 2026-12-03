@@ -153,6 +153,15 @@ func (t processTree) under(pid int) (harness, onlyShells bool) {
 
 // harness names the harness that runs from a pane's first process down, if any.
 func (t processTree) harness(pid int) string {
+	if found := t.harnesses(pid); len(found) > 0 {
+		return censusCLI(found[0].Name, found[0].Args)
+	}
+	return ""
+}
+
+// harnesses lists the harness processes from a pane's first process down,
+// nearest first.
+func (t processTree) harnesses(pid int) (found []censusProcess) {
 	seen := map[int]bool{}
 	for stack := []int{pid}; len(stack) > 0; {
 		id := stack[0]
@@ -162,14 +171,14 @@ func (t processTree) harness(pid int) string {
 			continue
 		}
 		seen[id] = true
-		if cli := censusCLI(p.Name, p.Args); cli != "" {
-			return cli
+		if censusCLI(p.Name, p.Args) != "" {
+			found = append(found, p)
 		}
 		for _, child := range t.children[id] {
 			stack = append(stack, child.PID)
 		}
 	}
-	return ""
+	return found
 }
 
 // takeCensus sorts one process table and one pane listing.
