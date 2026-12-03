@@ -10,7 +10,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"time"
 )
 
 type comparedRow struct {
@@ -132,20 +131,26 @@ func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket stri
 		return errors.New("no conclusion: tmux or the process table could not be read")
 	}
 	rows := compare(c.Seats, observed(ctx, c.Seats, rules, sample), r)
-	var finder logFinder
 	home, _ := os.UserHomeDir()
-	found := finder.find(ctx, home, c, sample, readProcesses(ctx), time.Now())
+	found := findLogs(ctx, home, c, sample, readProcesses(ctx))
+	reading := context.WithValue(ctx, logKey{}, found)
+	targets := map[string]Target{}
+	for _, t := range c.Seats {
+		targets[t.ID] = t
+	}
 	for i := range rows {
 		log := found[rows[i].Row]
 		if log.path == "" {
 			continue
 		}
-		window := 0
-		if u, err := tailFound(log.path, log.cli, Usage{}, &window); err == nil {
-			rows[i].Tokens, rows[i].Window, rows[i].Found = u.Tokens, window, true
-			if showLogs {
-				rows[i].Log = log.path
-			}
+		var s Seat // what the board would show of it, by the board's own rules
+		readFound(reading, targets[rows[i].Row], Seat{}, &s)
+		if s.Usage.File == 0 {
+			continue
+		}
+		rows[i].Tokens, rows[i].Window, rows[i].Found = s.Usage.Tokens, s.Window, true
+		if showLogs {
+			rows[i].Log = log.path
 		}
 	}
 	different := 0

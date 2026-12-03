@@ -103,13 +103,13 @@ func tail(path, cli string, u Usage, window *int) (Usage, error) {
 	return tailOf(f, cli, u, window)
 }
 
-// tailFound reads a transcript nobody named: only a regular file of this account.
-func tailFound(path, cli string, u Usage, window *int) (Usage, error) {
-	f := openOwn(path)
+// tailFound reads a transcript nobody named: only one of this account, in a store.
+func tailFound(t transcript, u Usage, window *int) (Usage, error) {
+	f := openTranscript(t)
 	if f == nil {
 		return u, errors.New("not a transcript of this account")
 	}
-	return tailOf(f, cli, u, window)
+	return tailOf(f, t.cli, u, window)
 }
 
 func tailOf(f *os.File, cli string, u Usage, window *int) (Usage, error) {
@@ -344,7 +344,7 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 			}
 		}
 	}
-	usage, err := tailFound(log.path, log.cli, usage, &window)
+	usage, err := tailFound(log, usage, &window)
 	if err != nil {
 		return
 	}

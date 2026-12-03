@@ -202,9 +202,8 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 		s.blind = true
 		return
 	}
-	for _, h := range takeCensus(table, nil).Headless {
-		// With no panes given, every harness is outside them. One that a mail
-		// listener started is that seat's.
+	for _, h := range takeCensus(table, s.censusPanes()).Headless {
+		// A run outside every pane that a mail listener started is that seat's.
 		if h.Seat != "" {
 			s.headless[h.Seat] = true
 		}
@@ -281,6 +280,15 @@ func (s *paneSample) settle(tree processTree, t Target, place placement, claimed
 	case len(running) == 0 && s.quietSession(tree, place.session):
 		s.places[t.ID] = placement{rule: "harness.exited", session: place.session, server: place.server}
 	}
+}
+
+// censusPanes is a sweep's panes as the census takes them.
+func (s paneSample) censusPanes() (panes []censusPane) {
+	for _, id := range paneIDs(s.panes) {
+		p := s.panes[id]
+		panes = append(panes, censusPane{Session: p.sessions[0], Pane: id, PID: p.pid, Dead: p.dead})
+	}
+	return panes
 }
 
 // quietSession reports whether a session's live panes all hold only shells.

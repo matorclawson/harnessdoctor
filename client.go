@@ -219,7 +219,6 @@ func collectorCommand(args []string) error {
 	var found finding
 	var host string
 	var mail mailCounter
-	var logs logFinder
 	home, _ := os.UserHomeDir()
 	var mailError, discoverError, followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
@@ -320,7 +319,7 @@ func collectorCommand(args []string) error {
 		if c.FindLogs {
 			table = readProcesses(ctx)
 		}
-		sweep = context.WithValue(sweep, logKey{}, logs.find(ctx, home, c, sample, table, time.Now()))
+		sweep = context.WithValue(sweep, logKey{}, findLogs(ctx, home, c, sample, table))
 		active := map[string]bool{}
 		for _, t := range c.Seats {
 			active[t.ID] = true

@@ -96,12 +96,35 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 		t.Fatal("chose between two:", got)
 	}
 
+	// What was found is checked again on the file that is opened.
+	shared := filepath.Join(home, ".claude", "projects", "-moved")
+	const fourth = "0123abcd-0000-4000-8000-000000000004"
+	moved := filepath.Join(shared, fourth+".jsonl")
+	write(t, moved, "")
+	found := transcript{moved, "Claude Code", home}
+	if f := openTranscript(found); f == nil {
+		t.Fatal("a transcript in its store was refused")
+	} else {
+		f.Close()
+	}
+	away := t.TempDir()
+	write(t, filepath.Join(away, fourth+".jsonl"), "")
+	if err := os.RemoveAll(shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(away, shared); err != nil {
+		t.Fatal(err)
+	}
+	if openTranscript(found) != nil {
+		t.Fatal("opened outside the store after its directory moved")
+	}
+
 	wasOpen, wasStarts := openFiles, processStarts
 	defer func() { openFiles, processStarts = wasOpen, wasStarts }()
 	openFiles = func(_ context.Context, pids []int) map[int][]string {
 		return map[int][]string{21: {a}, 22: {b}, 41: {b}}
 	}
-	processStarts = func(_ context.Context, pids []int, _ time.Time) map[int]time.Time {
+	processStarts = func(_ context.Context, pids []int) map[int]time.Time {
 		out := map[int]time.Time{}
 		for _, p := range pids {
 			out[p] = began
@@ -112,21 +135,27 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 		{20, 1, "zsh", []string{"-zsh"}, false}, {21, 20, "codex", []string{"codex"}, false},
 		{30, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "h", "listen"}, false}, {41, 30, "codex", []string{"codex"}, false},
 	}
-	sample := paneSample{panes: map[string]*sampledPane{"%2": {pid: 20}}}
+	sample := paneSample{panes: map[string]*sampledPane{"%2": {pid: 20, sessions: []string{"b"}}}}
 	c := Config{FindLogs: true, Seats: []Target{{ID: "b", CLI: "Codex", Pane: "%2"}, {ID: "h", CLI: "none", Session: "h"}}}
-	var f logFinder
-	got := f.find(context.Background(), home, c, sample, table, began)
-	if got["b"] != (transcript{a, "Codex"}) || got["h"] != (transcript{b, "Codex"}) {
+	got := findLogs(context.Background(), home, c, sample, table)
+	if got["b"] != (transcript{a, "Codex", home}) || got["h"] != (transcript{b, "Codex", home}) {
 		t.Fatal(got)
 	}
-	// A new process in the same row is asked about at once.
-	table[1].PID = 22
-	if got = f.find(context.Background(), home, c, sample, table, began.Add(time.Second)); got["b"].path != b {
-		t.Fatal("kept the earlier runner's transcript:", got)
+	// The same process number, asked again, answers for what it holds now.
+	openFiles = func(context.Context, []int) map[int][]string { return map[int][]string{21: {b}} }
+	if got = findLogs(context.Background(), home, c, sample, table); got["b"].path != b {
+		t.Fatal("kept an earlier answer:", got)
+	}
+	// A listener started this run, but it is in a pane: it is that pane's alone.
+	inPane := []censusProcess{
+		{20, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "h", "listen"}, false}, {21, 20, "codex", []string{"codex"}, false},
+	}
+	if got = findLogs(context.Background(), home, c, sample, inPane); got["b"].path != b || got["h"].path != "" {
+		t.Fatal("one run given to two rows:", got)
 	}
 	c.FindLogs = false
-	if got = f.find(context.Background(), home, c, sample, table, began); got != nil || f.held != nil {
-		t.Fatal("kept while off:", got)
+	if got = findLogs(context.Background(), home, c, sample, table); got != nil {
+		t.Fatal("found while off:", got)
 	}
 }
 
@@ -171,11 +200,10 @@ func TestMeasuredHostIsHeld(t *testing.T) {
 	}
 }
 
-func TestElapsed(t *testing.T) {
-	for in, want := range map[string]time.Duration{"00:05": 5 * time.Second, "01:02:03": 3723 * time.Second, "2-00:00:01": 172801 * time.Second} {
-		if got, ok := elapsed(in); !ok || got != want {
-			t.Error(in, got, ok)
-		}
+func TestProcessStarts(t *testing.T) {
+	got := parseStarts("  7128 Thu Dec  3 16:25:24 2026\n    1 Mon Jan 12 00:00:01 2026\nnot a line\n")
+	if len(got) != 2 || !got[7128].Equal(time.Date(2026, 12, 3, 16, 25, 24, 0, time.UTC)) {
+		t.Fatal(got)
 	}
 }
 
