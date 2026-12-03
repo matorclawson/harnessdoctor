@@ -38,25 +38,47 @@ var claudeWindows = map[string]int{
 
 func claudeWindow(model string) int { return claudeWindows[datedID.ReplaceAllString(model, "")] }
 
+// claudeDirs are where an account may keep Claude Code: the usual directory,
+// and further ones beside it, as made by running with another config directory.
+func claudeDirs(home string) []string {
+	dirs := []string{filepath.Join(home, ".claude")}
+	for _, pattern := range []string{".claude-*", filepath.Join(".claude-*", "*")} {
+		found, _ := filepath.Glob(filepath.Join(home, pattern))
+		dirs = append(dirs, found...)
+	}
+	return dirs
+}
+
 // claudeLog is the transcript of the session a Claude Code process is running.
+// Of several records for a process number, the newest is the running one's.
 func claudeLog(home string, pid int) string {
-	f, err := os.Open(filepath.Join(home, ".claude", "sessions", strconv.Itoa(pid)+".json"))
-	if err != nil {
-		return ""
+	best, newest := "", time.Time{}
+	for _, dir := range claudeDirs(home) {
+		path := filepath.Join(dir, "sessions", strconv.Itoa(pid)+".json")
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() || !info.ModTime().After(newest) {
+			continue
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		var s struct {
+			PID     int
+			Session string `json:"sessionId"`
+		}
+		err = json.NewDecoder(io.LimitReader(f, 1<<16)).Decode(&s)
+		f.Close()
+		if err != nil || s.PID != pid || !sessionID.MatchString(s.Session) {
+			continue
+		}
+		found, _ := filepath.Glob(filepath.Join(dir, "projects", "*", s.Session+".jsonl"))
+		newest, best = info.ModTime(), ""
+		if len(found) == 1 {
+			best = found[0]
+		}
 	}
-	defer f.Close()
-	var s struct {
-		PID     int
-		Session string `json:"sessionId"`
-	}
-	if json.NewDecoder(io.LimitReader(f, 1<<16)).Decode(&s) != nil || s.PID != pid || !sessionID.MatchString(s.Session) {
-		return ""
-	}
-	found, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", s.Session+".jsonl"))
-	if len(found) != 1 {
-		return ""
-	}
-	return found[0]
+	return best
 }
 
 // mainRollout picks a process's own rollout among those it holds open: the

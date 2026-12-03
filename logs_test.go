@@ -42,6 +42,27 @@ func TestTranscriptsAreFoundFromRunningHarnesses(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A seat run with another config directory, and an older record left in the
+	// usual one under the same process number.
+	const second = "0123abcd-0000-4000-8000-000000000002"
+	other := filepath.Join(home, ".claude-accounts", "b")
+	otherLog := filepath.Join(other, "projects", "-work", second+".jsonl")
+	old := filepath.Join(home, ".claude", "sessions", "31.json")
+	for path, body := range map[string]string{otherLog: "", old: `{"pid":31,"sessionId":"` + id + `"}`,
+		filepath.Join(other, "sessions", "31.json"): `{"pid":31,"sessionId":"` + second + `"}`} {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chtimes(old, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeLog(home, 31); got != otherLog {
+		t.Fatal(got)
+	}
 	was := openFiles
 	defer func() { openFiles = was }()
 	openFiles = func(_ context.Context, pids []int) map[int][]string {
