@@ -44,7 +44,7 @@ type Detail = {
     Tokens: number;
   }[] | null;
 };
-const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context nearly full', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
+const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context nearly full', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
 const reasons: Record<string, string> = {
   "permission.dialog": "The terminal is waiting for an approval decision.",
   "auth.prompt": "The harness is asking someone to sign in.",
@@ -55,6 +55,10 @@ const reasons: Record<string, string> = {
   "process.missing": "The configured harness executable is absent from the pane process tree.",
   "pane.dead": "tmux reports that the pane process exited.",
   "pane.missing": "tmux no longer has this session or its pane.",
+  "harness.exited": "The pane is still open, but only a shell runs in it.",
+  "runner.absent": "Only this seat's mail listener runs on this machine.",
+  "runner.headless": "A harness started by this seat's mail listener is running.",
+  "processes.unavailable": "The collector could not read the process list, so it cannot say whether the session runs.",
   "pane.ambiguous": "The session has several panes and none is the recorded one.",
   "tmux.timeout": "tmux did not answer the collector in time.",
   "tmux.missing": "The collector could not find tmux.",
@@ -68,13 +72,13 @@ const reasons: Record<string, string> = {
   "screen.unrecognized": "The terminal did not match a configured rule."
 };
 // Why a state could not be told, and what to try.
-const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'pane.ambiguous':['Several panes in this session','Its recorded pane is gone and the session has more than one. Register the pane to watch.'],'tmux.timeout':['tmux did not answer in time','The collector is degraded. See its log on that machine.'],'tmux.missing':['tmux not found','Check the PATH of the collector service.'],'tmux.failed':['tmux reported an error','The collector log on that machine has the message.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
+const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'processes.unavailable':['Processes not readable','The collector could not run ps on that machine.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'pane.ambiguous':['Several panes in this session','Its recorded pane is gone and the session has more than one. Register the pane to watch.'],'tmux.timeout':['tmux did not answer in time','The collector is degraded. See its log on that machine.'],'tmux.missing':['tmux not found','Check the PATH of the collector service.'],'tmux.failed':['tmux reported an error','The collector log on that machine has the message.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
 const why=(s:{State:string;Rule:string})=>s.State==='unknown'||s.State==='collector-stale'?unknownWhy[s.Rule]:undefined;
 const noContext='Not available: no usage log is configured for this session.';
 const noMail='Not available: no message service is configured.';
 const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
-const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.'};
-const band = (s: string) => ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
+const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
+const band = (s: string) => s === 'no-runner' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
 const age = (ts: number, t: number) => {
   if (!ts)
     return '—'; const n = Math.max(0, t - ts); return n < 60 ? n + 's' : n < 3600 ? Math.floor(n / 60) + 'm' : n < 86400 ? Math.floor(n / 3600) + 'h' : Math.floor(n / 86400) + 'd';

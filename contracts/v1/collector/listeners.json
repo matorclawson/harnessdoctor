@@ -1,0 +1,8 @@
+[
+ {"name":"listeners.notify-listen","command":"/u/bin/openagentinbox-client --seat alpha notify listen -- wake.sh","seat":"alpha"},
+ {"name":"listeners.listen-with-the-seat-joined","command":"openagentinbox-client --seat=alpha listen","seat":"alpha"},
+ {"name":"listeners.another-command-that-mentions-listen","command":"openagentinbox-client --seat alpha send beta listen","seat":""},
+ {"name":"listeners.words-of-the-woken-program-do-not-count","command":"openagentinbox-client --seat alpha inbox -- notify listen","seat":""},
+ {"name":"listeners.a-seat-named-for-the-woken-program-is-not-this-one","command":"openagentinbox-client notify listen -- wake.sh --seat beta","seat":""},
+ {"name":"listeners.another-program","command":"other-client --seat alpha notify listen","seat":""}
+]

@@ -67,36 +67,44 @@ func following(c Config) bool {
 // it added and the names it set are withheld even if the file could not be
 // rewritten to drop them.
 func consented(c Config) Config {
-	if c.Follow {
-		return c
-	}
 	var kept []Target
 	for _, t := range c.Seats {
-		if !t.Followed {
-			t.Name = ""
-			kept = append(kept, t)
+		if t.Discovered && !c.Discover || t.Followed && !c.Follow {
+			continue
 		}
+		if !c.Follow {
+			t.Name = ""
+		}
+		kept = append(kept, t)
 	}
 	c.Seats = kept
 	return c
 }
 
-// followScope marks each time following is switched off, so that work begun on
-// the earlier session list is not published afterwards. A nil scope never is.
+// followScope marks each time following or discovery is switched off, so that
+// work begun on the earlier session list is not published afterwards. A nil
+// scope never is.
 type followScope struct {
 	sync.Mutex
-	on        bool
-	withdrawn int
+	on, finding bool
+	withdrawn   int
 }
 
-// observe records the setting just loaded.
-func (s *followScope) observe(on bool) {
+// withdraws reports whether new settings take back an earlier one.
+func (s *followScope) withdraws(follow, discover bool) bool {
 	s.Lock()
 	defer s.Unlock()
-	if s.on && !on {
+	return s.on && !follow || s.finding && !discover
+}
+
+// observe records the settings just loaded.
+func (s *followScope) observe(follow, discover bool) {
+	s.Lock()
+	defer s.Unlock()
+	if s.on && !follow || s.finding && !discover {
 		s.withdrawn++
 	}
-	s.on = on
+	s.on, s.finding = follow, discover
 }
 
 func (s *followScope) isOn() bool {
@@ -207,6 +215,8 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 	if c.Follow && server == "" {
 		return nil, nil
 	}
+	// Following keeps the registered list alone.
+	c.Seats = c.Seats[:c.registered]
 	var raw map[string]json.RawMessage
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return nil, err

@@ -92,7 +92,7 @@ func branchState(b BranchFact) string {
 	return plural(*b.Unpushed, "unpushed commit")
 }
 
-var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context nearly full", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
+var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context nearly full", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "no-runner": "No runner on this host", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
 
 func statusName(k string) string {
 	if v := statusNames[k]; v != "" {

@@ -1,0 +1,32 @@
+[
+ {"name":"census.a-harness-in-a-pane-counts-once-for-its-session",
+  "panes":[{"session":"alpha","pane":"%1","pid":10}],
+  "processes":[
+   {"pid":10,"parent":1,"name":"bash","command":"bash"},
+   {"pid":11,"parent":10,"name":"codex","command":"codex resume"},
+   {"pid":12,"parent":11,"name":"codex","command":"codex helper"}],
+  "want":{"seats":{"alpha":"seat running"},"sessions":[{"name":"alpha","panes":["%1"],"harnesses":[{"cli":"Codex","pid":11}]}],"headless":[],"listeners":[]}},
+ {"name":"census.another-seats-listener-without-a-session-has-no-runner",
+  "panes":[{"session":"reviewer-a","pane":"%2","pid":20}],
+  "processes":[
+   {"pid":20,"parent":1,"name":"claude","command":"/home/u/bin/claude"},
+   {"pid":30,"parent":1,"name":"openagentinbox-client","command":"/opt/openagentinbox-client --seat reviewer-b notify listen -- wake.sh"}],
+  "want":{"seats":{"reviewer-a":"seat running","reviewer-b":"seat no-runner"},"sessions":[{"name":"reviewer-a","panes":["%2"],"harnesses":[{"cli":"Claude Code","pid":20}]}],"headless":[],"listeners":["reviewer-b"]}},
+ {"name":"census.a-harness-outside-every-pane-is-headless-and-an-empty-session-has-none",
+  "panes":[{"session":"shell","pane":"%3","pid":40}],
+  "processes":[
+   {"pid":40,"parent":1,"name":"zsh","command":"-zsh"},
+   {"pid":51,"parent":1,"name":"codex","command":"codex exec"}],
+  "want":{"seats":{"shell":"seat stopped"},"sessions":[{"name":"shell","panes":["%3"],"harnesses":[]}],"headless":[{"cli":"Codex","pid":51}],"listeners":[]}},
+ {"name":"census.a-pane-that-is-another-seats-listener-is-a-helper",
+  "panes":[{"session":"wake-helper","pane":"%4","pid":60}],
+  "processes":[{"pid":60,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat reviewer-c notify listen -- wake.sh"}],
+  "want":{"seats":{"reviewer-c":"seat no-runner","wake-helper":"helper none"},"sessions":[{"name":"wake-helper","panes":["%4"],"harnesses":[]}],"headless":[],"listeners":["reviewer-c"]}},
+ {"name":"census.a-harness-started-by-a-seats-listener-is-that-seat-running",
+  "panes":[],
+  "processes":[
+   {"pid":70,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat reviewer-d notify listen -- run.sh"},
+   {"pid":71,"parent":70,"name":"sh","command":"sh run.sh"},
+   {"pid":72,"parent":71,"name":"codex","command":"codex exec"}],
+  "want":{"seats":{"reviewer-d":"seat running"},"sessions":[],"headless":[{"cli":"Codex","pid":72,"seat":"reviewer-d"}],"listeners":["reviewer-d"]}}
+]

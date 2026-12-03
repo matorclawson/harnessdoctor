@@ -240,7 +240,7 @@ func main() {
 	}
 	must(rootRefusal(os.Getuid(), os.Args[1:]))
 	switch first {
-	case "discover", "server", "claim", "setup", "license", "count-pairings", "repositories":
+	case "discover", "server", "claim", "setup", "license", "count-pairings", "repositories", "census":
 	default:
 		// Messages go to stderr so that JSON output stays clean.
 		must(migrateConfig(os.Stderr))
@@ -259,6 +259,9 @@ func main() {
 			return
 		case "count-pairings":
 			must(countCommand(os.Args[2:]))
+			return
+		case "census":
+			must(censusCommand(os.Args[2:], os.Stdout))
 			return
 		case "claim":
 			must(claimCommand(os.Args[2:]))
@@ -289,7 +292,7 @@ func main() {
 		}
 	}
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | collector | repositories on|off|status|check | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
+		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | collector | repositories on|off|status|check | census | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
 		flag.PrintDefaults()
 	}
 

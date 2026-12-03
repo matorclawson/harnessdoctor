@@ -194,12 +194,22 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 			if sample.problem != "" {
 				s.Rule = sample.problem
 			}
+			switch {
+			case sample.headless[sessionName(t)]:
+				s.State, s.Rule = "working", "runner.headless"
+			case t.Pane == "" && sample.listening[sessionName(t)]:
+				s.State, s.Rule = "no-runner", "runner.absent"
+			}
 			return
 		}
 		if found := sample.places[t.ID]; found.rule != "" {
-			s.State, s.Rule = "gone", found.rule
-			if found.rule == "pane.ambiguous" {
-				s.State = "unknown"
+			if sample.blind && (found.rule == "pane.missing" || found.rule == "pane.dead") {
+				s.Rule = "processes.unavailable"
+				return
+			}
+			s.State, s.Rule = absent(found.rule, sample.listening[sessionName(t)])
+			if found.rule != "pane.ambiguous" && sample.headless[sessionName(t)] {
+				s.State, s.Rule = "working", "runner.headless"
 			}
 			return
 		}
@@ -209,8 +219,19 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 			return
 		}
 		s.PID, s.Activity = p.pid, min(p.activity, s.At)
+		if (p.dead || sample.exited[sample.pane(t)]) && sample.headless[sessionName(t)] {
+			s.State, s.Rule = "working", "runner.headless"
+			return
+		}
 		if p.dead {
 			s.State, s.Rule = "gone", "pane.dead"
+			if sample.blind { // a run outside the pane cannot be ruled out
+				s.State, s.Rule = "unknown", "processes.unavailable"
+			}
+			return
+		}
+		if sample.exited[sample.pane(t)] && runsHarness(t) {
+			s.State, s.Rule = "gone", "harness.exited"
 			return
 		}
 		s.State, s.Rule, s.Hash = p.state, p.rule, p.hash

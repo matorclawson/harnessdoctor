@@ -16,6 +16,11 @@ type sampledPane struct {
 	activity                int64 // tmux's own time of the last output, or zero
 }
 type paneSample struct {
+	listening map[string]bool // seats with a mail listener
+	exited    map[string]bool // panes of harness rows that hold only shells
+	headless  map[string]bool // seats whose mail listener has a harness running
+	blind     bool            // the process table was needed and could not be read
+	server    string          // which tmux server was listed
 	available bool
 	problem   string // why not, as a rule
 	detail    string // and as tmux said it, for this machine's log
@@ -47,12 +52,19 @@ func samplePanes(ctx context.Context, targets []Target, r Rules, read func(Targe
 	data, err := tmux(ctx, "list-panes", "-a", "-F", sweepFormat)
 	if err != nil {
 		s.problem, s.detail = tmuxRule(err), tmuxDetail(err)
+		// Processes still tell of seats that need no pane.
+		if noServer(err) {
+			s.judge(nil, readProcesses(ctx))
+		}
 		return s
 	}
 	s.available = true
 	server, panes := parseSweep(data)
-	s.panes = panes
+	s.panes, s.server = panes, server
 	s.places = locate(targets, server, panes)
+	if s.needsProcesses(targets) {
+		s.judge(targets, readProcesses(ctx))
+	}
 	// Screens are labelled by number. display-message expands "%" in its text,
 	// so a label that holds a pane ID such as %104 comes back as 104.
 	marker := secret(16) + ":"

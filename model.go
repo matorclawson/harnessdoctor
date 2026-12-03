@@ -24,6 +24,7 @@ type Target struct {
 	Session                                         string // tmux session the pane was last found in
 	Server                                          string `json:"tmux"` // and on which tmux server
 	Followed                                        bool   // added by following; leaves with it
+	Discovered                                      bool   `json:"-"` // added by discovery; sent only while it is on
 	Window                                          int
 }
 type Config struct {
@@ -35,7 +36,12 @@ type Config struct {
 	GitHubOwners                            []GitHubOwner // list all their repositories
 	GHPath                                  string        // absolute path of gh; empty looks on PATH
 	Follow                                  bool          // keep Seats in step with tmux
-	TmuxServer                              string        // which server Seats' panes belong to
+	Discover                                bool          // add Seats found on this machine
+	// Rows discovery added are kept apart, so that a release without discovery
+	// never reports them.
+	Found      []Target `json:"discovered"`
+	registered int      // how many of Seats were registered; the rest were found
+	TmuxServer string   // which server Seats' panes belong to
 }
 type Pattern struct {
 	ID, State, Pattern string
@@ -351,7 +357,7 @@ func rank(s string) int {
 		return 0
 	case "collector-stale", "collector-revoked", "stale", "waiting-for-approval", "context-heavy", "looping":
 		return 1
-	case "unknown":
+	case "unknown", "no-runner":
 		return 2
 	default:
 		return 3

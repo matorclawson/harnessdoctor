@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -215,7 +216,8 @@ func collectorCommand(args []string) error {
 	var meter usageMeter
 	loaded := false
 	var lastCollectorConfig Config
-	var followError, tmuxError, placeError, captureError string
+	var found finding
+	var discoverError, followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
 		// Said once each time it changes, not on every sweep.
 		problem := ""
@@ -226,6 +228,18 @@ func collectorCommand(args []string) error {
 			fmt.Fprintln(os.Stderr, "could not follow tmux sessions:", problem)
 		}
 		followError = problem
+		if current, err := os.ReadFile(*conf); err == nil {
+			if c, err := parseInventory(current); err == nil {
+				problem = ""
+				if err = discoverSessions(ctx, *conf, c, &found); err != nil && ctx.Err() == nil {
+					problem = err.Error()
+				}
+				if problem != "" && problem != discoverError {
+					fmt.Fprintln(os.Stderr, "could not discover sessions:", problem)
+				}
+				discoverError = problem
+			}
+		}
 		b, err := os.ReadFile(*conf)
 		var c Config
 		if err == nil {
@@ -241,18 +255,17 @@ func collectorCommand(args []string) error {
 			c = lastCollectorConfig
 		}
 		// Sampling, reports and repository scanning all start from this.
-		follow := c.Follow
+		follow, discover := c.Follow, c.Discover && !c.Follow
 		c = consented(c)
-		if !follow {
+		c.Seats = append(slices.Clip(c.Seats), stillPassing(c, found.passing)...)
+		if scope.withdraws(follow, discover) {
 			// Forget the earlier list before marking the withdrawal, so that no
 			// sweep can take the old list with the new mark.
 			watched.Lock()
-			if scope.isOn() {
-				watched.targets = nil
-			}
+			watched.targets = nil
 			watched.Unlock()
 		}
-		scope.observe(follow)
+		scope.observe(follow, discover)
 		sample := batchPanes(ctx, c.Seats, r)
 		if ctx.Err() != nil {
 			break
@@ -291,7 +304,9 @@ func collectorCommand(args []string) error {
 		var removed []string
 		q.Lock()
 		for id := range q.last {
-			if !active[id] {
+			// Until the machine has been looked at once, a row not in the list
+			// may be one that only looking would find.
+			if !active[id] && (!discover || found.looked) {
 				removed = append(removed, id)
 			}
 		}

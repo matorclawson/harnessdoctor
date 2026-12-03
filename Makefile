@@ -12,6 +12,10 @@ demo: build
 start: web build
 	./bin/harnessdoctor
 
+.PHONY: census
+census: build
+	./bin/harnessdoctor census
+
 .PHONY: verify
 verify:
 	@test -z "$$(gofmt -l *.go)" || { echo 'Run gofmt on Go source'; exit 1; }
