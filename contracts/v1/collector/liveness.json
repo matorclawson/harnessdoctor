@@ -63,5 +63,15 @@
   "panes":[],
   "processes":[{"pid":30,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat alpha notify listen -- run.sh","foreign":true},
    {"pid":31,"parent":30,"name":"codex","command":"codex exec","foreign":true}],
-  "want":{"alpha":{"state":"gone","rule":"pane.missing"}}}
+  "want":{"alpha":{"state":"gone","rule":"pane.missing"}}},
+ {"name":"liveness.a-row-moves-only-to-a-pane-running-its-own-harness",
+  "rows":[{"id":"alpha","cli":"Codex","host":"h","pane":"%1","session":"alpha","tmux":"now"}],
+  "panes":[{"id":"%1","session":"alpha","pid":10},{"id":"%2","session":"alpha","pid":20},{"id":"%3","session":"alpha","pid":30}],
+  "processes":[{"pid":10,"parent":1,"name":"zsh","command":"-zsh"},{"pid":20,"parent":1,"name":"claude","command":"claude"},{"pid":30,"parent":1,"name":"codex","command":"codex"}],
+  "want":{"alpha":{"state":"working","rule":"screen","pane":"%3"}}},
+ {"name":"liveness.only-another-harness-beside-a-gone-pane-is-neither-bound-nor-stopped",
+  "rows":[{"id":"alpha","cli":"Codex","host":"h","pane":"%1","session":"alpha","tmux":"now"}],
+  "panes":[{"id":"%2","session":"alpha","pid":10},{"id":"%3","session":"alpha","pid":20}],
+  "processes":[{"pid":10,"parent":1,"name":"zsh","command":"-zsh"},{"pid":20,"parent":1,"name":"claude","command":"claude"}],
+  "want":{"alpha":{"state":"unknown","rule":"pane.ambiguous"}}}
 ]

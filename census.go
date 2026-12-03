@@ -181,6 +181,11 @@ func (t processTree) harnesses(pid int) (found []censusProcess) {
 	return found
 }
 
+// runs reports whether that kind of harness runs from a pane's first process down.
+func (t processTree) runs(pid int, cli string) bool {
+	return slices.ContainsFunc(t.harnesses(pid), func(p censusProcess) bool { return censusCLI(p.Name, p.Args) == cli })
+}
+
 // takeCensus sorts one process table and one pane listing.
 func takeCensus(processes []censusProcess, panes []censusPane) censusReport {
 	r := censusReport{Schema: 2, Seats: []censusSeat{}, Sessions: []censusSession{}, Headless: []censusHarness{}, Listeners: []string{}}
@@ -344,13 +349,23 @@ func processTable(ctx context.Context) ([]censusProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-	account := strconv.Itoa(collectionAccount())
+	return joinProcesses(names, arguments, strconv.Itoa(collectionAccount())), nil
+}
+
+// joinProcesses joins two readings of the process table: parent, account and
+// then name or arguments by process number. A number whose parent or account
+// differs between them may have been used again, so its arguments are not read.
+func joinProcesses(names, arguments map[int][3]string, account string) []censusProcess {
 	var table []censusProcess
 	for pid, v := range names {
 		parent, _ := strconv.Atoi(v[0])
-		table = append(table, censusProcess{pid, parent, filepath.Base(v[2]), strings.Fields(arguments[pid][2]), v[1] != account})
+		var args []string
+		if a, ok := arguments[pid]; ok && a[0] == v[0] && a[1] == v[1] {
+			args = strings.Fields(a[2])
+		}
+		table = append(table, censusProcess{pid, parent, filepath.Base(v[2]), args, v[1] != account})
 	}
-	return table, nil
+	return table
 }
 
 const censusFormat = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{session_name}"
@@ -428,12 +443,19 @@ func censusCommand(args []string, out io.Writer) error {
 		}
 		args = args[2:]
 	}
-	if len(sockets) == 0 {
+	explicit := len(sockets) > 0
+	if !explicit {
 		sockets = tmuxSockets()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	panes, read, problem := listPanes(ctx, sockets)
+	// Processes are read for one account: the one the collector's own sweep
+	// would read for, or the owner of the single socket asked about.
+	tmuxSocket = collectorSocket
+	if tmuxSocket == "" && explicit && len(sockets) == 1 {
+		tmuxSocket = sockets[0]
+	}
 	processes, err := processTable(ctx)
 	if err != nil {
 		return err

@@ -117,7 +117,8 @@ func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket stri
 	if err != nil {
 		return err
 	}
-	// The census has read every socket. The sweep reads as the collector does.
+	// The census has read every socket. The sweep reads as the collector does,
+	// and for the account the census read processes for.
 	tmuxSocket = socket
 	// With discovery on, compare what the next sweep would hold.
 	d, err := lookAround(ctx, c)
