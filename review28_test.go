@@ -170,7 +170,7 @@ func TestARealProcessNamedAsAHarnessIsRecognized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := treeOf(table).harness(cmd.Process.Pid); got != "Codex" {
+	if got := treeOf(table).harness(cmd.Process.Pid, nil); got != "Codex" {
 		t.Fatalf("%q: %+v", got, treeOf(table).byPID[cmd.Process.Pid])
 	}
 }

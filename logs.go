@@ -266,7 +266,7 @@ func candidates(t Target, sample paneSample, tree processTree, headless []census
 			id := stack[0]
 			stack = stack[1:]
 			v, ok := tree.byPID[id]
-			if !ok || seen[id] {
+			if !ok || seen[id] || anothers(v, namesOf(p, t)) {
 				continue
 			}
 			seen[id] = true

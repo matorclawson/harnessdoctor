@@ -57,7 +57,7 @@ func unregistered(c Config, server string, panes map[string]*sampledPane, table 
 			if p.dead || named[s] || taken[id] || !validID(s) {
 				continue
 			}
-			if cli := tree.harness(p.pid); cli != "" {
+			if cli := tree.harness(p.pid, p.sessions); cli != "" {
 				d.keep = append(d.keep, Target{ID: s, CLI: cli, Host: host, Pane: id, Session: s, Server: server, Discovered: true})
 				for _, also := range p.sessions {
 					named[also] = true

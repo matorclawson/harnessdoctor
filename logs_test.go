@@ -146,12 +146,13 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 	if got = findLogs(context.Background(), home, c, sample, table); got["b"].path != b {
 		t.Fatal("kept an earlier answer:", got)
 	}
-	// A listener started this run, but it is in a pane: it is that pane's alone.
+	// Another seat's listener at a pane's root started this run: it is that
+	// seat's alone, however it is looked for.
 	inPane := []censusProcess{
 		{20, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "h", "listen"}, false}, {21, 20, "codex", []string{"codex"}, false},
 	}
-	if got = findLogs(context.Background(), home, c, sample, inPane); got["b"].path != b || got["h"].path != "" {
-		t.Fatal("one run given to two rows:", got)
+	if got = findLogs(context.Background(), home, c, sample, inPane); got["h"].path != b || got["b"].path != "" {
+		t.Fatal("the run was not the listener's seat's alone:", got)
 	}
 	c.FindLogs = false
 	if got = findLogs(context.Background(), home, c, sample, table); got != nil {
@@ -255,5 +256,24 @@ func TestLongTranscriptIsReadFromNearItsEnd(t *testing.T) {
 	u, err := tail(path, "Claude Code", Usage{}, &window)
 	if err != nil || u.Tokens != 7 || window != 1000000 || u.Offset != int64(len(body)) {
 		t.Fatal(u, window, err)
+	}
+}
+
+func TestAHelperPanesRunIsReadForItsListenersSeat(t *testing.T) {
+	home := t.TempDir()
+	log := filepath.Join(home, ".codex", "sessions", "rollout-a.jsonl")
+	write(t, log, "")
+	wasOpen, wasStarts := openFiles, processStarts
+	defer func() { openFiles, processStarts = wasOpen, wasStarts }()
+	openFiles = func(context.Context, []int) map[int][]string { return map[int][]string{11: {log}} }
+	processStarts = func(context.Context, []int) map[int]time.Time { return nil }
+	table := []censusProcess{
+		{10, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "alpha", "listen"}, false}, {11, 10, "codex", []string{"codex"}, false},
+	}
+	sample := paneSample{panes: map[string]*sampledPane{"%1": {pid: 10, sessions: []string{"helper"}}}}
+	c := Config{FindLogs: true, Seats: []Target{{ID: "helper", CLI: "Codex", Pane: "%1"}, {ID: "alpha", CLI: "Codex", Session: "alpha"}}}
+	got := findLogs(context.Background(), home, c, sample, table)
+	if len(got) != 1 || got["alpha"].path != log {
+		t.Fatal(got)
 	}
 }

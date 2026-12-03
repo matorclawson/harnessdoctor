@@ -241,7 +241,7 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 				session = place.session
 			}
 		}
-		if own != nil && !own.dead && tree.harness(own.pid) != "" {
+		if own != nil && !own.dead && tree.harness(own.pid, namesOf(own, t)) != "" {
 			continue
 		}
 		other := ""
@@ -250,7 +250,7 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 			if !slices.Contains(p.sessions, session) || p.dead {
 				continue
 			}
-			if id != pane && !claimed[id] && other == "" && tree.runs(p.pid, t.CLI) {
+			if id != pane && !claimed[id] && other == "" && tree.runs(p.pid, t.CLI, namesOf(p, t)) {
 				other = id
 			}
 		}
@@ -269,7 +269,7 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 func (s *paneSample) settle(tree processTree, t Target, place placement, claimed map[string]bool) {
 	var running []string
 	for _, pane := range paneIDs(s.panes) {
-		if p := s.panes[pane]; slices.Contains(p.sessions, place.session) && !p.dead && !claimed[pane] && tree.runs(p.pid, t.CLI) {
+		if p := s.panes[pane]; slices.Contains(p.sessions, place.session) && !p.dead && !claimed[pane] && tree.runs(p.pid, t.CLI, namesOf(p, t)) {
 			running = append(running, pane)
 		}
 	}
@@ -289,6 +289,11 @@ func (s paneSample) censusPanes() (panes []censusPane) {
 		panes = append(panes, censusPane{Session: p.sessions[0], Pane: id, PID: p.pid, Dead: p.dead})
 	}
 	return panes
+}
+
+// namesOf are the seat names a row's pane answers to.
+func namesOf(p *sampledPane, t Target) []string {
+	return append([]string{t.ID, sessionName(t)}, p.sessions...)
 }
 
 // quietSession reports whether a session's live panes all hold only shells.

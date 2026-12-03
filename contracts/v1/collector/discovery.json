@@ -31,5 +31,6 @@
  {"name":"discovery.another-accounts-listener-is-not-listed",
   "rows":[],"panes":[],
   "processes":[{"pid":41,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat epsilon notify listen -- wake.sh","foreign":true}],
-  "keep":[],"passing":[]}
+  "keep":[],"passing":[]},
+ {"name": "discovery.a-helper-pane-running-another-seats-harness-gets-no-row-and-the-seat-does", "rows": [], "panes": [{"id": "%1", "session": "helper", "pid": 10}], "processes": [{"pid": 10, "parent": 1, "name": "openagentinbox-client", "command": "openagentinbox-client --seat zeta notify listen -- run.sh"}, {"pid": 11, "parent": 10, "name": "codex", "command": "codex"}], "keep": [], "passing": ["zeta none"]}
 ]
