@@ -26,7 +26,7 @@ fail() { echo "FAIL: $*" >&2; tail -n 20 "$work"/*.log >&2 2>/dev/null || true; 
 running=
 # tmux sockets need a short path.
 sockets=$(mktemp -d /tmp/hdt.XXXXXX)
-stop_all() { [ -z "$running" ] || kill "$running" 2>/dev/null || true; env TMUX_TMPDIR="$sockets" TMUX= tmux kill-server 2>/dev/null || true; [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work" "$sockets"; }
+stop_all() { [ -z "$running" ] || kill -CONT "$running" 2>/dev/null || true; [ -z "$running" ] || kill "$running" 2>/dev/null || true; env TMUX_TMPDIR="$sockets" TMUX= tmux kill-server 2>/dev/null || true; [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work" "$sockets"; }
 trap stop_all EXIT
 
 work=$(cd "$work" && pwd -P)
@@ -156,6 +156,9 @@ serving_pid=$(cat "$work/pid")
 mv "$record" "$work/data/live/collectors.saved"
 printf '{"Devices":{}}' >"$work/data/live/collectors.elsewhere"
 ln -s collectors.elsewhere "$record"
+# A copy of the new version kept from an earlier switch must survive the refusal.
+mkdir "$work/base/releases/$new"
+echo kept >"$work/base/releases/$new/marker"
 refusal=0
 sh "$upgrade" "$work/$name" >"$work/linked.out" 2>"$work/linked.log" || refusal=$?
 cat "$work/linked.log" >&2
@@ -168,7 +171,9 @@ grep -q 'The pairing record is not a readable regular file. Nothing changed' "$w
 grep -q 'ROLLBACK' "$work/linked.log" && fail 'a rollback was attempted'
 [ "$(cat "$work/pid")" = "$serving_pid" ] || fail 'the running service was restarted'
 serving_old || fail 'a refusal changed something'
-[ ! -e "$work/base/releases/$new" ] || fail 'the refused release was left installed'
+[ "$(cat "$work/base/releases/$new/marker" 2>/dev/null)" = kept ] || fail 'the kept copy of the new version was replaced or removed'
+[ -z "$(find "$work/base/releases" -maxdepth 1 -name '.check.*')" ] || fail 'the copy used for the check was left behind'
+rm -rf "$work/base/releases/$new"
 
 echo '2. unsafe settings are refused' >&2
 chmod 0620 "$work/etc/upgrade.env"
