@@ -1,0 +1,39 @@
+[
+ {"name":"agreement.a-running-seat-a-dead-harness-and-a-listener-only-seat",
+  "rows":[
+   {"id":"alpha","cli":"Codex","host":"h","pane":"%1","session":"alpha","tmux":"now"},
+   {"id":"beta","cli":"Claude Code","host":"h","pane":"%2","session":"beta","tmux":"now"},
+   {"id":"gamma","cli":"Codex","host":"h","pane":"%9","session":"gamma","tmux":"now"},
+   {"id":"delta","cli":"Codex","host":"h","pane":"%8","session":"delta","tmux":"now"}],
+  "panes":[
+   {"session":"alpha","pane":"%1","pid":10},
+   {"session":"beta","pane":"%2","pid":20}],
+  "processes":[
+   {"pid":10,"parent":1,"name":"-zsh","command":"-zsh"},
+   {"pid":11,"parent":10,"name":"codex","command":"codex resume"},
+   {"pid":20,"parent":1,"name":"-zsh","command":"-zsh"},
+   {"pid":30,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat beta notify listen -- wake.sh"},
+   {"pid":31,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat gamma notify listen -- wake.sh"}],
+  "want":{
+   "alpha":{"state":"working","census":"running"},
+   "beta":{"state":"gone","census":"stopped"},
+   "gamma":{"state":"no-runner","census":"no-runner"},
+   "delta":{"state":"gone","census":"absent"}}},
+ {"name":"agreement.a-restarted-seat-in-a-new-pane-is-one-running-row",
+  "rows":[{"id":"alpha","cli":"Claude Code","host":"h","pane":"%1","session":"alpha","tmux":"now"}],
+  "panes":[{"session":"alpha","pane":"%7","pid":70}],
+  "processes":[{"pid":70,"parent":1,"name":"2.1.0","command":"/u/.local/bin/claude"}],
+  "want":{"alpha":{"state":"working","census":"running"}}},
+ {"name":"agreement.something-other-than-a-shell-is-not-called-stopped",
+  "rows":[{"id":"alpha","cli":"Codex","host":"h","pane":"%1","session":"alpha","tmux":"now"}],
+  "panes":[{"session":"alpha","pane":"%1","pid":10}],
+  "processes":[
+   {"pid":10,"parent":1,"name":"bash","command":"bash run.sh"},
+   {"pid":11,"parent":10,"name":"node","command":"node wrapper.js"}],
+  "want":{"alpha":{"state":"working","census":"unclear"}}},
+ {"name":"agreement.a-dead-pane-stopped-even-with-a-listener",
+  "rows":[{"id":"alpha","cli":"Codex","host":"h","pane":"%1","session":"alpha","tmux":"now"}],
+  "panes":[{"session":"alpha","pane":"%1","pid":10,"dead":true}],
+  "processes":[{"pid":30,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat alpha notify listen -- wake.sh"}],
+  "want":{"alpha":{"state":"gone","census":"stopped"}}}
+]

@@ -1,0 +1,6 @@
+[
+ {"name":"runners.a-seat-with-only-its-mail-listener-has-no-runner-here","place":"pane.missing","listening":true,"state":"no-runner","rule":"runner.absent"},
+ {"name":"runners.a-session-gone-with-no-listener-stopped","place":"pane.missing","listening":false,"state":"gone","rule":"pane.missing"},
+ {"name":"runners.a-dead-pane-stopped-even-with-a-listener","place":"pane.dead","listening":true,"state":"gone","rule":"pane.dead"},
+ {"name":"runners.several-panes-are-unknown","place":"pane.ambiguous","listening":true,"state":"unknown","rule":"pane.ambiguous"}
+]

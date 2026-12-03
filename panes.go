@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 const sweepFormat = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{window_activity}\t#{window_panes}\t#{pid}.#{start_time}\t#{session_name}\t#{pane_current_path}"
@@ -157,6 +159,82 @@ func locate(targets []Target, server string, panes map[string]*sampledPane) map[
 		}
 	}
 	return out
+}
+
+// absent is what a row is when no pane was found for it. A session that is
+// gone while its seat's mail listener still waits has no runner here, which is
+// not the same as a process that stopped.
+func absent(rule string, listening bool) (string, string) {
+	switch {
+	case rule == "pane.ambiguous":
+		return "unknown", rule
+	case rule == "pane.missing" && listening:
+		return "no-runner", "runner.absent"
+	}
+	return "gone", rule
+}
+
+var processCache struct {
+	sync.Mutex
+	at    time.Time
+	table []censusProcess
+}
+
+// readProcesses reads the process table at most once a second. Replaced in tests.
+var readProcesses = func(ctx context.Context) []censusProcess {
+	processCache.Lock()
+	defer processCache.Unlock()
+	if processCache.table != nil && time.Since(processCache.at) < time.Second {
+		return processCache.table
+	}
+	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	table, err := processTable(c)
+	if err != nil {
+		return nil // nothing is claimed from a table that could not be read
+	}
+	processCache.at, processCache.table = time.Now(), table
+	return table
+}
+
+// runsHarness reports whether a row says a harness runs it.
+func runsHarness(t Target) bool { return t.CLI == "Codex" || t.CLI == "Claude Code" }
+
+// judge adds what the process table says about a sweep: which missing sessions
+// still have a mail listener, and which panes of harness rows have lost it.
+func (s *paneSample) judge(targets []Target, table []censusProcess) {
+	s.listening, s.exited, s.headless = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, h := range takeCensus(table, nil).Headless {
+		// With no panes given, every harness is outside them. One that a mail
+		// listener started is that seat's.
+		if h.Seat != "" {
+			s.headless[h.Seat] = true
+		}
+	}
+	for _, p := range table {
+		if seat := listenerSeat(p); seat != "" {
+			s.listening[seat] = true
+		}
+	}
+	tree := treeOf(table)
+	for _, t := range targets {
+		pane := s.pane(t)
+		if p := s.panes[pane]; p != nil && !p.dead && s.places[t.ID].rule == "" && runsHarness(t) {
+			if _, onlyShells := tree.under(p.pid); onlyShells {
+				s.exited[pane] = true
+			}
+		}
+	}
+}
+
+// needsProcesses reports whether judge has anything to say about a sweep.
+func (s paneSample) needsProcesses(targets []Target) bool {
+	for _, t := range targets {
+		if s.places[t.ID].rule == "pane.missing" || runsHarness(t) && s.panes[s.pane(t)] != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // rememberPlaces records where each row's session was found, so that a later

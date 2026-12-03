@@ -197,9 +197,9 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 			return
 		}
 		if found := sample.places[t.ID]; found.rule != "" {
-			s.State, s.Rule = "gone", found.rule
-			if found.rule == "pane.ambiguous" {
-				s.State = "unknown"
+			s.State, s.Rule = absent(found.rule, sample.listening[sessionName(t)])
+			if found.rule != "pane.ambiguous" && sample.headless[sessionName(t)] {
+				s.State, s.Rule = "working", "runner.headless"
 			}
 			return
 		}
@@ -211,6 +211,10 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 		s.PID, s.Activity = p.pid, min(p.activity, s.At)
 		if p.dead {
 			s.State, s.Rule = "gone", "pane.dead"
+			return
+		}
+		if sample.exited[sample.pane(t)] && runsHarness(t) {
+			s.State, s.Rule = "gone", "harness.exited"
 			return
 		}
 		s.State, s.Rule, s.Hash = p.state, p.rule, p.hash

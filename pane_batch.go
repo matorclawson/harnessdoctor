@@ -16,6 +16,9 @@ type sampledPane struct {
 	activity                int64 // tmux's own time of the last output, or zero
 }
 type paneSample struct {
+	listening map[string]bool // seats with a mail listener
+	exited    map[string]bool // panes of harness rows that hold only shells
+	headless  map[string]bool // seats whose mail listener has a harness running
 	available bool
 	problem   string // why not, as a rule
 	detail    string // and as tmux said it, for this machine's log
@@ -53,6 +56,9 @@ func samplePanes(ctx context.Context, targets []Target, r Rules, read func(Targe
 	server, panes := parseSweep(data)
 	s.panes = panes
 	s.places = locate(targets, server, panes)
+	if s.needsProcesses(targets) {
+		s.judge(targets, readProcesses(ctx))
+	}
 	// Screens are labelled by number. display-message expands "%" in its text,
 	// so a label that holds a pane ID such as %104 comes back as 104.
 	marker := secret(16) + ":"

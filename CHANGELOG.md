@@ -2,6 +2,14 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- A Codex or Claude Code session whose harness has exited, leaving a shell in its pane, is shown as **Process stopped**.
+- A session that is gone while its seat's OpenAgentInbox mail listener still runs is shown as **No runner on this host**. Upgrade the server too, or the new label is missing.
+- With `"discover": true` the collector adds sessions and listener-only seats that nobody registered: see [Find sessions without registering them](docs/using.md#find-sessions-without-registering-them).
+- `harnessdoctor census` prints what runs on the machine, read apart from the board, and `census --compare` names every seat on which the two disagree.
+- The collector now reads process arguments, to find mail listeners. They are not stored or sent.
+
 ## 0.5.2 · 29 November 2026
 
 - A hand-registered session is found by its tmux session name, so a recreated pane is no longer shown as **Process stopped**.

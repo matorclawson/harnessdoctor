@@ -21,3 +21,21 @@ Input: inventory `rows` and, by ID, the `places` a sweep found. Expected: every 
 ## `collector/captures.json`: a screen that cannot be captured
 
 Input: how capturing failed after tmux listed the pane (`timeout` or `error`). Expected: the `rule`.
+
+## `collector/census.json`: what is running on a machine
+
+Input: the tmux `panes` (session, pane, first process, whether dead) and the process table. Expected: each session's panes and harness processes, the harness processes outside every pane (`headless`, with the `seat` whose mail listener started them), the seats with a mail `listener`, and for each name the census's kind and runner in `seats`. Only the topmost harness process counts. A session whose panes are dead or hold only shells is `stopped`; one with something else but no harness is `unclear`; one whose pane is another seat's mail listener is a `helper`.
+
+## `collector/agreement.json`: the board and the census
+
+Input: inventory `rows`, tmux `panes` and the process table of one machine. Expected: for each seat the `state` the collector reports and the runner the `census` finds. Every seat must also agree.
+
+## `collector/discovery.json`: rows for what nobody registered
+
+Input: inventory `rows`, tmux `panes` and the process table. Expected: the rows to `keep` (a session with a harness that no row covers) and the `passing` rows (a seat with only its mail listener), as ID, harness and pane. A restarted or renamed seat is not a second row.
+
+## `collector/runners.json`: a session with no pane
+
+Input: why no pane was found (`place`) and whether the seat's mail listener is running (`listening`). Expected: `state` and `rule`. A seat whose only trace is its listener is `no-runner`, never `gone`.
+
+A Codex or Claude Code row whose pane is alive but holds only shells is `gone` with rule `harness.exited`.

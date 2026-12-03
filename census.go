@@ -1,0 +1,413 @@
+package main
+
+// The census is what is running on this machine, read from tmux and the process
+// table alone. It uses nothing the board is built from, so that the board can be
+// checked against it. It is printed here and sent nowhere.
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type censusProcess struct {
+	PID, Parent int
+	Name        string // the executable's name
+	Args        []string
+}
+
+type censusPane struct {
+	Session, Pane string
+	PID           int
+	Dead          bool
+	Socket        string // the tmux socket's file name
+}
+
+type censusHarness struct {
+	CLI  string `json:"cli"`
+	PID  int    `json:"pid"`
+	Seat string `json:"seat,omitempty"` // outside every pane: the seat whose mail listener started it
+}
+
+type censusSession struct {
+	Name      string          `json:"name"`
+	Socket    string          `json:"socket,omitempty"`
+	Panes     []string        `json:"panes"`
+	Harnesses []censusHarness `json:"harnesses"`
+}
+
+// censusSeat is the census's answer for one name, with what it rests on.
+// Runner is "running", "stopped", "no-runner" (only a mail listener), "unclear"
+// (a session with no harness that is doing something else) or "none" (a helper).
+type censusSeat struct {
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"` // "seat" or "helper"
+	Runner   string   `json:"runner"`
+	Evidence []string `json:"evidence"`
+}
+
+type censusSocket struct {
+	Name    string `json:"name"`
+	Problem string `json:"problem,omitempty"`
+}
+
+type censusReport struct {
+	Schema      int             `json:"schema"`
+	At          int64           `json:"at"`
+	TmuxProblem string          `json:"tmux_problem,omitempty"`
+	Sockets     []censusSocket  `json:"sockets,omitempty"`
+	Seats       []censusSeat    `json:"seats"`
+	Sessions    []censusSession `json:"sessions"`
+	Headless    []censusHarness `json:"headless"`  // harness processes outside every pane
+	Listeners   []string        `json:"listeners"` // seats with a mail listener
+	Mail        string          `json:"mail"`      // why pending mail is not counted
+}
+
+func censusCLI(name string, args []string) string {
+	switch {
+	case name == "codex":
+		return "Codex"
+	case name == "claude":
+		return "Claude Code"
+	case versionCommand.MatchString(name) && len(args) > 0 && strings.Contains(args[0], "claude"):
+		return "Claude Code"
+	}
+	return ""
+}
+
+// listenerSeat is the seat a mail listener waits for.
+func listenerSeat(p censusProcess) string {
+	if len(p.Args) == 0 || filepath.Base(p.Args[0]) != "openagentinbox-client" || !slices.Contains(p.Args, "listen") {
+		return ""
+	}
+	for i, a := range p.Args[:len(p.Args)-1] {
+		if a == "--seat" && validID(p.Args[i+1]) {
+			return p.Args[i+1]
+		}
+	}
+	return ""
+}
+
+var shells = []string{"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "login"}
+
+type processTree struct {
+	byPID    map[int]censusProcess
+	children map[int][]censusProcess
+}
+
+func treeOf(processes []censusProcess) processTree {
+	t := processTree{map[int]censusProcess{}, map[int][]censusProcess{}}
+	for _, p := range processes {
+		t.byPID[p.PID] = p
+		t.children[p.Parent] = append(t.children[p.Parent], p)
+	}
+	return t
+}
+
+// under reports what runs from a pane's first process down: whether a harness
+// does, and whether there is nothing but shells. A process that is not in the
+// table is neither.
+func (t processTree) under(pid int) (harness, onlyShells bool) {
+	root, ok := t.byPID[pid]
+	if !ok {
+		return false, false
+	}
+	onlyShells = true
+	seen := map[int]bool{}
+	for stack := []censusProcess{root}; len(stack) > 0; {
+		p := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if seen[p.PID] {
+			continue
+		}
+		seen[p.PID] = true
+		harness = harness || censusCLI(p.Name, p.Args) != ""
+		onlyShells = onlyShells && slices.Contains(shells, strings.TrimPrefix(p.Name, "-"))
+		stack = append(stack, t.children[p.PID]...)
+	}
+	return harness, onlyShells && !harness
+}
+
+// harness names the harness that runs from a pane's first process down, if any.
+func (t processTree) harness(pid int) string {
+	seen := map[int]bool{}
+	for stack := []int{pid}; len(stack) > 0; {
+		id := stack[0]
+		stack = stack[1:]
+		p, ok := t.byPID[id]
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if cli := censusCLI(p.Name, p.Args); cli != "" {
+			return cli
+		}
+		for _, child := range t.children[id] {
+			stack = append(stack, child.PID)
+		}
+	}
+	return ""
+}
+
+// takeCensus sorts one process table and one pane listing.
+func takeCensus(processes []censusProcess, panes []censusPane) censusReport {
+	r := censusReport{Schema: 2, Seats: []censusSeat{}, Sessions: []censusSession{}, Headless: []censusHarness{}, Listeners: []string{}}
+	tree := treeOf(processes)
+	type key struct{ socket, name string }
+	paneOf := map[int]key{} // a live pane's first process to its session
+	sessions := map[key]*censusSession{}
+	stopped := map[key]bool{}  // every pane is dead or holds only shells
+	helper := map[key]string{} // a pane is another seat's mail listener
+	for _, p := range panes {
+		k := key{p.Socket, p.Session}
+		s := sessions[k]
+		if s == nil {
+			s = &censusSession{Name: p.Session, Socket: p.Socket, Panes: []string{}, Harnesses: []censusHarness{}}
+			sessions[k] = s
+			stopped[k] = true
+		}
+		s.Panes = append(s.Panes, p.Pane)
+		if p.Dead {
+			continue
+		}
+		paneOf[p.PID] = k
+		_, onlyShells := tree.under(p.PID)
+		stopped[k] = stopped[k] && onlyShells
+		if seat := listenerSeat(tree.byPID[p.PID]); seat != "" && seat != p.Session {
+			helper[k] = seat
+		}
+	}
+	// above walks from a process to the pane that holds it, and reports what is
+	// met on the way: another harness, or a seat's mail listener.
+	above := func(p censusProcess) (at key, inPane, nested bool, starter string) {
+		seen := map[int]bool{}
+		for {
+			if k, ok := paneOf[p.PID]; ok {
+				return k, true, nested, starter
+			}
+			parent, ok := tree.byPID[p.Parent]
+			if !ok || seen[p.Parent] {
+				return key{}, false, nested, starter
+			}
+			seen[p.Parent] = true
+			p = parent
+			nested = nested || censusCLI(p.Name, p.Args) != ""
+			if starter == "" {
+				starter = listenerSeat(p)
+			}
+		}
+	}
+	for _, p := range processes {
+		if seat := listenerSeat(p); seat != "" && !slices.Contains(r.Listeners, seat) {
+			r.Listeners = append(r.Listeners, seat)
+		}
+		cli := censusCLI(p.Name, p.Args)
+		if cli == "" {
+			continue
+		}
+		at, inPane, nested, starter := above(p)
+		switch {
+		case nested: // only the topmost harness counts
+		case !inPane:
+			r.Headless = append(r.Headless, censusHarness{cli, p.PID, starter})
+		default:
+			sessions[at].Harnesses = append(sessions[at].Harnesses, censusHarness{CLI: cli, PID: p.PID})
+		}
+	}
+	byProcess := func(a, b censusHarness) int { return a.PID - b.PID }
+	for _, s := range sessions {
+		slices.Sort(s.Panes)
+		slices.SortFunc(s.Harnesses, byProcess)
+		r.Sessions = append(r.Sessions, *s)
+	}
+	slices.SortFunc(r.Sessions, func(a, b censusSession) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Socket, b.Socket))
+	})
+	slices.SortFunc(r.Headless, byProcess)
+	slices.Sort(r.Listeners)
+
+	seats := map[string]*censusSeat{}
+	// The stronger answer for a name wins.
+	strength := map[string]int{"none": 1, "no-runner": 2, "stopped": 3, "unclear": 4, "running": 5}
+	say := func(name, kind, runner string, evidence ...string) {
+		s := seats[name]
+		if s == nil {
+			s = &censusSeat{Name: name, Evidence: []string{}}
+			seats[name] = s
+		}
+		s.Evidence = append(s.Evidence, evidence...)
+		if strength[runner] > strength[s.Runner] {
+			s.Kind, s.Runner = kind, runner
+		}
+	}
+	for _, s := range r.Sessions {
+		k := key{s.Socket, s.Name}
+		evidence := []string{strings.TrimSpace("tmux " + s.Socket + " " + strings.Join(s.Panes, " "))}
+		for _, h := range s.Harnesses {
+			evidence = append(evidence, h.CLI+" process "+strconv.Itoa(h.PID)+" in a pane")
+		}
+		switch {
+		case len(s.Harnesses) > 0:
+			say(s.Name, "seat", "running", evidence...)
+		case helper[k] != "":
+			say(s.Name, "helper", "none", append(evidence, "its pane is the mail listener of "+helper[k])...)
+		case stopped[k]:
+			say(s.Name, "seat", "stopped", append(evidence, "no harness: panes are dead or hold only shells")...)
+		default:
+			say(s.Name, "seat", "unclear", append(evidence, "no harness, but something other than a shell runs")...)
+		}
+	}
+	for _, h := range r.Headless {
+		if h.Seat != "" {
+			say(h.Seat, "seat", "running", h.CLI+" process "+strconv.Itoa(h.PID)+" started by its mail listener")
+		}
+	}
+	for _, name := range r.Listeners {
+		say(name, "seat", "no-runner", "mail listener")
+	}
+	for _, s := range seats {
+		r.Seats = append(r.Seats, *s)
+	}
+	slices.SortFunc(r.Seats, func(a, b censusSeat) int { return strings.Compare(a.Name, b.Name) })
+	return r
+}
+
+// processTable reads names and arguments separately: a name can hold spaces.
+func processTable(ctx context.Context) ([]censusProcess, error) {
+	read := func(format string) (map[int][2]string, error) {
+		out, err := exec.CommandContext(ctx, "ps", "-axww", "-o", "pid=,ppid=,"+format+"=").Output()
+		if err != nil {
+			return nil, errors.New("the process table could not be read")
+		}
+		rows := map[int][2]string{}
+		for _, line := range strings.Split(string(out), "\n") {
+			pid, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+			parent, rest, _ := strings.Cut(strings.TrimSpace(rest), " ")
+			if n, err := strconv.Atoi(pid); err == nil {
+				rows[n] = [2]string{parent, strings.TrimSpace(rest)}
+			}
+		}
+		return rows, nil
+	}
+	names, err := read("comm")
+	if err != nil {
+		return nil, err
+	}
+	arguments, err := read("args")
+	if err != nil {
+		return nil, err
+	}
+	var table []censusProcess
+	for pid, v := range names {
+		parent, _ := strconv.Atoi(v[0])
+		table = append(table, censusProcess{pid, parent, filepath.Base(v[1]), strings.Fields(arguments[pid][1])})
+	}
+	return table, nil
+}
+
+const censusFormat = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{session_name}"
+
+func censusPanes(socket string, listing []byte) (panes []censusPane) {
+	for _, line := range strings.Split(string(listing), "\n") {
+		f := strings.SplitN(line, "\t", 4)
+		if len(f) != 4 || !exactPane.MatchString(f[0]) {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[2])
+		panes = append(panes, censusPane{Session: f[3], Pane: f[0], PID: pid, Dead: f[1] == "1", Socket: socket})
+	}
+	return panes
+}
+
+// tmuxSockets lists this account's tmux sockets.
+func tmuxSockets() []string {
+	base := os.Getenv("TMUX_TMPDIR")
+	if base == "" {
+		base = "/tmp"
+	}
+	dir := filepath.Join(base, "tmux-"+strconv.Itoa(os.Getuid()))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	for _, e := range entries {
+		if e.Type()&os.ModeSocket != 0 {
+			paths = append(paths, filepath.Join(dir, e.Name()))
+		}
+	}
+	return paths
+}
+
+// listPanes reads every socket. A socket left behind by a server that has gone
+// is not a failure to read.
+func listPanes(ctx context.Context, sockets []string) (panes []censusPane, read []censusSocket, problem string) {
+	for _, path := range sockets {
+		name := filepath.Base(path)
+		listing, err := tmux(ctx, "-S", path, "list-panes", "-a", "-F", censusFormat)
+		switch {
+		case err == nil:
+			panes = append(panes, censusPanes(name, listing)...)
+			read = append(read, censusSocket{Name: name})
+		case strings.HasPrefix(tmuxDetail(err), "no server running"):
+			read = append(read, censusSocket{Name: name, Problem: "no server"})
+		default:
+			problem = tmuxRule(err)
+			read = append(read, censusSocket{Name: name, Problem: problem})
+			os.Stderr.WriteString("tmux socket " + name + " could not be read: " + tmuxDetail(err) + "\n")
+		}
+	}
+	return panes, read, problem
+}
+
+func censusCommand(args []string, out io.Writer) error {
+	var sockets []string
+	inventory, collectorSocket := "", ""
+	for len(args) > 0 {
+		switch {
+		case len(args) > 1 && args[0] == "--socket":
+			sockets = append(sockets, args[1])
+		case len(args) > 1 && args[0] == "--compare" && inventory == "":
+			inventory = args[1]
+		case len(args) > 1 && args[0] == "--tmux-socket":
+			collectorSocket = args[1] // as the collector was started with
+		default:
+			return errors.New("usage: harnessdoctor census [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH]]")
+		}
+		args = args[2:]
+	}
+	if len(sockets) == 0 {
+		sockets = tmuxSockets()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	panes, read, problem := listPanes(ctx, sockets)
+	processes, err := processTable(ctx)
+	if err != nil {
+		return err
+	}
+	r := takeCensus(processes, panes)
+	r.At, r.Sockets, r.TmuxProblem = time.Now().Unix(), read, problem
+	r.Mail = "not counted: no source of other seats' counts is configured"
+	e := json.NewEncoder(out)
+	e.SetIndent("", " ")
+	if inventory != "" {
+		return compareCommand(ctx, e, inventory, collectorSocket, r)
+	}
+	if err = e.Encode(r); err != nil {
+		return err
+	}
+	if problem != "" || len(sockets) == 0 {
+		return errors.New("the census is incomplete")
+	}
+	return nil
+}

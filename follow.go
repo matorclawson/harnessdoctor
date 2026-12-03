@@ -67,15 +67,15 @@ func following(c Config) bool {
 // it added and the names it set are withheld even if the file could not be
 // rewritten to drop them.
 func consented(c Config) Config {
-	if c.Follow {
-		return c
-	}
 	var kept []Target
 	for _, t := range c.Seats {
-		if !t.Followed {
-			t.Name = ""
-			kept = append(kept, t)
+		if t.Discovered && !c.Discover || t.Followed && !c.Follow {
+			continue
 		}
+		if !c.Follow {
+			t.Name = ""
+		}
+		kept = append(kept, t)
 	}
 	c.Seats = kept
 	return c

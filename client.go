@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -215,7 +216,7 @@ func collectorCommand(args []string) error {
 	var meter usageMeter
 	loaded := false
 	var lastCollectorConfig Config
-	var followError, tmuxError, placeError, captureError string
+	var discoverError, followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
 		// Said once each time it changes, not on every sweep.
 		problem := ""
@@ -226,6 +227,19 @@ func collectorCommand(args []string) error {
 			fmt.Fprintln(os.Stderr, "could not follow tmux sessions:", problem)
 		}
 		followError = problem
+		var passing []Target
+		if current, err := os.ReadFile(*conf); err == nil {
+			if c, err := parseInventory(current); err == nil {
+				problem = ""
+				if passing, err = discoverSessions(ctx, *conf, c); err != nil && ctx.Err() == nil {
+					problem = err.Error()
+				}
+				if problem != "" && problem != discoverError {
+					fmt.Fprintln(os.Stderr, "could not discover sessions:", problem)
+				}
+				discoverError = problem
+			}
+		}
 		b, err := os.ReadFile(*conf)
 		var c Config
 		if err == nil {
@@ -243,6 +257,9 @@ func collectorCommand(args []string) error {
 		// Sampling, reports and repository scanning all start from this.
 		follow := c.Follow
 		c = consented(c)
+		if c.Discover {
+			c.Seats = append(slices.Clip(c.Seats), passing...)
+		}
 		if !follow {
 			// Forget the earlier list before marking the withdrawal, so that no
 			// sweep can take the old list with the new mark.
