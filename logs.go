@@ -58,6 +58,11 @@ func claudeDirs(home string) []string {
 func claudeLog(home string, pid int, began time.Time) string {
 	var found []string
 	records := 0
+	// One account's directories can share projects through links.
+	var stores []string
+	for _, dir := range claudeDirs(home) {
+		stores = append(stores, filepath.Join(dir, "projects"))
+	}
 	for _, dir := range claudeDirs(home) {
 		f := openOwn(filepath.Join(dir, "sessions", strconv.Itoa(pid)+".json"))
 		if f == nil {
@@ -76,7 +81,7 @@ func claudeLog(home string, pid int, began time.Time) string {
 		records++
 		matches, _ := filepath.Glob(filepath.Join(dir, "projects", "*", s.Session+".jsonl"))
 		for _, path := range matches {
-			if within(path, filepath.Join(dir, "projects")) {
+			if slices.ContainsFunc(stores, func(store string) bool { return within(path, store) }) {
 				found = append(found, path)
 			}
 		}

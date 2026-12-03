@@ -60,6 +60,16 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 	if got := claudeLog(home, 11, began); got != "" {
 		t.Fatal("chose between two:", got)
 	}
+	// A project directory shared between two config directories is still read.
+	const third = "0123abcd-0000-4000-8000-000000000003"
+	write(t, filepath.Join(home, ".claude", "projects", "-shared", third+".jsonl"), "")
+	write(t, filepath.Join(home, ".claude-accounts", "b", "sessions", "13.json"), `{"pid":13,"sessionId":"`+third+`","startedAt":`+strconv.FormatInt(began.UnixMilli(), 10)+`}`)
+	if err := os.Symlink(filepath.Join(home, ".claude", "projects", "-shared"), filepath.Join(home, ".claude-accounts", "b", "projects", "-shared")); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeLog(home, 13, began); got == "" {
+		t.Fatal("a shared project directory was refused")
+	}
 	// A transcript that is a link out of its place is not read.
 	outside := filepath.Join(t.TempDir(), "elsewhere")
 	write(t, outside, "")
