@@ -101,7 +101,7 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 	const fourth = "0123abcd-0000-4000-8000-000000000004"
 	moved := filepath.Join(shared, fourth+".jsonl")
 	write(t, moved, "")
-	found := transcript{moved, "Claude Code", home}
+	found := transcript{path: moved, cli: "Claude Code", home: home}
 	if f := openTranscript(found); f == nil {
 		t.Fatal("a transcript in its store was refused")
 	} else {
@@ -138,7 +138,7 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 	sample := paneSample{panes: map[string]*sampledPane{"%2": {pid: 20, sessions: []string{"b"}}}}
 	c := Config{FindLogs: true, Seats: []Target{{ID: "b", CLI: "Codex", Pane: "%2"}, {ID: "h", CLI: "none", Session: "h"}}}
 	got := findLogs(context.Background(), home, c, sample, table)
-	if got["b"] != (transcript{a, "Codex", home}) || got["h"] != (transcript{b, "Codex", home}) {
+	if got["b"].path != a || got["h"].path != b || got["b"].cli != "Codex" {
 		t.Fatal(got)
 	}
 	// The same process number, asked again, answers for what it holds now.
@@ -189,6 +189,16 @@ func TestOneTranscriptIsNeverShownForTwoRows(t *testing.T) {
 			t.Fatal(second, got)
 		}
 	}
+	// Another file put where one was found, even in the same store, is not read.
+	openFiles = func(context.Context, []int) map[int][]string { return map[int][]string{10: {one}, 30: {two}} }
+	got := findLogs(context.Background(), home, c, sample, table)
+	if err := os.Rename(two, one); err != nil {
+		t.Fatal(err)
+	}
+	if openTranscript(got["a"]) != nil {
+		t.Fatal("read a file that took another's place")
+	}
+	write(t, two, "")
 	c.Seats[0].Log = two
 	if got := findLogs(context.Background(), home, c, sample, table); got["c"].path != "" {
 		t.Fatal("a configured log was given to another row:", got)

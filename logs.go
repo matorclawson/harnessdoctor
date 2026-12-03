@@ -134,7 +134,10 @@ func openTranscript(t transcript) *os.File {
 	opened, err := f.Stat()
 	real, bad := filepath.EvalSymlinks(t.path)
 	if err == nil && bad == nil && slices.ContainsFunc(storesOf(t.cli, t.home), func(store string) bool { return within(real, store) }) {
-		if there, err := os.Lstat(real); err == nil && os.SameFile(opened, there) {
+		now, ok := identity(opened)
+		// Another file put at the path since it was found is not the one that
+		// was told apart from other rows'.
+		if there, err := os.Lstat(real); err == nil && os.SameFile(opened, there) && ok && (t.file == fileID{} || t.file == now) {
 			return f
 		}
 	}
@@ -254,7 +257,21 @@ type logKey struct{}
 
 // transcript is a log found for a row, whose format it is, and whose account's
 // stores it was found in.
-type transcript struct{ path, cli, home string }
+type transcript struct {
+	path, cli, home string
+	file            fileID // the file that was found; none until it has been told
+}
+
+// fileID tells a file by what it is.
+type fileID struct{ device, inode uint64 }
+
+func identity(info os.FileInfo) (fileID, bool) {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileID{}, false
+	}
+	return fileID{uint64(st.Dev), uint64(st.Ino)}, true
+}
 
 // candidates are the processes that could be running a row's session: the
 // topmost harness of its kind in its pane, or, with none there, the run its
@@ -334,7 +351,7 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 			path = onlyRollout(home, open[h.PID])
 		}
 		if path != "" {
-			found[id] = transcript{path, h.CLI, home}
+			found[id] = transcript{path: path, cli: h.CLI, home: home}
 		}
 	}
 	return unshared(found, c)
@@ -344,15 +361,7 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 // each came by it: the file is told by what it is, not by the path to it. A
 // configured log keeps its file.
 func unshared(found map[string]transcript, c Config) map[string]transcript {
-	type file struct{ device, inode uint64 }
-	identity := func(info os.FileInfo) (file, bool) {
-		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok {
-			return file{}, false
-		}
-		return file{uint64(st.Dev), uint64(st.Ino)}, true
-	}
-	rows := map[file]int{}
+	rows := map[fileID]int{}
 	for _, t := range c.Seats {
 		if t.Log != "" {
 			if info, err := os.Stat(t.Log); err == nil {
@@ -362,7 +371,7 @@ func unshared(found map[string]transcript, c Config) map[string]transcript {
 			}
 		}
 	}
-	files := map[string]file{}
+	files := map[string]fileID{}
 	for id, t := range found {
 		f := openTranscript(t)
 		if f == nil {
@@ -378,10 +387,14 @@ func unshared(found map[string]transcript, c Config) map[string]transcript {
 			rows[v]++
 		}
 	}
-	for id := range found {
-		if v, ok := files[id]; !ok || rows[v] > 1 {
+	for id, t := range found {
+		v, ok := files[id]
+		if !ok || rows[v] > 1 {
 			delete(found, id)
+			continue
 		}
+		t.file = v
+		found[id] = t
 	}
 	return found
 }
