@@ -100,6 +100,19 @@ func tail(path, cli string, u Usage, window *int) (Usage, error) {
 	if e != nil {
 		return u, e
 	}
+	return tailOf(f, cli, u, window)
+}
+
+// tailFound reads a transcript nobody named: only a regular file of this account.
+func tailFound(path, cli string, u Usage, window *int) (Usage, error) {
+	f := openOwn(path)
+	if f == nil {
+		return u, errors.New("not a transcript of this account")
+	}
+	return tailOf(f, cli, u, window)
+}
+
+func tailOf(f *os.File, cli string, u Usage, window *int) (Usage, error) {
 	defer f.Close()
 	st, e := f.Stat()
 	if e != nil {
@@ -111,9 +124,18 @@ func tail(path, cli string, u Usage, window *int) (Usage, error) {
 	}
 	// Only the latest numbers matter, so a long transcript seen for the first
 	// time is read from near its end, from the first whole line there.
-	skip := false
 	if u.Offset == 0 && st.Size() > tailWindow {
-		u.Offset, skip = st.Size()-tailWindow, true
+		u.Offset = st.Size() - tailWindow
+	}
+	// An offset inside a line, from there or from a line longer than a sweep
+	// reads, means the rest of that line is passed over.
+	skip := false
+	if u.Offset > 0 {
+		var before [1]byte
+		if _, e = f.ReadAt(before[:], u.Offset-1); e != nil {
+			return u, e
+		}
+		skip = before[0] != '\n'
 	}
 	if st.Size() == u.Offset {
 		return u, nil
@@ -133,6 +155,10 @@ func tail(path, cli string, u Usage, window *int) (Usage, error) {
 				line = append(line, p...)
 			}
 			if errors.Is(err, bufio.ErrBufferFull) {
+				if length >= tailWindow {
+					u.Offset += length
+					return u, nil
+				}
 				continue
 			}
 			if errors.Is(err, io.EOF) {
@@ -299,16 +325,42 @@ type observer interface {
 }
 
 func (e *Engine) processes() *census { return &e.census }
+
+// readFound fills the usage of a row without a configured log. Nothing from an
+// earlier sweep is shown unless the same transcript is still its runner's.
+func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
+	found, _ := ctx.Value(logKey{}).(map[string]transcript)
+	log := found[t.ID]
+	s.Usage, s.Window = Usage{}, t.Window
+	if log.path == "" {
+		return
+	}
+	usage, window := Usage{}, t.Window
+	if info, err := os.Lstat(log.path); err == nil {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Ino == prev.Usage.File {
+			usage = prev.Usage
+			if prev.Window > 0 {
+				window = prev.Window
+			}
+		}
+	}
+	usage, err := tailFound(log.path, log.cli, usage, &window)
+	if err != nil {
+		return
+	}
+	if t.Window > 0 && log.cli == "Claude Code" {
+		window = t.Window
+	} else if usage.Tokens > window {
+		window = 0 // more than the window holds: the window is not this one
+	}
+	s.Usage, s.Window = usage, window
+}
+
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
 	prev := e.prior(t.ID)
 	s := Seat{ID: t.ID, Name: t.Name, CLI: t.CLI, Host: hostOf(ctx, t), At: now(), Window: t.Window, Usage: prev.Usage}
 	if prev.Window > 0 && t.Window == 0 {
 		s.Window = prev.Window
-	}
-	configured := t.Window
-	if t.Log == "" {
-		found, _ := ctx.Value(logKey{}).(map[string]string)
-		t.Log = found[t.ID]
 	}
 	if t.Log != "" {
 		var err error
@@ -316,9 +368,11 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		if err != nil {
 			s.Usage = prev.Usage
 		}
-		if configured > 0 && t.CLI == "Claude Code" {
-			s.Window = configured // a window set by hand outranks the model's
+		if t.Window > 0 && t.CLI == "Claude Code" {
+			s.Window = t.Window // a window set by hand outranks the model's
 		}
+	} else {
+		readFound(ctx, t, prev, &s)
 	}
 	s.Mail = mailOf(ctx, c, t)
 	paneFacts(ctx, t, r, &s)

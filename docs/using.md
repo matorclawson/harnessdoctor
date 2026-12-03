@@ -36,7 +36,7 @@ harnessdoctor upgrade
 
 ### Show context use without configuring logs
 
-Add `"findLogs": true` to the top level of `sessions.json`. A row without a `log` then takes the transcript of the harness running in its pane: Claude Code records each process's session under `~/.claude` (further directories matching `~/.claude-*` and `~/.claude-*/*` are searched too, for sessions run with another config directory), and Codex holds its rollout file open. The collector must run in the same account. Codex records its context window; for Claude Code the window comes from the model named in the transcript, and a model this release does not know shows tokens without a window. As with a configured log, only counts and times leave the machine.
+Add `"findLogs": true` to the top level of `sessions.json`. A row without a `log` then takes the transcript of the harness running in its pane: Claude Code records each process's session under `~/.claude` (further directories matching `~/.claude-*` and `~/.claude-*/*` are searched too, for sessions run with another config directory), and Codex holds its rollout file open. The collector must run in the same account. Codex records its context window; for Claude Code the window comes from the model named in the transcript, as a fallback: a `window` set on the row outranks it, and a model this release does not know, or more tokens than its window holds, shows tokens without a window. A transcript is taken only when exactly one runner and one record or rollout point to it, and only if it is a regular file of the collector's account in a Claude Code or Codex store; otherwise the context shows as unknown, and nothing earlier is kept. As with a configured log, only counts and times leave the machine.
 
 ### Show waiting mail
 

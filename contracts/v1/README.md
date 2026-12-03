@@ -44,7 +44,7 @@ Input: a `command`. Expected: the `seat` it listens for, or none.
 
 ## `collector/mail.json`: mail counts
 
-Input: an `answer` of the mail-counts command, the time `at` and the `stale` limit in seconds. Expected: `rejected`, or the counts by mailbox in `seats`, and in `want` the state of an idle row of each name. A mailbox that is not listed is unknown, not empty.
+Input: an `answer` of the mail-counts command, the time `at` and the `stale` limit in seconds. An answer needs its own time, a time for pending mail and none without it, and each mailbox once. Expected: `rejected`, or the counts by mailbox in `seats`, and in `want` the state of an idle row of each name. A mailbox that is not listed is unknown, not empty.
 
 ## `collector/usage.json`: context from transcript lines
 

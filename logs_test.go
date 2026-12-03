@@ -29,59 +29,143 @@ func TestContractUsage(t *testing.T) {
 	}
 }
 
-func TestTranscriptsAreFoundFromRunningHarnesses(t *testing.T) {
-	home := t.TempDir()
-	const id = "0123abcd-0000-4000-8000-000000000001"
-	log := filepath.Join(home, ".claude", "projects", "-work", id+".jsonl")
-	record := filepath.Join(home, ".claude", "sessions", "11.json")
-	for path, body := range map[string]string{log: "", record: `{"pid":11,"sessionId":"` + id + `"}`} {
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// A seat run with another config directory, and an older record left in the
-	// usual one under the same process number.
-	const second = "0123abcd-0000-4000-8000-000000000002"
-	other := filepath.Join(home, ".claude-accounts", "b")
-	otherLog := filepath.Join(other, "projects", "-work", second+".jsonl")
-	old := filepath.Join(home, ".claude", "sessions", "31.json")
-	for path, body := range map[string]string{otherLog: "", old: `{"pid":31,"sessionId":"` + id + `"}`,
-		filepath.Join(other, "sessions", "31.json"): `{"pid":31,"sessionId":"` + second + `"}`} {
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Chtimes(old, time.Unix(1, 0), time.Unix(1, 0)); err != nil {
+func write(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if got := claudeLog(home, 31); got != otherLog {
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
+	home := t.TempDir()
+	const first, second = "0123abcd-0000-4000-8000-000000000001", "0123abcd-0000-4000-8000-000000000002"
+	began := time.Unix(1000, 0)
+	record := func(dir string, pid int, id string, started time.Time) string {
+		write(t, filepath.Join(home, dir, "sessions", strconv.Itoa(pid)+".json"), `{"pid":`+strconv.Itoa(pid)+`,"sessionId":"`+id+`","startedAt":`+strconv.FormatInt(started.UnixMilli(), 10)+`}`)
+		log := filepath.Join(home, dir, "projects", "-work", id+".jsonl")
+		write(t, log, "")
+		return log
+	}
+	// An earlier process with the same number left a record in the usual place.
+	record(".claude", 11, first, began.Add(-time.Hour))
+	log := record(filepath.Join(".claude-accounts", "b"), 11, second, began.Add(2*time.Second))
+	if got := claudeLog(home, 11, began); got != log {
 		t.Fatal(got)
 	}
-	was := openFiles
-	defer func() { openFiles = was }()
+	// Two records that could both be this process's decide nothing.
+	record(".claude", 11, first, began.Add(time.Second))
+	if got := claudeLog(home, 11, began); got != "" {
+		t.Fatal("chose between two:", got)
+	}
+	// A transcript that is a link out of its place is not read.
+	outside := filepath.Join(t.TempDir(), "elsewhere")
+	write(t, outside, "")
+	linked := record(".claude", 12, first, began)
+	if err := os.Remove(linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, linked); err != nil {
+		t.Fatal(err)
+	}
+	if got := claudeLog(home, 12, began); got != "" || openOwn(linked) != nil {
+		t.Fatal("followed a link:", got)
+	}
+	a := filepath.Join(home, ".codex", "sessions", "2026", "rollout-a.jsonl")
+	b := filepath.Join(home, ".codex", "sessions", "2026", "rollout-b.jsonl")
+	stray := filepath.Join(home, "elsewhere", "rollout-c.jsonl")
+	for _, p := range []string{a, b, stray} {
+		write(t, p, "")
+	}
+	if got := onlyRollout(home, []string{stray, a, a}); got != a {
+		t.Fatal(got)
+	}
+	if got := onlyRollout(home, []string{a, b}); got != "" {
+		t.Fatal("chose between two:", got)
+	}
+
+	wasOpen, wasStarts := openFiles, processStarts
+	defer func() { openFiles, processStarts = wasOpen, wasStarts }()
 	openFiles = func(_ context.Context, pids []int) map[int][]string {
-		return map[int][]string{21: {"/x/other.log", "/x/rollout-2026-01-02-b.jsonl", "/x/rollout-2026-01-01-a.jsonl"}}
+		return map[int][]string{21: {a}, 22: {b}, 41: {b}}
+	}
+	processStarts = func(_ context.Context, pids []int, _ time.Time) map[int]time.Time {
+		out := map[int]time.Time{}
+		for _, p := range pids {
+			out[p] = began
+		}
+		return out
 	}
 	table := []censusProcess{
-		{10, 1, "zsh", []string{"-zsh"}, false}, {11, 10, "claude", []string{"claude"}, false},
 		{20, 1, "zsh", []string{"-zsh"}, false}, {21, 20, "codex", []string{"codex"}, false},
+		{30, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "h", "listen"}, false}, {41, 30, "codex", []string{"codex"}, false},
 	}
-	sample := paneSample{panes: map[string]*sampledPane{"%1": {pid: 10}, "%2": {pid: 20}}}
-	c := Config{FindLogs: true, Seats: []Target{{ID: "a", CLI: "Claude Code", Pane: "%1"}, {ID: "b", CLI: "Codex", Pane: "%2"}}}
+	sample := paneSample{panes: map[string]*sampledPane{"%2": {pid: 20}}}
+	c := Config{FindLogs: true, Seats: []Target{{ID: "b", CLI: "Codex", Pane: "%2"}, {ID: "h", CLI: "none", Session: "h"}}}
 	var f logFinder
-	got := f.find(context.Background(), home, c, sample, table, time.Unix(100, 0))
-	if got["a"] != log || got["b"] != "/x/rollout-2026-01-01-a.jsonl" {
+	got := f.find(context.Background(), home, c, sample, table, began)
+	if got["b"] != (transcript{a, "Codex"}) || got["h"] != (transcript{b, "Codex"}) {
 		t.Fatal(got)
 	}
+	// A new process in the same row is asked about at once.
+	table[1].PID = 22
+	if got = f.find(context.Background(), home, c, sample, table, began.Add(time.Second)); got["b"].path != b {
+		t.Fatal("kept the earlier runner's transcript:", got)
+	}
 	c.FindLogs = false
-	if got = f.find(context.Background(), home, c, sample, table, time.Unix(101, 0)); got != nil {
-		t.Fatal("found while off:", got)
+	if got = f.find(context.Background(), home, c, sample, table, began); got != nil || f.held != nil {
+		t.Fatal("kept while off:", got)
+	}
+}
+
+func TestNothingOldIsShownOnceATranscriptIsLost(t *testing.T) {
+	prev := Seat{Window: 1000, Usage: Usage{Tokens: 900, At: 1, File: 7, Offset: 3}}
+	s := prev
+	readFound(context.Background(), Target{ID: "a"}, prev, &s)
+	if s.Usage != (Usage{}) || s.Window != 0 {
+		t.Fatalf("%+v %d", s.Usage, s.Window)
+	}
+}
+
+func TestALineLongerThanASweepIsPassedOver(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "log.jsonl")
+	first := `{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":1}}}` + "\n"
+	write(t, path, first)
+	window := 0
+	u, err := tail(path, "Claude Code", Usage{}, &window)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := first + strings.Repeat("x", 3*tailWindow) + "\n" + strings.Replace(first, `:1}`, `:2}`, 1)
+	write(t, path, body)
+	for sweeps := 0; u.Offset < int64(len(body)); sweeps++ {
+		was := u.Offset
+		if u, err = tail(path, "Claude Code", u, &window); err != nil || u.Offset <= was || u.Offset-was > tailWindow+1<<16 || sweeps > 8 {
+			t.Fatal(was, u.Offset, err, sweeps)
+		}
+	}
+	if u.Tokens != 2 {
+		t.Fatal(u.Tokens)
+	}
+}
+
+func TestMeasuredHostIsHeld(t *testing.T) {
+	was := hostName
+	defer func() { hostName = was }()
+	hostName = func() string { return "" }
+	c := Config{Seats: []Target{{Host: "first"}, {Host: "second"}}}
+	if machine("", c) != "first" || machine("box", c) != "box" {
+		t.Fatal(machine("", c))
+	}
+}
+
+func TestElapsed(t *testing.T) {
+	for in, want := range map[string]time.Duration{"00:05": 5 * time.Second, "01:02:03": 3723 * time.Second, "2-00:00:01": 172801 * time.Second} {
+		if got, ok := elapsed(in); !ok || got != want {
+			t.Error(in, got, ok)
+		}
 	}
 }
 

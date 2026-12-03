@@ -23,7 +23,8 @@ type comparedRow struct {
 	Agrees   bool     `json:"agrees"`
 	Tokens   int      `json:"tokens,omitempty"`
 	Window   int      `json:"window,omitempty"`
-	Log      string   `json:"log,omitempty"` // the transcript found; this output stays here
+	Found    bool     `json:"transcript,omitempty"`
+	Log      string   `json:"log,omitempty"` // its path, only when asked for
 }
 
 // agrees reports whether a state on the board can be true of what the census
@@ -103,7 +104,7 @@ func observed(ctx context.Context, targets []Target, rules Rules, sample paneSam
 	return out
 }
 
-func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket string, expected map[string]string, r censusReport) error {
+func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket string, expected map[string]string, showLogs bool, r censusReport) error {
 	b, err := os.ReadFile(inventory)
 	if err != nil {
 		return errors.New("the inventory could not be read")
@@ -135,13 +136,15 @@ func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket stri
 	home, _ := os.UserHomeDir()
 	found := finder.find(ctx, home, c, sample, readProcesses(ctx), time.Now())
 	for i := range rows {
-		for _, t := range c.Seats {
-			if t.ID != rows[i].Row || found[t.ID] == "" {
-				continue
-			}
-			window := 0
-			if u, err := tail(found[t.ID], t.CLI, Usage{}, &window); err == nil {
-				rows[i].Tokens, rows[i].Window, rows[i].Log = u.Tokens, window, found[t.ID]
+		log := found[rows[i].Row]
+		if log.path == "" {
+			continue
+		}
+		window := 0
+		if u, err := tailFound(log.path, log.cli, Usage{}, &window); err == nil {
+			rows[i].Tokens, rows[i].Window, rows[i].Found = u.Tokens, window, true
+			if showLogs {
+				rows[i].Log = log.path
 			}
 		}
 	}

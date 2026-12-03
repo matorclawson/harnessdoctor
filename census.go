@@ -427,8 +427,12 @@ func censusCommand(args []string, out io.Writer) error {
 	var sockets []string
 	inventory, collectorSocket := "", ""
 	expected := map[string]string{}
+	showLogs := false
 	for len(args) > 0 {
 		switch {
+		case args[0] == "--show-logs":
+			showLogs, args = true, args[1:]
+			continue
 		case len(args) > 1 && args[0] == "--socket":
 			sockets = append(sockets, args[1])
 		case len(args) > 1 && args[0] == "--compare" && inventory == "":
@@ -439,7 +443,7 @@ func censusCommand(args []string, out io.Writer) error {
 			name, runner, _ := strings.Cut(args[1], "=")
 			expected[name] = runner
 		default:
-			return errors.New("usage: harnessdoctor census [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]...]")
+			return errors.New("usage: harnessdoctor census [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]... [--show-logs]]")
 		}
 		args = args[2:]
 	}
@@ -452,10 +456,10 @@ func censusCommand(args []string, out io.Writer) error {
 	panes, read, problem := listPanes(ctx, sockets)
 	// Processes are read for one account: the one the collector's own sweep
 	// would read for, or the owner of the single socket asked about.
-	tmuxSocket = collectorSocket
-	if tmuxSocket == "" && explicit && len(sockets) == 1 {
-		tmuxSocket = sockets[0]
+	if collectorSocket == "" && explicit && len(sockets) == 1 {
+		collectorSocket = sockets[0]
 	}
+	tmuxSocket = collectorSocket
 	processes, err := processTable(ctx)
 	if err != nil {
 		return err
@@ -466,7 +470,7 @@ func censusCommand(args []string, out io.Writer) error {
 	e := json.NewEncoder(out)
 	e.SetIndent("", " ")
 	if inventory != "" {
-		return compareCommand(ctx, e, inventory, collectorSocket, expected, r)
+		return compareCommand(ctx, e, inventory, collectorSocket, expected, showLogs, r)
 	}
 	if err = e.Encode(r); err != nil {
 		return err

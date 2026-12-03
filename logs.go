@@ -14,8 +14,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -50,47 +52,141 @@ func claudeDirs(home string) []string {
 }
 
 // claudeLog is the transcript of the session a Claude Code process is running.
-// Of several records for a process number, the newest is the running one's.
-func claudeLog(home string, pid int) string {
-	best, newest := "", time.Time{}
+// A record is that process's only if its session began after the process did:
+// an earlier process with the same number leaves one that did not. Two such
+// records, or two transcripts, decide nothing.
+func claudeLog(home string, pid int, began time.Time) string {
+	var found []string
+	records := 0
 	for _, dir := range claudeDirs(home) {
-		path := filepath.Join(dir, "sessions", strconv.Itoa(pid)+".json")
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || !info.ModTime().After(newest) {
-			continue
-		}
-		f, err := os.Open(path)
-		if err != nil {
+		f := openOwn(filepath.Join(dir, "sessions", strconv.Itoa(pid)+".json"))
+		if f == nil {
 			continue
 		}
 		var s struct {
 			PID     int
 			Session string `json:"sessionId"`
+			Started int64  `json:"startedAt"` // in milliseconds
 		}
-		err = json.NewDecoder(io.LimitReader(f, 1<<16)).Decode(&s)
+		err := json.NewDecoder(io.LimitReader(f, 1<<16)).Decode(&s)
 		f.Close()
-		if err != nil || s.PID != pid || !sessionID.MatchString(s.Session) {
+		if err != nil || s.PID != pid || !sessionID.MatchString(s.Session) || time.UnixMilli(s.Started).Before(began.Add(-startSlack)) {
 			continue
 		}
-		found, _ := filepath.Glob(filepath.Join(dir, "projects", "*", s.Session+".jsonl"))
-		newest, best = info.ModTime(), ""
-		if len(found) == 1 {
-			best = found[0]
+		records++
+		matches, _ := filepath.Glob(filepath.Join(dir, "projects", "*", s.Session+".jsonl"))
+		for _, path := range matches {
+			if within(path, filepath.Join(dir, "projects")) {
+				found = append(found, path)
+			}
 		}
 	}
-	return best
+	if records != 1 || len(found) != 1 {
+		return ""
+	}
+	return found[0]
 }
 
-// mainRollout picks a process's own rollout among those it holds open: the
-// first begun, as later ones belong to work it started.
-func mainRollout(open []string) string {
-	best := ""
-	for _, path := range open {
-		if rollout.MatchString(path) && (best == "" || filepath.Base(path) < filepath.Base(best)) {
-			best = path
+// startSlack covers how coarsely a process's start is known.
+const startSlack = 5 * time.Second
+
+// openOwn opens a regular file of this account, never through a final link.
+func openOwn(path string) *os.File {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil
+	}
+	info, err := f.Stat()
+	if err == nil && info.Mode().IsRegular() {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) == os.Getuid() {
+			return f
 		}
 	}
-	return best
+	f.Close()
+	return nil
+}
+
+// within reports whether a file, with every link in it followed, is still under
+// a directory, and is itself no link.
+func within(path, dir string) bool {
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	return err == nil && strings.HasPrefix(real, root+string(filepath.Separator))
+}
+
+// codexStores are where an account may keep Codex rollouts.
+func codexStores(home string) []string {
+	stores := []string{filepath.Join(home, ".codex", "sessions")}
+	for _, pattern := range []string{".codex-*", filepath.Join(".codex-*", "*")} {
+		found, _ := filepath.Glob(filepath.Join(home, pattern, "sessions"))
+		stores = append(stores, found...)
+	}
+	return stores
+}
+
+// onlyRollout is the rollout a process holds open in a Codex store. Holding
+// several, it is not told which is the session's.
+func onlyRollout(home string, open []string) string {
+	found := ""
+	for _, path := range open {
+		if !rollout.MatchString(path) || !slices.ContainsFunc(codexStores(home), func(dir string) bool { return within(path, dir) }) {
+			continue
+		}
+		if found != "" && found != path {
+			return ""
+		}
+		found = path
+	}
+	return found
+}
+
+// elapsed reads ps's "[[days-]hours:]minutes:seconds".
+func elapsed(s string) (time.Duration, bool) {
+	days := 0
+	if d, rest, ok := strings.Cut(s, "-"); ok {
+		n, err := strconv.Atoi(d)
+		if err != nil {
+			return 0, false
+		}
+		days, s = n, rest
+	}
+	total := 0
+	for _, f := range strings.Split(s, ":") {
+		n, err := strconv.Atoi(f)
+		if err != nil {
+			return 0, false
+		}
+		total = total*60 + n
+	}
+	return time.Duration(days*86400+total) * time.Second, true
+}
+
+// processStarts is when each process began. Replaced in tests.
+var processStarts = func(ctx context.Context, pids []int, now time.Time) map[int]time.Time {
+	list := make([]string, len(pids))
+	for i, pid := range pids {
+		list[i] = strconv.Itoa(pid)
+	}
+	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	// ps exits nonzero when a listed process has gone; what it printed holds.
+	listing, _ := exec.CommandContext(c, "ps", "-o", "pid=,etime=", "-p", strings.Join(list, ",")).Output()
+	out := map[int]time.Time{}
+	for _, line := range strings.Split(string(listing), "\n") {
+		if f := strings.Fields(line); len(f) == 2 {
+			pid, err := strconv.Atoi(f[0])
+			if d, ok := elapsed(f[1]); ok && err == nil {
+				out[pid] = now.Add(-d)
+			}
+		}
+	}
+	return out
 }
 
 // openFiles lists the files each process holds open. Replaced in tests.
@@ -136,51 +232,108 @@ type logKey struct{}
 
 const logsEvery = 30 * time.Second
 
+// transcript is a log found for a row, and whose format it is.
+type transcript struct{ path, cli string }
+
+// logFinder remembers which rollout each Codex process held, so that open files
+// are not listed on every sweep. Nothing is remembered by row: a row whose
+// runner changed asks about the new one.
 type logFinder struct {
-	at    time.Time
-	found map[string]string // row ID to transcript
+	held map[int]heldLog
 }
 
-// find returns each row's transcript, looking again when that is due.
-func (f *logFinder) find(ctx context.Context, home string, c Config, sample paneSample, table []censusProcess, at time.Time) map[string]string {
-	if !c.FindLogs {
-		*f = logFinder{}
+type heldLog struct {
+	path      string
+	began, at time.Time
+}
+
+// candidates are the processes that could be running a row's session: the topmost
+// harness of its kind in its pane, or, with none there, the run its seat's mail
+// listener started.
+func candidates(t Target, sample paneSample, tree processTree, headless []censusHarness) (found []censusHarness) {
+	if p := sample.panes[sample.pane(t)]; p != nil && !p.dead && sample.places[t.ID].rule == "" {
+		seen := map[int]bool{}
+		for stack := []int{p.pid}; len(stack) > 0; {
+			id := stack[0]
+			stack = stack[1:]
+			v, ok := tree.byPID[id]
+			if !ok || seen[id] {
+				continue
+			}
+			seen[id] = true
+			if cli := censusCLI(v.Name, v.Args); cli != "" && cli == t.CLI && !v.Foreign {
+				found = append(found, censusHarness{CLI: cli, PID: id})
+				continue
+			}
+			for _, child := range tree.children[id] {
+				stack = append(stack, child.PID)
+			}
+		}
+	}
+	if len(found) == 0 {
+		for _, h := range headless {
+			if h.Seat == sessionName(t) && (h.CLI == t.CLI || t.CLI == "none") {
+				found = append(found, h)
+			}
+		}
+	}
+	return found
+}
+
+// find returns the transcript of each row that has exactly one runner to ask.
+func (f *logFinder) find(ctx context.Context, home string, c Config, sample paneSample, table []censusProcess, now time.Time) map[string]transcript {
+	if !c.FindLogs || table == nil {
+		f.held = nil
 		return nil
 	}
-	if f.found != nil && at.Sub(f.at) < logsEvery {
-		return f.found
-	}
-	f.at, f.found = at, map[string]string{}
 	tree := treeOf(table)
-	codex := map[string][]int{} // row ID to its Codex processes
-	var asked []int
+	headless := takeCensus(table, nil).Headless // with no panes, all are outside them
+	rows := map[string]censusHarness{}
+	var pids []int
 	for _, t := range c.Seats {
-		p := sample.panes[sample.pane(t)]
-		if t.Log != "" || p == nil || p.dead || sample.places[t.ID].rule != "" {
+		if r := candidates(t, sample, tree, headless); t.Log == "" && len(r) == 1 {
+			rows[t.ID] = r[0]
+			pids = append(pids, r[0].PID)
+		}
+	}
+	if len(pids) == 0 {
+		return nil
+	}
+	began := processStarts(ctx, pids, now)
+	held := map[int]heldLog{}
+	var asked []int
+	for _, h := range rows {
+		start, ok := began[h.PID]
+		if h.CLI != "Codex" || !ok {
 			continue
 		}
-		for _, h := range tree.harnesses(p.pid) {
-			switch {
-			case t.CLI == "Claude Code" && censusCLI(h.Name, h.Args) == t.CLI:
-				if f.found[t.ID] == "" {
-					f.found[t.ID] = claudeLog(home, h.PID)
-				}
-			case t.CLI == "Codex" && censusCLI(h.Name, h.Args) == t.CLI:
-				codex[t.ID] = append(codex[t.ID], h.PID)
-				asked = append(asked, h.PID)
-			}
+		if v, known := f.held[h.PID]; known && now.Sub(v.at) < logsEvery && v.began.Sub(start).Abs() <= startSlack {
+			held[h.PID] = v
+		} else {
+			asked = append(asked, h.PID)
 		}
 	}
 	if len(asked) > 0 {
 		open := openFiles(ctx, asked)
-		for id, pids := range codex {
-			for _, pid := range pids { // nearest the pane first
-				if path := mainRollout(open[pid]); path != "" {
-					f.found[id] = path
-					break
-				}
-			}
+		for _, pid := range asked {
+			held[pid] = heldLog{onlyRollout(home, open[pid]), began[pid], now}
 		}
 	}
-	return f.found
+	f.held = held
+	found := map[string]transcript{}
+	for id, h := range rows {
+		start, ok := began[h.PID]
+		path := ""
+		switch {
+		case !ok:
+		case h.CLI == "Claude Code":
+			path = claudeLog(home, h.PID, start)
+		case h.CLI == "Codex":
+			path = held[h.PID].path
+		}
+		if path != "" {
+			found[id] = transcript{path, h.CLI}
+		}
+	}
+	return found
 }

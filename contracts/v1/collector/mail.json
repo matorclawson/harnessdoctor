@@ -1,10 +1,61 @@
 [
- {"name":"mail.old-pending-mail-makes-an-idle-seat-wait-and-recent-mail-does-not",
-  "answer":"{\"at\":\"2026-01-01T01:00:00Z\",\"mailboxes\":[{\"name\":\"alpha\",\"unread\":2,\"pending\":1,\"oldest_pending_at\":\"2026-01-01T00:00:00Z\"},{\"name\":\"beta\",\"unread\":1,\"pending\":1,\"oldest_pending_at\":\"2026-01-01T00:45:00Z\"},{\"name\":\"gamma\",\"unread\":0,\"pending\":0,\"oldest_pending_at\":null}]}",
-  "seats":{"alpha":{"Unread":2,"Pending":1,"Oldest":1767225600},"beta":{"Unread":1,"Pending":1,"Oldest":1767228300},"gamma":{"Unread":0,"Pending":0,"Oldest":0}},
-  "at":1767229200,"stale":1800,
-  "want":{"alpha":"stale","beta":"idle-ok","gamma":"idle-ok","unlisted":"unknown"}},
- {"name":"mail.an-answer-without-a-mailbox-list-is-rejected","answer":"{\"error\":\"no\"}","rejected":true},
- {"name":"mail.a-negative-count-rejects-the-whole-answer","answer":"{\"mailboxes\":[{\"name\":\"alpha\",\"unread\":-1,\"pending\":0}]}","rejected":true},
- {"name":"mail.a-missing-count-is-not-zero","answer":"{\"mailboxes\":[{\"name\":\"alpha\",\"unread\":1}]}","rejected":true}
+ {
+  "name": "mail.old-pending-mail-makes-an-idle-seat-wait-and-recent-mail-does-not",
+  "answer": "{\"at\":\"2026-01-01T01:00:00Z\",\"mailboxes\":[{\"name\":\"alpha\",\"unread\":2,\"pending\":1,\"oldest_pending_at\":\"2026-01-01T00:00:00Z\"},{\"name\":\"beta\",\"unread\":1,\"pending\":1,\"oldest_pending_at\":\"2026-01-01T00:45:00Z\"},{\"name\":\"gamma\",\"unread\":0,\"pending\":0,\"oldest_pending_at\":null}]}",
+  "seats": {
+   "alpha": {
+    "Unread": 2,
+    "Pending": 1,
+    "Oldest": 1767225600
+   },
+   "beta": {
+    "Unread": 1,
+    "Pending": 1,
+    "Oldest": 1767228300
+   },
+   "gamma": {
+    "Unread": 0,
+    "Pending": 0,
+    "Oldest": 0
+   }
+  },
+  "at": 1767229200,
+  "stale": 1800,
+  "want": {
+   "alpha": "stale",
+   "beta": "idle-ok",
+   "gamma": "idle-ok",
+   "unlisted": "unknown"
+  }
+ },
+ {
+  "name": "mail.an-answer-without-a-mailbox-list-is-rejected",
+  "answer": "{\"error\":\"no\"}",
+  "rejected": true
+ },
+ {
+  "name": "mail.a-negative-count-rejects-the-whole-answer",
+  "answer": "{\"mailboxes\": [{\"name\": \"alpha\", \"unread\": -1, \"pending\": 0}], \"at\": \"2026-01-01T00:00:00Z\"}",
+  "rejected": true
+ },
+ {
+  "name": "mail.a-missing-count-is-not-zero",
+  "answer": "{\"mailboxes\": [{\"name\": \"alpha\", \"unread\": 1}], \"at\": \"2026-01-01T00:00:00Z\"}",
+  "rejected": true
+ },
+ {
+  "name": "mail.an-answer-without-its-time-is-rejected",
+  "answer": "{\"mailboxes\": []}",
+  "rejected": true
+ },
+ {
+  "name": "mail.pending-mail-without-its-time-is-rejected",
+  "answer": "{\"at\": \"2026-01-01T00:00:00Z\", \"mailboxes\": [{\"name\": \"alpha\", \"unread\": 0, \"pending\": 1, \"oldest_pending_at\": null}]}",
+  "rejected": true
+ },
+ {
+  "name": "mail.a-mailbox-named-twice-is-rejected",
+  "answer": "{\"at\": \"2026-01-01T00:00:00Z\", \"mailboxes\": [{\"name\": \"alpha\", \"unread\": 0, \"pending\": 0}, {\"name\": \"alpha\", \"unread\": 1, \"pending\": 0}]}",
+  "rejected": true
+ }
 ]

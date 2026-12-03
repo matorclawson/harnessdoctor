@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os/exec"
+	"regexp"
 	"time"
 )
 
@@ -17,9 +18,11 @@ const (
 	mailKept  = 3 * time.Minute // an answer older than this says nothing
 )
 
-// parseCounts reads one answer of the mail-counts command, by mailbox name.
-func parseCounts(b []byte) (map[string]Mail, error) {
+// parseCounts reads one answer of the mail-counts command: the counts by
+// mailbox name, and when the service took them.
+func parseCounts(b []byte) (map[string]Mail, time.Time, error) {
 	var answer struct {
+		At        string
 		Mailboxes *[]struct {
 			Name            string
 			Unread, Pending *int
@@ -28,24 +31,28 @@ func parseCounts(b []byte) (map[string]Mail, error) {
 	}
 	bad := errors.New("the mail counts were not understood")
 	if json.Unmarshal(b, &answer) != nil || answer.Mailboxes == nil {
-		return nil, bad
+		return nil, time.Time{}, bad
+	}
+	at, err := time.Parse(time.RFC3339Nano, answer.At)
+	if err != nil {
+		return nil, time.Time{}, bad
 	}
 	out := map[string]Mail{}
 	for _, m := range *answer.Mailboxes {
-		if m.Unread == nil || m.Pending == nil || *m.Unread < 0 || *m.Pending < 0 {
-			return nil, bad
+		if _, twice := out[m.Name]; twice || m.Name == "" || m.Unread == nil || m.Pending == nil || *m.Unread < 0 || *m.Pending < 0 || (m.Oldest != nil) != (*m.Pending > 0) {
+			return nil, time.Time{}, bad
 		}
 		v := Mail{Unread: *m.Unread, Pending: *m.Pending}
 		if m.Oldest != nil {
 			t, err := time.Parse(time.RFC3339Nano, *m.Oldest)
 			if err != nil {
-				return nil, bad
+				return nil, time.Time{}, bad
 			}
 			v.Oldest = t.Unix()
 		}
 		out[m.Name] = v
 	}
-	return out, nil
+	return out, at, nil
 }
 
 type mailCounter struct {
@@ -64,9 +71,19 @@ func (m *mailCounter) read(ctx context.Context, c Config, at time.Time) (map[str
 	asked := false
 	if m.seat != "" && (m.asked.IsZero() || at.Sub(m.asked) >= mailEvery) {
 		asked, m.asked = true, at
-		var counts map[string]Mail
-		if counts, err = askCounts(ctx, m.client, m.seat); err == nil {
-			m.counts, m.answered = counts, at
+		counts, taken, failed := askCounts(ctx, m.client, m.seat)
+		err = failed
+		if err == nil && (at.Sub(taken) > mailKept || taken.Sub(at) > mailEvery) {
+			err = errors.New("the mail counts are not current")
+		}
+		switch {
+		case err == nil:
+			m.counts, m.answered = counts, taken
+			if taken.After(at) {
+				m.answered = at
+			}
+		case errors.Is(err, errMailRefused):
+			m.counts = nil
 		}
 	}
 	if at.Sub(m.answered) > mailKept {
@@ -75,9 +92,15 @@ func (m *mailCounter) read(ctx context.Context, c Config, at time.Time) (map[str
 	return m.counts, asked, err
 }
 
-func askCounts(ctx context.Context, client, seat string) (map[string]Mail, error) {
+var (
+	errMailRefused = errors.New("the mail service refused this mailbox the counts")
+	refusal        = regexp.MustCompile(`\b(401|403)\b`)
+)
+
+func askCounts(ctx context.Context, client, seat string) (map[string]Mail, time.Time, error) {
+	none := time.Time{}
 	if !validID(seat) {
-		return nil, errors.New("mailSeat is not a mailbox name")
+		return nil, none, errors.New("mailSeat is not a mailbox name")
 	}
 	if client == "" {
 		client = "openagentinbox-client"
@@ -88,11 +111,16 @@ func askCounts(ctx context.Context, client, seat string) (map[string]Mail, error
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil {
-		// What the client printed stays unread: it is not ours to log.
-		return nil, errors.New("the mail client could not give counts")
+		// What the client printed is only searched for a refusal: it is not
+		// ours to log.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && refusal.Match(exit.Stderr) {
+			return nil, none, errMailRefused
+		}
+		return nil, none, errors.New("the mail client could not give counts")
 	}
 	if len(out) > 1<<20 {
-		return nil, errors.New("the mail counts were too large")
+		return nil, none, errors.New("the mail counts were too large")
 	}
 	return parseCounts(out)
 }

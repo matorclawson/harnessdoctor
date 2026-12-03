@@ -20,6 +20,18 @@ var hostName = func() string {
 	return ""
 }
 
+// machine is the one name a sweep reports: measured, else as last measured, else
+// what the first row recorded, so that one machine stays one group.
+func machine(last string, c Config) string {
+	if name := hostName(); name != "" {
+		return name
+	}
+	if last == "" && len(c.Seats) > 0 {
+		return c.Seats[0].Host
+	}
+	return last
+}
+
 func hostOf(ctx context.Context, t Target) string {
 	if name, _ := ctx.Value(hostKey{}).(string); name != "" {
 		return name
