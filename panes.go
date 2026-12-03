@@ -201,9 +201,15 @@ var readProcesses = func(ctx context.Context) []censusProcess {
 func runsHarness(t Target) bool { return t.CLI == "Codex" || t.CLI == "Claude Code" }
 
 // judge adds what the process table says about a sweep: which missing sessions
-// still have a mail listener, and which panes of harness rows have lost it.
+// still have a mail listener or a harness it started, and which harness rows
+// have lost theirs. A row whose harness now runs in another pane of its session
+// moves there. Without a table nothing of this is known.
 func (s *paneSample) judge(targets []Target, table []censusProcess) {
 	s.listening, s.exited, s.headless = map[string]bool{}, map[string]bool{}, map[string]bool{}
+	if table == nil {
+		s.blind = true
+		return
+	}
 	for _, h := range takeCensus(table, nil).Headless {
 		// With no panes given, every harness is outside them. One that a mail
 		// listener started is that seat's.
@@ -217,20 +223,69 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 		}
 	}
 	tree := treeOf(table)
+	claimed := map[string]bool{}
 	for _, t := range targets {
-		pane := s.pane(t)
-		if p := s.panes[pane]; p != nil && !p.dead && s.places[t.ID].rule == "" && runsHarness(t) {
-			if _, onlyShells := tree.under(p.pid); onlyShells {
-				s.exited[pane] = true
+		if p := s.places[t.ID]; p.pane != "" {
+			claimed[p.pane] = true
+		} else if t.Followed {
+			claimed[t.Pane] = true
+		}
+	}
+	for _, t := range targets {
+		place, placed := s.places[t.ID]
+		if !runsHarness(t) || placed && place.rule != "" && place.rule != "pane.dead" {
+			continue
+		}
+		pane, session := s.pane(t), sessionName(t)
+		own := s.panes[pane]
+		if place.rule == "pane.dead" {
+			pane, own = "", nil
+		} else if own != nil {
+			session = own.sessions[0]
+			if placed {
+				session = place.session
+			}
+		}
+		if own != nil && !own.dead && tree.harness(own.pid) != "" {
+			continue
+		}
+		other := ""
+		for _, id := range paneIDs(s.panes) {
+			p := s.panes[id]
+			if !slices.Contains(p.sessions, session) || p.dead {
+				continue
+			}
+			if id != pane && !claimed[id] && other == "" && tree.harness(p.pid) != "" {
+				other = id
+			}
+		}
+		switch {
+		case other != "" && !t.Followed:
+			claimed[other] = true
+			s.places[t.ID] = placement{pane: other, session: session, server: s.server}
+		case own != nil && !own.dead && s.quietSession(tree, session):
+			s.exited[pane] = true
+		}
+	}
+}
+
+// quietSession reports whether a session's live panes all hold only shells.
+func (s paneSample) quietSession(tree processTree, session string) bool {
+	for _, p := range s.panes {
+		if !p.dead && slices.Contains(p.sessions, session) {
+			if _, onlyShells := tree.under(p.pid); !onlyShells {
+				return false
 			}
 		}
 	}
+	return true
 }
 
 // needsProcesses reports whether judge has anything to say about a sweep.
 func (s paneSample) needsProcesses(targets []Target) bool {
 	for _, t := range targets {
-		if s.places[t.ID].rule == "pane.missing" || runsHarness(t) && s.panes[s.pane(t)] != nil {
+		rule := s.places[t.ID].rule
+		if rule == "pane.missing" || rule == "pane.dead" || t.Pane == "" || runsHarness(t) && s.panes[s.pane(t)] != nil {
 			return true
 		}
 	}
@@ -266,9 +321,26 @@ func rememberPlaces(path string, targets []Target, places map[string]placement) 
 				break
 			}
 		}
-		var rows []map[string]json.RawMessage
-		if err = json.Unmarshal(raw[key], &rows); err != nil || len(rows) != len(c.Seats) {
-			return nil, err
+		var rows, found []map[string]json.RawMessage
+		if v := raw[key]; v != nil {
+			if err = json.Unmarshal(v, &rows); err != nil {
+				return nil, err
+			}
+		}
+		if v := raw[foundKey]; v != nil {
+			if err = json.Unmarshal(v, &found); err != nil {
+				return nil, err
+			}
+		}
+		registered, use := len(rows), admitted(Config{Seats: c.Seats[:c.registered], Found: c.Found, Discover: c.Discover, Follow: c.Follow})
+		if registered != c.registered {
+			return nil, nil
+		}
+		for _, i := range use {
+			rows = append(rows, found[i])
+		}
+		if len(rows) != len(c.Seats) {
+			return nil, nil
 		}
 		// A row moves whole: pane, session and server together, or not at all.
 		moving := map[int]placement{}
@@ -310,7 +382,15 @@ func rememberPlaces(path string, targets []Target, places map[string]placement) 
 			setField(rows[i], "session", p.session)
 			setField(rows[i], "tmux", p.server)
 		}
-		return writeRows(raw, key, rows)
+		for j, i := range use {
+			found[i] = rows[registered+j]
+		}
+		if found != nil {
+			if raw[foundKey], err = json.Marshal(found); err != nil {
+				return nil, err
+			}
+		}
+		return writeRows(raw, key, rows[:registered])
 	})
 }
 

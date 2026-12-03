@@ -84,7 +84,33 @@ func parseInventory(b []byte) (Config, error) {
 		}
 		seen[t.ID] = true
 	}
+	c.registered = len(c.Seats)
+	for _, i := range admitted(c) {
+		t := c.Found[i]
+		t.Discovered = true
+		c.Seats = append(c.Seats, t)
+	}
 	return c, nil
+}
+
+// admitted names the discovered rows in use: none while discovery is off or
+// following keeps the list, and never one that a registered row contradicts.
+func admitted(c Config) (use []int) {
+	if !c.Discover || c.Follow {
+		return nil
+	}
+	seen, panes := map[string]bool{}, map[[2]string]bool{}
+	for _, t := range c.Seats {
+		seen[t.ID], panes[[2]string{t.Host, t.Pane}] = true, true
+	}
+	for i, t := range c.Found {
+		key := [2]string{t.Host, t.Pane}
+		if validID(t.ID) && validID(t.Host) && validHarness(t.CLI) && exactPane.MatchString(t.Pane) && !seen[t.ID] && !panes[key] {
+			seen[t.ID], panes[key] = true, true
+			use = append(use, i)
+		}
+	}
+	return use
 }
 
 // Serialize first start and registrations, and replace the inventory on its own filesystem.

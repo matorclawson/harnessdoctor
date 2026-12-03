@@ -31,7 +31,8 @@ func TestContractDiscovery(t *testing.T) {
 		for _, p := range c.Panes {
 			panes[p.ID] = &sampledPane{pid: p.PID, dead: p.Dead, sessions: []string{p.Session}}
 		}
-		keep, passing := unregistered(Config{Seats: c.Rows}, "now", panes, table, "h")
+		d := unregistered(Config{Seats: c.Rows}, "now", panes, table, "h")
+		keep, passing := d.keep, d.passing
 		names := func(rows []Target) []string {
 			out := []string{}
 			for _, r := range rows {
@@ -48,7 +49,7 @@ func TestContractDiscovery(t *testing.T) {
 func TestDiscoveredRows(t *testing.T) {
 	const empty = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[]}`
 	row := Target{ID: "alpha", CLI: "Codex", Host: "h", Pane: "%1", Session: "alpha", Server: "now", Discovered: true}
-	b, err := addRows([]byte(empty), []Target{row})
+	b, err := addRows([]byte(empty), discovered{keep: []Target{row}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestDiscoveredRows(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(c.Seats, []Target{row}) {
 		t.Fatalf("%+v %v", c.Seats, err)
 	}
-	if again, err := addRows(b, []Target{row}); again != nil || err != nil {
+	if again, err := addRows(b, discovered{keep: []Target{row}}); again != nil || err != nil {
 		t.Fatalf("added twice: %s %v", again, err)
 	}
 	if got := consented(c); len(got.Seats) != 1 {
@@ -66,7 +67,7 @@ func TestDiscoveredRows(t *testing.T) {
 	if got := consented(c); len(got.Seats) != 0 {
 		t.Fatal("a discovered row is sent after discovery was switched off")
 	}
-	if off, err := addRows([]byte(strings.Replace(empty, "true", "false", 1)), []Target{row}); off != nil || err != nil {
+	if off, err := addRows([]byte(strings.Replace(empty, "true", "false", 1)), discovered{keep: []Target{row}}); off != nil || err != nil {
 		t.Fatalf("added while off: %s %v", off, err)
 	}
 }

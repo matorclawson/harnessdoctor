@@ -10,21 +10,37 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 )
 
-// unregistered returns the rows an inventory lacks: those to keep, for sessions
-// with a harness, and those that last only as long as a listener does.
-func unregistered(c Config, server string, panes map[string]*sampledPane, table []censusProcess, host string) (keep, passing []Target) {
+const foundKey = "discovered"
+
+// discovered is what one look at the machine adds to an inventory.
+type discovered struct {
+	keep    []Target // rows to record, for sessions with a harness
+	passing []Target // rows that last only as long as a listener does
+	stale   []Target // rows whose recorded pane number a kept row now has
+}
+
+// unregistered returns what an inventory lacks.
+func unregistered(c Config, server string, panes map[string]*sampledPane, table []censusProcess, host string) (d discovered) {
 	named, taken := map[string]bool{}, map[string]bool{}
 	for _, t := range c.Seats {
 		named[t.ID], named[sessionName(t)] = true, true
-		taken[t.Pane] = true
 		host = t.Host
+		if t.Followed {
+			taken[t.Pane] = true
+		}
 	}
+	// Only a pane a row is in now is spoken for. A recorded number whose pane is
+	// gone can come round again after tmux restarts.
 	for _, p := range locate(c.Seats, server, panes) {
 		if found := panes[p.pane]; found != nil {
+			taken[p.pane] = true
 			for _, s := range found.sessions { // a renamed or grouped session
 				named[s] = true
 			}
@@ -32,12 +48,7 @@ func unregistered(c Config, server string, panes map[string]*sampledPane, table 
 	}
 	tree := treeOf(table)
 	sessions := map[string]bool{}
-	ids := make([]string, 0, len(panes))
-	for id := range panes {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
+	for _, id := range paneIDs(panes) {
 		p := panes[id]
 		for _, s := range p.sessions {
 			sessions[s] = true
@@ -45,26 +56,51 @@ func unregistered(c Config, server string, panes map[string]*sampledPane, table 
 				continue
 			}
 			if cli := tree.harness(p.pid); cli != "" {
-				keep = append(keep, Target{ID: s, CLI: cli, Host: host, Pane: id, Session: s, Server: server, Discovered: true})
+				d.keep = append(d.keep, Target{ID: s, CLI: cli, Host: host, Pane: id, Session: s, Server: server, Discovered: true})
 				for _, also := range p.sessions {
 					named[also] = true
 				}
 				taken[id] = true
+				for _, t := range c.Seats {
+					if t.Pane == id && t.Host == host {
+						d.stale = append(d.stale, t)
+					}
+				}
 			}
 		}
 	}
 	for _, p := range table {
 		if seat := listenerSeat(p); seat != "" && !named[seat] && !sessions[seat] {
 			named[seat] = true
-			passing = append(passing, Target{ID: seat, CLI: "none", Host: host, Session: seat, Discovered: true})
+			d.passing = append(d.passing, Target{ID: seat, CLI: "none", Host: host, Session: seat, Discovered: true})
 		}
 	}
-	slices.SortFunc(passing, func(a, b Target) int { return strings.Compare(a.ID, b.ID) })
-	return keep, passing
+	slices.SortFunc(d.passing, func(a, b Target) int { return strings.Compare(a.ID, b.ID) })
+	return d
 }
 
-// addRows appends discovered rows to an inventory that still asks for them.
-func addRows(b []byte, found []Target) ([]byte, error) {
+func paneIDs(panes map[string]*sampledPane) []string {
+	ids := make([]string, 0, len(panes))
+	for id := range panes {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// retiredPane is a pane number no tmux server reaches. A row whose number
+// another session now has is given one; it keeps its ID, history and session.
+func retiredPane(used map[string]bool) string {
+	for n := 900000000; ; n++ {
+		if p := "%" + strconv.Itoa(n); !used[p] {
+			used[p] = true
+			return p
+		}
+	}
+}
+
+// addRows records discovered rows in an inventory that still asks for them.
+func addRows(b []byte, d discovered) ([]byte, error) {
 	c, err := parseInventory(b)
 	if err != nil || !c.Discover || c.Follow {
 		return nil, err
@@ -80,60 +116,124 @@ func addRows(b []byte, found []Target) ([]byte, error) {
 			break
 		}
 	}
-	rows := []map[string]json.RawMessage{}
-	if v := raw[key]; v != nil {
-		if err = json.Unmarshal(v, &rows); err != nil {
-			return nil, err
+	rows, found := []map[string]json.RawMessage{}, []map[string]json.RawMessage{}
+	for k, into := range map[string]*[]map[string]json.RawMessage{key: &rows, foundKey: &found} {
+		if v := raw[k]; v != nil {
+			if err = json.Unmarshal(v, into); err != nil {
+				return nil, err
+			}
 		}
 	}
+	used := map[string]bool{}
+	for _, t := range append(append([]Target(nil), c.Seats...), c.Found...) {
+		used[t.Pane] = true
+	}
 	added := 0
-	for _, t := range found {
-		// The inventory may have been edited since the sweep read it.
-		if slices.ContainsFunc(c.Seats, func(o Target) bool { return o.ID == t.ID || o.Pane == t.Pane }) {
-			continue
+next:
+	for _, t := range d.keep {
+		// The inventory may have been edited since the sweep read it. Only a row
+		// the sweep saw as stale, and unchanged since, gives up its number.
+		var yield []map[string]json.RawMessage
+		for _, list := range [][]map[string]json.RawMessage{rows, found} {
+			for _, row := range list {
+				o, err := rowTarget(row)
+				if err != nil {
+					return nil, err
+				}
+				if o.ID == t.ID {
+					continue next
+				}
+				if o.Pane != t.Pane || o.Host != t.Host {
+					continue
+				}
+				stale := slices.ContainsFunc(d.stale, func(s Target) bool {
+					s.Discovered = false
+					return s == o
+				})
+				if !stale {
+					continue next
+				}
+				yield = append(yield, row)
+			}
 		}
-		row := map[string]json.RawMessage{"discovered": json.RawMessage("true")}
+		for _, row := range yield {
+			o, _ := rowTarget(row)
+			setField(row, "session", sessionName(o))
+			setField(row, "pane", retiredPane(used))
+		}
+		row := map[string]json.RawMessage{}
 		for k, v := range map[string]string{"id": t.ID, "cli": t.CLI, "host": t.Host, "pane": t.Pane, "session": t.Session, "tmux": t.Server} {
 			setField(row, k, v)
 		}
-		rows = append(rows, row)
+		found = append(found, row)
+		used[t.Pane] = true
 		added++
 	}
 	if added == 0 {
 		return nil, nil
 	}
+	if raw[foundKey], err = json.Marshal(found); err != nil {
+		return nil, err
+	}
 	return writeRows(raw, key, rows)
 }
 
-// lookAround looks at the machine for one sweep. It returns the rows to add to
-// the inventory and those that exist only for this sweep.
-func lookAround(ctx context.Context, c Config) (keep, passing []Target, err error) {
+// noServer reports that tmux answered that nothing runs, or is not installed:
+// then there are no sessions, which is not the same as not knowing.
+func noServer(err error) bool {
+	detail := tmuxDetail(err)
+	return errors.Is(err, exec.ErrNotFound) || strings.HasPrefix(detail, "no server running") || strings.HasPrefix(detail, "error connecting to") && strings.Contains(detail, "No such file")
+}
+
+// lookAround looks at the machine for one sweep.
+func lookAround(ctx context.Context, c Config) (discovered, error) {
 	if !c.Discover || c.Follow {
-		return nil, nil, nil
+		return discovered{}, nil
 	}
+	var server string
+	panes := map[string]*sampledPane{}
 	listing, err := tmux(ctx, "list-panes", "-a", "-F", sweepFormat)
-	if err != nil {
-		return nil, nil, err // nothing is learned from a tmux that cannot be read
+	switch {
+	case err == nil:
+		server, panes = parseSweep(listing)
+	case !noServer(err):
+		return discovered{}, err // nothing is learned from a tmux that cannot be read
 	}
-	server, panes := parseSweep(listing)
 	table := readProcesses(ctx)
-	if server == "" || table == nil {
-		return nil, nil, nil
+	if table == nil {
+		return discovered{}, errors.New("the process table could not be read")
 	}
 	host, _ := reporter()
 	if !validID(host) {
 		host = "host"
 	}
-	keep, passing = unregistered(c, server, panes, table, host)
-	return keep, passing, nil
+	return unregistered(c, server, panes, table, host), nil
 }
 
 // discoverSessions records in the inventory at path what discovery found, and
 // returns the rows for this sweep alone.
 func discoverSessions(ctx context.Context, path string, c Config) ([]Target, error) {
-	keep, passing, err := lookAround(ctx, c)
-	if err != nil || len(keep) == 0 {
-		return passing, err
+	d, err := lookAround(ctx, c)
+	if err != nil || len(d.keep) == 0 {
+		return d.passing, err
 	}
-	return passing, editInventory(path, func(b []byte) ([]byte, error) { return addRows(b, keep) })
+	return d.passing, editInventory(path, func(b []byte) ([]byte, error) { return addRows(b, d) })
+}
+
+// stillPassing drops the rows for one sweep that the inventory, read again
+// since they were found, now covers or no longer asks for.
+func stillPassing(c Config, passing []Target) (out []Target) {
+	if !c.Discover || c.Follow {
+		return nil
+	}
+	named := map[string]bool{}
+	for _, t := range c.Seats {
+		named[t.ID], named[sessionName(t)] = true, true
+	}
+	for _, t := range passing {
+		if !named[t.ID] {
+			out = append(out, t)
+		}
+	}
+	return out
 }

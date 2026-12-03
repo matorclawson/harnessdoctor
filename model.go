@@ -24,7 +24,7 @@ type Target struct {
 	Session                                         string // tmux session the pane was last found in
 	Server                                          string `json:"tmux"` // and on which tmux server
 	Followed                                        bool   // added by following; leaves with it
-	Discovered                                      bool   // added by discovery; sent only while it is on
+	Discovered                                      bool   `json:"-"` // added by discovery; sent only while it is on
 	Window                                          int
 }
 type Config struct {
@@ -37,7 +37,11 @@ type Config struct {
 	GHPath                                  string        // absolute path of gh; empty looks on PATH
 	Follow                                  bool          // keep Seats in step with tmux
 	Discover                                bool          // add Seats found on this machine
-	TmuxServer                              string        // which server Seats' panes belong to
+	// Rows discovery added are kept apart, so that a release without discovery
+	// never reports them.
+	Found      []Target `json:"discovered"`
+	registered int      // how many of Seats were registered; the rest were found
+	TmuxServer string   // which server Seats' panes belong to
 }
 type Pattern struct {
 	ID, State, Pattern string

@@ -468,7 +468,7 @@ func TestFollowOffDuringSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	scope := &followScope{}
-	scope.observe(true)
+	scope.observe(true, false)
 	q := &failFirst{failed: true} // records everything
 	swept := make(chan struct{})
 	calls := 0
@@ -476,7 +476,7 @@ func TestFollowOffDuringSweep(t *testing.T) {
 		calls++
 		switch calls {
 		case 1:
-			scope.observe(false) // switched off while this list is being swept
+			scope.observe(false, false) // switched off while this list is being swept
 			return []Target{{ID: "followed", Checkout: repo}}
 		case 2:
 			close(swept)

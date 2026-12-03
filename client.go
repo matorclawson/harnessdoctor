@@ -255,21 +255,17 @@ func collectorCommand(args []string) error {
 			c = lastCollectorConfig
 		}
 		// Sampling, reports and repository scanning all start from this.
-		follow := c.Follow
+		follow, discover := c.Follow, c.Discover && !c.Follow
 		c = consented(c)
-		if c.Discover {
-			c.Seats = append(slices.Clip(c.Seats), passing...)
-		}
-		if !follow {
+		c.Seats = append(slices.Clip(c.Seats), stillPassing(c, passing)...)
+		if scope.withdraws(follow, discover) {
 			// Forget the earlier list before marking the withdrawal, so that no
 			// sweep can take the old list with the new mark.
 			watched.Lock()
-			if scope.isOn() {
-				watched.targets = nil
-			}
+			watched.targets = nil
 			watched.Unlock()
 		}
-		scope.observe(follow)
+		scope.observe(follow, discover)
 		sample := batchPanes(ctx, c.Seats, r)
 		if ctx.Err() != nil {
 			break

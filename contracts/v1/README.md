@@ -32,7 +32,15 @@ Input: inventory `rows`, tmux `panes` and the process table of one machine. Expe
 
 ## `collector/discovery.json`: rows for what nobody registered
 
-Input: inventory `rows`, tmux `panes` and the process table. Expected: the rows to `keep` (a session with a harness that no row covers) and the `passing` rows (a seat with only its mail listener), as ID, harness and pane. A restarted or renamed seat is not a second row.
+Input: inventory `rows`, tmux `panes` and the process table. Expected: the rows to `keep` (a session with a harness that no row covers) and the `passing` rows (a seat with only its mail listener), as ID, harness and pane. A restarted or renamed seat is not a second row, and the recorded number of a pane that is gone blocks nothing.
+
+## `collector/liveness.json`: a harness that is not in the recorded pane
+
+Input: inventory `rows`, tmux `panes`, whether tmux runs at all (`noTmux`), the process table, or none (`noProcesses`). Expected: each row's `state` and `rule`, and its `pane` after the sweep. A harness anywhere in the session, or started by the seat's listener, keeps the row from being stopped.
+
+## `collector/listeners.json`: which processes are mail listeners
+
+Input: a `command`. Expected: the `seat` it listens for, or none.
 
 ## `collector/runners.json`: a session with no pane
 

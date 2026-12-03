@@ -58,6 +58,7 @@ const reasons: Record<string, string> = {
   "harness.exited": "The pane is still open, but only a shell runs in it.",
   "runner.absent": "Only this seat's mail listener runs on this machine.",
   "runner.headless": "A harness started by this seat's mail listener is running.",
+  "processes.unavailable": "The collector could not read the process list, so it cannot say whether the session runs.",
   "pane.ambiguous": "The session has several panes and none is the recorded one.",
   "tmux.timeout": "tmux did not answer the collector in time.",
   "tmux.missing": "The collector could not find tmux.",
@@ -71,7 +72,7 @@ const reasons: Record<string, string> = {
   "screen.unrecognized": "The terminal did not match a configured rule."
 };
 // Why a state could not be told, and what to try.
-const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'pane.ambiguous':['Several panes in this session','Its recorded pane is gone and the session has more than one. Register the pane to watch.'],'tmux.timeout':['tmux did not answer in time','The collector is degraded. See its log on that machine.'],'tmux.missing':['tmux not found','Check the PATH of the collector service.'],'tmux.failed':['tmux reported an error','The collector log on that machine has the message.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
+const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'processes.unavailable':['Processes not readable','The collector could not run ps on that machine.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'pane.ambiguous':['Several panes in this session','Its recorded pane is gone and the session has more than one. Register the pane to watch.'],'tmux.timeout':['tmux did not answer in time','The collector is degraded. See its log on that machine.'],'tmux.missing':['tmux not found','Check the PATH of the collector service.'],'tmux.failed':['tmux reported an error','The collector log on that machine has the message.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
 const why=(s:{State:string;Rule:string})=>s.State==='unknown'||s.State==='collector-stale'?unknownWhy[s.Rule]:undefined;
 const noContext='Not available: no usage log is configured for this session.';
 const noMail='Not available: no message service is configured.';

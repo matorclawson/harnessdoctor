@@ -194,9 +194,19 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 			if sample.problem != "" {
 				s.Rule = sample.problem
 			}
+			switch {
+			case sample.headless[sessionName(t)]:
+				s.State, s.Rule = "working", "runner.headless"
+			case t.Pane == "" && sample.listening[sessionName(t)]:
+				s.State, s.Rule = "no-runner", "runner.absent"
+			}
 			return
 		}
 		if found := sample.places[t.ID]; found.rule != "" {
+			if sample.blind && found.rule == "pane.missing" {
+				s.Rule = "processes.unavailable"
+				return
+			}
 			s.State, s.Rule = absent(found.rule, sample.listening[sessionName(t)])
 			if found.rule != "pane.ambiguous" && sample.headless[sessionName(t)] {
 				s.State, s.Rule = "working", "runner.headless"
@@ -209,6 +219,10 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 			return
 		}
 		s.PID, s.Activity = p.pid, min(p.activity, s.At)
+		if (p.dead || sample.exited[sample.pane(t)]) && sample.headless[sessionName(t)] {
+			s.State, s.Rule = "working", "runner.headless"
+			return
+		}
 		if p.dead {
 			s.State, s.Rule = "gone", "pane.dead"
 			return

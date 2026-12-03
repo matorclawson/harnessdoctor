@@ -84,17 +84,29 @@ func censusCLI(name string, args []string) string {
 	return ""
 }
 
-// listenerSeat is the seat a mail listener waits for.
+// listenerSeat is the seat a mail listener waits for: the --seat given to an
+// OpenAgentInbox client running "notify listen" or "listen". Words after "--"
+// belong to the program it wakes.
 func listenerSeat(p censusProcess) string {
-	if len(p.Args) == 0 || filepath.Base(p.Args[0]) != "openagentinbox-client" || !slices.Contains(p.Args, "listen") {
+	if len(p.Args) == 0 || filepath.Base(p.Args[0]) != "openagentinbox-client" {
 		return ""
 	}
-	for i, a := range p.Args[:len(p.Args)-1] {
-		if a == "--seat" && validID(p.Args[i+1]) {
-			return p.Args[i+1]
+	seat, words := "", []string{}
+	for i := 1; i < len(p.Args) && p.Args[i] != "--"; i++ {
+		switch a := p.Args[i]; {
+		case a == "--seat" && i+1 < len(p.Args):
+			seat = p.Args[i+1]
+			i++
+		case strings.HasPrefix(a, "--seat="):
+			seat = strings.TrimPrefix(a, "--seat=")
+		case !strings.HasPrefix(a, "-"):
+			words = append(words, a)
 		}
 	}
-	return ""
+	if !validID(seat) || len(words) == 0 || words[0] != "listen" && (len(words) < 2 || words[0] != "notify" || words[1] != "listen") {
+		return ""
+	}
+	return seat
 }
 
 var shells = []string{"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "login"}
@@ -372,6 +384,7 @@ func listPanes(ctx context.Context, sockets []string) (panes []censusPane, read 
 func censusCommand(args []string, out io.Writer) error {
 	var sockets []string
 	inventory, collectorSocket := "", ""
+	expected := map[string]string{}
 	for len(args) > 0 {
 		switch {
 		case len(args) > 1 && args[0] == "--socket":
@@ -380,8 +393,11 @@ func censusCommand(args []string, out io.Writer) error {
 			inventory = args[1]
 		case len(args) > 1 && args[0] == "--tmux-socket":
 			collectorSocket = args[1] // as the collector was started with
+		case len(args) > 1 && args[0] == "--expect" && strings.Contains(args[1], "="):
+			name, runner, _ := strings.Cut(args[1], "=")
+			expected[name] = runner
 		default:
-			return errors.New("usage: harnessdoctor census [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH]]")
+			return errors.New("usage: harnessdoctor census [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]...]")
 		}
 		args = args[2:]
 	}
@@ -401,7 +417,7 @@ func censusCommand(args []string, out io.Writer) error {
 	e := json.NewEncoder(out)
 	e.SetIndent("", " ")
 	if inventory != "" {
-		return compareCommand(ctx, e, inventory, collectorSocket, r)
+		return compareCommand(ctx, e, inventory, collectorSocket, expected, r)
 	}
 	if err = e.Encode(r); err != nil {
 		return err

@@ -54,7 +54,7 @@ func compare(targets []Target, seen map[string]Seat, r censusReport) []comparedR
 			c = censusSeat{Runner: "absent", Evidence: []string{}}
 		}
 		s := seen[t.ID]
-		rows = append(rows, comparedRow{name, t.ID, s.State, s.Rule, c.Runner, c.Evidence, agrees(s.State, c.Runner)})
+		rows = append(rows, comparedRow{name, t.ID, s.State, s.Rule, c.Runner, c.Evidence, agrees(s.State, c.Runner) && !(c.Runner == "running" && unreadable(s.Rule))})
 	}
 	for _, c := range r.Seats {
 		if !listed[c.Name] {
@@ -63,6 +63,26 @@ func compare(targets []Target, seen map[string]Seat, r censusReport) []comparedR
 	}
 	slices.SortStableFunc(rows, func(a, b comparedRow) int { return strings.Compare(a.Name, b.Name) })
 	return rows
+}
+
+// unexpected names the seats that are not as someone who knows them said. The
+// census and the board read processes the same way, so this is what can catch
+// both being wrong.
+func unexpected(expected map[string]string, rows []comparedRow) []string {
+	met := map[string]bool{}
+	for _, row := range rows {
+		if row.Census == expected[row.Name] && row.Agrees {
+			met[row.Name] = true
+		}
+	}
+	unmet := []string{}
+	for name := range expected {
+		if !met[name] {
+			unmet = append(unmet, name)
+		}
+	}
+	slices.Sort(unmet)
+	return unmet
 }
 
 // observed is what a collector would report of the panes in one sample.
@@ -77,7 +97,7 @@ func observed(ctx context.Context, targets []Target, rules Rules, sample paneSam
 	return out
 }
 
-func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket string, r censusReport) error {
+func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket string, expected map[string]string, r censusReport) error {
 	b, err := os.ReadFile(inventory)
 	if err != nil {
 		return errors.New("the inventory could not be read")
@@ -87,26 +107,34 @@ func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket stri
 		return err
 	}
 	c = consented(c)
+	rules, err := decodeRules(builtRules)
+	if err != nil {
+		return err
+	}
 	// The census has read every socket. The sweep reads as the collector does.
 	tmuxSocket = socket
 	// With discovery on, compare what the next sweep would hold.
-	keep, passing, err := lookAround(ctx, c)
+	d, err := lookAround(ctx, c)
 	if err != nil {
-		return errors.New("tmux could not be read as the collector reads it")
+		return errors.New("no conclusion: the machine could not be looked at as the collector looks")
 	}
-	c.Seats = append(append(c.Seats, keep...), passing...)
-	sample := batchPanes(ctx, c.Seats, Rules{})
-	rows := compare(c.Seats, observed(ctx, c.Seats, Rules{}, sample), r)
+	c.Seats = append(append(c.Seats, d.keep...), d.passing...)
+	sample := batchPanes(ctx, c.Seats, rules)
+	if !sample.available || sample.blind {
+		return errors.New("no conclusion: tmux or the process table could not be read")
+	}
+	rows := compare(c.Seats, observed(ctx, c.Seats, rules, sample), r)
 	different := 0
 	for _, row := range rows {
 		if !row.Agrees {
 			different++
 		}
 	}
-	if err = e.Encode(map[string]any{"at": r.At, "compared": len(rows), "disagree": different, "sockets": r.Sockets, "rows": rows}); err != nil {
+	unmet := unexpected(expected, rows)
+	if err = e.Encode(map[string]any{"at": r.At, "compared": len(rows), "disagree": different, "unmet": unmet, "sockets": r.Sockets, "rows": rows}); err != nil {
 		return err
 	}
-	if different > 0 || r.TmuxProblem != "" || !sample.available {
+	if different > 0 || len(unmet) > 0 || r.TmuxProblem != "" {
 		return errors.New("the board and the census disagree, or one could not be read")
 	}
 	return nil
