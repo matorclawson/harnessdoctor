@@ -170,7 +170,7 @@ func TestARealProcessNamedAsAHarnessIsRecognized(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := treeOf(table).harness(cmd.Process.Pid); got != "Codex" {
+	if got := treeOf(table).harness(cmd.Process.Pid, nil); got != "Codex" {
 		t.Fatalf("%q: %+v", got, treeOf(table).byPID[cmd.Process.Pid])
 	}
 }
@@ -198,5 +198,15 @@ func TestAFailedLookKeepsWhatWasSeen(t *testing.T) {
 	}
 	if err := discoverSessions(context.Background(), "unused", Config{}, &f); err != nil || f.passing != nil || f.looked {
 		t.Fatal("kept after discovery was switched off", f, err)
+	}
+}
+
+func TestArgumentsOfAReusedProcessNumberAreNotRead(t *testing.T) {
+	names := map[int][3]string{1: {"0", "501", "client"}, 2: {"1", "501", "client"}}
+	arguments := map[int][3]string{1: {"0", "501", "client --seat a listen"}, 2: {"1", "502", "client --seat b listen"}}
+	for _, p := range joinProcesses(names, arguments, "501") {
+		if (p.PID == 1) != (len(p.Args) > 0) || p.Foreign {
+			t.Fatalf("%+v", p)
+		}
 	}
 }

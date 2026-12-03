@@ -1,0 +1,4 @@
+[
+ {"name":"hosts.the-machines-own-name-replaces-what-a-row-recorded","measured":"box.local","recorded":"old-name","want":"box.local"},
+ {"name":"hosts.a-machine-without-a-usable-name-keeps-the-recorded-one","measured":"","recorded":"old-name","want":"old-name"}
+]

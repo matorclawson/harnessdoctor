@@ -9,6 +9,9 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - With `"discover": true` the collector adds sessions and listener-only seats that nobody registered: see [Find sessions without registering them](docs/using.md#find-sessions-without-registering-them).
 - `harnessdoctor census` prints what runs on the machine, read apart from the board, and `census --compare` names every seat on which the two disagree.
 - The collector now reads process arguments, to find mail listeners. They are not stored or sent.
+- With `"findLogs": true` context use needs no configured log: see [Show context use without configuring logs](docs/using.md#show-context-use-without-configuring-logs). Claude Code windows come from the model; side conversations no longer count as the session's context.
+- A collector reports every session under its machine's own host name, whatever name a row was registered under.
+- With `"mailSeat"` the collector shows unread and pending mail per seat, from an OpenAgentInbox server that offers counts: see [Show waiting mail](docs/using.md#show-waiting-mail).
 
 ## 0.5.2 · 29 November 2026
 

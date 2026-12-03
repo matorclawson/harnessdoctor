@@ -20,6 +20,10 @@ type comparedRow struct {
 	Census   string   `json:"census"` // the census's runner, or "absent"
 	Evidence []string `json:"evidence"`
 	Agrees   bool     `json:"agrees"`
+	Tokens   int      `json:"tokens,omitempty"`
+	Window   int      `json:"window,omitempty"`
+	Found    bool     `json:"transcript,omitempty"`
+	Log      string   `json:"log,omitempty"` // its path, only when asked for
 }
 
 // agrees reports whether a state on the board can be true of what the census
@@ -54,7 +58,7 @@ func compare(targets []Target, seen map[string]Seat, r censusReport) []comparedR
 			c = censusSeat{Runner: "absent", Evidence: []string{}}
 		}
 		s := seen[t.ID]
-		rows = append(rows, comparedRow{name, t.ID, s.State, s.Rule, c.Runner, c.Evidence, agrees(s.State, c.Runner) && !(c.Runner == "running" && unreadable(s.Rule)) ||
+		rows = append(rows, comparedRow{Name: name, Row: t.ID, Board: s.State, Rule: s.Rule, Census: c.Runner, Evidence: c.Evidence, Agrees: agrees(s.State, c.Runner) && !(c.Runner == "running" && unreadable(s.Rule)) ||
 			// A row listed for its listener alone claims no runner of a session of shells.
 			t.Pane == "" && s.State == "no-runner" && c.Runner == "stopped"})
 	}
@@ -99,7 +103,7 @@ func observed(ctx context.Context, targets []Target, rules Rules, sample paneSam
 	return out
 }
 
-func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket string, expected map[string]string, r censusReport) error {
+func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket string, expected map[string]string, showLogs bool, r censusReport) error {
 	b, err := os.ReadFile(inventory)
 	if err != nil {
 		return errors.New("the inventory could not be read")
@@ -113,7 +117,8 @@ func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket stri
 	if err != nil {
 		return err
 	}
-	// The census has read every socket. The sweep reads as the collector does.
+	// The census has read every socket. The sweep reads as the collector does,
+	// and for the account the census read processes for.
 	tmuxSocket = socket
 	// With discovery on, compare what the next sweep would hold.
 	d, err := lookAround(ctx, c)
@@ -126,6 +131,28 @@ func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket stri
 		return errors.New("no conclusion: tmux or the process table could not be read")
 	}
 	rows := compare(c.Seats, observed(ctx, c.Seats, rules, sample), r)
+	home, _ := os.UserHomeDir()
+	found := findLogs(ctx, home, c, sample, readProcesses(ctx))
+	reading := context.WithValue(ctx, logKey{}, found)
+	targets := map[string]Target{}
+	for _, t := range c.Seats {
+		targets[t.ID] = t
+	}
+	for i := range rows {
+		log := found[rows[i].Row]
+		if log.path == "" {
+			continue
+		}
+		var s Seat // what the board would show of it, by the board's own rules
+		readFound(reading, targets[rows[i].Row], Seat{}, &s)
+		if s.Usage.File == 0 {
+			continue
+		}
+		rows[i].Tokens, rows[i].Window, rows[i].Found = s.Usage.Tokens, s.Window, true
+		if showLogs {
+			rows[i].Log = log.path
+		}
+	}
 	different := 0
 	for _, row := range rows {
 		if !row.Agrees {

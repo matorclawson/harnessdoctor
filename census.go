@@ -151,25 +151,54 @@ func (t processTree) under(pid int) (harness, onlyShells bool) {
 	return harness, onlyShells && !harness
 }
 
-// harness names the harness that runs from a pane's first process down, if any.
-func (t processTree) harness(pid int) string {
-	seen := map[int]bool{}
-	for stack := []int{pid}; len(stack) > 0; {
-		id := stack[0]
-		stack = stack[1:]
-		p, ok := t.byPID[id]
-		if !ok || seen[id] {
-			continue
-		}
-		seen[id] = true
-		if cli := censusCLI(p.Name, p.Args); cli != "" {
-			return cli
-		}
-		for _, child := range t.children[id] {
-			stack = append(stack, child.PID)
-		}
+// anothers reports whether a process is a mail listener for a seat other than
+// those named: what it starts is that seat's run, not the pane's.
+func anothers(p censusProcess, own []string) bool {
+	seat := listenerSeat(p)
+	return seat != "" && !slices.Contains(own, seat)
+}
+
+// harness names the harness that runs from a pane's first process down, if any,
+// for a pane known by the names in own.
+func (t processTree) harness(pid int, own []string) string {
+	if found := t.harnesses(pid, own); len(found) > 0 {
+		return censusCLI(found[0].Name, found[0].Args)
 	}
 	return ""
+}
+
+// harnesses lists the harness processes from a pane's first process down,
+// nearest first.
+func (t processTree) harnesses(pid int, own []string) (found []censusProcess) {
+	type step struct {
+		pid   int
+		taken bool // below another seat's listener
+	}
+	seen := map[int]bool{}
+	for queue := []step{{pid: pid}}; len(queue) > 0; {
+		at := queue[0]
+		queue = queue[1:]
+		p, ok := t.byPID[at.pid]
+		if !ok || seen[at.pid] {
+			continue
+		}
+		seen[at.pid] = true
+		taken := at.taken || anothers(p, own)
+		// Another account's process is never that seat's run, so it stays the
+		// pane's.
+		if censusCLI(p.Name, p.Args) != "" && (!taken || p.Foreign) {
+			found = append(found, p)
+		}
+		for _, child := range t.children[at.pid] {
+			queue = append(queue, step{child.PID, taken})
+		}
+	}
+	return found
+}
+
+// runs reports whether that kind of harness runs from a pane's first process down.
+func (t processTree) runs(pid int, cli string, own []string) bool {
+	return slices.ContainsFunc(t.harnesses(pid, own), func(p censusProcess) bool { return censusCLI(p.Name, p.Args) == cli })
 }
 
 // takeCensus sorts one process table and one pane listing.
@@ -232,7 +261,9 @@ func takeCensus(processes []censusProcess, panes []censusPane) censusReport {
 		switch {
 		case nested: // only the topmost harness counts
 		case !inPane && p.Foreign: // another account's work is not reported
-		case !inPane:
+		// A run of this account that another seat's listener started, at or
+		// below the first process of a pane, is that seat's.
+		case !inPane || starter != "" && starter != at.name && !p.Foreign:
 			r.Headless = append(r.Headless, censusHarness{cli, p.PID, starter})
 		default:
 			sessions[at].Harnesses = append(sessions[at].Harnesses, censusHarness{CLI: cli, PID: p.PID})
@@ -335,13 +366,23 @@ func processTable(ctx context.Context) ([]censusProcess, error) {
 	if err != nil {
 		return nil, err
 	}
-	account := strconv.Itoa(collectionAccount())
+	return joinProcesses(names, arguments, strconv.Itoa(collectionAccount())), nil
+}
+
+// joinProcesses joins two readings of the process table: parent, account and
+// then name or arguments by process number. A number whose parent or account
+// differs between them may have been used again, so its arguments are not read.
+func joinProcesses(names, arguments map[int][3]string, account string) []censusProcess {
 	var table []censusProcess
 	for pid, v := range names {
 		parent, _ := strconv.Atoi(v[0])
-		table = append(table, censusProcess{pid, parent, filepath.Base(v[2]), strings.Fields(arguments[pid][2]), v[1] != account})
+		var args []string
+		if a, ok := arguments[pid]; ok && a[0] == v[0] && a[1] == v[1] {
+			args = strings.Fields(a[2])
+		}
+		table = append(table, censusProcess{pid, parent, filepath.Base(v[2]), args, v[1] != account})
 	}
-	return table, nil
+	return table
 }
 
 const censusFormat = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{session_name}"
@@ -403,8 +444,12 @@ func censusCommand(args []string, out io.Writer) error {
 	var sockets []string
 	inventory, collectorSocket := "", ""
 	expected := map[string]string{}
+	showLogs := false
 	for len(args) > 0 {
 		switch {
+		case args[0] == "--show-logs":
+			showLogs, args = true, args[1:]
+			continue
 		case len(args) > 1 && args[0] == "--socket":
 			sockets = append(sockets, args[1])
 		case len(args) > 1 && args[0] == "--compare" && inventory == "":
@@ -415,16 +460,23 @@ func censusCommand(args []string, out io.Writer) error {
 			name, runner, _ := strings.Cut(args[1], "=")
 			expected[name] = runner
 		default:
-			return errors.New("usage: harnessdoctor census [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]...]")
+			return errors.New("usage: harnessdoctor census [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]... [--show-logs]]")
 		}
 		args = args[2:]
 	}
-	if len(sockets) == 0 {
+	explicit := len(sockets) > 0
+	if !explicit {
 		sockets = tmuxSockets()
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	panes, read, problem := listPanes(ctx, sockets)
+	// Processes are read for one account: the one the collector's own sweep
+	// would read for, or the owner of the single socket asked about.
+	if collectorSocket == "" && explicit && len(sockets) == 1 {
+		collectorSocket = sockets[0]
+	}
+	tmuxSocket = collectorSocket
 	processes, err := processTable(ctx)
 	if err != nil {
 		return err
@@ -435,7 +487,7 @@ func censusCommand(args []string, out io.Writer) error {
 	e := json.NewEncoder(out)
 	e.SetIndent("", " ")
 	if inventory != "" {
-		return compareCommand(ctx, e, inventory, collectorSocket, expected, r)
+		return compareCommand(ctx, e, inventory, collectorSocket, expected, showLogs, r)
 	}
 	if err = e.Encode(r); err != nil {
 		return err

@@ -34,6 +34,14 @@ harnessdoctor upgrade
 
  Update your sign-in CLI only from a release whose SHA256 you verify yourself.
 
+### Show context use without configuring logs
+
+Add `"findLogs": true` to the top level of `sessions.json`. A row without a `log` then takes the transcript of the harness running in its pane: Claude Code records each process's session under `~/.claude` (further directories matching `~/.claude-*` and `~/.claude-*/*` are searched too, for sessions run with another config directory), and Codex holds its rollout file open. The collector must run in the same account. Codex records its context window; for Claude Code the window comes from the model named in the transcript, as a fallback: it is the model's published maximum, so if a session runs with a smaller one, set `window` on its row, which outranks it; and a model this release does not know, or more tokens than its window holds, shows tokens without a window. A transcript is taken only when exactly one runner and one record or rollout point to it, no other row would show the same file, and only if it is a regular file of the collector's account in a Claude Code or Codex store; otherwise the context shows as unknown, and nothing earlier is kept. As with a configured log, only counts and times leave the machine.
+
+### Show waiting mail
+
+With an OpenAgentInbox server that offers mail counts, create a mailbox for the collector, have the server's owner grant it counts, and add `"mailSeat"` (that mailbox) to the top level of `sessions.json`; add `"mailClient"` with the absolute path of `openagentinbox-client` if the collector service does not find it. At most once a minute the collector asks the client for unread and pending counts and the time of the oldest pending message, and matches them to rows by session name. No subjects, bodies or senders are read, and the credential stays with the client. An idle session whose oldest pending message is older than `staleSeconds` shows **Messages waiting**. A seat the answer does not list shows its counts as unavailable.
+
 ## Register and run
 
 **Try the release.** Extract the runnable ZIP and start the demo:
@@ -130,7 +138,7 @@ Search, status, harness and sort travel in query parameters, for example `/sessi
    tmux list-panes -a -F '#{pane_id} #{session_name}'
    ```
 
-2. Set `log` to the current session JSONL file or a stable symlink to it. The collector tracks the inode and byte offset. Point the symlink at the next session on rollover. For Claude Code, set `window` to the deployed model window. Codex can report the window in usage records. A value of zero leaves the window unknown.
+2. Set `log` to the current session JSONL file or a stable symlink to it. The collector tracks the inode and byte offset. A file it has not read before that is longer than 4 MiB is read from its last 4 MiB, from the first whole line there, so earlier turns do not appear in the history. Point the symlink at the next session on rollover. For Claude Code, set `window` to the deployed model window. Codex can report the window in usage records. A value of zero leaves the window unknown.
 3. Optionally set `processName` to the exact executable basename seen in the pane's process tree. With this setting a surviving shell can be distinguished from a surviving harness. Omit it for wrappers with changing executable names.
 4. Configure the mail bridge below, then start the monitor. The process needs access to the selected tmux server, logs and the host's ps utility. One instance observes its local host.
 
@@ -205,7 +213,7 @@ Dostoevsky persists observation frames and the projection cursor on the reposito
 
 Every published observation is a typed Go struct. The record includes operational identifiers, tmux session names when a collector follows its tmux server or discovers sessions, timing, process totals, counters, a rule ID and a 96-bit truncated SHA-256 fingerprint. Screen and message text are discarded at the collector boundary. `ps` supplies command names and arguments, which are matched in memory to find harnesses and mail listeners. Arguments are never stored or sent; of them, only the seat name given to a mail listener can leave the machine, as a session name. `config/rules.json` contains ordered first-match regular expressions, each limited to the last non-empty lines of the screen. Rules change only with an upgrade. Direct terminal blockers take precedence over inferred states. Unavailable observations show as unknown. A repeated progress fingerprint is labeled **Possible loop** because a legitimate long-running command can look stationary.
 
-The portable monitor samples each session one second after a working observation and two seconds otherwise, plus I/O time. A split collector instead sweeps all sessions every six seconds by default (`--interval`). Unchanged facts coalesce with a 15-second heartbeat. A single process census is shared across sessions. Usage tailing consumes complete lines, checks truncation and rotation, and checkpoints offsets with the observation. Initial attachment starts at offset zero in chunks. Large historical files can take time to catch up. Lines over 1 MiB are skipped. Codex input already includes cached input. Claude input, cache creation and cache reads are summed. Turn latency uses Codex task start/complete records or Claude user-to-next-assistant timestamps, where available. Tool-result messages can affect the Claude estimate.
+The portable monitor samples each session one second after a working observation and two seconds otherwise, plus I/O time. A split collector instead sweeps all sessions every six seconds by default (`--interval`). Unchanged facts coalesce with a 15-second heartbeat. A single process census is shared across sessions. Usage tailing consumes complete lines, checks truncation and rotation, and checkpoints offsets with the observation. A file first seen with more than 4 MiB is read from its last 4 MiB; after that each sweep reads at most 4 MiB, so a burst can take several sweeps to catch up. Lines over 1 MiB are skipped. Codex input already includes cached input. Claude input, cache creation and cache reads are summed. Turn latency uses Codex task start/complete records or Claude user-to-next-assistant timestamps, where available. Tool-result messages can affect the Claude estimate.
 
 ## API and storage
 

@@ -202,9 +202,8 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 		s.blind = true
 		return
 	}
-	for _, h := range takeCensus(table, nil).Headless {
-		// With no panes given, every harness is outside them. One that a mail
-		// listener started is that seat's.
+	for _, h := range takeCensus(table, s.censusPanes()).Headless {
+		// A run outside every pane that a mail listener started is that seat's.
 		if h.Seat != "" {
 			s.headless[h.Seat] = true
 		}
@@ -226,7 +225,7 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 	for _, t := range targets {
 		place, placed := s.places[t.ID]
 		if runsHarness(t) && place.rule == "pane.ambiguous" {
-			s.settle(tree, t.ID, place, claimed)
+			s.settle(tree, t, place, claimed)
 			continue
 		}
 		if !runsHarness(t) || placed && place.rule != "" && place.rule != "pane.dead" {
@@ -242,7 +241,7 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 				session = place.session
 			}
 		}
-		if own != nil && !own.dead && tree.harness(own.pid) != "" {
+		if own != nil && !own.dead && tree.harness(own.pid, namesOf(own, t)) != "" {
 			continue
 		}
 		other := ""
@@ -251,7 +250,7 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 			if !slices.Contains(p.sessions, session) || p.dead {
 				continue
 			}
-			if id != pane && !claimed[id] && other == "" && tree.harness(p.pid) != "" {
+			if id != pane && !claimed[id] && other == "" && tree.runs(p.pid, t.CLI, namesOf(p, t)) {
 				other = id
 			}
 		}
@@ -266,21 +265,35 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 }
 
 // settle decides a session with several panes and none recorded: the one that
-// runs a harness, if only one does, or stopped if all hold only shells.
-func (s *paneSample) settle(tree processTree, id string, place placement, claimed map[string]bool) {
+// runs the row's harness, if only one does, or stopped if all hold only shells.
+func (s *paneSample) settle(tree processTree, t Target, place placement, claimed map[string]bool) {
 	var running []string
 	for _, pane := range paneIDs(s.panes) {
-		if p := s.panes[pane]; slices.Contains(p.sessions, place.session) && !p.dead && !claimed[pane] && tree.harness(p.pid) != "" {
+		if p := s.panes[pane]; slices.Contains(p.sessions, place.session) && !p.dead && !claimed[pane] && tree.runs(p.pid, t.CLI, namesOf(p, t)) {
 			running = append(running, pane)
 		}
 	}
 	switch {
 	case len(running) == 1:
 		claimed[running[0]] = true
-		s.places[id] = placement{pane: running[0], session: place.session, server: place.server}
+		s.places[t.ID] = placement{pane: running[0], session: place.session, server: place.server}
 	case len(running) == 0 && s.quietSession(tree, place.session):
-		s.places[id] = placement{rule: "harness.exited", session: place.session, server: place.server}
+		s.places[t.ID] = placement{rule: "harness.exited", session: place.session, server: place.server}
 	}
+}
+
+// censusPanes is a sweep's panes as the census takes them.
+func (s paneSample) censusPanes() (panes []censusPane) {
+	for _, id := range paneIDs(s.panes) {
+		p := s.panes[id]
+		panes = append(panes, censusPane{Session: p.sessions[0], Pane: id, PID: p.pid, Dead: p.dead})
+	}
+	return panes
+}
+
+// namesOf are the seat names a row's pane answers to.
+func namesOf(p *sampledPane, t Target) []string {
+	return append([]string{t.ID, sessionName(t)}, p.sessions...)
 }
 
 // quietSession reports whether a session's live panes all hold only shells.
