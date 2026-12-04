@@ -64,3 +64,47 @@ func TestShorteningKeepsSeatedWorktrees(t *testing.T) {
 		t.Fatal(len(r.Trees), r.Truncated)
 	}
 }
+
+func TestContractWorktrees(t *testing.T) {
+	var cases []struct {
+		Name    string
+		Reports []struct{ Device, Host, Tree, Path string }
+	}
+	contractCases(t, "server/worktrees.json", &cases)
+	for _, c := range cases {
+		e, err := open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := openFleet(t.TempDir(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		alone := map[string]string{}
+		all := map[string]*device{}
+		for _, r := range c.Reports {
+			d := &device{Status: "approved", Host: r.Host, Inventory: &localReport{Repos: []localRepo{{ID: "org/repo", Trees: []TreeFact{{ID: r.Tree, Path: r.Path}}}}}}
+			f.state.Devices = map[string]*device{r.Device: d}
+			alone[r.Host] = f.merged(now()).Repos[0].Trees[0].ID
+			all[r.Device] = d
+		}
+		f.state.Devices = all
+		trees := f.merged(now()).Repos[0].Trees
+		seen := map[string]bool{}
+		for _, tr := range trees {
+			if seen[tr.ID] || tr.ID != alone[tr.Host] || !hashID(tr.ID, 20) {
+				t.Error(c.Name, tr.Host, tr.ID)
+			}
+			seen[tr.ID] = true
+			for _, r := range c.Reports {
+				if r.Host == tr.Host && r.Path != tr.Path {
+					t.Error(c.Name, tr.Path)
+				}
+			}
+		}
+		if len(trees) != len(c.Reports) {
+			t.Error(c.Name, len(trees))
+		}
+		e.node.Close()
+	}
+}

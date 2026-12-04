@@ -206,7 +206,9 @@ func (f *fleet) merged(at int64) RepoBoard {
 			for _, t := range r.Trees {
 				t.Branch, _ = readBranch(t.Branch)
 				t.RemoteBranch, _ = readBranch(t.RemoteBranch)
-				t.Host = f.state.Devices[k].Host
+				// Two machines can hold a worktree at one path, so a page's
+				// identity names the collector too.
+				t.Host, t.ID = f.state.Devices[k].Host, shortID(k+"\x00"+t.ID)
 				v.Trees = append(v.Trees, t)
 			}
 			if len(r.Branches) > 0 {
