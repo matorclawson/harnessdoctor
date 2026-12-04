@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // The owner may sign in with a username and password. A password is set by a
@@ -384,9 +385,11 @@ type accountView struct {
 	// Set says a password exists, and Current that changing it needs it.
 	Set, Current, Saved bool
 	Setup               runBlock
+	// Sharing is when activity lines were turned on, or empty.
+	Sharing string
 }
 
-var accountPage = template.Must(template.New("account").Parse(ownerCommand + `<h1>Account</h1>{{if .Saved}}<p role="status">Password saved.</p>{{end}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>Signed in as owner</h2><div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action">Sign out</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere{{if .Set}} and turn off the password{{end}}</button></form></div>{{if .Set}}<p class="reason">Sign out everywhere also removes the password. You will need to run this on the server to set a new one:</p>{{template "setupcommand" .Setup}}{{end}}</section><section class="panel setting signin"><h2>{{if .Set}}Change the password{{else}}Choose a username and password{{end}}</h2>{{if not .Set}}<p>Next time, sign in with them instead of a code from the CLI.</p>{{end}}<form method="post" action="/account/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>{{if .Current}}<label>Current password<input class="field" required type="password" name="current" autocomplete="current-password"></label>{{end}}<label>New password, at least 12 characters<input class="field" required type="password" name="password" minlength="12" autocomplete="new-password"></label><label>New password again<input class="field" required type="password" name="repeat" minlength="12" autocomplete="new-password"></label><button class="action">Save password</button></form>{{if .Next}}<p><a href="{{.Next}}">Skip for now</a></p>{{end}}</section>`))
+var accountPage = template.Must(template.New("account").Parse(ownerCommand + `<h1>Account</h1>{{if .Saved}}<p role="status">Password saved.</p>{{end}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>Signed in as owner</h2><div class="quietbar"><form method="post" action="/owner/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action">Sign out</button></form><form method="post" action="/owner/revoke"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action quiet">Sign out everywhere{{if .Set}} and turn off the password{{end}}</button></form></div>{{if .Set}}<p class="reason">Sign out everywhere also removes the password. You will need to run this on the server to set a new one:</p>{{template "setupcommand" .Setup}}{{end}}</section><section class="panel setting"><h2>What each session is doing</h2><p>Off, no text from a session leaves its machine. On, each collector sends one line per session, at most 120 characters, from its transcript: the start of the last reply, or the name of a tool call and the description the assistant wrote for it. Lines that look like they hold a secret are withheld, but no filter catches everything. Only the latest line is kept, in memory, for two minutes unless repeated. A report already on its way when you turn this off is discarded when it arrives.</p>{{if .Sharing}}<p role="status">On since {{.Sharing}}.</p>{{end}}<form method="post" action="/account/activity"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="on" value="{{if .Sharing}}0{{else}}1{{end}}"><button class="action{{if .Sharing}} quiet{{end}}">{{if .Sharing}}Turn off and delete the lines{{else}}Turn on activity lines{{end}}</button></form></section><section class="panel setting signin"><h2>{{if .Set}}Change the password{{else}}Choose a username and password{{end}}</h2>{{if not .Set}}<p>Next time, sign in with them instead of a code from the CLI.</p>{{end}}<form method="post" action="/account/password"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Username<input class="field" required name="username" value="{{.User}}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false"></label>{{if .Current}}<label>Current password<input class="field" required type="password" name="current" autocomplete="current-password"></label>{{end}}<label>New password, at least 12 characters<input class="field" required type="password" name="password" minlength="12" autocomplete="new-password"></label><label>New password again<input class="field" required type="password" name="repeat" minlength="12" autocomplete="new-password"></label><button class="action">Save password</button></form>{{if .Next}}<p><a href="{{.Next}}">Skip for now</a></p>{{end}}</section>`))
 
 // needsCurrent reports whether this session must give the current password. A
 // session from a code or the recovery key may replace a forgotten one.
@@ -404,6 +407,9 @@ func (a *access) showAccount(w http.ResponseWriter, r *http.Request, f *fleet, t
 	}
 	v.CSRF = a.mac(token)
 	v.Setup = a.runBlock()
+	if since := f.sharing(); since > 0 {
+		v.Sharing = time.Unix(since, 0).UTC().Format("2 January 2006 15:04 UTC")
+	}
 	if stored != nil {
 		v.Set, v.Current = true, a.needsCurrent(token)
 		if v.User == "" {
@@ -412,6 +418,26 @@ func (a *access) showAccount(w http.ResponseWriter, r *http.Request, f *fleet, t
 	}
 	v.Next = safeNext(v.Next)
 	render(w, status, a.shellFor(f, "Account", "account"), accountPage, v)
+}
+
+// saveActivity records the owner's choice about activity lines. The caller has
+// checked the owner session and the form token.
+func (a *access) saveActivity(w http.ResponseWriter, r *http.Request, f *fleet) {
+	on := r.FormValue("on")
+	if on != "0" && on != "1" {
+		http.Error(w, "invalid choice", 400)
+		return
+	}
+	if err := f.share(on == "1"); err != nil {
+		http.Error(w, "The choice could not be saved.", 503)
+		return
+	}
+	if on == "1" {
+		a.feed.add("Activity lines were turned on.")
+	} else {
+		a.feed.add("Activity lines were turned off and deleted.")
+	}
+	http.Redirect(w, r, "/account", 303)
 }
 
 // savePassword sets or replaces the password. The caller has checked the owner

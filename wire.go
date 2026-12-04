@@ -78,7 +78,7 @@ func validateEvent(e observation) bool {
 		if s.Name != "" && (!validID(s.Name) || s.State == "retired") {
 			return false
 		}
-		if !validID(s.ID) || !hashID(s.Hash, 0, 24) || s.Usage.File != 0 || s.Usage.Offset != 0 {
+		if s.Doing != "" || !validID(s.ID) || !hashID(s.Hash, 0, 24) || s.Usage.File != 0 || s.Usage.Offset != 0 {
 			return false
 		}
 		if s.State == "retired" {

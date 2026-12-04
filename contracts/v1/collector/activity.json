@@ -1,0 +1,301 @@
+{
+ "lines": [
+  {
+   "name": "a plain reply is sent",
+   "text": "Reading the release notes now.",
+   "line": "Reading the release notes now."
+  },
+  {
+   "name": "only the first line that says something",
+   "text": "\n---\n**Done.** The tests pass.\nSecond line",
+   "line": "**Done.** The tests pass."
+  },
+  {
+   "name": "a fenced block is passed over",
+   "text": "```sh\nexport A=1\n```\nThat sets the variable.",
+   "line": "That sets the variable."
+  },
+  {
+   "name": "terminal codes and control characters go",
+   "text": "\u001b[31mred\u001b[0m\talert\u0007 ‮flip",
+   "line": "red alert flip"
+  },
+  {
+   "name": "a password is withheld whole",
+   "text": "The password is hunter2",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a named token with a value",
+   "text": "export GITHUB_TOKEN=abc123",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "an api key",
+   "text": "api_key: abcd",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a known key shape",
+   "text": "use ghp_0123456789abcdefghij0123456789abcdef now",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a signed token",
+   "text": "got eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "credentials in an address",
+   "text": "clone https://bob:pw@example.com/x.git",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "an authorization header",
+   "text": "Authorization: Basic dXNlcjpwYXNz",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a long opaque word is masked",
+   "text": "commit 3719607d00ed5ffaf80780bceee366de02c6a899 is merged",
+   "line": "commit … is merged"
+  },
+  {
+   "name": "an opaque value with slashes is masked",
+   "text": "got wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLE0 back",
+   "line": "got … back"
+  },
+  {
+   "name": "an address of a person is masked",
+   "text": "mail jane.doe@example.com about it",
+   "line": "mail … about it"
+  },
+  {
+   "name": "a query is cut from a link",
+   "text": "see https://example.com/a?sig=1&x=2 today",
+   "line": "see https://example.com/a today"
+  },
+  {
+   "name": "an account name leaves paths",
+   "text": "editing /Users/jane/code/app/main.go",
+   "line": "editing ~/code/app/main.go"
+  },
+  {
+   "name": "a long line is cut",
+   "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+   "line": "word word word word word word word word word word word word word word word word word word word word word word word word…"
+  },
+  {
+   "name": "ordinary words about exit codes stay",
+   "text": "Claude Code: exit code 0, tests pass",
+   "line": "Claude Code: exit code 0, tests pass"
+  },
+  {
+   "name": "nothing to say",
+   "text": "  \n --- \n",
+   "line": ""
+  },
+  {
+   "name": "a short password variable",
+   "text": "DB_PASS=abc",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a quoted short password name",
+   "text": "PASS = 'x'",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a password field with digits",
+   "text": "pass: k3y",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a passcode",
+   "text": "the passcode follows",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a numeric code",
+   "text": "the code is 123456",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a short key of hex digits is masked",
+   "text": "key 9f86d081884c7d65 loaded",
+   "line": "key … loaded"
+  },
+  {
+   "name": "ordinary test words stay",
+   "text": "tests pass: all green, exit code is 1",
+   "line": "tests pass: all green, exit code is 1"
+  }
+ ],
+ "entries": [
+  {
+   "name": "a Claude Code reply",
+   "harness": "Claude Code",
+   "entry": "{\"type\": \"assistant\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"message\": {\"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"Checking the build.\"}]}}",
+   "line": "Checking the build."
+  },
+  {
+   "name": "a Claude Code tool call shows its description, never its command",
+   "harness": "Claude Code",
+   "entry": "{\"type\": \"assistant\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"message\": {\"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"tool_use\", \"name\": \"Bash\", \"input\": {\"description\": \"Fetch the page\", \"command\": \"curl -H 'Authorization: Bearer abc' https://example.com\"}}]}}",
+   "line": "Bash: Fetch the page"
+  },
+  {
+   "name": "a tool call without a description",
+   "harness": "Claude Code",
+   "entry": "{\"type\": \"assistant\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"message\": {\"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"tool_use\", \"name\": \"Read\", \"input\": {\"file_path\": \"/etc/x\"}}]}}",
+   "line": "Using Read"
+  },
+  {
+   "name": "reasoning is never sent",
+   "harness": "Claude Code",
+   "entry": "{\"type\": \"assistant\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"message\": {\"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"thinking\", \"thinking\": \"private\"}]}}",
+   "line": ""
+  },
+  {
+   "name": "a prompt is never sent",
+   "harness": "Claude Code",
+   "entry": "{\"type\": \"user\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"message\": {\"content\": [{\"type\": \"text\", \"text\": \"my private request\"}]}}",
+   "line": ""
+  },
+  {
+   "name": "a side conversation is not the session",
+   "harness": "Claude Code",
+   "entry": "{\"type\": \"assistant\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"message\": {\"model\": \"claude-sonnet-5-5\", \"content\": [{\"type\": \"text\", \"text\": \"aside\"}]}, \"isSidechain\": true}",
+   "line": ""
+  },
+  {
+   "name": "a Codex message",
+   "harness": "Codex",
+   "entry": "{\"type\": \"event_msg\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"payload\": {\"type\": \"agent_message\", \"message\": \"Running the gate.\"}}",
+   "line": "Running the gate."
+  },
+  {
+   "name": "a Codex reply item",
+   "harness": "Codex",
+   "entry": "{\"type\": \"response_item\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"payload\": {\"type\": \"message\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"All green.\"}]}}",
+   "line": "All green."
+  },
+  {
+   "name": "a Codex user item is never sent",
+   "harness": "Codex",
+   "entry": "{\"type\": \"response_item\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"private\"}]}}",
+   "line": ""
+  },
+  {
+   "name": "a Codex tool call shows its name, never its arguments",
+   "harness": "Codex",
+   "entry": "{\"type\": \"response_item\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"payload\": {\"type\": \"function_call\", \"name\": \"exec_command\", \"arguments\": \"{\\\"cmd\\\":\\\"secret\\\"}\"}}",
+   "line": "Using exec_command"
+  },
+  {
+   "name": "a tool result is never sent",
+   "harness": "Codex",
+   "entry": "{\"type\": \"response_item\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"payload\": {\"type\": \"function_call_output\", \"output\": \"private\"}}",
+   "line": ""
+  }
+ ],
+ "consent": [
+  {
+   "name": "nothing is taken before the lines are turned on",
+   "steps": [
+    {
+     "report": "early",
+     "grant": "none",
+     "shown": ""
+    }
+   ]
+  },
+  {
+   "name": "a line needs the current grant",
+   "steps": [
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "report": "asking",
+     "grant": "none",
+     "shown": ""
+    },
+    {
+     "report": "Working",
+     "grant": "current",
+     "shown": "Working"
+    }
+   ]
+  },
+  {
+   "name": "turning off deletes, and a report already on its way is discarded",
+   "steps": [
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "report": "Working",
+     "grant": "current",
+     "shown": "Working"
+    },
+    {
+     "owner": "off",
+     "shown": ""
+    },
+    {
+     "report": "late",
+     "grant": "earlier",
+     "shown": ""
+    }
+   ]
+  },
+  {
+   "name": "a grant from before an off is worth nothing after the next on",
+   "steps": [
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "owner": "off",
+     "shown": ""
+    },
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "report": "stale",
+     "grant": "earlier",
+     "shown": ""
+    },
+    {
+     "report": "Fresh",
+     "grant": "current",
+     "shown": "Fresh"
+    }
+   ]
+  },
+  {
+   "name": "a revoked device's line is not shown",
+   "steps": [
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "report": "Working",
+     "grant": "current",
+     "shown": "Working"
+    },
+    {
+     "revoke": true,
+     "shown": ""
+    }
+   ]
+  }
+ ]
+}

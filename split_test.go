@@ -259,7 +259,14 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 func TestWireStringAllowlist(t *testing.T) {
 	// Session.Name: the display label, the tmux name of a followed session. It
 	// holds no pane content, but is the user's own text (see follow.go).
-	allowed := map[string]bool{}
+	// Session.Doing: added only when a row is shown. A batch that carries one is
+	// refused; session text arrives only by the activity report (activity.go).
+	if s := seatFixture(1); !validateEvent(observation{Session: &s}) {
+		t.Fatal("fixture refused")
+	} else if s.Doing = "text"; validateEvent(observation{Session: &s}) {
+		t.Fatal("a batch carried session text")
+	}
+	allowed := map[string]bool{"Session.Doing": true}
 	for _, k := range strings.Fields("Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base") {
 		allowed[k] = true
 	}
