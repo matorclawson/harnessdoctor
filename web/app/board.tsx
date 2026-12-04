@@ -20,7 +20,7 @@ type Session = {
   At: number;
   Window: number;
   Config?: string;
-  Email?: string;
+  ConfigEmail?: string;
   Started?: number;
   FlagSource?: string;
   FlagAt?: number;
@@ -93,7 +93,7 @@ const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:num
   ['Reasoning level',s.Usage.Effort||'unknown',s.Usage.Effort?record(s.Usage.ModelAt):''],
   ['On this model and level for',sinceModel(s,t),s.Usage.ModelSince?'transcript':''],
   ['Configuration folder',s.Config||'unknown',s.Config?'harness process records · '+age(s.At,t)+' old':''],
-  ['Account',s.CLI==='Claude Code'&&s.Email?s.Email:'unknown',s.Email?'signed in to that folder · '+age(s.At,t)+' old':''],
+  ...(s.ConfigEmail?[['Config email',s.ConfigEmail,'that folder\u2019s settings, not necessarily the account billed · '+age(s.At,t)+' old'] as [string,string,string]]:[]),
   ['Harness process running for',s.Started?age(s.Started,t):'unknown',s.Started?'process table · '+age(s.At,t)+' old':''],
 ];};
 const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);

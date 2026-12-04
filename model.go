@@ -41,7 +41,7 @@ type Config struct {
 	Follow                                  bool          // keep Seats in step with tmux
 	Discover                                bool          // add Seats found on this machine
 	FindLogs                                bool          // find transcripts from running harnesses
-	AccountEmail                            bool          // send the account address of each Claude Code folder
+	ConfigEmail                             bool          // send the login email of each Claude Code folder's settings
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
@@ -153,12 +153,12 @@ type Seat struct {
 	Window, Repeats, PID             int
 	Usage                            Usage
 	Mail                             *Mail
-	// Config is the folder the harness is configured from, Email the account
-	// signed in to it where the owner asked for that, and Started when the
-	// harness process began.
-	Config  string `json:",omitempty"`
-	Email   string `json:",omitempty"`
-	Started int64  `json:",omitempty"`
+	// Config is the folder the harness is configured from, ConfigEmail the login
+	// email in its settings where the owner asked for that (not always the
+	// account billed), and Started when the harness process began.
+	Config      string `json:",omitempty"`
+	ConfigEmail string `json:",omitempty"`
+	Started     int64  `json:",omitempty"`
 	// Doing, FlagSource and FlagAt are added when a row is shown; they are
 	// never stored. FlagSource says what the state was read from.
 	Doing      string `json:",omitempty"`

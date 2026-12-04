@@ -108,9 +108,9 @@ make start
 
 For a row whose transcript the collector reads, the overview's **Model** column and the session's page show the harness version, the model and reasoning level of the latest turn and how long the session has been on them (**at least**, where the reading began later), the folder its harness is configured from, and how long the harness process has run. They come from the session's own records, not from its start command or a shared default, so a `/model` switch in one session shows on that row alone, at its next turn. Each is shown with what it was read from and how old that is, and as **unknown** where it could not be read. The state itself says what it was read from and when; a missing context figure or message count reads **unknown**, which is not zero. The configuration folder needs `"findLogs": true`; it is sent from your home directory as `~`.
 
-The account address is not sent unless you add `"accountEmail": true` to the top level of `sessions.json`. It is then read for each Claude Code folder from the settings file Claude Code keeps for it (`.claude.json`), from which only the address is taken; it is the account signed in to that folder now. Codex accounts show as unknown. Credential files are never opened.
+The overview names the account by this folder. A login email is not sent unless you add `"configEmail": true` to the top level of `sessions.json`. It is then read for each Claude Code folder from the settings file Claude Code keeps for it (`.claude.json`), from which only that address is taken, and shown as **Config email**: it is the folder's login now, which is not always the account billed. Codex folders give none. Credential files are never opened.
 
-`harnessdoctor census` adds the same facts to each harness it lists; it prints addresses only with `--emails`.
+`harnessdoctor census` adds the same facts to each harness it lists; it prints config emails only with `--emails`.
 
 ### Temporary jobs
 

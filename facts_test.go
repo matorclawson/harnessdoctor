@@ -55,7 +55,7 @@ func TestALongTranscriptSaysTheModelMayBeOlder(t *testing.T) {
 	}
 }
 
-func TestAccountAddressOfAFolder(t *testing.T) {
+func TestConfigEmailOfAFolder(t *testing.T) {
 	home := t.TempDir()
 	account := func(email string) string {
 		return `{"primaryApiKey":"not-read","oauthAccount":{"emailAddress":"` + email + `"}}`
@@ -96,7 +96,7 @@ func TestSessionFactsOnTheWire(t *testing.T) {
 	s.Usage.File, s.Usage.Offset = 0, 0
 	s.Usage.Model, s.Usage.Effort, s.Usage.Version = "example-model-1", "high", "0.167.1"
 	s.Usage.ModelAt, s.Usage.ModelSince, s.Usage.ModelOpen = 9, 5, true
-	s.Config, s.Email, s.Started = "~/.codex", "someone@example.com", 3
+	s.Config, s.ConfigEmail, s.Started = "~/.codex", "someone@example.com", 3
 	if !validateEvent(observation{Session: &s}) {
 		t.Fatal("refused")
 	}
@@ -105,7 +105,7 @@ func TestSessionFactsOnTheWire(t *testing.T) {
 		"version":     func(v *Seat) { v.Usage.Version = "newest" },
 		"folder":      func(v *Seat) { v.Config = "/etc" },
 		"control":     func(v *Seat) { v.Config = "~/a\nb" },
-		"address":     func(v *Seat) { v.Email = "a <b@example.com>" },
+		"address":     func(v *Seat) { v.ConfigEmail = "a <b@example.com>" },
 		"time":        func(v *Seat) { v.Started = -1 },
 		"flag source": func(v *Seat) { v.FlagSource = "screen" },
 	} {
@@ -121,7 +121,7 @@ func TestSessionFactsOnTheWire(t *testing.T) {
 		t.Fatal("nothing left out")
 	}
 	got := *b.Events[0].Session
-	if got.Usage.Model+got.Usage.Effort+got.Usage.Version+got.Config+got.Email != "" || got.Started+got.Usage.ModelAt+got.Usage.ModelSince != 0 || got.Usage.ModelOpen || s.Email == "" {
+	if got.Usage.Model+got.Usage.Effort+got.Usage.Version+got.Config+got.ConfigEmail != "" || got.Started+got.Usage.ModelAt+got.Usage.ModelSince != 0 || got.Usage.ModelOpen || s.ConfigEmail == "" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -145,7 +145,7 @@ func TestCensusDescribesEachHarness(t *testing.T) {
 		if emails {
 			email = "someone@example.com"
 		}
-		if known.Model != "claude-opus-5-5" || known.Effort != "high" || known.Version != "2.1.1" || known.Config != "~/.claude-accounts/b" || known.Email != email || known.Started != 1000 {
+		if known.Model != "claude-opus-5-5" || known.Effort != "high" || known.Version != "2.1.1" || known.Config != "~/.claude-accounts/b" || known.ConfigEmail != email || known.Started != 1000 {
 			t.Fatalf("%+v", known)
 		}
 		if unknown.Model != factUnknown || unknown.Version != factUnknown || unknown.Effort != factUnknown || unknown.Config != factUnknown || unknown.Source != factUnknown {

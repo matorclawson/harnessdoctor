@@ -323,7 +323,7 @@ func collectorCommand(args []string) error {
 		}
 		logs := findLogs(ctx, home, c, sample, table)
 		sweep = context.WithValue(sweep, logKey{}, logs)
-		sweep = context.WithValue(sweep, emailKey{}, c.AccountEmail)
+		sweep = context.WithValue(sweep, emailKey{}, c.ConfigEmail)
 		sharer.step(ctx, p, c.Seats, logs, time.Now())
 		active := map[string]bool{}
 		for _, t := range c.Seats {

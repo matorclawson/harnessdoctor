@@ -258,7 +258,7 @@ var openFiles = func(ctx context.Context, pids []int) map[int][]string {
 
 type logKey struct{}
 
-// emailKey marks a sweep whose owner asked for account addresses.
+// emailKey marks a sweep whose owner asked for config emails.
 type emailKey struct{}
 
 // transcript is a log found for a row, whose format it is, and whose account's

@@ -261,7 +261,7 @@ func TestWireStringAllowlist(t *testing.T) {
 	// holds no pane content, but is the user's own text (see follow.go).
 	// Session.Doing: added only when a row is shown. A batch that carries one is
 	// refused; session text arrives only by the activity report (activity.go).
-	// Session.Usage.Effort and .Version, Session.Config and Session.Email: a
+	// Session.Usage.Effort and .Version, Session.Config and Session.ConfigEmail: a
 	// reasoning level, a harness version, a folder from ~ and an account
 	// address, each held to its own form (facts.go). Session.FlagSource is added
 	// only when a row is shown, and a batch that carries it is refused.
@@ -270,7 +270,7 @@ func TestWireStringAllowlist(t *testing.T) {
 	} else if s.Doing = "text"; validateEvent(observation{Session: &s}) {
 		t.Fatal("a batch carried session text")
 	}
-	allowed := map[string]bool{"Session.Doing": true, "Session.FlagSource": true, "Session.Config": true, "Session.Email": true, "Session.Usage.Effort": true, "Session.Usage.Version": true}
+	allowed := map[string]bool{"Session.Doing": true, "Session.FlagSource": true, "Session.Config": true, "Session.ConfigEmail": true, "Session.Usage.Effort": true, "Session.Usage.Version": true}
 	for _, k := range strings.Fields("Session.Usage.Model Repository.Repos.Trees.Path Repository.Repos.Trees.Host Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base") {
 		allowed[k] = true
 	}

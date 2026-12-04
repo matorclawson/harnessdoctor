@@ -385,7 +385,7 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	s.Started = log.started
 	s.Config = fromHome(log.home, log.config)
 	if c, _ := ctx.Value(emailKey{}).(bool); c && log.cli == "Claude Code" && log.config != "" {
-		s.Email = claudeEmail(log.home, log.config)
+		s.ConfigEmail = claudeEmail(log.home, log.config)
 	}
 }
 

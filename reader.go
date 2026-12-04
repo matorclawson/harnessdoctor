@@ -62,7 +62,7 @@ type boardRow struct {
 	Usage                      boardUsage
 	Mail                       *boardMail
 	// The folder the harness is configured from, when its process began, and
-	// what the state was read from and when. No account address.
+	// what the state was read from and when. No config email.
 	Config     string
 	Started    int64
 	FlagSource string

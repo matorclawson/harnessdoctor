@@ -33,7 +33,7 @@ func matching(re *regexp.Regexp, v string) string {
 }
 func effortName(v string) string  { return matching(effortRE, v) }
 func versionName(v string) string { return matching(versionRE, v) }
-func accountName(v string) string { return matching(emailRE, v) }
+func emailName(v string) string   { return matching(emailRE, v) }
 func configFolder(v string) bool  { return v == "" || strings.HasPrefix(v, "~/") && sendablePath(v) }
 
 // ran records that a record at a time names the model and reasoning level of a
@@ -106,8 +106,7 @@ var accounts = struct {
 	read map[string]accountRead
 }{read: map[string]accountRead{}}
 
-// claudeEmail is the address of the account now signed in to a Claude Code
-// folder, from the settings file Claude Code keeps beside or in it. Only that
+// claudeEmail is the login email now in the settings of a Claude Code folder, from the settings file Claude Code keeps beside or in it. Only that
 // one value is decoded. Credential files are never opened.
 func claudeEmail(home, dir string) string {
 	path := filepath.Join(dir, ".claude.json")
@@ -146,7 +145,7 @@ func claudeEmail(home, dir string) string {
 	if json.NewDecoder(io.LimitReader(f, accountFile)).Decode(&v) != nil {
 		return ""
 	}
-	email := accountName(v.Account.Email)
+	email := emailName(v.Account.Email)
 	accounts.read[path] = accountRead{id, info.ModTime(), info.Size(), email}
 	return email
 }
@@ -154,16 +153,16 @@ func claudeEmail(home, dir string) string {
 // harnessFacts is what the census reads of one harness process from its own
 // records. "unknown" is written for what could not be read.
 type harnessFacts struct {
-	Source     string `json:"source"` // of version, model and effort
-	Version    string `json:"version"`
-	Model      string `json:"model"`
-	Effort     string `json:"effort"`
-	ModelAt    int64  `json:"model_at,omitempty"`
-	ModelSince int64  `json:"model_since,omitempty"`
-	OrEarlier  bool   `json:"model_since_or_earlier,omitempty"`
-	Config     string `json:"config"`
-	Email      string `json:"email"`
-	Started    int64  `json:"started,omitempty"`
+	Source      string `json:"source"` // of version, model and effort
+	Version     string `json:"version"`
+	Model       string `json:"model"`
+	Effort      string `json:"effort"`
+	ModelAt     int64  `json:"model_at,omitempty"`
+	ModelSince  int64  `json:"model_since,omitempty"`
+	OrEarlier   bool   `json:"model_since_or_earlier,omitempty"`
+	Config      string `json:"config"`
+	ConfigEmail string `json:"config_email"`
+	Started     int64  `json:"started,omitempty"`
 }
 
 const factUnknown = "unknown"
@@ -213,7 +212,7 @@ func censusFacts(ctx context.Context, home string, r *censusReport, emails bool)
 	}
 	for _, h := range all {
 		t := logs[h.PID]
-		f := &harnessFacts{Source: factUnknown, Version: factUnknown, Model: factUnknown, Effort: factUnknown, Config: factUnknown, Email: factUnknown, Started: t.started}
+		f := &harnessFacts{Source: factUnknown, Version: factUnknown, Model: factUnknown, Effort: factUnknown, Config: factUnknown, ConfigEmail: factUnknown, Started: t.started}
 		h.Facts = f
 		if v := fromHome(home, t.config); v != "" {
 			f.Config = v
@@ -221,9 +220,9 @@ func censusFacts(ctx context.Context, home string, r *censusReport, emails bool)
 		switch {
 		case h.CLI != "Claude Code":
 		case !emails:
-			f.Email = "not asked"
+			f.ConfigEmail = "not asked"
 		case t.config != "":
-			f.Email = cmp.Or(claudeEmail(home, t.config), factUnknown)
+			f.ConfigEmail = cmp.Or(claudeEmail(home, t.config), factUnknown)
 		}
 		if t.path == "" || held[files[h.PID]] != 1 {
 			continue
