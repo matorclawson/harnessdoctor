@@ -19,6 +19,7 @@ import (
 // Repository scanning is off until the owner of the machine turns it on.
 const (
 	scanSetting  = "repositories"
+	pathsMark    = "repositories-paths"
 	offMark      = "repositories-off"
 	clearedMark  = "repositories-cleared"
 	checksFile   = "repository-checks.json"
@@ -34,6 +35,18 @@ type treeCheck struct {
 func scanningOn(dir string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, scanSetting))
 	return err == nil && strings.TrimSpace(string(b)) == "on"
+}
+
+// pathsOn reports whether the owner of the machine has turned scanning on with
+// a release that says it sends worktree paths. Scanning turned on earlier goes
+// on without them, and a turning off since then, by any release, ends it.
+func pathsOn(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, pathsMark))
+	if err != nil {
+		return false
+	}
+	at, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	return err == nil && at >= offSince(dir)
 }
 
 // markOff records when scanning was last turned off. Turning it on again leaves
@@ -149,6 +162,13 @@ func repositoriesCommand(args []string, out io.Writer) error {
 		if err = os.WriteFile(filepath.Join(dir, scanSetting), []byte(args[0]+"\n"), 0600); err != nil {
 			return err
 		}
+		if args[0] == "on" {
+			if err = os.WriteFile(filepath.Join(dir, pathsMark), []byte(strconv.FormatInt(now(), 10)+"\n"), 0600); err != nil {
+				return err
+			}
+		} else if err = os.Remove(filepath.Join(dir, pathsMark)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		// After the setting, so that no sweep which still read "on" is dated later.
 		if args[0] == "off" {
 			if err = markOff(dir); err != nil {
@@ -167,6 +187,11 @@ func repositoriesCommand(args []string, out io.Writer) error {
 			state = "on"
 		}
 		fmt.Fprintf(out, "Repository scanning is %s.\n", state)
+		if pathsOn(dir) {
+			fmt.Fprintln(out, "Worktree paths are sent.")
+		} else {
+			fmt.Fprintln(out, "Worktree paths are not sent. 'harnessdoctor repositories on' sends them too: home shortened to ~ and others in full.")
+		}
 	case args[0] == "check" && len(args) <= 2:
 		target := "."
 		if len(args) == 2 {

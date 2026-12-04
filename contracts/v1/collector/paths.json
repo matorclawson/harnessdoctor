@@ -1,0 +1,6 @@
+[
+ {"name":"paths.scanning-turned-on-earlier-sends-none-until-turned-on-again",
+  "steps":[{"do":"on-earlier","scan":true,"paths":false},{"do":"on","scan":true,"paths":true},{"do":"off","scan":false,"paths":false}]},
+ {"name":"paths.a-turning-off-by-an-earlier-release-ends-them",
+  "steps":[{"do":"on","scan":true,"paths":true},{"do":"off-earlier","scan":false,"paths":false},{"do":"on-earlier","scan":true,"paths":false}]}
+]

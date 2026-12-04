@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -106,5 +109,49 @@ func TestContractWorktrees(t *testing.T) {
 			t.Error(c.Name, len(trees))
 		}
 		e.node.Close()
+	}
+}
+
+func TestContractPaths(t *testing.T) {
+	var cases []struct {
+		Name  string
+		Steps []struct {
+			Do          string
+			Scan, Paths bool
+		}
+	}
+	contractCases(t, "collector/paths.json", &cases)
+	root := t.TempDir()
+	setupGit(t, root, "init", "-b", "main")
+	setupGit(t, root, "-c", "user.email=test@localhost", "-c", "user.name=fixture", "commit", "--allow-empty", "-m", "fixture")
+	for _, c := range cases {
+		profile := t.TempDir()
+		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", profile)
+		clock := int64(1000)
+		for i, step := range c.Steps {
+			clock += 10
+			earlier := func(v string) {
+				write(t, filepath.Join(profile, scanSetting), v+"\n")
+			}
+			switch step.Do {
+			case "on", "off":
+				if err := repositoriesCommand([]string{step.Do}, io.Discard); err != nil {
+					t.Fatal(err)
+				}
+			case "on-earlier":
+				earlier("on")
+			case "off-earlier":
+				earlier("off")
+				// Later than any consent the test has given.
+				write(t, filepath.Join(profile, offMark), strconv.FormatInt(now()+clock, 10)+"\n")
+			default:
+				t.Fatal("step", step.Do)
+			}
+			rows, _ := newScanner(profile).sweep(context.Background(), []Target{{ID: "a", Checkout: root}})
+			sent := len(rows) == 1 && rows[0].Trees[0].Path != ""
+			if scanningOn(profile) != step.Scan || sent != step.Paths {
+				t.Errorf("%s step %d: scan %v paths %v", c.Name, i, scanningOn(profile), sent)
+			}
+		}
 	}
 }

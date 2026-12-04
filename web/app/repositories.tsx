@@ -34,12 +34,12 @@ export function useRepositories(initial:RepositoryBoard){
 }
 type Shown=(id:string)=>string;
 export type Seated={ID:string;CLI:string;Host:string;Usage?:{Model?:string}};
-const where=(t:Tree)=>[t.Path||'path not reported',t.Host].filter(Boolean).join(' · ');
+const where=(t:Tree)=>[t.Path||'path not sent',t.Host].filter(Boolean).join(' · ');
 // Who is in which worktree, as far as the collector can see it.
 function SeatTrees({repo,seats,shown}:{repo:Repo;seats:Seated[];shown:Shown}){
  const trees=repo.Trees||[],used=trees.filter(t=>t.Sessions?.length),free=trees.filter(t=>!t.Sessions?.length);
  const facts=(t:Tree)=><><div><GitBranch size={15}/><a href={treeURL(repo.ID,t.ID)}>{t.Branch||'Detached HEAD'}</a></div><span>{where(t)}</span><span>{cleanState(t)}</span><span><code>{short(t.Commit.SHA)||'—'}</code> {when(t.Commit.At)}</span></>;
- return <section className="panel setting"><div className="repohead"><h2>Seats and worktrees</h2><small>≈ {repo.ObservedTips} distinct checkout commits observed today (UTC)</small></div><p>Observed from each session's tmux directory, or the checkout set for it, and <code>git worktree list</code>. The account running it, since when, and who worked there before are not recorded.</p>
+ return <section className="panel setting"><div className="repohead"><h2>Seats and worktrees</h2><small>≈ {repo.ObservedTips} distinct checkout commits observed today (UTC)</small></div><p>Observed from each session's tmux directory, or the checkout set for it, and <code>git worktree list</code>. The account running it, since when, and who worked there before are not recorded. A machine sends paths once <code>harnessdoctor repositories on</code> has been run there.</p>
  {used.length?used.flatMap(t=>t.Sessions!.map(id=>{const s=seats.find(x=>x.ID===id);return <div className="workrow" key={t.ID+' '+id}><div><a href={sessionURL(id)}>{shown(id)} <ArrowUpRight size={12}/></a><small>{s?.CLI||'harness unknown'} · {s?.Usage?.Model||'model not recorded'}</small></div>{facts(t)}</div>})):<p>No session is in any of these worktrees.</p>}
  {repo.Truncated&&<p role="note">Lists were cut to fit; worktrees with a session are kept longest.</p>}
  {!!free.length&&<details><summary>{free.length} worktree{free.length===1?'':'s'} with no session</summary>{free.map(t=><div className="workrow" key={t.ID}><div>No live session</div>{facts(t)}</div>)}</details>}</section>;
@@ -90,7 +90,7 @@ export function Worktree({board,id,treeID,demo,shown}:{board:RepositoryBoard|nul
  const pr=r.Remote?.BranchPR[t.RemoteBranch];
  return <><a className="back" href={repositoryURL(r.ID)}><ArrowLeft size={15}/>{r.Name}</a><h1>{t.Branch||'Detached HEAD'}</h1>
  <section className="panel setting"><h2>Worktree activity</h2><div className="repo-facts">
- <div><small>Worktree</small><code>{t.Path||'Path not reported'}</code><span>{t.Host}</span></div>
+ <div><small>Worktree</small><code>{t.Path||'Path not sent'}</code><span>{t.Host}</span></div>
  <div><small>Working tree</small><strong>{cleanState(t)}</strong></div>
  <div><small>Checkout commit</small><code>{short(t.Commit.SHA)||'—'}</code><span>{when(t.Commit.At)}</span></div>
  <div><small>Open pull request</small>{pr?<PRLink repo={r} pr={pr} demo={demo}/>:<strong>{r.Remote?'None observed':'Unknown'}</strong>}</div></div>

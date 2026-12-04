@@ -78,6 +78,10 @@ Input: the limits `contextTokens` and `idleSeconds` (0 is none; a message is lat
 
 Input: `reports`, each from the collector `device` on `host` with one worktree `tree` (identifier) at `path`. Expected: one worktree on the board for each report, each with its own identifier, its machine and its path, and the same identifier for a collector whether or not the others report.
 
+## `collector/paths.json`: when worktree paths may be sent
+
+Input: `steps` on one machine, in order: `on` or `off` as this release does it, `on-earlier` or `off-earlier` as a release before worktree paths did it. Expected after each step: whether scanning is on (`scan`) and whether `paths` are sent.
+
 ## `server/reader.json`: the read-only board key
 
 `row`, `usage` and `mail` are every field a read-only key is given for a session, its usage and its message counts (`Name` is left out when empty). In `keys`, two enrollments of the kinds `first` and `second` use one public key and both start before either is approved: the first completes, the second is refused, and the key is stored once.

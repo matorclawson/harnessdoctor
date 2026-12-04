@@ -352,6 +352,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 	}
 
 	checks := readChecks(s.dir)
+	paths := s.dir != "" && pathsOn(s.dir)
 	byID := map[string]*RepoFact{}
 	for _, common := range order {
 		c := s.cache[common]
@@ -377,7 +378,10 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		r.Branches = mergeBranches(r.Branches, c.branches)
 		r.Truncated = r.Truncated || c.truncated
 		for _, t := range c.trees {
-			tree := TreeFact{ID: shortID(t.path), Path: homeShort(t.path), Branch: t.branch, RemoteBranch: t.branch, Commit: CommitFact{t.sha, c.dates[t.sha]}}
+			tree := TreeFact{ID: shortID(t.path), Branch: t.branch, RemoteBranch: t.branch, Commit: CommitFact{t.sha, c.dates[t.sha]}}
+			if paths {
+				tree.Path = homeShort(t.path)
+			}
 			if up, tracked := c.upstream[t.branch]; tracked {
 				tree.RemoteBranch = up
 			}
