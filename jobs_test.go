@@ -25,7 +25,7 @@ func TestAnEndedJobLeavesTheBoard(t *testing.T) {
 	c := Config{StaleSeconds: 1800, ContextFraction: 0.85, LoopSamples: 6}
 	gone := context.WithValue(context.Background(), paneKey{}, paneSample{available: true, places: map[string]placement{}, panes: map[string]*sampledPane{}})
 	b := &jobBoard{Engine: e}
-	job := Target{ID: "rt-gate-1", CLI: "Codex", Host: "h", Pane: "%1"}
+	job := Target{ID: "build-gate-1", CLI: "Codex", Host: "h", Pane: "%1"}
 	if err = collect(gone, job, c, Rules{}, b); err != nil || len(b.put_) != 0 {
 		t.Fatal("a job never seen running is not reported", b.put_, err)
 	}
