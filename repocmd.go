@@ -37,16 +37,29 @@ func scanningOn(dir string) bool {
 	return err == nil && strings.TrimSpace(string(b)) == "on"
 }
 
+// offRecord identifies the record of the last turning off, by its text and the
+// moment it was written; "" is a record that cannot be read.
+func offRecord(dir string) string {
+	path := filepath.Join(dir, offMark)
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return "never"
+	}
+	b, readErr := os.ReadFile(path)
+	if err != nil || readErr != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b)) + " " + strconv.FormatInt(info.ModTime().UnixNano(), 10)
+}
+
 // pathsOn reports whether the owner of the machine has turned scanning on with
 // a release that says it sends worktree paths. Scanning turned on earlier goes
-// on without them, and a turning off since then, by any release, ends it.
+// on without them. The consent holds the record of the last turning off as it
+// was then, so a turning off by any release ends it, also within one second.
 func pathsOn(dir string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, pathsMark))
-	if err != nil {
-		return false
-	}
-	at, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-	return err == nil && at >= offSince(dir)
+	record := offRecord(dir)
+	return err == nil && record != "" && strings.TrimSpace(string(b)) == record
 }
 
 // markOff records when scanning was last turned off. Turning it on again leaves
@@ -163,7 +176,7 @@ func repositoriesCommand(args []string, out io.Writer) error {
 			return err
 		}
 		if args[0] == "on" {
-			if err = os.WriteFile(filepath.Join(dir, pathsMark), []byte(strconv.FormatInt(now(), 10)+"\n"), 0600); err != nil {
+			if err = os.WriteFile(filepath.Join(dir, pathsMark), []byte(offRecord(dir)+"\n"), 0600); err != nil {
 				return err
 			}
 		} else if err = os.Remove(filepath.Join(dir, pathsMark)); err != nil && !os.IsNotExist(err) {

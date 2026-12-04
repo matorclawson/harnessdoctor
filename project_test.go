@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWorktreePathsOnTheWire(t *testing.T) {
@@ -127,9 +129,7 @@ func TestContractPaths(t *testing.T) {
 	for _, c := range cases {
 		profile := t.TempDir()
 		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", profile)
-		clock := int64(1000)
 		for i, step := range c.Steps {
-			clock += 10
 			earlier := func(v string) {
 				write(t, filepath.Join(profile, scanSetting), v+"\n")
 			}
@@ -141,9 +141,11 @@ func TestContractPaths(t *testing.T) {
 			case "on-earlier":
 				earlier("on")
 			case "off-earlier":
+				// A command of its own: later than the last write by more than
+				// a file time's grain, though within the same second.
+				time.Sleep(50 * time.Millisecond)
 				earlier("off")
-				// Later than any consent the test has given.
-				write(t, filepath.Join(profile, offMark), strconv.FormatInt(now()+clock, 10)+"\n")
+				write(t, filepath.Join(profile, offMark), strconv.FormatInt(now(), 10)+"\n")
 			default:
 				t.Fatal("step", step.Do)
 			}
@@ -152,6 +154,33 @@ func TestContractPaths(t *testing.T) {
 			if scanningOn(profile) != step.Scan || sent != step.Paths {
 				t.Errorf("%s step %d: scan %v paths %v", c.Name, i, scanningOn(profile), sent)
 			}
+		}
+	}
+}
+
+func TestOptedInWorktreePaths(t *testing.T) {
+	base := canonical(t.TempDir())
+	home, inside, outside := filepath.Join(base, "home"), filepath.Join(base, "home", "checkout"), filepath.Join(base, "linked")
+	profile := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", profile)
+	if err := os.MkdirAll(inside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	setupGit(t, inside, "init", "-b", "main")
+	setupGit(t, inside, "-c", "user.email=test@localhost", "-c", "user.name=fixture", "commit", "--allow-empty", "-m", "fixture")
+	setupGit(t, inside, "worktree", "add", "-b", "linked", outside)
+	if err := repositoriesCommand([]string{"on"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := newScanner(profile).sweep(context.Background(), []Target{{ID: "a", Checkout: inside}})
+	if len(rows) != 1 || len(rows[0].Trees) != 2 {
+		t.Fatalf("%+v", rows)
+	}
+	want := map[string]string{"main": "~/checkout", "linked": outside}
+	for _, tr := range rows[0].Trees {
+		if tr.Path != want[tr.Branch] {
+			t.Error(tr.Branch, tr.Path)
 		}
 	}
 }
