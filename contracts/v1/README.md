@@ -26,6 +26,8 @@ Input: how capturing failed after tmux listed the pane (`timeout` or `error`). E
 
 Input: the tmux `panes` (session, pane, first process, whether dead) and the process table. Expected: each session's panes and harness processes, the harness processes outside every pane (`headless`, with the `seat` whose mail listener started them), the seats with a mail `listener`, and for each name the census's kind and runner in `seats`. Only the topmost harness process counts. A session whose panes are dead or hold only shells is `stopped`; one with something else but no harness is `unclear`; one whose pane is another seat's mail listener is a `helper`.
 
+A session whose name contains `-gate-` is a temporary `job`, not a `seat`.
+
 ## `collector/agreement.json`: the board and the census
 
 Input: inventory `rows`, tmux `panes` and the process table of one machine. Expected: for each seat the `state` the collector reports and the runner the `census` finds. Every seat must also agree.

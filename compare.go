@@ -58,13 +58,17 @@ func compare(targets []Target, seen map[string]Seat, r censusReport) []comparedR
 			c = censusSeat{Runner: "absent", Evidence: []string{}}
 		}
 		s := seen[t.ID]
+		if c.Kind == "job" && (s.State == "gone" || s.State == "no-runner") {
+			rows = append(rows, comparedRow{Name: name, Row: t.ID, Board: "no row", Census: c.Runner, Evidence: c.Evidence, Agrees: c.Runner != "running"})
+			continue
+		}
 		rows = append(rows, comparedRow{Name: name, Row: t.ID, Board: s.State, Rule: s.Rule, Census: c.Runner, Evidence: c.Evidence, Agrees: agrees(s.State, c.Runner) && !(c.Runner == "running" && unreadable(s.Rule)) ||
 			// A row listed for its listener alone claims no runner of a session of shells.
 			t.Pane == "" && s.State == "no-runner" && c.Runner == "stopped"})
 	}
 	for _, c := range r.Seats {
 		if !listed[c.Name] {
-			rows = append(rows, comparedRow{Name: c.Name, Board: "no row", Census: c.Runner, Evidence: c.Evidence, Agrees: agrees("no row", c.Runner)})
+			rows = append(rows, comparedRow{Name: c.Name, Board: "no row", Census: c.Runner, Evidence: c.Evidence, Agrees: agrees("no row", c.Runner) || c.Kind == "job" && c.Runner != "running"})
 		}
 	}
 	slices.SortStableFunc(rows, func(a, b comparedRow) int { return strings.Compare(a.Name, b.Name) })

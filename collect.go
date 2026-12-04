@@ -385,6 +385,13 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 
 	s = derive(prev, s, c)
+	// A job that has ended leaves the board: nothing is wrong with it.
+	if isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
+		if prev.At > 0 && prev.State != "retired" {
+			return e.put(ctx, Seat{ID: t.ID, State: "retired", At: s.At})
+		}
+		return nil
+	}
 	e.held().settle(prev, &s)
 	// Coalesce identical facts. Keep a periodic heartbeat for the collector.
 	a, b := s, prev

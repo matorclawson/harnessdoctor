@@ -28,5 +28,6 @@
    {"pid":70,"parent":1,"name":"openagentinbox-client","command":"openagentinbox-client --seat reviewer-d notify listen -- run.sh"},
    {"pid":71,"parent":70,"name":"sh","command":"sh run.sh"},
    {"pid":72,"parent":71,"name":"codex","command":"codex exec"}],
-  "want":{"seats":{"reviewer-d":"seat running"},"sessions":[],"headless":[{"cli":"Codex","pid":72,"seat":"reviewer-d"}],"listeners":["reviewer-d"]}}
+  "want":{"seats":{"reviewer-d":"seat running"},"sessions":[],"headless":[{"cli":"Codex","pid":72,"seat":"reviewer-d"}],"listeners":["reviewer-d"]}},
+ {"name": "census.a-gate-session-is-a-job", "panes": [{"session": "rt-gate-1", "pane": "%1", "pid": 10}, {"session": "studio-gate-2-v3", "pane": "%2", "pid": 20}, {"session": "gatekeeper", "pane": "%3", "pid": 30}], "processes": [{"pid": 10, "parent": 1, "name": "bash", "command": "bash"}, {"pid": 20, "parent": 1, "name": "codex", "command": "codex"}, {"pid": 30, "parent": 1, "name": "bash", "command": "bash"}], "want": {"seats": {"rt-gate-1": "job stopped", "studio-gate-2-v3": "job running", "gatekeeper": "seat stopped"}, "sessions": [{"name": "gatekeeper", "panes": ["%3"], "harnesses": []}, {"name": "rt-gate-1", "panes": ["%1"], "harnesses": []}, {"name": "studio-gate-2-v3", "panes": ["%2"], "harnesses": [{"cli": "Codex", "pid": 20}]}], "headless": [], "listeners": []}}
 ]

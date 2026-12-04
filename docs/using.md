@@ -104,6 +104,10 @@ make start
 
 **Installation paths.** The installer uses `~/.local/bin/harnessdoctor` and versioned application files under `~/.local/share/harnessdoctor/releases`. Installed configuration lives in `~/.config/harnessdoctor/sessions.json` and journal data in `~/.local/state/harnessdoctor`. XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_STATE_HOME and HARNESSDOCTOR_BIN_DIR can override these locations. Reinstalling preserves user data. A portable start creates `config/sessions.json` on first use. Explicit inventory files must exist.
 
+### Temporary jobs
+
+A tmux session whose name contains `-gate-` is a temporary job, not a seat: `census` lists it with kind `job`, the overview marks it **job**, and when it ends its row leaves the overview instead of showing **Process stopped**.
+
 ## Run the demo
 
 From the extracted project directory start the demo, then open **http://127.0.0.1:8812**. The archive includes the static UI and binaries for Apple silicon, Linux ARM64 and Linux AMD64. The 24-session walkthrough contains 12 working sessions, six idle sessions and six attention cases. Demo data lives under `data/demo`. The demo is a historical snapshot. Live collection uses `data/live`.
