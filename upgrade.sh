@@ -193,6 +193,7 @@ stopped=
 started=
 finished=
 older=
+older_file=
 cleanup() {
  status=$?
  trap - EXIT HUP INT TERM
@@ -201,8 +202,11 @@ cleanup() {
  [ -z "$stopped" ] || [ -n "$finished" ] || recover
  [ -z "$stage" ] || rm -rf "$stage"
  [ -z "$probe" ] || rm -rf "$probe"
- # An older command that was not replaced is enabled again.
- [ -z "$older" ] || [ ! -f "$helper" ] || chmod "$older" "$helper"
+ # An older command that was not replaced is enabled again; one installed in
+ # its place keeps its own mode.
+ if [ -n "$older" ] && [ -f "$helper" ] && [ "$(stat -c %i "$helper")" = "$older_file" ]; then
+  chmod "$older" "$helper" || echo "Could not enable the earlier upgrade command again. Run: sudo chmod $older $helper" >&2
+ fi
  rmdir "$base/upgrade.lock"
  exit $status
 }
@@ -212,6 +216,7 @@ trap 'exit 1' HUP INT TERM
 # on Linux nobody can start it while this runs.
 if [ "$(uname -s)" != Darwin ] && [ -f "$helper" ] && [ ! -L "$helper" ] && [ -x "$helper" ] && ! grep -q 'upgrade\.flock' "$helper"; then
  older=$(stat -c %a "$helper")
+ older_file=$(stat -c %i "$helper")
  chmod a-x "$helper"
 fi
 stage=$(mktemp -d "$base/.stage.XXXXXX")
