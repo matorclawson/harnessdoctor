@@ -28,6 +28,18 @@ func firstKept(ctx context.Context, n *d.Node, p d.Partition, end int64) (int64,
 	return lo, nil
 }
 
+// trimPlan decides what one trim is for. Cutting records rewrites the whole
+// journal while no request can be served, so a trim waits until the journal is
+// over its budget, or a record is well past its age, and then cuts enough that
+// the next one is far off: to three quarters of the budget.
+func trimPlan(size, limit int64, oldest, age time.Duration) (due bool, target int64) {
+	target = limit
+	if size > limit {
+		return true, limit - limit/4
+	}
+	return oldest > age && oldest-age > age/10, target
+}
+
 // Keep the projection anchor and the latest complete sketch frame on disk.
 // Budget pressure trims oldest records across both streams by journal timestamp.
 func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error {
@@ -71,6 +83,7 @@ func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error
 	cut := time.Now().Add(-age)
 	budget := stat.Size()
 	changed := false
+	var target int64
 	for p, end := range ends {
 		base, err := firstKept(ctx, e.node, p, end)
 		if err != nil {
@@ -102,7 +115,16 @@ func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error
 				pick, oldest = p, &rec
 			}
 		}
-		if oldest == nil || (!oldest.Time.Before(cut) && budget <= limit) {
+		if oldest == nil {
+			break
+		}
+		if !changed {
+			var due bool
+			if due, target = trimPlan(budget, limit, time.Since(oldest.Time), age); !due {
+				break
+			}
+		}
+		if !oldest.Time.Before(cut) && budget <= target {
 			break
 		}
 		budget -= int64(len(oldest.Value)) + 128
