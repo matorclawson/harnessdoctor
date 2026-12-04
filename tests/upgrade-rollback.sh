@@ -26,7 +26,7 @@ fail() { echo "FAIL: $*" >&2; tail -n 20 "$work"/*.log >&2 2>/dev/null || true; 
 running=
 # tmux sockets need a short path.
 sockets=$(mktemp -d /tmp/hdt.XXXXXX)
-stop_all() { [ -z "$running" ] || kill "$running" 2>/dev/null || true; env TMUX_TMPDIR="$sockets" TMUX= tmux kill-server 2>/dev/null || true; [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work" "$sockets"; }
+stop_all() { [ -z "$running" ] || kill -CONT "$running" 2>/dev/null || true; [ -z "$running" ] || kill "$running" 2>/dev/null || true; env TMUX_TMPDIR="$sockets" TMUX= tmux kill-server 2>/dev/null || true; [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work" "$sockets"; }
 trap stop_all EXIT
 
 work=$(cd "$work" && pwd -P)
@@ -146,6 +146,34 @@ refused 'a FIFO'
 rm "$probe/live/collectors.json"
 dd if=/dev/zero of="$probe/live/collectors.json" bs=1048576 count=17 2>/dev/null
 refused 'an oversized record'
+
+echo '1d. an unreadable pairing record is refused while the service still runs' >&2
+# A restart would read the same record, so nothing may be stopped for it.
+record=$work/data/live/collectors.json
+kill -STOP "$running"
+sleep 1
+serving_pid=$(cat "$work/pid")
+mv "$record" "$work/data/live/collectors.saved"
+printf '{"Devices":{}}' >"$work/data/live/collectors.elsewhere"
+ln -s collectors.elsewhere "$record"
+# A copy of the new version kept from an earlier switch must survive the refusal.
+mkdir "$work/base/releases/$new"
+echo kept >"$work/base/releases/$new/marker"
+refusal=0
+sh "$upgrade" "$work/$name" >"$work/linked.out" 2>"$work/linked.log" || refusal=$?
+cat "$work/linked.log" >&2
+curl -s "$url/api/health" >&2; echo >&2
+rm "$record" "$work/data/live/collectors.elsewhere"
+mv "$work/data/live/collectors.saved" "$record"
+kill -CONT "$running"
+[ "$refusal" != 0 ] || fail 'a linked pairing record was accepted'
+grep -q 'The pairing record is not a readable regular file. Nothing changed' "$work/linked.log" || fail 'not refused before the service stopped'
+grep -q 'ROLLBACK' "$work/linked.log" && fail 'a rollback was attempted'
+[ "$(cat "$work/pid")" = "$serving_pid" ] || fail 'the running service was restarted'
+serving_old || fail 'a refusal changed something'
+[ "$(cat "$work/base/releases/$new/marker" 2>/dev/null)" = kept ] || fail 'the kept copy of the new version was replaced or removed'
+[ -z "$(find "$work/base/releases" -maxdepth 1 -name '.check.*')" ] || fail 'the copy used for the check was left behind'
+rm -rf "$work/base/releases/$new"
 
 echo '2. unsafe settings are refused' >&2
 chmod 0620 "$work/etc/upgrade.env"

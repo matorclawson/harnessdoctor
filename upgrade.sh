@@ -117,16 +117,17 @@ control() {
 version_of() { "$1/run" discover | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 served() { curl -s --max-time 2 "$health/api/version" || true; }
 owned() { curl -s --max-time 2 "$health/api/health" | sed -n 's/.*"owned":true.*/true/p; s/.*"owned":false.*/false/p' | head -n 1; }
-# devices counts approved pairings. The service owns that record, so the new
-# release reads it as the account that owns the data directory, never as root.
+# devices [RELEASE] counts approved pairings. The service owns that record, so the
+# new release reads it as the account that owns the data directory, never as root.
 devices() {
+ reader=${1:-$base/releases/$new}/run
  if [ "$(uname -s)" = Darwin ]; then account=$(stat -f %u "$data"); else account=$(stat -c %u "$data"); fi
  if [ "$account" = "$(id -u)" ]; then
-  counted=$("$base/releases/$new/run" count-pairings "$data") || counted=unreadable
+  counted=$("$reader" count-pairings "$data") || counted=unreadable
  elif command -v sudo >/dev/null 2>&1; then
-  counted=$(sudo -n -u "#$account" -- "$base/releases/$new/run" count-pairings "$data") || counted=unreadable
+  counted=$(sudo -n -u "#$account" -- "$reader" count-pairings "$data") || counted=unreadable
  else
-  counted=$(runuser -u "$(id -nu "$account")" -- "$base/releases/$new/run" count-pairings "$data") || counted=unreadable
+  counted=$(runuser -u "$(id -nu "$account")" -- "$reader" count-pairings "$data") || counted=unreadable
  fi
  case "$counted" in ''|*[!0-9]*) counted=unreadable;; esac
  echo "$counted"
@@ -174,6 +175,7 @@ helper_ok() { [ -x "$helper" ] && cmp -s "$base/current/upgrade.sh" "$helper"; }
 
 mkdir "$base/upgrade.lock" 2>/dev/null || die "Another upgrade holds $base/upgrade.lock."
 stage=
+probe=
 stopped=
 started=
 finished=
@@ -184,6 +186,7 @@ cleanup() {
  # Anything that fails after the service stopped ends up here.
  [ -z "$stopped" ] || [ -n "$finished" ] || recover
  [ -z "$stage" ] || rm -rf "$stage"
+ [ -z "$probe" ] || rm -rf "$probe"
  rmdir "$base/upgrade.lock"
  exit $status
 }
@@ -267,6 +270,16 @@ before=$(owned)
 # 3. Install side by side.
 [ "$new" != "$previous" ] || die "releases/$new is already in use."
 [ ! -L "$base/releases/$new" ] || die "releases/$new is a link. Remove it first."
+# The pairing record, which also holds the claim, is read while the old release
+# still serves. If it cannot be read, nothing may be stopped: going back would
+# restart the old release on the same record. A kept copy of the new version may
+# already be in releases, so the new release reads it from a place of its own.
+probe=$(mktemp -d "$base/releases/.check.XXXXXX")
+cp -R "$tree/." "$probe"
+chmod -R a+rX,go-w "$probe"
+[ "$(devices "$probe")" != unreadable ] || die 'The pairing record is not a readable regular file. Nothing changed: the running server was not stopped.'
+rm -rf "$probe"
+probe=
 rm -rf "$base/releases/$new"
 cp -R "$tree" "$base/releases/$new"
 chmod -R a+rX,go-w "$base/releases/$new"
