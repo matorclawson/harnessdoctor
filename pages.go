@@ -92,7 +92,7 @@ func branchState(b BranchFact) string {
 	return plural(*b.Unpushed, "unpushed commit")
 }
 
-var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context nearly full", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "no-runner": "No runner on this host", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
+var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context heavy", "idle-owing": "Idle with open work", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "no-runner": "No runner on this host", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
 
 func statusName(k string) string {
 	if v := statusNames[k]; v != "" {
@@ -204,6 +204,23 @@ var snapshotTemplate = template.Must(template.New("document").Funcs(template.Fun
 		return time.Unix(n, 0).UTC().Format("2006-01-02 15:04 UTC")
 	},
 	"plural": plural,
+	"seated": func(trees []TreeFact, want bool) []TreeFact {
+		var out []TreeFact
+		for _, t := range trees {
+			if (len(t.Sessions) > 0) == want {
+				out = append(out, t)
+			}
+		}
+		return out
+	},
+	"seat": func(rows []Seat, id string) Seat {
+		for _, s := range rows {
+			if s.ID == id {
+				return s
+			}
+		}
+		return Seat{ID: id}
+	},
 	"branch": func(s string) string {
 		if s == "" {
 			return "Detached HEAD"

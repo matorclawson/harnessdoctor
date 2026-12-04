@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type localRepo struct {
@@ -35,6 +37,14 @@ type envelope struct {
 
 var hexID = regexp.MustCompile("^[0-9a-f]+$")
 var branchID = regexp.MustCompile("^[[:alnum:]_./@+-]{1,255}$")
+
+// sendablePath reports whether the server will accept a worktree's path.
+func sendablePath(p string) bool {
+	if len(p) > 1024 || !utf8.ValidString(p) || p != "" && p != "~" && !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") {
+		return false
+	}
+	return strings.IndexFunc(p, func(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Cf, c) }) < 0
+}
 
 // A tilde cannot appear in a Git ref. Reserve it as the encoded-branch prefix.
 func wireBranch(name string) string {
@@ -78,7 +88,7 @@ func validateEvent(e observation) bool {
 		if s.Name != "" && (!validID(s.Name) || s.State == "retired") {
 			return false
 		}
-		if !validID(s.ID) || !hashID(s.Hash, 0, 24) || s.Usage.File != 0 || s.Usage.Offset != 0 {
+		if s.Doing != "" || s.Usage.Model != modelName(s.Usage.Model) || !validID(s.ID) || !hashID(s.Hash, 0, 24) || s.Usage.File != 0 || s.Usage.Offset != 0 {
 			return false
 		}
 		if s.State == "retired" {
@@ -106,7 +116,7 @@ func validateEvent(e observation) bool {
 		for _, t := range r.Trees {
 			_, ok := readBranch(t.Branch)
 			_, upOK := readBranch(t.RemoteBranch)
-			if t.CheckedAt < 0 || !hashID(t.ID, 20) || !hashID(t.Commit.SHA, 0, 40, 64) || !ok || !upOK {
+			if t.Host != "" || !sendablePath(t.Path) || t.CheckedAt < 0 || !hashID(t.ID, 20) || !hashID(t.Commit.SHA, 0, 40, 64) || !ok || !upOK {
 				return false
 			}
 			for _, id := range t.Sessions {
@@ -135,6 +145,35 @@ func (b envelope) validate() error {
 		}
 	}
 	return nil
+}
+
+// withoutDetail removes the fields a server of an earlier release refuses, and
+// reports whether there were any. It leaves the arrays it was given alone.
+func (b *envelope) withoutDetail() bool {
+	found := false
+	events := append([]observation(nil), b.Events...)
+	for i, e := range events {
+		if s := e.Session; s != nil && s.Usage.Model != "" {
+			c := *s
+			c.Usage.Model = ""
+			events[i].Session, found = &c, true
+		}
+		if r := e.Repository; r != nil {
+			c := *r
+			c.Repos = append([]localRepo(nil), r.Repos...)
+			for j := range c.Repos {
+				trees := append([]TreeFact(nil), c.Repos[j].Trees...)
+				for k := range trees {
+					found = found || trees[k].Path != ""
+					trees[k].Path = ""
+				}
+				c.Repos[j].Trees = trees
+			}
+			events[i].Repository = &c
+		}
+	}
+	b.Events = events
+	return found
 }
 
 // Called with the fleet lock. Device snapshots are immutable after validation.
@@ -167,6 +206,9 @@ func (f *fleet) merged(at int64) RepoBoard {
 			for _, t := range r.Trees {
 				t.Branch, _ = readBranch(t.Branch)
 				t.RemoteBranch, _ = readBranch(t.RemoteBranch)
+				// Two machines can hold a worktree at one path, so a page's
+				// identity names the collector too.
+				t.Host, t.ID = f.state.Devices[k].Host, shortID(k+"\x00"+t.ID)
 				v.Trees = append(v.Trees, t)
 			}
 			if len(r.Branches) > 0 {

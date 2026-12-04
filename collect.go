@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -26,8 +27,8 @@ type counts struct {
 type usageLine struct {
 	Type, Timestamp string
 	Payload         struct {
-		Type string
-		Info struct {
+		Type, Model string
+		Info        struct {
 			Last   *counts `json:"last_token_usage"`
 			Window int     `json:"model_context_window"`
 		}
@@ -49,6 +50,9 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 		return
 	}
 	switch {
+	case cli == "Codex" && v.Type == "turn_context":
+		u.Model = modelName(v.Payload.Model)
+		return
 	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_started", cli == "Claude Code" && v.Type == "user":
 		u.TurnStart = t.UnixMilli()
 		return
@@ -76,6 +80,7 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 		x := v.Message.Usage
 		if v.Message.Model != "" {
 			*window = claudeWindow(v.Message.Model)
+			u.Model = modelName(v.Message.Model)
 		}
 		n = x.Input + x.Creation + x.Cached
 	default:
@@ -90,6 +95,16 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 	}
 	u.At = t.Unix()
 	u.Tokens = n
+}
+
+var modelRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,63}$`)
+
+// modelName is a model's identifier, or nothing for text that is not one.
+func modelName(v string) string {
+	if modelRE.MatchString(v) {
+		return v
+	}
+	return ""
 }
 
 const tailWindow = 4 << 20 // bytes of a transcript read in one sweep
@@ -385,6 +400,18 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 
 	s = derive(prev, s, c)
+	// The overview tells a job by the name it shows, so that name must say the
+	// same as the session's.
+	if name := sessionName(t); validID(name) && isJob(name) != isJob(s.Label()) {
+		s.Name = name
+	}
+	// A job that has ended leaves the board: nothing is wrong with it.
+	if isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
+		if prev.At > 0 && prev.State != "retired" {
+			return e.put(ctx, Seat{ID: t.ID, State: "retired", At: s.At})
+		}
+		return nil
+	}
 	e.held().settle(prev, &s)
 	// Coalesce identical facts. Keep a periodic heartbeat for the collector.
 	a, b := s, prev

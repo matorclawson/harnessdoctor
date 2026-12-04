@@ -35,6 +35,10 @@ type TreeFact struct {
 	Dirty                    *int
 	// CheckedAt is when the working tree was last examined, on request.
 	CheckedAt int64 `json:",omitempty"`
+	// Path is where the worktree is on its machine, home shortened to ~.
+	Path string `json:",omitempty"`
+	// Host is the machine whose report listed it. The server fills it in.
+	Host string `json:",omitempty"`
 }
 type PRFact struct {
 	Number               int

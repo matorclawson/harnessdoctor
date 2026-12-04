@@ -10,7 +10,7 @@ try {
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(process.env.DOCTOR_URL || 'http://127.0.0.1:8812');
   await page.getByText('24 sessions',{exact:true}).waitFor();
-  await page.getByRole('link',{name:/Context nearly full/}).last().click();
+  await page.getByRole('link',{name:/Context heavy/}).last().click();
   await page.getByRole('heading',{name:/% of the context window is in use/}).waitFor();
   await page.getByRole('link',{name:'Session overview',exact:true}).last().click();
   await page.getByText('24 sessions',{exact:true}).waitFor();

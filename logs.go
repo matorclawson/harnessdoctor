@@ -3,7 +3,8 @@ package main
 // With "findLogs": true a collector finds each row's transcript from its running
 // harness, so that context use needs no path configured. Claude Code records the
 // session of each of its processes; Codex holds its rollout file open. Only the
-// numbers read from a transcript leave the machine, as with a configured one.
+// numbers, times and model name read from a transcript leave the machine, as with
+// a configured one, unless the owner has turned activity lines on (activity.go).
 
 import (
 	"context"
