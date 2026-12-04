@@ -1,0 +1,67 @@
+{
+ "at": "2026-12-04T12:00:00Z",
+ "cases": [
+  {
+   "name": "nothing open",
+   "total": 0,
+   "oldest": [],
+   "quiet": 0,
+   "more": false,
+   "since": ""
+  },
+  {
+   "name": "all recently updated",
+   "total": 2,
+   "oldest": [
+    "2026-12-03T12:00:00Z",
+    "2026-12-04T11:00:00Z"
+   ],
+   "quiet": 0,
+   "more": false,
+   "since": ""
+  },
+  {
+   "name": "exactly 48 hours is not yet quiet",
+   "total": 1,
+   "oldest": [
+    "2026-12-02T12:00:00Z"
+   ],
+   "quiet": 0,
+   "more": false,
+   "since": ""
+  },
+  {
+   "name": "counted up to the first recent one",
+   "total": 3,
+   "oldest": [
+    "2026-11-20T00:00:00Z",
+    "2026-12-01T00:00:00Z",
+    "2026-12-04T00:00:00Z"
+   ],
+   "quiet": 2,
+   "more": false,
+   "since": "2026-11-20T00:00:00Z"
+  },
+  {
+   "name": "all quiet",
+   "total": 1,
+   "oldest": [
+    "2026-11-20T00:00:00Z"
+   ],
+   "quiet": 1,
+   "more": false,
+   "since": "2026-11-20T00:00:00Z"
+  },
+  {
+   "name": "more open than were read, all read ones quiet",
+   "total": 3,
+   "oldest": [
+    "2026-11-20T00:00:00Z",
+    "2026-11-21T00:00:00Z"
+   ],
+   "quiet": 2,
+   "more": true,
+   "since": "2026-11-20T00:00:00Z"
+  }
+ ]
+}

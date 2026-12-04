@@ -40,11 +40,60 @@ type OwnerRepo struct {
 	PRs                     []OwnerPR // the most recently updated open ones
 	MergedNumber            int
 	MergedAt                time.Time
+	// Quiet counts the open pull requests with no update for quietAfter when
+	// read. QuietMore says there are more than the count, QuietUnknown that
+	// they could not be read, and QuietSince is the oldest one's last update.
+	Quiet                   int
+	QuietMore, QuietUnknown bool
+	QuietSince              time.Time
 }
+
+const quietAfter = 48 * time.Hour
+
+// quietPRs judges a repository from its open total and the last updates of its
+// open pull requests, least recently updated first, as many as were read.
+func quietPRs(total int, oldest []time.Time, at time.Time) (quiet int, more bool, since time.Time) {
+	for _, updated := range oldest {
+		if at.Sub(updated) <= quietAfter {
+			return quiet, false, since
+		}
+		if quiet++; quiet == 1 {
+			since = updated
+		}
+	}
+	return quiet, quiet < total, since
+}
+
+// quiet adds up an owner's repositories. Archived ones are left out: their pull
+// requests cannot be closed without bringing them back.
+func (l *OwnerListing) quiet() {
+	l.Quiet, l.QuietPartial, l.QuietSince = 0, l.Status != "Read", time.Time{}
+	for _, r := range l.Repos {
+		if r.Archived {
+			continue
+		}
+		l.Quiet += r.Quiet
+		l.QuietPartial = l.QuietPartial || r.QuietMore || r.QuietUnknown
+		if !r.QuietSince.IsZero() && (l.QuietSince.IsZero() || r.QuietSince.Before(l.QuietSince)) {
+			l.QuietSince = r.QuietSince
+		}
+	}
+}
+
+// QuietDays is the age of a last update in whole days, at the time of reading.
+func (l OwnerListing) QuietDays(since time.Time) int {
+	return int(time.Unix(l.At, 0).Sub(since) / (24 * time.Hour))
+}
+
 type OwnerListing struct {
 	Name, Status string
 	At           int64 // when Repos were read
 	Repos        []OwnerRepo
+	// The sum over repositories that are not archived. Partial says it is a
+	// floor: something was not read.
+	Quiet        int
+	QuietPartial bool
+	QuietSince   time.Time
 	retry        time.Duration // when this owner is next due
 	reset        time.Time     // when GitHub last said its rate limit resets
 }
@@ -57,12 +106,17 @@ type ownerCatalog struct {
 func (c *ownerCatalog) view() []OwnerListing {
 	c.RLock()
 	defer c.RUnlock()
-	return append([]OwnerListing{}, c.listings...)
+	view := append([]OwnerListing{}, c.listings...)
+	for i := range view {
+		view[i].quiet()
+	}
+	return view
 }
 
 const ownerQuery = `query($owner:String!,$after:String){rateLimit{remaining resetAt} repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt
 defaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}
 open:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}
+oldest:pullRequests(first:100,states:OPEN,orderBy:{field:UPDATED_AT,direction:ASC}){nodes{updatedAt}}
 merged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}`
 
 // maxOwnerPages bounds one owner to a thousand repositories. GitHub fails
@@ -135,6 +189,9 @@ func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool
 								}
 							}
 						}
+						Oldest *struct {
+							Nodes []*struct{ UpdatedAt time.Time }
+						}
 						Merged *struct {
 							Nodes []*struct {
 								Number   int
@@ -185,6 +242,17 @@ func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool
 				}
 				r.PRs = append(r.PRs, pr)
 			}
+		}
+		if n.Open == nil || n.Oldest == nil {
+			r.QuietUnknown = true
+		} else {
+			var updated []time.Time
+			for _, p := range n.Oldest.Nodes {
+				if p != nil {
+					updated = append(updated, p.UpdatedAt)
+				}
+			}
+			r.Quiet, r.QuietMore, r.QuietSince = quietPRs(r.Open, updated, time.Now())
 		}
 		// GitHub cannot order by merge time: take the latest of the merged
 		// pull requests updated most recently.

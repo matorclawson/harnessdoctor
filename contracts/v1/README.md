@@ -63,3 +63,7 @@ A Codex or Claude Code row whose pane is alive but holds only shells is `gone` w
 ## `collector/activity.json`: the one line of session text
 
 Input: in `lines`, any `text`; in `entries`, one transcript `entry` of a `harness`. Expected: the `line` that may leave the machine, `""` for none. A line is at most 120 characters. A tool call gives its name and the free-text description in its input; prompts, reasoning, tool output, the command and every other argument never become a line. In `consent`, `steps` happen in order: `owner` turns lines `on` or `off`, `revoke` revokes the device, or `report` sends that text with the grant `current`, `earlier` (from before the last off) or `none`. Expected after each step: the `shown` line. `(withheld: it may hold a secret)` is the whole of a line that names or shows a credential.
+
+## `server/quiet-prs.json`: open pull requests with no recent update
+
+Input: the time `at`, a repository's open `total` and the last updates of its open pull requests, least recently updated first (`oldest`, as many as were read). Expected: how many have had no update for more than 48 hours (`quiet`), whether there may be `more` of them than were read, and the oldest such update (`since`, `""` if none).
