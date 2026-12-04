@@ -192,6 +192,7 @@ probe=
 stopped=
 started=
 finished=
+older=
 cleanup() {
  status=$?
  trap - EXIT HUP INT TERM
@@ -200,11 +201,19 @@ cleanup() {
  [ -z "$stopped" ] || [ -n "$finished" ] || recover
  [ -z "$stage" ] || rm -rf "$stage"
  [ -z "$probe" ] || rm -rf "$probe"
+ # An older command that was not replaced is enabled again.
+ [ -z "$older" ] || [ ! -f "$helper" ] || chmod "$older" "$helper"
  rmdir "$base/upgrade.lock"
  exit $status
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+# An installed command from before the file lock knows only the directory, so
+# on Linux nobody can start it while this runs.
+if [ "$(uname -s)" != Darwin ] && [ -f "$helper" ] && [ ! -L "$helper" ] && [ -x "$helper" ] && ! grep -q 'upgrade\.flock' "$helper"; then
+ older=$(stat -c %a "$helper")
+ chmod a-x "$helper"
+fi
 stage=$(mktemp -d "$base/.stage.XXXXXX")
 
 # 1. Verify the archive before anything runs from it.

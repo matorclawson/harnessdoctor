@@ -192,6 +192,22 @@ if [ "$(uname -s)" != Darwin ]; then
 fi
 serving_old || fail 'a refusal changed something'
 
+if [ "$(uname -s)" != Darwin ]; then
+ echo '1f. an older installed command cannot be started while this one runs' >&2
+ older=$work/bin/harnessdoctor-upgrade
+ mkdir -p "$work/bin"
+ printf '#!/bin/sh\nexit 0\n' >"$older"
+ chmod 0755 "$older"
+ cp "$work/service" "$work/service.saved"
+ { echo '#!/bin/sh'; echo "[ ! -x \"$older\" ] || echo \"\$1\" >>\"$work/older.enabled\""; sed 1d "$work/service.saved"; } >"$work/service"
+ if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" "$work/$name" 2>"$work/older.log"; then fail 'injected switch failure ignored'; fi
+ cp "$work/service.saved" "$work/service"
+ [ ! -e "$work/older.enabled" ] || fail 'the older command was enabled during the upgrade'
+ [ -x "$older" ] || fail 'the older command was not enabled again'
+ rm "$older"
+ wait_for serving_old
+fi
+
 echo '2. unsafe settings are refused' >&2
 chmod 0620 "$work/etc/upgrade.env"
 if sh "$upgrade" "$work/$name" 2>"$work/unsafe.log"; then fail 'group-writable settings accepted'; fi

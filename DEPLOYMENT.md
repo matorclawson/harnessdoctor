@@ -175,11 +175,13 @@ If the server has revoked or forgotten the stored credential, `collector pair` r
 
 ## Install the server so it can be upgraded
 
-Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, and point the service file at `/opt/harnessdoctor/current/run server ...`. Set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`, owned by root and not writable by others. The upgrade refuses a service file that does not run `current`.
+Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, and point the service file at `/opt/harnessdoctor/current/run server ...`. Set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`, owned by root and not writable by others. The upgrade refuses a service file that does not run `current`. On Linux it also needs `flock`, from util-linux, and refuses to start without it.
 
 Every path the upgrade trusts must be owned by root and not writable by group or others, together with every directory above it: `upgrade.env`, the service file, the service command if any, `BASE`, `BASE/releases`, `BASE/state`, `BASE/backups` and the directory of `harnessdoctor-upgrade`. `BASE` and these directories must not be links. The data directory belongs to the service account and its path must be absolute. The upgrade reads the pairing record as that account (`sudo -u`, or `runuser`) with the new release's `count-pairings`, so that account must be able to run files under `BASE/releases`. It reads the record once before it stops anything: if it cannot, nothing changes and the running server is not stopped. Running the version already selected succeeds only if it is serving; otherwise the script prints how to start it and exits with an error. If a rollback cannot finish, the script says `ROLLBACK FAILED`, deletes nothing and prints the remaining steps.
 
 ## Upgrade
+
+**One upgrade at a time on Linux.** The installed command of an earlier release keeps upgrades apart only by making a directory, which some `mkdir` programs let two callers both do. Until the installed command is from a release that holds the file lock, make sure nobody else starts an upgrade. For that first upgrade run the new release's own command from its unpacked folder (`sudo sh upgrade.sh`): it holds the file lock and keeps the older installed command from being started while it runs. Going back to an earlier release installs its older command again.
 
 Server, with SHA256SUMS beside the zip. It backs up, checks health and rolls back by itself.
 
