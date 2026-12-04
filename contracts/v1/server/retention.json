@@ -2,5 +2,7 @@
  {"name":"retention.nothing-due-within-budget-and-age","size":1000,"limit":1000,"oldestHours":720,"ageHours":720,"due":false},
  {"name":"retention.slightly-past-age-waits","size":10,"limit":1000,"oldestHours":790,"ageHours":720,"due":false},
  {"name":"retention.well-past-age-is-due","size":10,"limit":1000,"oldestHours":793,"ageHours":720,"due":true,"target":1000},
- {"name":"retention.over-budget-cuts-to-three-quarters","size":1001,"limit":1000,"oldestHours":1,"ageHours":720,"due":true,"target":750}
+ {"name":"retention.over-budget-cuts-to-three-quarters","size":1001,"limit":1000,"oldestHours":1,"ageHours":720,"due":true,"target":750},
+ {"name":"retention.what-a-rewrite-kept-over-budget-is-not-rewritten-again","size":1510,"limit":1000,"rewritten":1500,"oldestHours":1,"ageHours":720,"due":false},
+ {"name":"retention.growth-of-a-quarter-since-the-last-rewrite-is-due","size":1750,"limit":1000,"rewritten":1500,"oldestHours":1,"ageHours":720,"due":true,"target":750}
 ]

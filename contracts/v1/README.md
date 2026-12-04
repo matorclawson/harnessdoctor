@@ -62,4 +62,4 @@ A Codex or Claude Code row whose pane is alive but holds only shells is `gone` w
 
 ## `server/retention.json`: when the journal is cut
 
-Input: the journal `size` and its `limit` in bytes, the age of its oldest record `oldestHours` and the kept age `ageHours`. Expected: whether a trim is `due` and, if so, the `target` size it cuts to. A trim that is not due changes nothing.
+Input: the journal `size` and its `limit` in bytes, the size the last rewrite left, `rewritten` (zero if none), the age of its oldest record `oldestHours` and the kept age `ageHours`. Expected: whether a trim is `due` and, if so, the `target` size it cuts to. A trim that is not due changes nothing.

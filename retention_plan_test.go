@@ -16,14 +16,14 @@ import (
 
 func TestContractRetention(t *testing.T) {
 	var cases []struct {
-		Name                  string
-		Size, Limit, Target   int64
+		Name                           string
+		Size, Limit, Rewritten, Target int64
 		OldestHours, AgeHours int
 		Due                   bool
 	}
 	contractCases(t, "server/retention.json", &cases)
 	for _, c := range cases {
-		due, target := trimPlan(c.Size, c.Limit, time.Duration(c.OldestHours)*time.Hour, time.Duration(c.AgeHours)*time.Hour)
+		due, target := trimPlan(c.Size, c.Limit, c.Rewritten, time.Duration(c.OldestHours)*time.Hour, time.Duration(c.AgeHours)*time.Hour)
 		if due != c.Due || c.Due && target != c.Target {
 			t.Error(c.Name, due, target)
 		}
@@ -192,6 +192,54 @@ func TestTrimDropsStateBeforeRecords(t *testing.T) {
 	}
 	if size() > limit {
 		t.Fatal("not compacted", full, size())
+	}
+}
+
+// Where what a rewrite keeps is itself over the budget, the journal is not
+// rewritten again until it has grown; and superseded state is dropped also
+// where every stream has only its last record, which may not go.
+func TestTrimDoesNotRepeatItself(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	e, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	alerts := d.Partition{Topic: "seat-alerts"}
+	if err = e.put(ctx, seatFixture(1)); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.node.Publish(ctx, alerts.Topic, d.Message{Value: []byte("{}")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 8; i++ {
+		if err = e.node.Commit(ctx, alerts, "alert-retention", r.Offset, bytes.Repeat([]byte("s"), 16<<10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stat := func() os.FileInfo {
+		info, err := os.Stat(filepath.Join(dir, "journal.v1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	const limit = 8 << 10 // less than the one state a rewrite keeps
+	full := stat()
+	if err = e.trim(ctx, limit, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	once := stat()
+	if once.Size() >= full.Size()/2 || once.Size() <= limit {
+		t.Fatal("compaction", full.Size(), once.Size())
+	}
+	if err = e.trim(ctx, limit, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(once, stat()) {
+		t.Fatal("rewritten again with nothing to gain")
 	}
 }
 

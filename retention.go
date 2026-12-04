@@ -31,10 +31,13 @@ func firstKept(ctx context.Context, n *d.Node, p d.Partition, end int64) (int64,
 // trimPlan decides what one trim is for. Cutting records rewrites the whole
 // journal while no request can be served, so a trim waits until the journal is
 // over its budget, or a record is well past its age, and then cuts enough that
-// the next one is far off: to three quarters of the budget.
-func trimPlan(size, limit int64, oldest, age time.Duration) (due bool, target int64) {
+// the next one is far off: to three quarters of the budget. rewritten is what
+// the last rewrite left, zero if none: where that is still over the budget, or
+// close to it, because of what a rewrite keeps, the journal must grow by a
+// quarter of the budget before another is worth its cost.
+func trimPlan(size, limit, rewritten int64, oldest, age time.Duration) (due bool, target int64) {
 	target = limit
-	if size > limit {
+	if size > limit && size-rewritten >= limit/4 {
 		return true, limit - limit/4
 	}
 	return oldest > age && oldest-age > age/10, target
@@ -136,22 +139,23 @@ func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error
 				pick, oldest = p, &rec
 			}
 		}
-		if oldest == nil {
-			break
-		}
 		if !changed {
+			var past time.Duration
+			if oldest != nil {
+				past = time.Since(oldest.Time)
+			}
 			var due bool
-			if due, target = trimPlan(budget, limit, time.Since(oldest.Time), age); !due {
+			if due, target = trimPlan(budget, limit, e.rewritten, past, age); !due {
 				break
 			}
 			// Records go only for what they take: dropping superseded state
-			// may free enough by itself.
+			// may free enough by itself, also where no record may go.
 			if budget, err = e.recordBytes(ctx, floors); err != nil {
 				return err
 			}
 			changed = true
 		}
-		if !oldest.Time.Before(cut) && budget <= target {
+		if oldest == nil || !oldest.Time.Before(cut) && budget <= target {
 			break
 		}
 		// What the record takes on disk. Counting less would remove more of
@@ -165,5 +169,12 @@ func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error
 	if err = e.saveCheckpoint(); err != nil {
 		return err
 	}
-	return e.node.Retain(ctx, floors)
+	if err = e.node.Retain(ctx, floors); err != nil {
+		return err
+	}
+	if stat, err = os.Stat(filepath.Join(e.dir, "journal.v1")); err != nil {
+		return err
+	}
+	e.rewritten = stat.Size()
+	return nil
 }
