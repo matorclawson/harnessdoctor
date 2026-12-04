@@ -59,3 +59,7 @@ Input: the name `measured` from the machine and the one `recorded` in the row. E
 Input: why no pane was found (`place`) and whether the seat's mail listener is running (`listening`). Expected: `state` and `rule`. A seat whose only trace is its listener is `no-runner`, never `gone`.
 
 A Codex or Claude Code row whose pane is alive but holds only shells is `gone` with rule `harness.exited`.
+
+## `server/retention.json`: when the journal is cut
+
+Input: the journal `size` and its `limit` in bytes, the age of its oldest record `oldestHours` and the kept age `ageHours`. Expected: whether a trim is `due` and, if so, the `target` size it cuts to. A trim that is not due changes nothing.
