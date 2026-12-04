@@ -182,7 +182,9 @@ grep -q 'Another upgrade holds' "$work/locked.log" || fail 'no refusal for the l
 rmdir "$work/base/upgrade.lock"
 if [ "$(uname -s)" != Darwin ]; then
  # The open-file lock alone refuses, and is gone with its holder.
- flock -n "$work/base/upgrade.flock" sleep 60 &
+ # The holder waits for the lock: one of the probes below can hold it for the
+ # moment in which a holder that does not wait would give up.
+ flock "$work/base/upgrade.flock" sleep 60 &
  holder=$!
  i=0; while flock -n "$work/base/upgrade.flock" true 2>/dev/null; do i=$((i+1)); [ $i -lt 100 ] || fail 'the lock was not taken'; sleep 0.1; done
  if sh "$upgrade" "$work/$name" 2>"$work/flocked.log"; then fail 'upgraded past a held lock'; fi
