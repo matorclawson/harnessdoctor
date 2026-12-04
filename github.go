@@ -40,13 +40,84 @@ type OwnerRepo struct {
 	PRs                     []OwnerPR // the most recently updated open ones
 	MergedNumber            int
 	MergedAt                time.Time
+	// Old counts the open pull requests older than staleAfter, measured from
+	// creation or the last commit, whichever is later, so that a comment does not
+	// restart the clock; OldSince is the earliest such moment. Quiet counts
+	// those with no update of any kind for as long. More says either may be
+	// higher than counted, Unknown that they could not be read.
+	Old, Quiet       int
+	More, AgeUnknown bool
+	OldSince         time.Time
 }
+
+const staleAfter = 48 * time.Hour
+
+// openAge is one open pull request's times.
+type openAge struct{ Created, Committed, Updated time.Time }
+
+type ages struct {
+	Old, Quiet int
+	More       bool
+	Since      time.Time
+}
+
+// agePRs judges a repository from its open total and the times of its open pull
+// requests, earliest created first, as many as were read.
+func agePRs(total int, read []openAge, at time.Time) (a ages) {
+	for _, p := range read {
+		since := p.Created
+		if p.Committed.After(since) {
+			since = p.Committed
+		}
+		if at.Sub(since) > staleAfter {
+			a.Old++
+			if a.Since.IsZero() || since.Before(a.Since) {
+				a.Since = since
+			}
+		}
+		if at.Sub(p.Updated) > staleAfter {
+			a.Quiet++
+		}
+	}
+	// One not read was created no earlier than the last read, and can only be
+	// old if that one's creation is.
+	a.More = len(read) < total && (len(read) == 0 || at.Sub(read[len(read)-1].Created) > staleAfter)
+	return a
+}
+
+// sum adds up an owner's repositories. Archived ones are left out: their pull
+// requests cannot be closed without bringing them back.
+func (l *OwnerListing) sum() {
+	l.Old, l.Quiet, l.Partial, l.OldSince = 0, 0, l.Status != "Read", time.Time{}
+	for _, r := range l.Repos {
+		if r.Archived {
+			continue
+		}
+		l.Old += r.Old
+		l.Quiet += r.Quiet
+		l.Partial = l.Partial || r.More || r.AgeUnknown
+		if !r.OldSince.IsZero() && (l.OldSince.IsZero() || r.OldSince.Before(l.OldSince)) {
+			l.OldSince = r.OldSince
+		}
+	}
+}
+
+// Days is the age of a moment in whole days, at the time of reading.
+func (l OwnerListing) Days(since time.Time) int {
+	return int(time.Unix(l.At, 0).Sub(since) / (24 * time.Hour))
+}
+
 type OwnerListing struct {
 	Name, Status string
 	At           int64 // when Repos were read
 	Repos        []OwnerRepo
-	retry        time.Duration // when this owner is next due
-	reset        time.Time     // when GitHub last said its rate limit resets
+	// The sums over repositories that are not archived. Partial says they are
+	// floors: something was not read.
+	Old, Quiet int
+	Partial    bool
+	OldSince   time.Time
+	retry      time.Duration // when this owner is next due
+	reset      time.Time     // when GitHub last said its rate limit resets
 }
 
 type ownerCatalog struct {
@@ -57,12 +128,17 @@ type ownerCatalog struct {
 func (c *ownerCatalog) view() []OwnerListing {
 	c.RLock()
 	defer c.RUnlock()
-	return append([]OwnerListing{}, c.listings...)
+	view := append([]OwnerListing{}, c.listings...)
+	for i := range view {
+		view[i].sum()
+	}
+	return view
 }
 
 const ownerQuery = `query($owner:String!,$after:String){rateLimit{remaining resetAt} repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt
 defaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}
 open:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}
+aged:pullRequests(first:100,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){nodes{createdAt updatedAt commits(last:1){nodes{commit{committedDate}}}}}
 merged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}`
 
 // maxOwnerPages bounds one owner to a thousand repositories. GitHub fails
@@ -135,6 +211,16 @@ func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool
 								}
 							}
 						}
+						Aged *struct {
+							Nodes []*struct {
+								CreatedAt, UpdatedAt time.Time
+								Commits              struct {
+									Nodes []struct {
+										Commit struct{ CommittedDate time.Time }
+									}
+								}
+							}
+						}
 						Merged *struct {
 							Nodes []*struct {
 								Number   int
@@ -185,6 +271,23 @@ func decodeOwnerPage(raw []byte) (repos []OwnerRepo, cursor string, partial bool
 				}
 				r.PRs = append(r.PRs, pr)
 			}
+		}
+		if n.Open == nil || n.Aged == nil {
+			r.AgeUnknown = true
+		} else {
+			var read []openAge
+			for _, p := range n.Aged.Nodes {
+				if p == nil {
+					continue
+				}
+				a := openAge{Created: p.CreatedAt, Updated: p.UpdatedAt}
+				if len(p.Commits.Nodes) > 0 {
+					a.Committed = p.Commits.Nodes[0].Commit.CommittedDate
+				}
+				read = append(read, a)
+			}
+			a := agePRs(r.Open, read, time.Now())
+			r.Old, r.Quiet, r.More, r.OldSince = a.Old, a.Quiet, a.More, a.Since
 		}
 		// GitHub cannot order by merge time: take the latest of the merged
 		// pull requests updated most recently.

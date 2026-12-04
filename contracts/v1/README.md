@@ -63,3 +63,7 @@ A Codex or Claude Code row whose pane is alive but holds only shells is `gone` w
 ## `collector/activity.json`: the one line of session text
 
 Input: in `lines`, any `text`; in `entries`, one transcript `entry` of a `harness`. Expected: the `line` that may leave the machine, `""` for none. A line is at most 120 characters. A tool call gives its name and the free-text description in its input; prompts, reasoning, tool output, the command and every other argument never become a line. In `consent`, `steps` happen in order: `owner` turns lines `on` or `off`, `revoke` revokes the device, or `report` sends that text with the grant `current`, `earlier` (from before the last off) or `none`. Expected after each step: the `shown` line. `(withheld: it may hold a secret)` is the whole of a line that names or shows a credential.
+
+## `server/pr-ages.json`: old and quiet open pull requests
+
+Input: the time `at`, a repository's open `total` and the `read` pull requests, earliest created first, each with `created`, last commit `committed` and last `updated`. A pull request is `old` when more than 48 hours have passed since creation or the last commit, whichever is later, and `quiet` when more than 48 hours have passed since its last update. `more` says either count may be higher than found because some were not read. `since` is the earliest moment an old one is measured from, `""` if none.
