@@ -43,18 +43,18 @@ export function SessionRepo({board,session,demo,shown}:{board:RepositoryBoard|nu
 }
 function PRLink({repo,pr,demo}:{repo:Repo;pr:PR;demo:boolean}){return demo?<strong>#{pr.Number} · {pr.State.toLowerCase()}</strong>:<a href={prUrl(repo.Slug,pr.Number)} target="_blank" rel="noreferrer">#{pr.Number} · {pr.State.toLowerCase()} <ArrowUpRight size={13}/></a>}
 type OwnerPR={Number:number;Title:string;Draft:boolean;Checks:string};
-type OwnerRepo={Name:string;Archived:boolean;Fork:boolean;Private:boolean;Checks:string;Open:number;PRs:OwnerPR[]|null;MergedNumber:number;MergedAt:string;Quiet:number;QuietMore:boolean;QuietUnknown:boolean;QuietSince:string};
-type OwnerListing={Name:string;Status:string;At:number;Repos:OwnerRepo[]|null;Quiet:number;QuietPartial:boolean;QuietSince:string};
-// Whole days from a last update to the time the listing was read.
-const quietDays=(o:OwnerListing,since:string)=>Math.floor((o.At-Date.parse(since)/1000)/86400);
+type OwnerRepo={Name:string;Archived:boolean;Fork:boolean;Private:boolean;Checks:string;Open:number;PRs:OwnerPR[]|null;MergedNumber:number;MergedAt:string;Old:number;Quiet:number;More:boolean;AgeUnknown:boolean;OldSince:string};
+type OwnerListing={Name:string;Status:string;At:number;Repos:OwnerRepo[]|null;Old:number;Quiet:number;Partial:boolean;OldSince:string};
+// Whole days from a moment to the time the listing was read.
+const ageDays=(o:OwnerListing,since:string)=>Math.floor((o.At-Date.parse(since)/1000)/86400);
 // Every repository of the configured owners, checked out anywhere or not.
 function OwnerRepositories(){
  const [owners,setOwners]=useState<OwnerListing[]>([]);
  useEffect(()=>{const c=new AbortController();let timer:ReturnType<typeof setTimeout>;
   async function refresh(){try{const r=await fetch('/api/github',{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error();const data:OwnerListing[]=await r.json();if(!c.signal.aborted)setOwners(data)}catch{}finally{if(!c.signal.aborted)timer=setTimeout(refresh,60000)}}
   void refresh();return()=>{c.abort();clearTimeout(timer)}},[]);
- const row=(o:OwnerListing)=>(r:OwnerRepo)=><p key={r.Name}><a href={'https://github.com/'+r.Name} target="_blank" rel="noreferrer">{r.Name}</a>{r.Private?' · private':''}{r.Fork?' · fork':''}{r.Archived?' · archived':''} · checks {r.Checks||'—'} · {r.Open} open{r.QuietUnknown?' · quiet unknown':r.Quiet?' · '+r.Quiet+(r.QuietMore?'+':'')+' quiet 48 h+, oldest '+quietDays(o,r.QuietSince)+' d':''}{r.MergedNumber?' · last merge #'+r.MergedNumber+' '+r.MergedAt.slice(0,10):''}{r.PRs?.map(p=><span key={p.Number}><br/>#{p.Number} {p.Title}{p.Draft?' (draft)':''} · checks {p.Checks||'—'}</span>)}</p>;
- return <>{owners.map(o=>{const all=o.Repos||[],active=all.filter(r=>!r.Fork&&!r.Archived),rest=all.filter(r=>r.Fork||r.Archived);return <section className="panel setting" key={o.Name}><div className="repohead"><h2>{o.Name} on GitHub</h2><small>{o.Status}{o.At?' · '+when(o.At):''}</small></div>{!!o.At&&<p>{o.QuietPartial?'At least ':''}{o.Quiet} open pull requests with no update for 48 hours{o.Quiet?', the oldest for '+quietDays(o,o.QuietSince)+' days':''}. Archived repositories are not counted.</p>}{active.map(row(o))}{!!rest.length&&<details><summary>{rest.length} forks and archived</summary>{rest.map(row(o))}</details>}</section>})}</>;
+ const row=(o:OwnerListing)=>(r:OwnerRepo)=><p key={r.Name}><a href={'https://github.com/'+r.Name} target="_blank" rel="noreferrer">{r.Name}</a>{r.Private?' · private':''}{r.Fork?' · fork':''}{r.Archived?' · archived':''} · checks {r.Checks||'—'} · {r.Open} open{r.AgeUnknown?' · age unknown':r.Old||r.Quiet?' · '+r.Old+(r.More?'+':'')+' older than 48 h'+(r.Old?', oldest '+ageDays(o,r.OldSince)+' d':'')+' · '+r.Quiet+(r.More?'+':'')+' quiet':''}{r.MergedNumber?' · last merge #'+r.MergedNumber+' '+r.MergedAt.slice(0,10):''}{r.PRs?.map(p=><span key={p.Number}><br/>#{p.Number} {p.Title}{p.Draft?' (draft)':''} · checks {p.Checks||'—'}</span>)}</p>;
+ return <>{owners.map(o=>{const all=o.Repos||[],active=all.filter(r=>!r.Fork&&!r.Archived),rest=all.filter(r=>r.Fork||r.Archived);return <section className="panel setting" key={o.Name}><div className="repohead"><h2>{o.Name} on GitHub</h2><small>{o.Status}{o.At?' · '+when(o.At):''}</small></div>{!!o.At&&<p>{o.Partial?'At least ':''}{o.Old} open pull requests older than 48 hours{o.Old?', the oldest '+ageDays(o,o.OldSince)+' days':''}; {o.Quiet} with no update for 48 hours. Archived repositories are not counted.</p>}{active.map(row(o))}{!!rest.length&&<details><summary>{rest.length} forks and archived</summary>{rest.map(row(o))}</details>}</section>})}</>;
 }
 
 export function Repositories({board,id,demo,offline,shown}:{board:RepositoryBoard|null;id:string;demo:boolean;offline:boolean;shown:Shown}){
