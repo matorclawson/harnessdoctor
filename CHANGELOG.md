@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- On Linux the server upgrader holds its one-at-a-time lock on an open file (`flock`, from util-linux): making a directory is not exclusive with every `mkdir` program. It still takes the directory lock that earlier versions use.
 - A server upgrade that cannot read the pairing record now stops before it touches the running server. It used to stop it first and then report **ROLLBACK FAILED**. The installed `harnessdoctor-upgrade` has this check once this release is in; for the upgrade to it, run the release's own `upgrade.sh`.
 
 ## 0.5.3 · 3 December 2026

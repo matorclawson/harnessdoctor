@@ -108,7 +108,8 @@ if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$@"; }; else su
 semver() { printf '%s\n' "$1" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?'; }
 
 control() {
- if [ -n "$hook" ]; then "$hook" "$1"
+ # A service started from here must not keep the lock open.
+ if [ -n "$hook" ]; then "$hook" "$1" 9>&-
  elif [ "$(uname -s)" = Darwin ]; then
   if [ "$1" = stop ]; then launchctl bootout "system/$service"; else launchctl bootstrap system "$unit"; fi
  else systemctl "$1" "$service"
@@ -173,7 +174,19 @@ install_helper() {
 }
 helper_ok() { [ -x "$helper" ] && cmp -s "$base/current/upgrade.sh" "$helper"; }
 
-mkdir "$base/upgrade.lock" 2>/dev/null || die "Another upgrade holds $base/upgrade.lock."
+# One upgrade at a time. On Linux the lock is held on an open file, which the
+# system releases when this process ends: some mkdir programs there let two
+# callers both succeed in making the same directory. The directory remains the
+# lock that earlier versions of this command take, and the one used on macOS.
+if [ "$(uname -s)" = Darwin ]; then
+ /bin/mkdir "$base/upgrade.lock" 2>/dev/null || die "Another upgrade holds $base/upgrade.lock."
+else
+ command -v flock >/dev/null 2>&1 || die 'flock (from util-linux) is needed. Nothing changed.'
+ [ ! -L "$base/upgrade.flock" ] || die "Refusing $base/upgrade.flock: it is a link."
+ exec 9>>"$base/upgrade.flock"
+ flock -n 9 || die "Another upgrade holds $base/upgrade.flock."
+ mkdir "$base/upgrade.lock" 2>/dev/null || die "Another upgrade holds $base/upgrade.lock."
+fi
 stage=
 probe=
 stopped=
