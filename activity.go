@@ -40,9 +40,10 @@ var (
 	terminalCodes = regexp.MustCompile("\x1b(\\[[0-?]*[ -/]*[@-~]|\\][^\x07\x1b]*(\x07|\x1b\\\\)?|.)")
 	// A line that names a credential, or gives something that could be one a
 	// value, is not sent at all.
-	secretLine = regexp.MustCompile(`(?i)passw|passphrase|\bpwd\b|secret|credential|bearer\s|authorization\s*:|private[ _-]?key|recovery[ _-]?key|(recovery|pairing|login|verification|one[- ]time|auth|sign[- ]?in|device)[ _-]?code|-----BEGIN|(token|cookie|api[ _-]?key|apikey|_key|\bkey|\bpin|\botp)s?["']?\s*([:=]|\bis\b)\s*\S|[a-z][a-z0-9+.-]*://[^/\s@]*:[^/\s@]*@`)
+	secretLine = regexp.MustCompile(`(?i)passw|passphrase|passcode|pass["']?\s*=\s*\S|pass["']?\s*:\s*["']?[^\s"']*\d|\bpwd\b|\bcode["']?\s*(is\b|[:=])\s*["']?\d{4,}|secret|credential|bearer\s|authorization\s*:|private[ _-]?key|recovery[ _-]?key|(recovery|pairing|login|verification|one[- ]time|auth|sign[- ]?in|device)[ _-]?code|-----BEGIN|(token|cookie|api[ _-]?key|apikey|_key|\bkey|\bpin|\botp)s?["']?\s*([:=]|\bis\b)\s*\S|[a-z][a-z0-9+.-]*://[^/\s@]*:[^/\s@]*@`)
 	secretForm = regexp.MustCompile(`(sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|github_pat_[A-Za-z0-9_]{8,}|AKIA[0-9A-Z]{12,}|xox[abeoprs]-[A-Za-z0-9-]{8,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}|AIza[0-9A-Za-z_-]{20,})`)
 	longWord   = regexp.MustCompile(`[A-Za-z0-9+_=-]{20,}`)
+	shortKey   = regexp.MustCompile(`\b[0-9a-fA-F]{16,19}\b`)
 	longMixed  = regexp.MustCompile(`[A-Za-z0-9+/_=-]{32,}`)
 	address    = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
 	urlTail    = regexp.MustCompile(`(https?://[^\s?#]*)[?#]\S*`)
@@ -89,6 +90,12 @@ func activityLine(text string) string {
 	line = homePath.ReplaceAllString(line, "~")
 	line = longMixed.ReplaceAllStringFunc(line, func(w string) string {
 		if hasBoth(w) && strings.ContainsFunc(w, unicode.IsUpper) && strings.ContainsFunc(w, unicode.IsLower) {
+			return "…"
+		}
+		return w
+	})
+	line = shortKey.ReplaceAllStringFunc(line, func(w string) string {
+		if hasBoth(w) {
 			return "…"
 		}
 		return w

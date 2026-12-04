@@ -94,6 +94,41 @@
    "name": "nothing to say",
    "text": "  \n --- \n",
    "line": ""
+  },
+  {
+   "name": "a short password variable",
+   "text": "DB_PASS=abc",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a quoted short password name",
+   "text": "PASS = 'x'",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a password field with digits",
+   "text": "pass: k3y",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a passcode",
+   "text": "the passcode follows",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a numeric code",
+   "text": "the code is 123456",
+   "line": "(withheld: it may hold a secret)"
+  },
+  {
+   "name": "a short key of hex digits is masked",
+   "text": "key 9f86d081884c7d65 loaded",
+   "line": "key … loaded"
+  },
+  {
+   "name": "ordinary test words stay",
+   "text": "tests pass: all green, exit code is 1",
+   "line": "tests pass: all green, exit code is 1"
   }
  ],
  "entries": [
