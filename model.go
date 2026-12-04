@@ -139,6 +139,8 @@ type Seat struct {
 	Window, Repeats, PID             int
 	Usage                            Usage
 	Mail                             *Mail
+	// Doing is added when a row is shown, from memory; it is never stored.
+	Doing string `json:",omitempty"`
 }
 type Point struct {
 	At     int64
@@ -224,6 +226,7 @@ var part = d.Partition{Topic: "seat-observations"}
 
 type Engine struct {
 	unread       holds
+	activity     activityHeld
 	checkpointMu sync.Mutex
 	fleet        *fleet
 	split        bool

@@ -9,6 +9,7 @@ const label = (s: {ID: string; Name?: string}) => s.Name || s.ID;
 type Session = {
   ID: string;
   Name?: string;
+  Doing?: string;
   CLI: string;
   Host: string;
   State: string;
@@ -318,6 +319,7 @@ export default function Board({initial}:{initial:PageData}) {
                 <a href={sessionURL(s.ID)}>
                   <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{label(s)}</strong><small>{s.CLI} · {s.Host}</small></span>
                 </a>
+                {s.Doing&&<small className="doing" title={s.Doing}>{s.Doing}</small>}
                 {checkoutBySession.has(s.ID)&&<a className="rowbranch" title={checkoutBySession.get(s.ID)?.repo+' · '+checkoutBySession.get(s.ID)?.branch} href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{checkoutBySession.get(s.ID)?.branch}</a>}
               </td>
               <td>
@@ -351,6 +353,7 @@ function SessionView({ d, t, checkout }: {
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
     <section className={"diagnosis "+band(s.State)}><div><h2>{s.State==='context-heavy' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
+    {s.Doing && <section className="panel setting"><h2>What it is doing</h2><p>{s.Doing}</p></section>}
     {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : '—'], ['Unread messages', s.Mail?.Unread ?? '—'], ['Pending messages', s.Mail?.Pending ?? '—']].map(([k, v]) => <section key={k}>
       <small>{k}</small>
       <strong>{v}</strong>

@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- The owner can turn on activity lines under **Account**: each session then shows what it is doing, one line of at most 120 characters from the last reply or tool call in its transcript. Off by default. Lines that look like they hold a secret are withheld, but no filter catches everything. Upgrade the server and the collectors: see [Show what each session is doing](docs/using.md#show-what-each-session-is-doing).
 - A server upgrade that cannot read the pairing record now stops before it touches the running server. It used to stop it first and then report **ROLLBACK FAILED**. The installed `harnessdoctor-upgrade` has this check once this release is in; for the upgrade to it, run the release's own `upgrade.sh`.
 
 ## 0.5.3 · 3 December 2026

@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
+	"time"
 )
 
 type device struct {
@@ -40,6 +41,8 @@ type fleetState struct {
 	// PasswordEpoch moves on when everyone is signed out; a password set before
 	// is refused.
 	PasswordEpoch int `json:",omitempty"`
+	// Activity is when the owner turned activity lines on; zero is off.
+	Activity int64 `json:",omitempty"`
 }
 type fleet struct {
 	failed     bool
@@ -191,7 +194,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
-	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" {
+	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" && r.URL.Path != activityPath {
 		http.NotFound(w, r)
 		return
 	}
@@ -253,6 +256,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "pending enrollment expired; pair again", 410)
 		return
 	}
+	if d.Status == "pending" && r.URL.Path == activityPath {
+		jsonOut(w, activityAnswer{})
+		return
+	}
 	if d.Status == "pending" {
 		jsonOut(w, map[string]any{"status": "pending", "next": d.Next})
 		return
@@ -263,6 +270,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if f.signInOnly {
 		http.Error(w, "this monitor does not accept collector observations; use harnessdoctor server", 409)
+		return
+	}
+	if r.URL.Path == activityPath {
+		f.takeActivity(w, id, b)
 		return
 	}
 	var batch envelope
@@ -377,6 +388,7 @@ func (e *Engine) health(demo bool) map[string]any {
 }
 
 func (e *Engine) showCollectorState(rows []Seat) {
+	e.activity.show(rows, time.Now())
 	if e.fleet == nil {
 		return
 	}
