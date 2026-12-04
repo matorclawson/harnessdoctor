@@ -408,6 +408,12 @@ func (e *Engine) health(demo bool) map[string]any {
 }
 
 func (e *Engine) showCollectorState(rows []Seat) {
+	// Last, over whatever state each row ends up showing.
+	defer func() {
+		for i := range rows {
+			rows[i].FlagSource, rows[i].FlagAt = flagSource(rows[i])
+		}
+	}()
 	if e.fleet == nil {
 		return
 	}
