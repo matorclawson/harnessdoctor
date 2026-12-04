@@ -370,6 +370,14 @@ func (h *activityHeld) show(rows []Seat, at time.Time, may func(session, device 
 	}
 }
 
+// normalize turns lines off if they are marked on without a grant, as a
+// development build could leave them: the owner turns them on again.
+func (s *fleetState) normalize() {
+	if s.ActivityGrant == "" {
+		s.Activity = 0
+	}
+}
+
 // speaks reports whether a device's line may be shown for a session, with the
 // fleet lock held.
 func (f *fleet) speaks(session, device string) bool {
@@ -385,7 +393,7 @@ func (f *fleet) takeActivity(w http.ResponseWriter, device string, body []byte) 
 		return
 	}
 	on := f.state.Activity > 0
-	if on && report.Grant == f.state.ActivityGrant {
+	if on && report.Grant != "" && report.Grant == f.state.ActivityGrant {
 		own := report.Lines[:0]
 		for _, l := range report.Lines {
 			if f.state.Owners[l.ID] == device {

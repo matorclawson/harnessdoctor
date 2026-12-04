@@ -296,6 +296,20 @@
      "shown": ""
     }
    ]
+  },
+  {
+   "name": "marked on without a grant is off, and takes nothing",
+   "steps": [
+    {
+     "owner": "on-without-grant",
+     "shown": ""
+    },
+    {
+     "report": "Working",
+     "grant": "none",
+     "shown": ""
+    }
+   ]
   }
  ]
 }

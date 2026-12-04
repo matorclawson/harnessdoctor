@@ -47,12 +47,16 @@ type censusSession struct {
 	Harnesses []censusHarness `json:"harnesses"`
 }
 
+// isJob reports a temporary job: a session whose name contains "-gate-". It is
+// no seat, so its end is not a seat that stopped.
+func isJob(session string) bool { return strings.Contains(session, "-gate-") }
+
 // censusSeat is the census's answer for one name, with what it rests on.
 // Runner is "running", "stopped", "no-runner" (only a mail listener), "unclear"
 // (a session with no harness that is doing something else) or "none" (a helper).
 type censusSeat struct {
 	Name     string   `json:"name"`
-	Kind     string   `json:"kind"` // "seat" or "helper"
+	Kind     string   `json:"kind"` // "seat", "job" or "helper"
 	Runner   string   `json:"runner"`
 	Evidence []string `json:"evidence"`
 }
@@ -291,6 +295,9 @@ func takeCensus(processes []censusProcess, panes []censusPane) censusReport {
 			seats[name] = s
 		}
 		s.Evidence = append(s.Evidence, evidence...)
+		if kind == "seat" && isJob(name) {
+			kind = "job"
+		}
 		if strength[runner] > strength[s.Runner] {
 			s.Kind, s.Runner = kind, runner
 		}
