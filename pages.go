@@ -204,6 +204,23 @@ var snapshotTemplate = template.Must(template.New("document").Funcs(template.Fun
 		return time.Unix(n, 0).UTC().Format("2006-01-02 15:04 UTC")
 	},
 	"plural": plural,
+	"seated": func(trees []TreeFact, want bool) []TreeFact {
+		var out []TreeFact
+		for _, t := range trees {
+			if (len(t.Sessions) > 0) == want {
+				out = append(out, t)
+			}
+		}
+		return out
+	},
+	"seat": func(rows []Seat, id string) Seat {
+		for _, s := range rows {
+			if s.ID == id {
+				return s
+			}
+		}
+		return Seat{ID: id}
+	},
 	"branch": func(s string) string {
 		if s == "" {
 			return "Detached HEAD"

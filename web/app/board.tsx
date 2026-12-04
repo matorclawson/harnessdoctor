@@ -24,7 +24,7 @@ type Session = {
   Usage: {
     Tokens: number;
     At: number;
-    Latency?: number;
+    Model?: string; Latency?: number;
   };
   Mail: null | {
     Unread: number;
@@ -241,7 +241,7 @@ export default function Board({initial}:{initial:PageData}) {
         <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
           <i />{status}{health.demo && " · Demo"}</span>
       </header>
-      <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown}/>:route === 'settings' ? <>
+      <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions}/>:route === 'settings' ? <>
         <h1>Settings</h1>
         <section className="panel setting">
           <h2>Appearance</h2>

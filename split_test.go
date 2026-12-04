@@ -267,7 +267,7 @@ func TestWireStringAllowlist(t *testing.T) {
 		t.Fatal("a batch carried session text")
 	}
 	allowed := map[string]bool{"Session.Doing": true}
-	for _, k := range strings.Fields("Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base") {
+	for _, k := range strings.Fields("Session.Usage.Model Repository.Repos.Trees.Path Repository.Repos.Trees.Host Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base") {
 		allowed[k] = true
 	}
 	var scan func(reflect.Type, string)

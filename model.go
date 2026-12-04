@@ -131,6 +131,8 @@ type Usage struct {
 	At, Latency, TurnStart int64
 	Offset                 int64
 	File                   uint64
+	// Model is the model the latest reply or turn in the transcript names.
+	Model string `json:",omitempty"`
 }
 type Seat struct {
 	ID, CLI, Host, State, Rule, Hash string

@@ -50,7 +50,7 @@ Input: an `answer` of the mail-counts command, the time `at` and the `stale` lim
 
 ## `collector/usage.json`: context from transcript lines
 
-Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window.
+Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window. Where a case gives `model`, the model named by the latest reply or turn, `""` for text that is no identifier.
 
 ## `collector/hosts.json`: which machine a session is on
 
@@ -73,6 +73,14 @@ Input: the time `at`, a repository's open `total` and the `read` pull requests, 
 ## `collector/flags.json`: heavy context and idle sessions with open work
 
 Input: the limits `contextTokens` and `idleSeconds` (0 is none; a message is late after 1800 s and the window fraction is 0.85), and a session read as `state` with `tokens` of a `window`, last active `idleFor` seconds ago, with `pending` messages, the oldest `mailAge` seconds old. Expected: the state `expect` and its `rule`; an `idle-owing` session has been so since the later of its last activity and its oldest pending message.
+
+## `server/worktrees.json`: one path on several machines
+
+Input: `reports`, each from the collector `device` on `host` with one worktree `tree` (identifier) at `path`. Expected: one worktree on the board for each report, each with its own identifier, its machine and its path, and the same identifier for a collector whether or not the others report.
+
+## `collector/paths.json`: when worktree paths may be sent
+
+Input: `steps` on one machine, in order: `on` or `off` as this release does it, `on-earlier` or `off-earlier` as a release before worktree paths did it. Expected after each step: whether scanning is on (`scan`) and whether `paths` are sent.
 
 ## `server/reader.json`: the read-only board key
 
