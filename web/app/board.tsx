@@ -24,7 +24,7 @@ type Session = {
   Usage: {
     Tokens: number;
     At: number;
-    Latency?: number;
+    Model?: string; Latency?: number;
   };
   Mail: null | {
     Unread: number;
