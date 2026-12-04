@@ -31,6 +31,8 @@ type Config struct {
 	Peers                                   []Peer
 	Seats                                   []Target
 	StaleSeconds, LoopSamples, AlertSeconds int
+	ContextTokens                           int // flag a session holding this many tokens, whatever its window
+	IdleSeconds                             int // flag a session idle this long while messages wait for it
 	ContextFraction                         float64
 	MailURL, AlertURL                       string
 	MailSeat, MailClient                    string        // read mail counts as this mailbox, through this program
@@ -185,13 +187,20 @@ func derive(prev Seat, s Seat, c Config) Seat {
 		if s.Hash == "" {
 			break
 		}
+		full := s.Window > 0 && float64(s.Usage.Tokens) >= float64(s.Window)*c.ContextFraction
 		switch {
+		case s.State == "idle-ok" && c.IdleSeconds > 0 && s.Mail != nil && s.Mail.Pending > 0 && s.Activity > 0 && s.At-s.Activity >= int64(c.IdleSeconds):
+			s.State = "idle-owing"
+			s.Rule = "idle.open-work"
 		case s.State == "idle-ok" && s.Mail != nil && s.Mail.Pending+s.Mail.Unread > 0 && s.Mail.Oldest > 0 && s.At-s.Mail.Oldest >= int64(c.StaleSeconds):
 			s.State = "stale"
 			s.Rule = "mail.unanswered"
-		case s.Window > 0 && float64(s.Usage.Tokens) >= float64(s.Window)*c.ContextFraction:
+		case full:
 			s.State = "context-heavy"
 			s.Rule = "context.threshold"
+		case c.ContextTokens > 0 && s.Usage.Tokens >= c.ContextTokens:
+			s.State = "context-heavy"
+			s.Rule = "context.tokens"
 		case s.State == "working" && s.Repeats >= c.LoopSamples:
 			s.State = "looping"
 			s.Rule = "progress.unchanged"
@@ -211,6 +220,10 @@ func derive(prev Seat, s Seat, c Config) Seat {
 		// An idle session seen for the first time has been idle since its last
 		// output.
 		if prev.Since == 0 && s.State == "idle-ok" && s.Activity > 0 {
+			s.Since = s.Activity
+		}
+		// How long it has been idle is the point of this one.
+		if s.State == "idle-owing" {
 			s.Since = s.Activity
 		}
 	}
@@ -360,7 +373,7 @@ func rank(s string) int {
 	switch s {
 	case "gone", "auth-required", "quota-exhausted":
 		return 0
-	case "collector-stale", "collector-revoked", "stale", "waiting-for-approval", "context-heavy", "looping":
+	case "collector-stale", "collector-revoked", "stale", "idle-owing", "waiting-for-approval", "context-heavy", "looping":
 		return 1
 	case "unknown", "no-runner":
 		return 2

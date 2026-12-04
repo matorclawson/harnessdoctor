@@ -245,7 +245,7 @@ func TestContractActivityConsent(t *testing.T) {
 		current, earlier := "", ""
 		for i, step := range c.Steps {
 			switch {
-			case step.Owner != "":
+			case step.Owner == "on" || step.Owner == "off":
 				if err := s.f.share(step.Owner == "on"); err != nil {
 					t.Fatal(err)
 				}
@@ -255,6 +255,12 @@ func TestContractActivityConsent(t *testing.T) {
 				s.f.Lock()
 				current = s.f.state.ActivityGrant
 				s.f.Unlock()
+			case step.Owner == "on-without-grant":
+				s.f.Lock()
+				s.f.state.Activity, s.f.state.ActivityGrant = now(), ""
+				s.f.state.normalize()
+				s.f.Unlock()
+				current = ""
 			case step.Revoke:
 				s.f.Lock()
 				s.f.state.Devices[p.ID].Status = "revoked"

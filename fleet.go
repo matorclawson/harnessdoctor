@@ -105,6 +105,7 @@ func openFleet(dir string, e *Engine) (*fleet, error) {
 	if f.state.Owners == nil {
 		f.state.Owners = map[string]string{}
 	}
+	f.state.normalize()
 	return f, err
 }
 func digest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

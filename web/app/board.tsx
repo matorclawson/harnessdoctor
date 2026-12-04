@@ -45,8 +45,9 @@ type Detail = {
     Tokens: number;
   }[] | null;
 };
-const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context nearly full', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
+const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context heavy', 'idle-owing': 'Idle with open work', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
 const reasons: Record<string, string> = {
+  'context.tokens': 'The session holds more context than the configured limit.', 'idle.open-work': 'Idle past the configured limit while messages wait for it.',
   "permission.dialog": "The terminal is waiting for an approval decision.",
   "auth.prompt": "The harness is asking someone to sign in.",
   "quota.banner": "The harness reported that its usage limit was reached.",
@@ -77,8 +78,8 @@ const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen 
 const why=(s:{State:string;Rule:string})=>s.State==='unknown'||s.State==='collector-stale'?unknownWhy[s.Rule]:undefined;
 const noContext='Not available: no usage log is configured for this session.';
 const noMail='Not available: no message service is configured.';
-const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
-const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
+const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
+const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
 const band = (s: string) => s === 'no-runner' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
 const age = (ts: number, t: number) => {
   if (!ts)
@@ -259,7 +260,7 @@ export default function Board({initial}:{initial:PageData}) {
       </> : selected ? <>
         <a className="back" href="/sessions">
           <ArrowLeft size={15} /> Session overview</a>
-        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={current?.Doing} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
+        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>
             <h1>{where}</h1>
@@ -319,7 +320,7 @@ export default function Board({initial}:{initial:PageData}) {
                 <a href={sessionURL(s.ID)}>
                   <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{label(s)}</strong><small>{s.CLI} · {s.Host}</small></span>
                 </a>
-                {s.Doing&&<small className="doing" title={s.Doing}>{s.Doing}</small>}
+                {s.Doing&&status==='Connected'&&<small className="doing" title={s.Doing}>{s.Doing}</small>}
                 {checkoutBySession.has(s.ID)&&<a className="rowbranch" title={checkoutBySession.get(s.ID)?.repo+' · '+checkoutBySession.get(s.ID)?.branch} href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{checkoutBySession.get(s.ID)?.branch}</a>}
               </td>
               <td>
@@ -353,7 +354,7 @@ function SessionView({ d, doing, t, checkout }: {
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
-    <section className={"diagnosis "+band(s.State)}><div><h2>{s.State==='context-heavy' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
+    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
     {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : '—'], ['Unread messages', s.Mail?.Unread ?? '—'], ['Pending messages', s.Mail?.Pending ?? '—']].map(([k, v]) => <section key={k}>
       <small>{k}</small>

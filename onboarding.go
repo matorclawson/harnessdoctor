@@ -65,7 +65,7 @@ func parseInventory(b []byte) (Config, error) {
 		}
 		c.Seats = inventory.Sessions
 	}
-	if c.StaleSeconds <= 0 || c.ContextFraction <= 0 || c.ContextFraction > 1 || c.LoopSamples < 2 || c.AlertSeconds <= 0 {
+	if c.ContextTokens < 0 || c.IdleSeconds < 0 || c.StaleSeconds <= 0 || c.ContextFraction <= 0 || c.ContextFraction > 1 || c.LoopSamples < 2 || c.AlertSeconds <= 0 {
 		return c, errors.New("invalid thresholds")
 	}
 	seen := map[string]bool{}
