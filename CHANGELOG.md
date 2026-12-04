@@ -4,7 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
-- A server whose journal reached its budget rewrote the whole journal every two minutes, and answered no request while it did. It now cuts to three quarters of the budget, so a rewrite is rare, and waits until records are well past the kept age. A rewrite still holds requests while it runs.
+- A server whose journal reached its budget rewrote the whole journal every two minutes, and answered no request while it did. It now cuts to three quarters of the budget, so a rewrite is rare, and, for age alone, waits until the oldest record is a tenth past the kept age (about 33 days with the default 30). It counts what a record takes on disk, so it removes no more history than the new size needs. A rewrite still holds requests while it runs.
 - A server upgrade that cannot read the pairing record now stops before it touches the running server. It used to stop it first and then report **ROLLBACK FAILED**. The installed `harnessdoctor-upgrade` has this check once this release is in; for the upgrade to it, run the release's own `upgrade.sh`.
 
 ## 0.5.3 · 3 December 2026

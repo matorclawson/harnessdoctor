@@ -127,7 +127,9 @@ func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error
 		if !oldest.Time.Before(cut) && budget <= target {
 			break
 		}
-		budget -= int64(len(oldest.Value)) + 128
+		// What the record takes on disk. Counting less would remove more of
+		// the history than the target asks for.
+		budget -= frameBytes(*oldest)
 		floors[pick]++
 		changed = true
 	}
