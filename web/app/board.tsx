@@ -88,7 +88,7 @@ const read=(s:{FlagSource?:string;FlagAt?:number},t:number)=>s.FlagSource?s.Flag
 const sinceModel=(s:Session,t:number)=>s.Usage.ModelSince?(s.Usage.ModelOpen?'at least ':'')+age(s.Usage.ModelSince,t):'unknown';
 // What a session runs, each value with what it was read from and how old that is.
 const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:number)=>at?'transcript · '+age(at,t)+' old':'';return [
-  ['Harness',s.CLI+' '+(s.Usage.Version||'version unknown'),s.Usage.Version?record(s.Usage.ModelAt):''],
+  ['Harness',s.CLI+' '+(s.Usage.Version||'version unknown'),!s.Usage.Version?'':s.CLI==='Codex'?'first record of the session file · age not stated':record(s.Usage.ModelAt)],
   ['Model of the latest turn',s.Usage.Model||'unknown',s.Usage.Model?record(s.Usage.ModelAt):''],
   ['Reasoning level',s.Usage.Effort||'unknown',s.Usage.Effort?record(s.Usage.ModelAt):''],
   ['On this model and level for',sinceModel(s,t),s.Usage.ModelSince?'transcript':''],
