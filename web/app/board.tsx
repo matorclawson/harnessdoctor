@@ -259,7 +259,7 @@ export default function Board({initial}:{initial:PageData}) {
       </> : selected ? <>
         <a className="back" href="/sessions">
           <ArrowLeft size={15} /> Session overview</a>
-        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
+        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={current?.Doing} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>
             <h1>{where}</h1>
@@ -344,7 +344,8 @@ export default function Board({initial}:{initial:PageData}) {
     </main>
   </div>;
 }
-function SessionView({ d, t, checkout }: {
+function SessionView({ d, doing, t, checkout }: {
+  doing?: string;
   checkout:React.ReactNode;
   d: Detail;
   t: number;
@@ -353,7 +354,7 @@ function SessionView({ d, t, checkout }: {
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
     <section className={"diagnosis "+band(s.State)}><div><h2>{s.State==='context-heavy' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
-    {s.Doing && <section className="panel setting"><h2>What it is doing</h2><p>{s.Doing}</p></section>}
+    {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
     {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : '—'], ['Unread messages', s.Mail?.Unread ?? '—'], ['Pending messages', s.Mail?.Pending ?? '—']].map(([k, v]) => <section key={k}>
       <small>{k}</small>
       <strong>{v}</strong>

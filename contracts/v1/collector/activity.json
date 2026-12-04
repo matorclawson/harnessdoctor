@@ -163,5 +163,104 @@
    "entry": "{\"type\": \"response_item\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"payload\": {\"type\": \"function_call_output\", \"output\": \"private\"}}",
    "line": ""
   }
+ ],
+ "consent": [
+  {
+   "name": "nothing is taken before the lines are turned on",
+   "steps": [
+    {
+     "report": "early",
+     "grant": "none",
+     "shown": ""
+    }
+   ]
+  },
+  {
+   "name": "a line needs the current grant",
+   "steps": [
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "report": "asking",
+     "grant": "none",
+     "shown": ""
+    },
+    {
+     "report": "Working",
+     "grant": "current",
+     "shown": "Working"
+    }
+   ]
+  },
+  {
+   "name": "turning off deletes, and a report already on its way is discarded",
+   "steps": [
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "report": "Working",
+     "grant": "current",
+     "shown": "Working"
+    },
+    {
+     "owner": "off",
+     "shown": ""
+    },
+    {
+     "report": "late",
+     "grant": "earlier",
+     "shown": ""
+    }
+   ]
+  },
+  {
+   "name": "a grant from before an off is worth nothing after the next on",
+   "steps": [
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "owner": "off",
+     "shown": ""
+    },
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "report": "stale",
+     "grant": "earlier",
+     "shown": ""
+    },
+    {
+     "report": "Fresh",
+     "grant": "current",
+     "shown": "Fresh"
+    }
+   ]
+  },
+  {
+   "name": "a revoked device's line is not shown",
+   "steps": [
+    {
+     "owner": "on",
+     "shown": ""
+    },
+    {
+     "report": "Working",
+     "grant": "current",
+     "shown": "Working"
+    },
+    {
+     "revoke": true,
+     "shown": ""
+    }
+   ]
+  }
  ]
 }

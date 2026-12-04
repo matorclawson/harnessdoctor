@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,8 +76,13 @@ func TestActivityLinesOnlyWhileTheOwnerWantsThem(t *testing.T) {
 	ctx := context.Background()
 	say := func(lines ...sharedLine) bool {
 		t.Helper()
-		var answer activityAnswer
-		if err := send(ctx, p, activityPath, activityReport{Lines: lines}, &answer); err != nil {
+		answer, err := postActivity(ctx, p, activityReport{Lines: []sharedLine{}})
+		if err == nil && answer.On {
+			answer, err = postActivity(ctx, p, activityReport{answer.Grant, lines})
+		} else if err == nil {
+			answer, err = postActivity(ctx, p, activityReport{"guessed", lines})
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		return answer.On
@@ -124,7 +130,7 @@ func TestActivityLinesOnlyWhileTheOwnerWantsThem(t *testing.T) {
 		return nil
 	})
 	rows := []Seat{{ID: id}}
-	s.e.activity.show(rows, time.Now().Add(activityKept+time.Second))
+	s.e.activity.show(rows, time.Now().Add(activityKept+time.Second), s.f.speaks)
 	if rows[0].Doing != "" {
 		t.Fatal("an old line is still shown")
 	}
@@ -145,7 +151,7 @@ func TestActivityLinesOnlyWhileTheOwnerWantsThem(t *testing.T) {
 	}
 }
 
-// A collector sends no text until the server has said the owner wants it.
+// A collector reads and sends no text except straight after being asked for it.
 func TestCollectorSendsNoLineUnasked(t *testing.T) {
 	s := newSite(t)
 	owner := s.owner()
@@ -155,39 +161,115 @@ func TestCollectorSendsNoLineUnasked(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "log.jsonl")
 	os.WriteFile(log, []byte(`{"type":"assistant","message":{"content":[{"type":"text","text":"Sorting the parts"}]}}`+"\n"), 0600)
 	targets := []Target{{ID: seat.ID, CLI: "Claude Code", Log: log}}
-	a := &activitySharer{}
+	var sent []int
+	a := &activitySharer{post: func(ctx context.Context, p profile, r activityReport) (activityAnswer, error) {
+		sent = append(sent, len(r.Lines))
+		return postActivity(ctx, p, r)
+	}}
 	at := time.Now()
-	step := func() {
+	step := func(want ...int) {
+		t.Helper()
+		sent = nil
+		at = at.Add(activityAsk)
 		a.step(context.Background(), p, targets, nil, at)
 		a.done.Wait()
+		if !slices.Equal(sent, want) {
+			t.Fatalf("lines per request %v, want %v", sent, want)
+		}
 	}
 	line := func() string {
 		rows := []Seat{{ID: seat.ID}}
-		s.e.activity.show(rows, time.Now())
+		s.e.showCollectorState(rows)
 		return rows[0].Doing
 	}
-	step()
+	step(0)
 	if a.on || line() != "" {
 		t.Fatal("off")
 	}
 	if err := s.f.share(true); err != nil {
 		t.Fatal(err)
 	}
-	at = at.Add(activityAsk)
-	step() // learns that they are on
-	if !a.on || line() != "" {
-		t.Fatal("asking carries no line")
-	}
-	step()
-	if line() != "Sorting the parts" {
+	step(0, 1)
+	if !a.on || line() != "Sorting the parts" {
 		t.Fatalf("line %q", line())
 	}
 	if err := s.f.share(false); err != nil {
 		t.Fatal(err)
 	}
-	at = at.Add(activityEvery)
-	step()
+	// The last answer was a yes: the next request must still carry no text.
+	step(0)
 	if a.on || line() != "" {
 		t.Fatal("still on")
+	}
+}
+
+// A line goes when its time is up, with nothing else arriving and nobody looking.
+func TestActivityLinesExpireOnTheirOwn(t *testing.T) {
+	kept := activityKept
+	activityKept = 20 * time.Millisecond
+	defer func() { activityKept = kept }()
+	h := &activityHeld{}
+	h.replace("device", []sharedLine{{"one", "Working"}}, time.Now())
+	for until := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		h.Lock()
+		left := len(h.lines)
+		h.Unlock()
+		if left == 0 {
+			return
+		}
+		if time.Now().After(until) {
+			t.Fatal("an expired line is still held")
+		}
+	}
+}
+
+func TestContractActivityConsent(t *testing.T) {
+	var cases struct {
+		Consent []struct {
+			Name  string
+			Steps []struct {
+				Owner, Report, Grant, Shown string
+				Revoke                      bool
+			}
+		}
+	}
+	contractCases(t, "collector/activity.json", &cases)
+	if len(cases.Consent) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range cases.Consent {
+		s := newSite(t)
+		_, p := s.pair(s.owner(), true)
+		seat := seatFixture(1)
+		s.observe(p, seat)
+		current, earlier := "", ""
+		for i, step := range c.Steps {
+			switch {
+			case step.Owner != "":
+				if err := s.f.share(step.Owner == "on"); err != nil {
+					t.Fatal(err)
+				}
+				if current != "" {
+					earlier = current
+				}
+				s.f.Lock()
+				current = s.f.state.ActivityGrant
+				s.f.Unlock()
+			case step.Revoke:
+				s.f.Lock()
+				s.f.state.Devices[p.ID].Status = "revoked"
+				s.f.Unlock()
+			default:
+				grant := map[string]string{"current": current, "earlier": earlier}[step.Grant]
+				if _, err := postActivity(context.Background(), p, activityReport{grant, []sharedLine{{seat.ID, step.Report}}}); err != nil {
+					t.Fatal(c.Name, err)
+				}
+			}
+			rows := []Seat{{ID: seat.ID}}
+			s.e.showCollectorState(rows)
+			if rows[0].Doing != step.Shown {
+				t.Errorf("%s, step %d: shown %q, want %q", c.Name, i+1, rows[0].Doing, step.Shown)
+			}
+		}
 	}
 }

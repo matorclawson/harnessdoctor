@@ -43,6 +43,8 @@ type fleetState struct {
 	PasswordEpoch int `json:",omitempty"`
 	// Activity is when the owner turned activity lines on; zero is off.
 	Activity int64 `json:",omitempty"`
+	// ActivityGrant is new each time they are turned on.
+	ActivityGrant string `json:",omitempty"`
 }
 type fleet struct {
 	failed     bool
@@ -170,6 +172,7 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	}
 	d.Status = "revoked"
 	d.RevokedAt = now()
+	f.e.activity.drop(d.ID, "")
 	if f.save(w) {
 		d.record(f.feed, "Revoked")
 		http.Redirect(w, r, "/collectors", 303)
@@ -309,6 +312,9 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			delete(d.Conflicts, sid)
+			if prior != id {
+				f.e.activity.drop("", sid)
+			}
 			f.state.Owners[sid] = id
 			if err = f.e.putID(r.Context(), *event.Session, fmt.Sprintf("%s-%d", id, off)); err != nil {
 				http.Error(w, "observation write failed", 503)
@@ -388,13 +394,13 @@ func (e *Engine) health(demo bool) map[string]any {
 }
 
 func (e *Engine) showCollectorState(rows []Seat) {
-	e.activity.show(rows, time.Now())
 	if e.fleet == nil {
 		return
 	}
 	f := e.fleet
 	f.Lock()
 	defer f.Unlock()
+	e.activity.show(rows, time.Now(), f.speaks)
 	for i := range rows {
 		s := &rows[i]
 		if s.State == "retired" {
