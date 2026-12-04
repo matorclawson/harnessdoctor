@@ -37,3 +37,4 @@ td:first-child .doing{display:block;max-width:260px;overflow:hidden;text-overflo
 .branchrow div{display:flex;gap:8px;align-items:center;min-width:0}
 .why{display:block;color:var(--muted);font-size:12px}
 .setting+.overview-panels{margin-top:16px}
+.workrow{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.5fr) .8fr .8fr}.workrow>div>small{display:block;width:100%;color:var(--muted)}@media(max-width:800px){.workrow{grid-template-columns:1fr}}

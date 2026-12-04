@@ -50,7 +50,7 @@ Input: an `answer` of the mail-counts command, the time `at` and the `stale` lim
 
 ## `collector/usage.json`: context from transcript lines
 
-Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window.
+Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window. Where a case gives `model`, the model named by the latest reply or turn, `""` for text that is no identifier.
 
 ## `collector/hosts.json`: which machine a session is on
 

@@ -377,7 +377,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		r.Branches = mergeBranches(r.Branches, c.branches)
 		r.Truncated = r.Truncated || c.truncated
 		for _, t := range c.trees {
-			tree := TreeFact{ID: shortID(t.path), Branch: t.branch, RemoteBranch: t.branch, Commit: CommitFact{t.sha, c.dates[t.sha]}}
+			tree := TreeFact{ID: shortID(t.path), Path: homeShort(t.path), Branch: t.branch, RemoteBranch: t.branch, Commit: CommitFact{t.sha, c.dates[t.sha]}}
 			if up, tracked := c.upstream[t.branch]; tracked {
 				tree.RemoteBranch = up
 			}
@@ -403,6 +403,18 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	sort.Strings(unmapped)
 	return out, unmapped
+}
+
+// homeShort writes a path under the collecting account's home from ~.
+func homeShort(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || len(canonical(home)) < 2 {
+		return path
+	}
+	if rest, ok := strings.CutPrefix(path, canonical(home)); ok && (rest == "" || rest[0] == '/') {
+		return "~" + rest
+	}
+	return path
 }
 
 // mergeBranches combines two clones of one repository. For a branch in both,

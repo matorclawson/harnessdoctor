@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- A repository's page lists each session in it with its harness, model, worktree path, branch and machine, and folds worktrees with no session. With repository scanning on, worktree paths are sent to the server, home shortened to `~`; the model is sent with each session. Upgrade the server first.
 - A tmux session whose name contains `-gate-` is a temporary job: `census` gives it kind `job`, and when it ends its row leaves the overview instead of showing **Process stopped**.
 - A program can be given a key that only reads the board: `harnessdoctor reader pair https://SERVER`, allowed once by the owner, then `harnessdoctor status --json`. See [Read the board from a program](docs/using.md#read-the-board-from-a-program).
 - Two limits can be set in `sessions.json`: `contextTokens` flags a session holding that many tokens (**Context heavy**, the new name of **Context nearly full**), and `idleSeconds` flags a session idle that long while messages wait for it (**Idle with open work**). Upgrade the server too, or the new label is missing.

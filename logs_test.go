@@ -15,6 +15,7 @@ func TestContractUsage(t *testing.T) {
 		Name, CLI      string
 		Lines          []string
 		Tokens, Window int
+		Model          *string
 	}
 	contractCases(t, "collector/usage.json", &cases)
 	for _, c := range cases {
@@ -22,6 +23,9 @@ func TestContractUsage(t *testing.T) {
 		window := 0
 		for _, line := range c.Lines {
 			parseUsage([]byte(line), c.CLI, &u, &window)
+		}
+		if c.Model != nil && u.Model != *c.Model {
+			t.Errorf("%s: model %q, want %q", c.Name, u.Model, *c.Model)
 		}
 		if u.Tokens != c.Tokens || window != c.Window {
 			t.Errorf("%s: %d of %d, want %d of %d", c.Name, u.Tokens, window, c.Tokens, c.Window)
