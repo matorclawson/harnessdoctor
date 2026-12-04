@@ -18,8 +18,8 @@ func TestContractRetention(t *testing.T) {
 	var cases []struct {
 		Name                           string
 		Size, Limit, Rewritten, Target int64
-		OldestHours, AgeHours int
-		Due                   bool
+		OldestHours, AgeHours          int
+		Due                            bool
 	}
 	contractCases(t, "server/retention.json", &cases)
 	for _, c := range cases {
