@@ -60,7 +60,11 @@ type boardRow struct {
 	Since, Activity, At        int64
 	Window                     int
 	Usage                      boardUsage
-	Mail                       *Mail
+	Mail                       *boardMail
+}
+type boardMail struct {
+	Unread, Pending int
+	Oldest          int64
 }
 type boardUsage struct {
 	Tokens int
@@ -97,7 +101,11 @@ func (e *Engine) readBoard() boardAnswer {
 	rows, _ := e.board()
 	answer := boardAnswer{At: now(), Sessions: []boardRow{}, PullRequests: []ownerCounts{}}
 	for _, s := range rows {
-		answer.Sessions = append(answer.Sessions, boardRow{ID: s.ID, Name: s.Name, CLI: s.CLI, Host: s.Host, State: s.State, Rule: s.Rule, Since: s.Since, Activity: s.Activity, At: s.At, Window: s.Window, Usage: boardUsage{s.Usage.Tokens, s.Usage.At}, Mail: s.Mail})
+		var mail *boardMail
+		if s.Mail != nil {
+			mail = &boardMail{s.Mail.Unread, s.Mail.Pending, s.Mail.Oldest}
+		}
+		answer.Sessions = append(answer.Sessions, boardRow{ID: s.ID, Name: s.Name, CLI: s.CLI, Host: s.Host, State: s.State, Rule: s.Rule, Since: s.Since, Activity: s.Activity, At: s.At, Window: s.Window, Usage: boardUsage{s.Usage.Tokens, s.Usage.At}, Mail: mail})
 	}
 	for _, o := range e.owners.view() {
 		c := ownerCounts{Owner: o.Name, Status: o.Status, At: o.At, Old: o.Old, Quiet: o.Quiet, Partial: o.Partial, OldSince: o.OldSince, Repositories: []repoCounts{}}

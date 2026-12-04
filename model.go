@@ -189,7 +189,7 @@ func derive(prev Seat, s Seat, c Config) Seat {
 		}
 		full := s.Window > 0 && float64(s.Usage.Tokens) >= float64(s.Window)*c.ContextFraction
 		switch {
-		case s.State == "idle-ok" && c.IdleSeconds > 0 && s.Mail != nil && s.Mail.Pending > 0 && s.Activity > 0 && s.At-s.Activity >= int64(c.IdleSeconds):
+		case s.State == "idle-ok" && c.IdleSeconds > 0 && s.Mail != nil && s.Mail.Pending > 0 && owing(s) > 0 && s.At-owing(s) >= int64(c.IdleSeconds):
 			s.State = "idle-owing"
 			s.Rule = "idle.open-work"
 		case s.State == "idle-ok" && s.Mail != nil && s.Mail.Pending+s.Mail.Unread > 0 && s.Mail.Oldest > 0 && s.At-s.Mail.Oldest >= int64(c.StaleSeconds):
@@ -222,9 +222,10 @@ func derive(prev Seat, s Seat, c Config) Seat {
 		if prev.Since == 0 && s.State == "idle-ok" && s.Activity > 0 {
 			s.Since = s.Activity
 		}
-		// How long it has been idle is the point of this one.
+		// How long it has owed is the point of this one, and what an alert
+		// counts from.
 		if s.State == "idle-owing" {
-			s.Since = s.Activity
+			s.Since = owing(s)
 		}
 	}
 	// Keep the last fingerprint through a sweep that read no screen, so that the
@@ -233,6 +234,15 @@ func derive(prev Seat, s Seat, c Config) Seat {
 		s.Hash = prev.Hash
 	}
 	return s
+}
+
+// owing is since when a session has been idle with its oldest pending message
+// waiting: the later of the two, or 0 if either is unknown.
+func owing(s Seat) int64 {
+	if s.Activity <= 0 || s.Mail == nil || s.Mail.Oldest <= 0 {
+		return 0
+	}
+	return max(s.Activity, s.Mail.Oldest)
 }
 
 var part = d.Partition{Topic: "seat-observations"}

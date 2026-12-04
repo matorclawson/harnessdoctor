@@ -43,5 +43,10 @@
    "first": "collector",
    "second": "owner"
   }
+ ],
+ "mail": [
+  "Oldest",
+  "Pending",
+  "Unread"
  ]
 }

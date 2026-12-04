@@ -7,7 +7,7 @@ func TestContractFlags(t *testing.T) {
 		Name, State, Expect, Rule  string
 		ContextTokens, IdleSeconds int
 		Tokens, Window, Pending    int
-		IdleFor                    int64
+		IdleFor, MailAge           int64
 	}
 	contractCases(t, "collector/flags.json", &cases)
 	if len(cases) == 0 {
@@ -19,14 +19,14 @@ func TestContractFlags(t *testing.T) {
 		config := Config{StaleSeconds: 1800, ContextFraction: 0.85, LoopSamples: 6, ContextTokens: c.ContextTokens, IdleSeconds: c.IdleSeconds}
 		seat := Seat{At: at, State: c.State, Rule: read[c.State], Hash: "a", Activity: at - c.IdleFor, Window: c.Window, Usage: Usage{Tokens: c.Tokens}, Mail: &Mail{Pending: c.Pending}}
 		if c.Pending > 0 {
-			seat.Mail.Oldest = at - c.IdleFor
+			seat.Mail.Oldest = at - c.MailAge
 		}
 		got := derive(Seat{}, seat, config)
 		if got.State != c.Expect || got.Rule != c.Rule {
 			t.Errorf("%s: %s %s", c.Name, got.State, got.Rule)
 		}
-		if got.State == "idle-owing" && (got.Since != got.Activity || derive(got, seat, config).Since != got.Activity) {
-			t.Errorf("%s: in state since %d, active %d", c.Name, got.Since, got.Activity)
+		if want := at - min(c.IdleFor, c.MailAge); got.State == "idle-owing" && (got.Since != want || derive(got, seat, config).Since != want) {
+			t.Errorf("%s: in state since %d, want %d", c.Name, got.Since, want)
 		}
 	}
 }

@@ -49,6 +49,7 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	owner := s.owner()
 	_, collector := s.pair(owner, true)
 	seat := seatFixture(1)
+	seat.Mail = &Mail{Unread: 1, Pending: 1, Oldest: now()}
 	if code := s.observe(collector, seat); code != 200 {
 		t.Fatal("observe", code)
 	}
@@ -110,6 +111,7 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	}
 	var shape struct {
 		Row, Usage []string
+		Mail       []string
 		Keys       []keyCase
 	}
 	contractCases(t, "server/reader.json", &shape)
@@ -130,6 +132,13 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	}
 	if got := fieldNames(usage); !slices.Equal(got, shape.Usage) {
 		t.Error("usage fields", got)
+	}
+	var mail map[string]json.RawMessage
+	if err := json.Unmarshal(raw.Sessions[0]["Mail"], &mail); err != nil {
+		t.Fatal(err)
+	}
+	if got := fieldNames(mail); !slices.Equal(got, shape.Mail) {
+		t.Error("mail fields", got)
 	}
 	// It is worth nothing anywhere else.
 	var any map[string]any

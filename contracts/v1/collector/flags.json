@@ -9,7 +9,8 @@
   "idleFor": 60,
   "pending": 0,
   "expect": "idle-ok",
-  "rule": "prompt.ready"
+  "rule": "prompt.ready",
+  "mailAge": 60
  },
  {
   "name": "at the token limit",
@@ -21,7 +22,8 @@
   "idleFor": 60,
   "pending": 0,
   "expect": "context-heavy",
-  "rule": "context.tokens"
+  "rule": "context.tokens",
+  "mailAge": 60
  },
  {
   "name": "a working session is flagged too",
@@ -33,7 +35,8 @@
   "idleFor": 0,
   "pending": 0,
   "expect": "context-heavy",
-  "rule": "context.tokens"
+  "rule": "context.tokens",
+  "mailAge": 0
  },
  {
   "name": "the window fraction still counts first",
@@ -45,7 +48,8 @@
   "idleFor": 60,
   "pending": 0,
   "expect": "context-heavy",
-  "rule": "context.threshold"
+  "rule": "context.threshold",
+  "mailAge": 60
  },
  {
   "name": "no limit set",
@@ -57,7 +61,8 @@
   "idleFor": 60,
   "pending": 0,
   "expect": "idle-ok",
-  "rule": "prompt.ready"
+  "rule": "prompt.ready",
+  "mailAge": 60
  },
  {
   "name": "idle long with messages pending",
@@ -69,7 +74,8 @@
   "idleFor": 43200,
   "pending": 1,
   "expect": "idle-owing",
-  "rule": "idle.open-work"
+  "rule": "idle.open-work",
+  "mailAge": 43200
  },
  {
   "name": "open work outranks a heavy context",
@@ -81,7 +87,8 @@
   "idleFor": 90000,
   "pending": 2,
   "expect": "idle-owing",
-  "rule": "idle.open-work"
+  "rule": "idle.open-work",
+  "mailAge": 90000
  },
  {
   "name": "idle long with nothing pending",
@@ -93,7 +100,8 @@
   "idleFor": 90000,
   "pending": 0,
   "expect": "idle-ok",
-  "rule": "prompt.ready"
+  "rule": "prompt.ready",
+  "mailAge": 90000
  },
  {
   "name": "not yet idle that long, but the mail is late",
@@ -105,7 +113,8 @@
   "idleFor": 3600,
   "pending": 1,
   "expect": "stale",
-  "rule": "mail.unanswered"
+  "rule": "mail.unanswered",
+  "mailAge": 3600
  },
  {
   "name": "a working session owes nothing for being quiet",
@@ -117,7 +126,8 @@
   "idleFor": 90000,
   "pending": 0,
   "expect": "working",
-  "rule": "turn.progress"
+  "rule": "turn.progress",
+  "mailAge": 90000
  },
  {
   "name": "no idle limit set",
@@ -129,6 +139,72 @@
   "idleFor": 90000,
   "pending": 1,
   "expect": "stale",
+  "rule": "mail.unanswered",
+  "mailAge": 90000
+ },
+ {
+  "name": "a fresh message does not make a long idle session owe",
+  "contextTokens": 350000,
+  "idleSeconds": 43200,
+  "state": "idle-ok",
+  "tokens": 1000,
+  "window": 1000000,
+  "idleFor": 90000,
+  "pending": 1,
+  "mailAge": 60,
+  "expect": "idle-ok",
+  "rule": "prompt.ready"
+ },
+ {
+  "name": "long idle, the message late but not that old",
+  "contextTokens": 350000,
+  "idleSeconds": 43200,
+  "state": "idle-ok",
+  "tokens": 1000,
+  "window": 1000000,
+  "idleFor": 90000,
+  "pending": 1,
+  "mailAge": 3600,
+  "expect": "stale",
   "rule": "mail.unanswered"
+ },
+ {
+  "name": "an old message on a lately active session",
+  "contextTokens": 350000,
+  "idleSeconds": 43200,
+  "state": "idle-ok",
+  "tokens": 1000,
+  "window": 1000000,
+  "idleFor": 60,
+  "pending": 1,
+  "mailAge": 90000,
+  "expect": "stale",
+  "rule": "mail.unanswered"
+ },
+ {
+  "name": "owing counts from the message when it came later",
+  "contextTokens": 350000,
+  "idleSeconds": 43200,
+  "state": "idle-ok",
+  "tokens": 1000,
+  "window": 1000000,
+  "idleFor": 90000,
+  "pending": 1,
+  "mailAge": 50000,
+  "expect": "idle-owing",
+  "rule": "idle.open-work"
+ },
+ {
+  "name": "owing counts from the last activity when that came later",
+  "contextTokens": 350000,
+  "idleSeconds": 43200,
+  "state": "idle-ok",
+  "tokens": 1000,
+  "window": 1000000,
+  "idleFor": 50000,
+  "pending": 1,
+  "mailAge": 90000,
+  "expect": "idle-owing",
+  "rule": "idle.open-work"
  }
 ]

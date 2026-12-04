@@ -58,7 +58,8 @@ func compare(targets []Target, seen map[string]Seat, r censusReport) []comparedR
 			c = censusSeat{Runner: "absent", Evidence: []string{}}
 		}
 		s := seen[t.ID]
-		if c.Kind == "job" && (s.State == "gone" || s.State == "no-runner") {
+		// The census no longer names a job whose session is gone.
+		if (c.Kind == "job" || !ok && isJob(name)) && (s.State == "gone" || s.State == "no-runner") {
 			rows = append(rows, comparedRow{Name: name, Row: t.ID, Board: "no row", Census: c.Runner, Evidence: c.Evidence, Agrees: c.Runner != "running"})
 			continue
 		}
