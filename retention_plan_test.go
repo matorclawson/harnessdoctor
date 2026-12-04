@@ -87,7 +87,14 @@ func TestTrimLeavesRoom(t *testing.T) {
 		}
 	}
 	full := size()
-	limit := full - 1
+	var records int64
+	for _, n := range frames {
+		records += n
+	}
+	if full-records < 30<<10 {
+		t.Fatal("not metadata-heavy", full, records)
+	}
+	limit := records - 1
 	target := limit - limit/4
 	rows, next := e.board()
 	repos := e.repoSnapshot()
@@ -106,10 +113,11 @@ func TestTrimLeavesRoom(t *testing.T) {
 			kept[k.p]++
 		}
 	}
-	if removed < 1 || removed >= full-target+largest {
-		t.Fatal("removed", removed, "to free", full-target, "largest record", largest)
+	if removed < records-target || removed >= records-target+largest {
+		t.Fatal("removed", removed, "to free", records-target, "largest record", largest)
 	}
-	if cut > target {
+	// The rewrite adds its own few frames: configuration and each stream's state.
+	if cut > target+4096 {
 		t.Fatal("cut", full, cut, target)
 	}
 	for _, p := range streams {
@@ -137,6 +145,53 @@ func TestTrimLeavesRoom(t *testing.T) {
 	}
 	if size() != grown {
 		t.Fatal("trimmed again within the budget", grown, size())
+	}
+}
+
+// A journal over its budget only because of superseded processor state is
+// rewritten without losing a record.
+func TestTrimDropsStateBeforeRecords(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	e, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	alerts := d.Partition{Topic: "seat-alerts"}
+	var last int64
+	for i := 0; i < 20; i++ {
+		if err = e.put(ctx, seatFixture(i)); err != nil {
+			t.Fatal(err)
+		}
+		r, err := e.node.Publish(ctx, alerts.Topic, d.Message{Value: []byte("{}")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = r.Offset
+		if err = e.node.Commit(ctx, alerts, "alert-retention", last, bytes.Repeat([]byte("s"), 8<<10)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	size := func() int64 {
+		info, err := os.Stat(filepath.Join(dir, "journal.v1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.Size()
+	}
+	full := size()
+	limit := full / 2
+	if err = e.trim(ctx, limit, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []d.Partition{part, alerts} {
+		if _, err = e.node.Read(ctx, p, 0, false); err != nil {
+			t.Fatal("a record went", p, err)
+		}
+	}
+	if size() > limit {
+		t.Fatal("not compacted", full, size())
 	}
 }
 

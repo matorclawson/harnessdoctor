@@ -40,6 +40,27 @@ func trimPlan(size, limit int64, oldest, age time.Duration) (due bool, target in
 	return oldest > age && oldest-age > age/10, target
 }
 
+// recordBytes is what every record from the floors on takes on disk: what a
+// rewrite that removes none of them keeps, apart from the few frames of its own.
+// The journal's size counts superseded processor state too, which any rewrite
+// drops.
+func (e *Engine) recordBytes(ctx context.Context, floors map[d.Partition]int64) (int64, error) {
+	var total int64
+	for p, floor := range floors {
+		for n := floor; ; n++ {
+			r, err := e.node.Read(ctx, p, n, false)
+			if errors.Is(err, d.ErrEmpty) {
+				break
+			}
+			if err != nil {
+				return 0, err
+			}
+			total += frameBytes(r)
+		}
+	}
+	return total, nil
+}
+
 // Keep the projection anchor and the latest complete sketch frame on disk.
 // Budget pressure trims oldest records across both streams by journal timestamp.
 func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error {
@@ -123,6 +144,12 @@ func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error
 			if due, target = trimPlan(budget, limit, time.Since(oldest.Time), age); !due {
 				break
 			}
+			// Records go only for what they take: dropping superseded state
+			// may free enough by itself.
+			if budget, err = e.recordBytes(ctx, floors); err != nil {
+				return err
+			}
+			changed = true
 		}
 		if !oldest.Time.Before(cut) && budget <= target {
 			break
@@ -131,7 +158,6 @@ func (e *Engine) trim(ctx context.Context, limit int64, age time.Duration) error
 		// the history than the target asks for.
 		budget -= frameBytes(*oldest)
 		floors[pick]++
-		changed = true
 	}
 	if !changed {
 		return nil
