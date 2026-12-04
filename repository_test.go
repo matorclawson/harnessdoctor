@@ -49,6 +49,13 @@ func TestRepositoryWorktreeOwnership(t *testing.T) {
 	if !seen {
 		t.Fatal("missing linked checkout")
 	}
+	// A worktree's own path is the one path reported.
+	for i, tr := range rows[0].Trees {
+		if tr.Path != canonical(dir) && tr.Path != canonical(other) {
+			t.Fatal("worktree path", tr.Path)
+		}
+		rows[0].Trees[i].Path = ""
+	}
 	raw, _ := json.Marshal(rows)
 	for _, bad := range []string{"private-filename", "private-file-content", "private fixture subject", root} {
 		if strings.Contains(string(raw), bad) {
