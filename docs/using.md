@@ -108,6 +108,10 @@ make start
 
 A tmux session whose name contains `-gate-` is a temporary job, not a seat: `census` lists it with kind `job`, the overview marks it **job**, and when it ends its row leaves the overview instead of showing **Process stopped**.
 
+## Read the board from a program
+
+A program, such as an agent that watches the other sessions, can be given a key that only reads. In its account run `harnessdoctor reader pair https://SERVER`; it shows a code. The owner opens the page it names in a signed-in browser, pastes the code, chooses **Allow it to read the board** and gives the program the code the page then shows. `harnessdoctor status --json` prints the answer: `sessions`, for each row of the overview its `ID`, `Name`, `CLI`, `Host`, `State`, `Rule`, `Since`, `Activity`, `At`, `Window`, `Usage` (`Tokens`, `At`) and `Mail`, and `pullRequests`, the age counts of each configured owner with the names of repositories that have any, but no titles. The key can do nothing else: it signs nobody in, sends no observations and changes nothing. It is stored in `reader.json` (mode 0600) beside the collector's settings, and **Devices** lists it and revokes it. A server of an earlier release refuses to pair one and accepts none. If you go back to such a release, it drops stored keys when it next saves its pairing record, which the first collector request does; if it saved nothing before you upgraded again, the old keys work again. After a rollback and upgrade, look at **Devices**, revoke any key you do not want and pair anew any that is missing.
+
 ## Run the demo
 
 From the extracted project directory start the demo, then open **http://127.0.0.1:8812**. The archive includes the static UI and binaries for Apple silicon, Linux ARM64 and Linux AMD64. The 24-session walkthrough contains 12 working sessions, six idle sessions and six attention cases. Demo data lives under `data/demo`. The demo is a historical snapshot. Live collection uses `data/live`.

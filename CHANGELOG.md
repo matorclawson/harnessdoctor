@@ -5,6 +5,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 ## Unreleased
 
 - A tmux session whose name contains `-gate-` is a temporary job: `census` gives it kind `job`, and when it ends its row leaves the overview instead of showing **Process stopped**.
+- A program can be given a key that only reads the board: `harnessdoctor reader pair https://SERVER`, allowed once by the owner, then `harnessdoctor status --json`. See [Read the board from a program](docs/using.md#read-the-board-from-a-program).
 - Two limits can be set in `sessions.json`: `contextTokens` flags a session holding that many tokens (**Context heavy**, the new name of **Context nearly full**), and `idleSeconds` flags a session idle that long while messages wait for it (**Idle with open work**). Upgrade the server too, or the new label is missing.
 - The owner can turn on activity lines under **Account**: each session then shows what it is doing, one line of at most 120 characters from the last reply or tool call in its transcript. Off by default. Lines that look like they hold a secret are withheld, but no filter catches everything. Upgrade the server and the collectors: see [Show what each session is doing](docs/using.md#show-what-each-session-is-doing).
 - **Repositories** shows, for each repository of a configured owner and for the owner, how many open pull requests are older than 48 hours, measured from creation or the last commit, the age of the oldest, and how many have had no update for 48 hours.

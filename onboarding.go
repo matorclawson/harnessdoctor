@@ -308,11 +308,24 @@ func onboardingCommand(command string, args []string) (any, error) {
 	case "status":
 		base := fs.String("url", defaultMonitor, "daemon URL")
 		id := fs.String("id", "", "session ID")
+		rows := fs.Bool("json", false, "read the board of a split server with this account's read-only key")
 		if err := fs.Parse(args); err != nil {
 			return nil, err
 		}
 		if fs.NArg() != 0 {
 			return nil, errors.New("unexpected status arguments")
+		}
+		if *rows {
+			if *id != "" {
+				return nil, errors.New("--json reads the whole board; it takes no --id")
+			}
+			server := ""
+			fs.Visit(func(v *flag.Flag) {
+				if v.Name == "url" {
+					server = *base
+				}
+			})
+			return boardWithKey(context.Background(), server)
 		}
 		u, err := url.Parse(*base)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

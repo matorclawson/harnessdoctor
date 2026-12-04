@@ -95,6 +95,8 @@ func (p *pairing) asks() string {
 		return "Asked to sign in a browser"
 	case p.telemetry:
 		return "Asked to pair as a collector"
+	case p.reader:
+		return "Asked for a read-only key"
 	}
 	return "Asked to pair as your sign-in CLI"
 }
