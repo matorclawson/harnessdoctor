@@ -38,6 +38,20 @@ func TestAnEndedJobLeavesTheBoard(t *testing.T) {
 	if rows, _ := e.board(); len(rows) != 0 {
 		t.Fatal("still on the board", rows)
 	}
+	// A row whose shown name differs from its session is reported under a name
+	// that classifies as the session does.
+	for _, alias := range []Target{{ID: "builder-alias", Session: "web-gate-3"}, {ID: "old-gate-name", Session: "reviewer"}} {
+		alias.CLI, alias.Host, alias.Pane = "Codex", "h", "%3"
+		live := context.WithValue(context.Background(), paneKey{}, paneSample{available: true, places: map[string]placement{alias.ID: {pane: "%3"}}, panes: map[string]*sampledPane{"%3": {pid: 1, state: "working", rule: "turn.progress", hash: "a", sessions: []string{alias.Session}}}})
+		before := len(b.put_)
+		if err = collect(live, alias, c, Rules{}, b); err != nil || len(b.put_) != before+1 {
+			t.Fatal(b.put_, err)
+		}
+		if got := b.put_[before]; isJob(got.Label()) != isJob(alias.Session) {
+			t.Error("shown as", got.Label(), "for session", alias.Session)
+		}
+	}
+	b.put_ = b.put_[:1]
 	seat := Target{ID: "builder", CLI: "Codex", Host: "h", Pane: "%2"}
 	if err = collect(gone, seat, c, Rules{}, b); err != nil || len(b.put_) != 2 || b.put_[1].State != "gone" {
 		t.Fatal("an ended seat is stopped", b.put_, err)

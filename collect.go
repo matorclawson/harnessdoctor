@@ -385,6 +385,11 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 
 	s = derive(prev, s, c)
+	// The overview tells a job by the name it shows, so that name must say the
+	// same as the session's.
+	if name := sessionName(t); validID(name) && isJob(name) != isJob(s.Label()) {
+		s.Name = name
+	}
 	// A job that has ended leaves the board: nothing is wrong with it.
 	if isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
 		if prev.At > 0 && prev.State != "retired" {
