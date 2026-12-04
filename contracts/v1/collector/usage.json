@@ -1,8 +1,8 @@
 [
  {"name":"usage.codex-names-its-model-at-each-turn","cli":"Codex",
-  "lines":["{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"model\":\"gpt-6.2-sol\"}}",
+  "lines":["{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"model\":\"example-model-1\"}}",
    "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":7},\"model_context_window\":272000}}}"],
-  "tokens":7,"window":272000,"model":"gpt-6.2-sol"},
+  "tokens":7,"window":272000,"model":"example-model-1"},
  {"name":"usage.text-that-is-no-model-identifier-names-none","cli":"Claude Code",
   "lines":["{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"not a model\",\"usage\":{\"input_tokens\":3}}}"],
   "tokens":3,"window":0,"model":""},
