@@ -197,7 +197,7 @@ func TestTrimDropsStateBeforeRecords(t *testing.T) {
 
 // Where what a rewrite keeps is itself over the budget, the journal is not
 // rewritten again until it has grown; and superseded state is dropped also
-// where every stream has only its last record, which may not go.
+// where no record may go.
 func TestTrimDoesNotRepeatItself(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -210,12 +210,14 @@ func TestTrimDoesNotRepeatItself(t *testing.T) {
 	if err = e.put(ctx, seatFixture(1)); err != nil {
 		t.Fatal(err)
 	}
-	r, err := e.node.Publish(ctx, alerts.Topic, d.Message{Value: []byte("{}")})
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Another reader of the alerts replaces its state; the group trim follows
+	// has committed nothing, so no alert may go.
 	for i := 0; i < 8; i++ {
-		if err = e.node.Commit(ctx, alerts, "alert-retention", r.Offset, bytes.Repeat([]byte("s"), 16<<10)); err != nil {
+		r, err := e.node.Publish(ctx, alerts.Topic, d.Message{Value: []byte("{}")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = e.node.Commit(ctx, alerts, "other", r.Offset, bytes.Repeat([]byte("s"), 16<<10)); err != nil {
 			t.Fatal(err)
 		}
 	}
