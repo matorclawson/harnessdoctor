@@ -45,6 +45,8 @@ type fleetState struct {
 	Activity int64 `json:",omitempty"`
 	// ActivityGrant is new each time they are turned on.
 	ActivityGrant string `json:",omitempty"`
+	// Readers are the read-only keys (reader.go).
+	Readers map[string]*reader `json:",omitempty"`
 }
 type fleet struct {
 	failed     bool
@@ -105,6 +107,9 @@ func openFleet(dir string, e *Engine) (*fleet, error) {
 	if f.state.Owners == nil {
 		f.state.Owners = map[string]string{}
 	}
+	if f.state.Readers == nil {
+		f.state.Readers = map[string]*reader{}
+	}
 	f.state.normalize()
 	return f, err
 }
@@ -164,6 +169,14 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	}
 	if r.Method != "POST" || r.URL.Path != "/collectors/revoke" {
 		http.NotFound(w, r)
+		return
+	}
+	if k := f.state.Readers[r.FormValue("id")]; k != nil {
+		delete(f.state.Readers, k.ID)
+		if f.save(w) {
+			f.feed.add("A read-only key was revoked.")
+			http.Redirect(w, r, "/collectors", 303)
+		}
 		return
 	}
 	d := f.state.Devices[r.FormValue("id")]

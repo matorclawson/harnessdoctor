@@ -94,6 +94,11 @@ func (a *access) devices(w http.ResponseWriter, r *http.Request, f *fleet, csrf 
 			v.Inactive = append(v.Inactive, row)
 		}
 	}
+	for _, k := range f.state.Readers {
+		if k.Status == "approved" {
+			v.Active = append(v.Active, k.row())
+		}
+	}
 	f.Unlock()
 	for _, rows := range [][]deviceRow{v.Active, v.Inactive} {
 		sort.Slice(rows, func(i, j int) bool {

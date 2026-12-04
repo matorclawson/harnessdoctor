@@ -272,6 +272,9 @@ func main() {
 		case "login":
 			must(loginCommand(os.Args[2:], false))
 			return
+		case "reader":
+			must(readerCommand(os.Args[2:]))
+			return
 		case "server":
 			remoteMode = true
 			os.Args = append(os.Args[:1], os.Args[2:]...)
@@ -292,7 +295,7 @@ func main() {
 		}
 	}
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | collector | repositories on|off|status|check | census | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
+		fmt.Fprintln(os.Stderr, "Start the monitor: ./run\nCommands: login https://SERVER | reader pair https://SERVER | collector | repositories on|off|status|check | census | register [--harness NAME] [--pane %N] [--id ID] [--config FILE] | status [--id ID] [--url URL] | discover")
 		flag.PrintDefaults()
 	}
 

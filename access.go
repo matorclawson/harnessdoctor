@@ -248,6 +248,10 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 				return
 			}
 		}
+		if f != nil && strings.HasPrefix(r.URL.Path, "/api/reader/") {
+			f.readerAPI(w, r)
+			return
+		}
 		if f != nil && strings.HasPrefix(r.URL.Path, "/api/collector/") {
 			f.transport(w, r)
 			return

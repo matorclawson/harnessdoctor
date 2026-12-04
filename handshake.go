@@ -52,6 +52,7 @@ type pairing struct {
 	signer    string
 	recovery  bool
 	telemetry bool
+	reader    bool
 	slot      bool
 	view      string
 	flow      string
@@ -249,6 +250,7 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 	var in struct {
 		Public    []byte
 		Telemetry bool
+		Reader    bool
 		Host      string
 		User      string
 	}
@@ -267,6 +269,12 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 	a.expire()
 	p := &pairing{expires: now() + handshakeTTL, started: now(), view: secret(16), host: label(in.Host), user: label(in.User)}
 	id, proof := r.Header.Get("HD-Device"), r.Header.Get("HD-Recovery")
+	// A read-only key is only ever a new key of its own, allowed in a browser.
+	if in.Reader && (in.Telemetry || id != "" || proof != "" || r.Header.Get("HD-Slot") != "") {
+		http.Error(w, "invalid request", 400)
+		return
+	}
+	p.reader = in.Reader
 	stamp, nonce := r.Header.Get("HD-Time"), r.Header.Get("HD-Nonce")
 	if id != "" || proof != "" {
 		if len(in.Public) != 0 || in.Telemetry {
@@ -346,6 +354,12 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 		p.public = in.Public
 		p.telemetry = in.Telemetry
 		p.device = secret(12)
+		for _, old := range f.state.Readers {
+			if bytes.Equal(old.Public, in.Public) {
+				http.Error(w, "this device key is already in use or revoked", 403)
+				return
+			}
+		}
 		for _, old := range f.state.Devices {
 			if bytes.Equal(old.Public, in.Public) {
 				// Only an unfinished collector enrollment resumes. A paired key
@@ -428,7 +442,10 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 		}
 	}
 	// An enrolled device stays pending until the approving browser continues.
-	if p.public != nil {
+	if p.reader {
+		f.pruneReaders()
+		f.state.Readers[p.device] = &reader{ID: p.device, Status: "pending", PendingUntil: p.expires, Public: p.public, Host: p.host, User: p.user}
+	} else if p.public != nil {
 		if old := f.state.Devices[p.device]; old != nil {
 			if old.Status != "pending" || old.Owner || !p.telemetry {
 				delete(a.pending, key)
@@ -461,6 +478,7 @@ type grant struct{ Name, Allows string }
 var (
 	grantCollector = grant{"Collector (telemetry)", "It can send observations about sessions. It cannot sign anyone in."}
 	grantOwnerCLI  = grant{"Owner CLI", "It can sign in browsers with full owner access until you revoke it. It cannot send observations."}
+	grantReader    = grant{"Read-only key", "It can read the board: sessions, their states, context, messages, and pull request counts with repository names. It cannot change anything or sign anyone in."}
 	grantSignIn    = grant{"Owner sign-in", "This browser receives full owner access for eight hours. No device is paired."}
 )
 
@@ -470,13 +488,23 @@ func (p *pairing) grant() grant {
 		return grantSignIn
 	case p.telemetry:
 		return grantCollector
+	case p.reader:
+		return grantReader
 	}
 	return grantOwnerCLI
 }
 
-// ownerEnrollment reports whether a request pairs an owner CLI, which the owner
-// must choose explicitly before code B exists.
+// ownerEnrollment reports whether a request pairs an owner CLI or a read-only
+// key, which the owner must allow explicitly before code B exists.
 func (p *pairing) ownerEnrollment() bool { return p.public != nil && !p.telemetry }
+
+// allows is the value of the button that allows such a request.
+func (p *pairing) allows() string {
+	if p.reader {
+		return "reader"
+	}
+	return "owner"
+}
 
 type signInView struct {
 	CSRF    string
@@ -488,6 +516,7 @@ type signInView struct {
 	Steps   []step
 	Grant   grant
 	Choose  bool
+	Allows  string
 	Request string
 	Claim   string
 	Key     string
@@ -525,7 +554,7 @@ func confirmSteps(p *pairing) []stepView {
 
 var signInPage = template.Must(template.New("signin").Parse(ownerCommand + `{{define "stepper"}}<ol class="steps">{{range .}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol>{{end}}<h1>{{if .Claim}}Claim this server{{else}}Sign in to Harnessdoctor{{end}}</h1>{{if or .Request .Claim}}{{template "stepper" .Stepper}}{{end}}{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}{{if .Claim}}<section class="panel setting"><h2>The server terminal is waiting</h2><p>Continue only if you or your administrator just ran harnessdoctor claim.</p><form method="post" action="/login/claim"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="claim" value="{{.Claim}}"><button class="action">Show my code</button></form></section>{{else}}{{if not .Request}}<section class="panel setting"><h2>{{if .HasPassword}}Forgot the password?{{else}}No password yet. On the server, an administrator runs:{{end}}</h2>{{template "setupcommand" .Command}}<p>Open the link it prints, then choose your username and password. Nothing to install.</p></section>{{end}}<details class="other"{{if .Other}} open{{end}}><summary>Other ways to sign in</summary><section class="panel setting"><h2>Code from your CLI</h2>{{if not .Request}}<p>For a sign-in CLI that is already approved, or after <code>harnessdoctor claim</code> on the server.</p>{{end}}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="next" value="{{.Next}}"><label>Paste the code your terminal shows<input class="code" required{{if .Request}} autofocus{{end}} name="code" autocomplete="off" autocapitalize="characters" spellcheck="false"></label><button class="action">Check code</button></form></section></details>{{if .HasPassword}}<p><a href="/login{{if .Next}}?next={{.Next}}{{end}}">Sign in with your password</a></p>{{end}}{{if and .FirstSteps (not (or .Request .Owned))}}<p role="note">{{.Scope}}</p>{{range .Steps}}<section class="panel setting"><h2>{{.Title}}</h2><div class="cmdblock"><p class="runas">{{.RunAs}}</p><div class="command"><code>{{.Command}}</code><button type="button" class="action quiet" data-copy="{{.Command}}">Copy</button></div></div><p>{{.Note}}</p></section>{{end}}{{end}}{{end}}`))
 
-var confirmPage = template.Must(template.New("confirm").Parse(`<h1>{{if .Choose}}Allow an owner CLI?{{else}}Paste this code in your CLI{{end}}</h1><span id="live" data-stream="/login/events" data-key="{{.Key}}"></span><ol class="steps">{{range .Stepper}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol><p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p>{{if .Server}}<p>Reported by the terminal: <strong>{{.Server}}</strong></p>{{end}}</section>{{if .Choose}}<section class="panel setting"><p>Allow it only if you started this yourself. Otherwise close this page and nothing is paired.</p><form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="grant" value="owner">Allow this CLI to sign in browsers</button></form></section>{{else}}<section class="panel setting"><p class="bigcode"><strong><code>{{.Code}}</code></strong></p><button type="button" class="action quiet" data-copy="{{.Code}}">Copy code</button><p>Paste it only into a terminal where you started this sign-in yourself. This page finishes by itself.</p><noscript><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button class="action">Continue</button></form></noscript></section>{{end}}`))
+var confirmPage = template.Must(template.New("confirm").Parse(`<h1>{{if .Choose}}{{if eq .Allows "reader"}}Allow a read-only key?{{else}}Allow an owner CLI?{{end}}{{else}}Paste this code in your CLI{{end}}</h1><span id="live" data-stream="/login/events" data-key="{{.Key}}"></span><ol class="steps">{{range .Stepper}}<li class="{{.State}}">{{.Name}}</li>{{end}}</ol><p id="timer" data-started="{{.Started}}" data-expires="{{.Expires}}"></p>{{if .Message}}<p class="alert" role="alert">{{.Message}}</p>{{end}}<section class="panel setting"><h2>{{.Grant.Name}}</h2><p>{{.Grant.Allows}}</p>{{if .Server}}<p>Reported by the terminal: <strong>{{.Server}}</strong></p>{{end}}</section>{{if .Choose}}<section class="panel setting"><p>Allow it only if you started this yourself. Otherwise close this page and nothing is paired.</p><form method="post" action="/login/confirm"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="action" name="grant" value="{{.Allows}}">{{if eq .Allows "reader"}}Allow it to read the board{{else}}Allow this CLI to sign in browsers{{end}}</button></form></section>{{else}}<section class="panel setting"><p class="bigcode"><strong><code>{{.Code}}</code></strong></p><button type="button" class="action quiet" data-copy="{{.Code}}">Copy code</button><p>Paste it only into a terminal where you started this sign-in yourself. This page finishes by itself.</p><noscript><form method="get" action="/login/confirm"><input type="hidden" name="checked" value="1"><button class="action">Continue</button></form></noscript></section>{{end}}`))
 
 // owned reports whether setup is over.
 func owned(f *fleet) bool {
@@ -764,7 +793,7 @@ func (a *access) confirm(w http.ResponseWriter, r *http.Request, f *fleet) {
 		return
 	}
 	if !p.done {
-		view := signInView{Grant: p.grant(), Choose: p.codeB == "", Key: "codeb", Stepper: confirmSteps(p), Started: p.started, Expires: p.expires}
+		view := signInView{Grant: p.grant(), Allows: p.allows(), Choose: p.codeB == "", Key: "codeb", Stepper: confirmSteps(p), Started: p.started, Expires: p.expires}
 		if p.public != nil {
 			view.Server = named(p.host, p.user)
 		}
@@ -821,7 +850,7 @@ func (a *access) choose(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
 	owner := a.session(r, "owner")
 	c, err := r.Cookie("hd_pair")
-	if err != nil || owner == "" || r.FormValue("grant") != "owner" || !hmac.Equal([]byte(a.mac(owner)), []byte(r.FormValue("csrf"))) {
+	if err != nil || owner == "" || !hmac.Equal([]byte(a.mac(owner)), []byte(r.FormValue("csrf"))) {
 		http.Error(w, "approval refused", 403)
 		return
 	}
@@ -830,9 +859,13 @@ func (a *access) choose(w http.ResponseWriter, r *http.Request) {
 	defer a.mu.Unlock()
 	a.expire()
 	for _, p := range a.pending {
-		if p.browser == sum && p.codeB == "" && p.ownerEnrollment() && p.approver == digest([]byte(owner)) {
+		if p.browser == sum && p.codeB == "" && p.ownerEnrollment() && r.FormValue("grant") == p.allows() && p.approver == digest([]byte(owner)) {
 			p.codeB = newCode(8)
-			p.record(a.feed, "You allowed it to sign in browsers")
+			if p.reader {
+				p.record(a.feed, "You allowed it to read the board")
+			} else {
+				p.record(a.feed, "You allowed it to sign in browsers")
+			}
 			http.Redirect(w, r, "/login/confirm", 303)
 			return
 		}
@@ -854,7 +887,7 @@ func (a *access) activate(w http.ResponseWriter, r *http.Request, f *fleet, p *p
 		return
 	}
 	to := "/devices"
-	if !p.telemetry && needsCollector(f) {
+	if !p.telemetry && !p.reader && needsCollector(f) {
 		to = "/connect"
 	}
 	http.Redirect(w, r, to, 303)
@@ -866,6 +899,27 @@ func (a *access) complete(w http.ResponseWriter, f *fleet, p *pairing, owner str
 	f.Lock()
 	defer f.Unlock()
 	live := owner != "" && digest([]byte(owner)) == p.approver && a.sessions[p.approver] > now()
+	if p.reader {
+		k := f.state.Readers[p.device]
+		if k == nil || k.Status != "pending" || f.failed {
+			return false, true
+		}
+		if live {
+			k.Status = "approved"
+		} else {
+			delete(f.state.Readers, p.device)
+		}
+		if !f.save(w) {
+			return false, false
+		}
+		if !live {
+			p.record(a.feed, "Refused: the approval had ended")
+			return false, true
+		}
+		k.Flow = p.view
+		p.record(a.feed, "Read-only key paired")
+		return true, true
+	}
 	d := f.state.Devices[p.device]
 	if d == nil || d.Status != "pending" || f.failed {
 		return false, true
