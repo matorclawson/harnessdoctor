@@ -1,0 +1,47 @@
+{
+ "row": [
+  "Activity",
+  "At",
+  "CLI",
+  "Host",
+  "ID",
+  "Mail",
+  "Name",
+  "Rule",
+  "Since",
+  "State",
+  "Usage",
+  "Window"
+ ],
+ "usage": [
+  "At",
+  "Tokens"
+ ],
+ "keys": [
+  {
+   "name": "two read-only requests",
+   "first": "reader",
+   "second": "reader"
+  },
+  {
+   "name": "a read-only request, then a collector",
+   "first": "reader",
+   "second": "collector"
+  },
+  {
+   "name": "a collector, then a read-only request",
+   "first": "collector",
+   "second": "reader"
+  },
+  {
+   "name": "a read-only request, then an owner CLI",
+   "first": "reader",
+   "second": "owner"
+  },
+  {
+   "name": "a collector, then an owner CLI",
+   "first": "collector",
+   "second": "owner"
+  }
+ ]
+}

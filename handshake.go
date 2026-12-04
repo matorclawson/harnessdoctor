@@ -441,9 +441,16 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 			return
 		}
 	}
+	// Requests that overlap each passed the start with a key nobody held yet.
+	// One key is only ever one device or one read-only key.
+	f.pruneReaders()
+	if p.public != nil && f.holdsKey(p.public, p.device) {
+		delete(a.pending, key)
+		http.Error(w, "this device key is already in use or revoked", 403)
+		return
+	}
 	// An enrolled device stays pending until the approving browser continues.
 	if p.reader {
-		f.pruneReaders()
 		f.state.Readers[p.device] = &reader{ID: p.device, Status: "pending", PendingUntil: p.expires, Public: p.public, Host: p.host, User: p.user}
 	} else if p.public != nil {
 		if old := f.state.Devices[p.device]; old != nil {

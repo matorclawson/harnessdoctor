@@ -7,6 +7,7 @@ package main
 // them never mistakes one for a collector.
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -26,6 +27,8 @@ import (
 
 const boardPath = "/api/reader/board"
 
+var readerClock = now
+
 type reader struct {
 	ID, Status, Host, User, Flow string
 	Public                       []byte
@@ -33,11 +36,42 @@ type reader struct {
 	Nonces                       map[string]int64
 }
 
+// holdsKey reports whether a public key is already stored under another ID,
+// whatever kind it is. The caller holds the fleet lock.
+func (f *fleet) holdsKey(public []byte, except string) bool {
+	for id, d := range f.state.Devices {
+		if id != except && bytes.Equal(d.Public, public) {
+			return true
+		}
+	}
+	for id, k := range f.state.Readers {
+		if id != except && bytes.Equal(k.Public, public) {
+			return true
+		}
+	}
+	return false
+}
+
+// boardRow is a row of the overview as a read-only key sees it: these fields
+// and no others, whatever a row comes to hold. Names are those of /api/sessions.
+type boardRow struct {
+	ID, CLI, Host, State, Rule string
+	Name                       string `json:",omitempty"`
+	Since, Activity, At        int64
+	Window                     int
+	Usage                      boardUsage
+	Mail                       *Mail
+}
+type boardUsage struct {
+	Tokens int
+	At     int64
+}
+
 // boardAnswer is what a read-only key is given: the rows of the overview, and
 // for each configured owner how old its open pull requests are.
 type boardAnswer struct {
 	At           int64         `json:"at"`
-	Sessions     []Seat        `json:"sessions"`
+	Sessions     []boardRow    `json:"sessions"`
 	PullRequests []ownerCounts `json:"pullRequests"`
 }
 type ownerCounts struct {
@@ -57,14 +91,14 @@ type repoCounts struct {
 }
 
 // readBoard leaves out what a reader has no use for: the activity lines, which
-// are the owner's to read, screen fingerprints, process numbers, and pull
-// request titles.
+// are the owner's to read, screen fingerprints, process and transcript
+// bookkeeping, and pull request titles.
 func (e *Engine) readBoard() boardAnswer {
 	rows, _ := e.board()
-	for i := range rows {
-		rows[i].Doing, rows[i].Hash, rows[i].PID = "", "", 0
+	answer := boardAnswer{At: now(), Sessions: []boardRow{}, PullRequests: []ownerCounts{}}
+	for _, s := range rows {
+		answer.Sessions = append(answer.Sessions, boardRow{ID: s.ID, Name: s.Name, CLI: s.CLI, Host: s.Host, State: s.State, Rule: s.Rule, Since: s.Since, Activity: s.Activity, At: s.At, Window: s.Window, Usage: boardUsage{s.Usage.Tokens, s.Usage.At}, Mail: s.Mail})
 	}
-	answer := boardAnswer{At: now(), Sessions: rows, PullRequests: []ownerCounts{}}
 	for _, o := range e.owners.view() {
 		c := ownerCounts{Owner: o.Name, Status: o.Status, At: o.At, Old: o.Old, Quiet: o.Quiet, Partial: o.Partial, OldSince: o.OldSince, Repositories: []repoCounts{}}
 		for _, r := range o.Repos {
@@ -102,16 +136,19 @@ func (f *fleet) admitReader(w http.ResponseWriter, r *http.Request, body []byte)
 		http.Error(w, "collector store needs recovery", 503)
 		return false
 	}
+	// One reading of the clock: a nonce is forgotten only once its request
+	// could no longer pass the time check.
+	at := readerClock()
 	id, stamp, nonce := r.Header.Get("HD-Device"), r.Header.Get("HD-Time"), r.Header.Get("HD-Nonce")
 	k := f.state.Readers[id]
 	ts, err := strconv.ParseInt(stamp, 10, 64)
 	sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("HD-Signature"))
-	if k == nil || k.Status != "approved" || len(k.Public) != ed25519.PublicKeySize || err != nil || ts < now()-60 || ts > now()+60 || !noncePattern.MatchString(nonce) || !ed25519.Verify(k.Public, signedText(id, r.Method, r.URL.Path, stamp, nonce, body), sig) {
+	if k == nil || k.Status != "approved" || len(k.Public) != ed25519.PublicKeySize || err != nil || ts < at-60 || ts > at+60 || !noncePattern.MatchString(nonce) || !ed25519.Verify(k.Public, signedText(id, r.Method, r.URL.Path, stamp, nonce, body), sig) {
 		http.Error(w, "this read-only key is not accepted", 403)
 		return false
 	}
 	for n, exp := range k.Nonces {
-		if exp < now() {
+		if exp < at {
 			delete(k.Nonces, n)
 		}
 	}
@@ -122,7 +159,7 @@ func (f *fleet) admitReader(w http.ResponseWriter, r *http.Request, body []byte)
 	if k.Nonces == nil {
 		k.Nonces = map[string]int64{}
 	}
-	k.Nonces[nonce], k.Seen = ts+60, now()
+	k.Nonces[nonce], k.Seen = ts+60, at
 	return f.save(w)
 }
 

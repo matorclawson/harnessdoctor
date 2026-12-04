@@ -73,3 +73,7 @@ Input: the time `at`, a repository's open `total` and the `read` pull requests, 
 ## `collector/flags.json`: heavy context and idle sessions with open work
 
 Input: the limits `contextTokens` and `idleSeconds` (0 is none; a message is late after 1800 s and the window fraction is 0.85), and a session read as `state` with `tokens` of a `window`, last active `idleFor` seconds ago, with `pending` messages (the oldest as old as the idleness). Expected: the state `expect` and its `rule`.
+
+## `server/reader.json`: the read-only board key
+
+`row` and `usage` are every field a read-only key is given for a session and its usage (`Name` is left out when empty). In `keys`, two enrollments of the kinds `first` and `second` use one public key and both start before either is approved: the first completes, the second is refused, and the key is stored once.
