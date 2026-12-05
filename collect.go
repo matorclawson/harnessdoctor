@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,9 +26,11 @@ type counts struct {
 }
 type usageLine struct {
 	Type, Timestamp string
+	Version, Effort string // of a Claude Code record
 	Payload         struct {
-		Type string
-		Info struct {
+		Type, Model, Effort string
+		CLIVersion          string `json:"cli_version"`
+		Info                struct {
 			Last   *counts `json:"last_token_usage"`
 			Window int     `json:"model_context_window"`
 		}
@@ -49,6 +52,14 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 		return
 	}
 	switch {
+	case cli == "Codex" && v.Type == "session_meta":
+		u.Version = versionName(v.Payload.CLIVersion)
+		return
+	case cli == "Codex" && v.Type == "turn_context":
+		if model := modelName(v.Payload.Model); model != "" {
+			u.ran(model, effortName(v.Payload.Effort), t.Unix())
+		}
+		return
 	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_started", cli == "Claude Code" && v.Type == "user":
 		u.TurnStart = t.UnixMilli()
 		return
@@ -76,6 +87,10 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 		x := v.Message.Usage
 		if v.Message.Model != "" {
 			*window = claudeWindow(v.Message.Model)
+			if model := modelName(v.Message.Model); model != "" {
+				u.ran(model, effortName(v.Effort), t.Unix())
+				u.Version = versionName(v.Version)
+			}
 		}
 		n = x.Input + x.Creation + x.Cached
 	default:
@@ -90,6 +105,16 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 	}
 	u.At = t.Unix()
 	u.Tokens = n
+}
+
+var modelRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,63}$`)
+
+// modelName is a model's identifier, or nothing for text that is not one.
+func modelName(v string) string {
+	if modelRE.MatchString(v) {
+		return v
+	}
+	return ""
 }
 
 const tailWindow = 4 << 20 // bytes of a transcript read in one sweep
@@ -125,7 +150,10 @@ func tailOf(f *os.File, cli string, u Usage, window *int) (Usage, error) {
 	// Only the latest numbers matter, so a long transcript seen for the first
 	// time is read from near its end, from the first whole line there.
 	if u.Offset == 0 && st.Size() > tailWindow {
-		u.Offset = st.Size() - tailWindow
+		u.Offset, u.ModelOpen = st.Size()-tailWindow, true
+	}
+	if cli == "Codex" && u.Version == "" && u.Offset > 0 {
+		u.Version = startedVersion(f)
 	}
 	// An offset inside a line, from there or from a line longer than a sweep
 	// reads, means the rest of that line is passed over.
@@ -354,6 +382,11 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 		window = 0 // more than the window holds: the window is not this one
 	}
 	s.Usage, s.Window = usage, window
+	s.Started = log.started
+	s.Config = fromHome(log.home, log.config)
+	if c, _ := ctx.Value(emailKey{}).(bool); c && log.cli == "Claude Code" && log.config != "" {
+		s.ConfigEmail = claudeEmail(log.home, log.config)
+	}
 }
 
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
@@ -385,6 +418,18 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 
 	s = derive(prev, s, c)
+	// The overview tells a job by the name it shows, so that name must say the
+	// same as the session's.
+	if name := sessionName(t); validID(name) && isJob(name) != isJob(s.Label()) {
+		s.Name = name
+	}
+	// A job that has ended leaves the board: nothing is wrong with it.
+	if isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
+		if prev.At > 0 && prev.State != "retired" {
+			return e.put(ctx, Seat{ID: t.ID, State: "retired", At: s.At})
+		}
+		return nil
+	}
 	e.held().settle(prev, &s)
 	// Coalesce identical facts. Keep a periodic heartbeat for the collector.
 	a, b := s, prev

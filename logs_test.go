@@ -15,6 +15,7 @@ func TestContractUsage(t *testing.T) {
 		Name, CLI      string
 		Lines          []string
 		Tokens, Window int
+		Model          *string
 	}
 	contractCases(t, "collector/usage.json", &cases)
 	for _, c := range cases {
@@ -22,6 +23,9 @@ func TestContractUsage(t *testing.T) {
 		window := 0
 		for _, line := range c.Lines {
 			parseUsage([]byte(line), c.CLI, &u, &window)
+		}
+		if c.Model != nil && u.Model != *c.Model {
+			t.Errorf("%s: model %q, want %q", c.Name, u.Model, *c.Model)
 		}
 		if u.Tokens != c.Tokens || window != c.Window {
 			t.Errorf("%s: %d of %d, want %d of %d", c.Name, u.Tokens, window, c.Tokens, c.Window)
@@ -52,12 +56,12 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 	// An earlier process with the same number left a record in the usual place.
 	record(".claude", 11, first, began.Add(-time.Hour))
 	log := record(filepath.Join(".claude-accounts", "b"), 11, second, began.Add(2*time.Second))
-	if got := claudeLog(home, 11, began); got != log {
+	if got, _ := claudeLog(home, 11, began); got != log {
 		t.Fatal(got)
 	}
 	// Two records that could both be this process's decide nothing.
 	record(".claude", 11, first, began.Add(time.Second))
-	if got := claudeLog(home, 11, began); got != "" {
+	if got, _ := claudeLog(home, 11, began); got != "" {
 		t.Fatal("chose between two:", got)
 	}
 	// A project directory shared between two config directories is still read.
@@ -67,7 +71,7 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 	if err := os.Symlink(filepath.Join(home, ".claude", "projects", "-shared"), filepath.Join(home, ".claude-accounts", "b", "projects", "-shared")); err != nil {
 		t.Fatal(err)
 	}
-	if got := claudeLog(home, 13, began); got == "" {
+	if got, _ := claudeLog(home, 13, began); got == "" {
 		t.Fatal("a shared project directory was refused")
 	}
 	// A transcript that is a link out of its place is not read.
@@ -80,7 +84,7 @@ func TestTranscriptsAreBoundToTheRunningProcess(t *testing.T) {
 	if err := os.Symlink(outside, linked); err != nil {
 		t.Fatal(err)
 	}
-	if got := claudeLog(home, 12, began); got != "" || openOwn(linked) != nil {
+	if got, _ := claudeLog(home, 12, began); got != "" || openOwn(linked) != nil {
 		t.Fatal("followed a link:", got)
 	}
 	a := filepath.Join(home, ".codex", "sessions", "2026", "rollout-a.jsonl")

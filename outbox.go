@@ -134,6 +134,9 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 			for j := range trees {
 				trees[j].Branch = encoded(trees[j].Branch)
 				trees[j].RemoteBranch = encoded(trees[j].RemoteBranch)
+				if !sendablePath(trees[j].Path) {
+					trees[j].Path = ""
+				}
 			}
 			copyReport.Repos[i].Trees = trees
 			var branches []BranchFact

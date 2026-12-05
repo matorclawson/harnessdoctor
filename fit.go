@@ -39,6 +39,14 @@ func workFirst(list []BranchFact) []BranchFact {
 	return out
 }
 
+// seatedFirst orders worktrees so that shortening a list keeps those a session
+// is in. It returns a copy.
+func seatedFirst(list []TreeFact) []TreeFact {
+	out := append([]TreeFact(nil), list...)
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i].Sessions) > 0 && len(out[j].Sessions) == 0 })
+	return out
+}
+
 // shorten halves the longest list until size is within limit or all are empty.
 // A list that was cut is marked. It does not write to the arrays it was given.
 func shorten[T any](limit int, size func() int, lists []*[]T, cut []*bool) {
@@ -76,6 +84,7 @@ func fitReport(report *localReport) {
 		if len(r.Branches) > maxBranches {
 			r.Branches, r.Truncated = r.Branches[:maxBranches], true
 		}
+		r.Trees = seatedFirst(r.Trees)
 		branches, trees, cut = append(branches, &r.Branches), append(trees, &r.Trees), append(cut, &r.Truncated)
 	}
 	size := func() int { return jsonSize(observation{Repository: report}) }
@@ -101,6 +110,7 @@ func fitBoard(b RepoBoard) RepoBoard {
 	for i := range b.Repos {
 		r := &b.Repos[i]
 		r.Branches = workFirst(r.Branches)
+		r.Trees = seatedFirst(r.Trees)
 		branches, trees, cut = append(branches, &r.Branches), append(trees, &r.Trees), append(cut, &r.Truncated)
 	}
 	size := func() int { return jsonSize(b) }

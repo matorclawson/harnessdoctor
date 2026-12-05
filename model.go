@@ -31,6 +31,8 @@ type Config struct {
 	Peers                                   []Peer
 	Seats                                   []Target
 	StaleSeconds, LoopSamples, AlertSeconds int
+	ContextTokens                           int // flag a session holding this many tokens, whatever its window
+	IdleSeconds                             int // flag a session idle this long while messages wait for it
 	ContextFraction                         float64
 	MailURL, AlertURL                       string
 	MailSeat, MailClient                    string        // read mail counts as this mailbox, through this program
@@ -39,6 +41,7 @@ type Config struct {
 	Follow                                  bool          // keep Seats in step with tmux
 	Discover                                bool          // add Seats found on this machine
 	FindLogs                                bool          // find transcripts from running harnesses
+	ConfigEmail                             bool          // send the login email of each Claude Code folder's settings
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
@@ -129,6 +132,17 @@ type Usage struct {
 	At, Latency, TurnStart int64
 	Offset                 int64
 	File                   uint64
+	// Model is the model the latest reply or turn in the transcript names.
+	Model string `json:",omitempty"`
+	// Effort is that turn's reasoning level and Version the harness's, as the
+	// transcript records them. ModelAt is the time of the record naming the
+	// model, ModelSince the start of its unbroken run, and ModelOpen that the
+	// run may have begun before what was read.
+	Effort     string `json:",omitempty"`
+	Version    string `json:",omitempty"`
+	ModelAt    int64  `json:",omitempty"`
+	ModelSince int64  `json:",omitempty"`
+	ModelOpen  bool   `json:",omitempty"`
 }
 type Seat struct {
 	ID, CLI, Host, State, Rule, Hash string
@@ -139,6 +153,17 @@ type Seat struct {
 	Window, Repeats, PID             int
 	Usage                            Usage
 	Mail                             *Mail
+	// Config is the folder the harness is configured from, ConfigEmail the login
+	// email in its settings where the owner asked for that (not always the
+	// account billed), and Started when the harness process began.
+	Config      string `json:",omitempty"`
+	ConfigEmail string `json:",omitempty"`
+	Started     int64  `json:",omitempty"`
+	// Doing, FlagSource and FlagAt are added when a row is shown; they are
+	// never stored. FlagSource says what the state was read from.
+	Doing      string `json:",omitempty"`
+	FlagSource string `json:",omitempty"`
+	FlagAt     int64  `json:",omitempty"`
 }
 type Point struct {
 	At     int64
@@ -183,13 +208,20 @@ func derive(prev Seat, s Seat, c Config) Seat {
 		if s.Hash == "" {
 			break
 		}
+		full := s.Window > 0 && float64(s.Usage.Tokens) >= float64(s.Window)*c.ContextFraction
 		switch {
+		case s.State == "idle-ok" && c.IdleSeconds > 0 && s.Mail != nil && s.Mail.Pending > 0 && owing(s) > 0 && s.At-owing(s) >= int64(c.IdleSeconds):
+			s.State = "idle-owing"
+			s.Rule = "idle.open-work"
 		case s.State == "idle-ok" && s.Mail != nil && s.Mail.Pending+s.Mail.Unread > 0 && s.Mail.Oldest > 0 && s.At-s.Mail.Oldest >= int64(c.StaleSeconds):
 			s.State = "stale"
 			s.Rule = "mail.unanswered"
-		case s.Window > 0 && float64(s.Usage.Tokens) >= float64(s.Window)*c.ContextFraction:
+		case full:
 			s.State = "context-heavy"
 			s.Rule = "context.threshold"
+		case c.ContextTokens > 0 && s.Usage.Tokens >= c.ContextTokens:
+			s.State = "context-heavy"
+			s.Rule = "context.tokens"
 		case s.State == "working" && s.Repeats >= c.LoopSamples:
 			s.State = "looping"
 			s.Rule = "progress.unchanged"
@@ -211,6 +243,11 @@ func derive(prev Seat, s Seat, c Config) Seat {
 		if prev.Since == 0 && s.State == "idle-ok" && s.Activity > 0 {
 			s.Since = s.Activity
 		}
+		// How long it has owed is the point of this one, and what an alert
+		// counts from.
+		if s.State == "idle-owing" {
+			s.Since = owing(s)
+		}
 	}
 	// Keep the last fingerprint through a sweep that read no screen, so that the
 	// next read is compared with it and not counted as activity.
@@ -220,10 +257,21 @@ func derive(prev Seat, s Seat, c Config) Seat {
 	return s
 }
 
+// owing is since when a session has been idle with its oldest pending message
+// waiting: the later of the two, or 0 if either is unknown.
+func owing(s Seat) int64 {
+	if s.Activity <= 0 || s.Mail == nil || s.Mail.Oldest <= 0 {
+		return 0
+	}
+	return max(s.Activity, s.Mail.Oldest)
+}
+
 var part = d.Partition{Topic: "seat-observations"}
 
 type Engine struct {
 	unread       holds
+	rewritten    int64 // the journal's size after the last trim; used by trim alone
+	activity     activityHeld
 	checkpointMu sync.Mutex
 	fleet        *fleet
 	split        bool
@@ -357,7 +405,7 @@ func rank(s string) int {
 	switch s {
 	case "gone", "auth-required", "quota-exhausted":
 		return 0
-	case "collector-stale", "collector-revoked", "stale", "waiting-for-approval", "context-heavy", "looping":
+	case "collector-stale", "collector-revoked", "stale", "idle-owing", "waiting-for-approval", "context-heavy", "looping":
 		return 1
 	case "unknown", "no-runner":
 		return 2

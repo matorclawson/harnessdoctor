@@ -19,6 +19,7 @@ import (
 // Repository scanning is off until the owner of the machine turns it on.
 const (
 	scanSetting  = "repositories"
+	pathsMark    = "repositories-paths"
 	offMark      = "repositories-off"
 	clearedMark  = "repositories-cleared"
 	checksFile   = "repository-checks.json"
@@ -34,6 +35,31 @@ type treeCheck struct {
 func scanningOn(dir string) bool {
 	b, err := os.ReadFile(filepath.Join(dir, scanSetting))
 	return err == nil && strings.TrimSpace(string(b)) == "on"
+}
+
+// offRecord identifies the record of the last turning off, by its text and the
+// moment it was written; "" is a record that cannot be read.
+func offRecord(dir string) string {
+	path := filepath.Join(dir, offMark)
+	info, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return "never"
+	}
+	b, readErr := os.ReadFile(path)
+	if err != nil || readErr != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b)) + " " + strconv.FormatInt(info.ModTime().UnixNano(), 10)
+}
+
+// pathsOn reports whether the owner of the machine has turned scanning on with
+// a release that says it sends worktree paths. Scanning turned on earlier goes
+// on without them. The consent holds the record of the last turning off as it
+// was then, so a turning off by any release ends it, also within one second.
+func pathsOn(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, pathsMark))
+	record := offRecord(dir)
+	return err == nil && record != "" && strings.TrimSpace(string(b)) == record
 }
 
 // markOff records when scanning was last turned off. Turning it on again leaves
@@ -149,6 +175,13 @@ func repositoriesCommand(args []string, out io.Writer) error {
 		if err = os.WriteFile(filepath.Join(dir, scanSetting), []byte(args[0]+"\n"), 0600); err != nil {
 			return err
 		}
+		if args[0] == "on" {
+			if err = os.WriteFile(filepath.Join(dir, pathsMark), []byte(offRecord(dir)+"\n"), 0600); err != nil {
+				return err
+			}
+		} else if err = os.Remove(filepath.Join(dir, pathsMark)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 		// After the setting, so that no sweep which still read "on" is dated later.
 		if args[0] == "off" {
 			if err = markOff(dir); err != nil {
@@ -157,7 +190,7 @@ func repositoriesCommand(args []string, out io.Writer) error {
 		}
 		fmt.Fprintf(out, "Repository scanning is %s. A running collector picks this up within a minute.\n", args[0])
 		if args[0] == "on" {
-			fmt.Fprintln(out, "It sends your server the names of local branches in every repository your sessions use, including branches that are not checked out, with their commit counts. Large lists are cut to fit.")
+			fmt.Fprintln(out, "It sends your server the names of local branches in every repository your sessions use, including branches that are not checked out, with their commit counts, and the path of every worktree of those repositories, home shortened to ~ and others in full. Large lists are cut to fit.")
 		} else {
 			fmt.Fprintln(out, "Reports not yet sent lose their content, even if you turn scanning on again, and the server's view of this machine is cleared when the collector next connects. Records already in the server's journal stay until retention removes them.")
 		}
@@ -167,6 +200,11 @@ func repositoriesCommand(args []string, out io.Writer) error {
 			state = "on"
 		}
 		fmt.Fprintf(out, "Repository scanning is %s.\n", state)
+		if pathsOn(dir) {
+			fmt.Fprintln(out, "Worktree paths are sent.")
+		} else {
+			fmt.Fprintln(out, "Worktree paths are not sent. 'harnessdoctor repositories on' sends them too: home shortened to ~ and others in full.")
+		}
 	case args[0] == "check" && len(args) <= 2:
 		target := "."
 		if len(args) == 2 {

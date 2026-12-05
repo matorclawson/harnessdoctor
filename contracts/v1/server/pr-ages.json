@@ -1,0 +1,129 @@
+{
+ "at": "2026-12-04T12:00:00Z",
+ "cases": [
+  {
+   "name": "nothing open",
+   "total": 0,
+   "read": [],
+   "old": 0,
+   "quiet": 0,
+   "more": false,
+   "since": ""
+  },
+  {
+   "name": "a comment does not restart the age",
+   "total": 1,
+   "read": [
+    {
+     "created": "2026-11-20T00:00:00Z",
+     "committed": "2026-11-20T00:00:00Z",
+     "updated": "2026-12-04T11:00:00Z"
+    }
+   ],
+   "old": 1,
+   "quiet": 0,
+   "more": false,
+   "since": "2026-11-20T00:00:00Z"
+  },
+  {
+   "name": "a new commit does",
+   "total": 1,
+   "read": [
+    {
+     "created": "2026-11-20T00:00:00Z",
+     "committed": "2026-12-04T11:00:00Z",
+     "updated": "2026-12-04T11:00:00Z"
+    }
+   ],
+   "old": 0,
+   "quiet": 0,
+   "more": false,
+   "since": ""
+  },
+  {
+   "name": "a commit made before the request was opened counts from the opening",
+   "total": 1,
+   "read": [
+    {
+     "created": "2026-12-04T11:00:00Z",
+     "committed": "2026-11-20T00:00:00Z",
+     "updated": "2026-12-04T11:00:00Z"
+    }
+   ],
+   "old": 0,
+   "quiet": 0,
+   "more": false,
+   "since": ""
+  },
+  {
+   "name": "exactly 48 hours is not yet old",
+   "total": 1,
+   "read": [
+    {
+     "created": "2026-12-02T12:00:00Z",
+     "committed": "2026-12-02T12:00:00Z",
+     "updated": "2026-12-02T12:00:00Z"
+    }
+   ],
+   "old": 0,
+   "quiet": 0,
+   "more": false,
+   "since": ""
+  },
+  {
+   "name": "the earliest old moment, whatever the order",
+   "total": 2,
+   "read": [
+    {
+     "created": "2026-11-20T00:00:00Z",
+     "committed": "2026-11-30T00:00:00Z",
+     "updated": "2026-11-20T00:00:00Z"
+    },
+    {
+     "created": "2026-11-25T00:00:00Z",
+     "committed": "2026-11-25T00:00:00Z",
+     "updated": "2026-11-25T00:00:00Z"
+    }
+   ],
+   "old": 2,
+   "quiet": 2,
+   "more": false,
+   "since": "2026-11-25T00:00:00Z"
+  },
+  {
+   "name": "more open than read, the last read created long ago",
+   "total": 3,
+   "read": [
+    {
+     "created": "2026-11-20T00:00:00Z",
+     "committed": "2026-11-20T00:00:00Z",
+     "updated": "2026-11-20T00:00:00Z"
+    }
+   ],
+   "old": 1,
+   "quiet": 1,
+   "more": true,
+   "since": "2026-11-20T00:00:00Z"
+  },
+  {
+   "name": "more open than read, but the rest are too new to be old",
+   "total": 3,
+   "read": [
+    {
+     "created": "2026-11-20T00:00:00Z",
+     "committed": "2026-11-20T00:00:00Z",
+     "updated": "2026-11-20T00:00:00Z"
+    },
+    {
+     "created": "2026-12-04T11:00:00Z",
+     "committed": "2026-12-04T11:00:00Z",
+     "updated": "2026-12-04T11:00:00Z"
+    }
+   ],
+   "old": 1,
+   "quiet": 1,
+   "more": false,
+   "since": "2026-11-20T00:00:00Z"
+  }
+ ]
+}

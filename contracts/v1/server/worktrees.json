@@ -1,0 +1,5 @@
+[
+ {"name":"worktrees.two-machines-at-one-path-have-their-own-pages",
+  "reports":[{"device":"first","host":"build-a","tree":"0123456789abcdef0123","path":"/srv/app"},
+             {"device":"second","host":"build-b","tree":"0123456789abcdef0123","path":"/srv/app"}]}
+]

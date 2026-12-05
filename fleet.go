@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"sync"
+	"time"
 )
 
 type device struct {
@@ -40,6 +41,12 @@ type fleetState struct {
 	// PasswordEpoch moves on when everyone is signed out; a password set before
 	// is refused.
 	PasswordEpoch int `json:",omitempty"`
+	// Activity is when the owner turned activity lines on; zero is off.
+	Activity int64 `json:",omitempty"`
+	// ActivityGrant is new each time they are turned on.
+	ActivityGrant string `json:",omitempty"`
+	// Readers are the read-only keys (reader.go).
+	Readers map[string]*reader `json:",omitempty"`
 }
 type fleet struct {
 	failed     bool
@@ -100,6 +107,10 @@ func openFleet(dir string, e *Engine) (*fleet, error) {
 	if f.state.Owners == nil {
 		f.state.Owners = map[string]string{}
 	}
+	if f.state.Readers == nil {
+		f.state.Readers = map[string]*reader{}
+	}
+	f.state.normalize()
 	return f, err
 }
 func digest(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
@@ -160,6 +171,14 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 		http.NotFound(w, r)
 		return
 	}
+	if k := f.state.Readers[r.FormValue("id")]; k != nil {
+		delete(f.state.Readers, k.ID)
+		if f.save(w) {
+			f.feed.add("A read-only key was revoked.")
+			http.Redirect(w, r, "/collectors", 303)
+		}
+		return
+	}
 	d := f.state.Devices[r.FormValue("id")]
 	if d == nil {
 		http.NotFound(w, r)
@@ -167,6 +186,7 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	}
 	d.Status = "revoked"
 	d.RevokedAt = now()
+	f.e.activity.drop(d.ID, "")
 	if f.save(w) {
 		d.record(f.feed, "Revoked")
 		http.Redirect(w, r, "/collectors", 303)
@@ -191,7 +211,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
-	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" {
+	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" && r.URL.Path != activityPath {
 		http.NotFound(w, r)
 		return
 	}
@@ -253,6 +273,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "pending enrollment expired; pair again", 410)
 		return
 	}
+	if d.Status == "pending" && r.URL.Path == activityPath {
+		jsonOut(w, activityAnswer{})
+		return
+	}
 	if d.Status == "pending" {
 		jsonOut(w, map[string]any{"status": "pending", "next": d.Next})
 		return
@@ -263,6 +287,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if f.signInOnly {
 		http.Error(w, "this monitor does not accept collector observations; use harnessdoctor server", 409)
+		return
+	}
+	if r.URL.Path == activityPath {
+		f.takeActivity(w, id, b)
 		return
 	}
 	var batch envelope
@@ -298,6 +326,9 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			delete(d.Conflicts, sid)
+			if prior != id {
+				f.e.activity.drop("", sid)
+			}
 			f.state.Owners[sid] = id
 			if err = f.e.putID(r.Context(), *event.Session, fmt.Sprintf("%s-%d", id, off)); err != nil {
 				http.Error(w, "observation write failed", 503)
@@ -377,12 +408,19 @@ func (e *Engine) health(demo bool) map[string]any {
 }
 
 func (e *Engine) showCollectorState(rows []Seat) {
+	// Last, over whatever state each row ends up showing.
+	defer func() {
+		for i := range rows {
+			rows[i].FlagSource, rows[i].FlagAt = flagSource(rows[i])
+		}
+	}()
 	if e.fleet == nil {
 		return
 	}
 	f := e.fleet
 	f.Lock()
 	defer f.Unlock()
+	e.activity.show(rows, time.Now(), f.speaks)
 	for i := range rows {
 		s := &rows[i]
 		if s.State == "retired" {

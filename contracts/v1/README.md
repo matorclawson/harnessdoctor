@@ -26,6 +26,8 @@ Input: how capturing failed after tmux listed the pane (`timeout` or `error`). E
 
 Input: the tmux `panes` (session, pane, first process, whether dead) and the process table. Expected: each session's panes and harness processes, the harness processes outside every pane (`headless`, with the `seat` whose mail listener started them), the seats with a mail `listener`, and for each name the census's kind and runner in `seats`. Only the topmost harness process counts. A session whose panes are dead or hold only shells is `stopped`; one with something else but no harness is `unclear`; one whose pane is another seat's mail listener is a `helper`.
 
+A session whose name contains `-gate-` is a temporary `job`, not a `seat`.
+
 ## `collector/agreement.json`: the board and the census
 
 Input: inventory `rows`, tmux `panes` and the process table of one machine. Expected: for each seat the `state` the collector reports and the runner the `census` finds. Every seat must also agree.
@@ -46,9 +48,17 @@ Input: a `command`. Expected: the `seat` it listens for, or none.
 
 Input: an `answer` of the mail-counts command, the time `at` and the `stale` limit in seconds. An answer needs its own time, a time for pending mail and none without it, and each mailbox once. Expected: `rejected`, or the counts by mailbox in `seats`, and in `want` the state of an idle row of each name. A mailbox that is not listed is unknown, not empty.
 
+## `collector/facts.json`: what a session runs
+
+Input: the harness `cli`, transcript `lines`, and in `held` a model already noted by a release that recorded no time for it. Expected: the `model`, reasoning level `effort` and harness `version` of the latest turn, `""` where unknown, the time `at` of the record naming them, the time `since` which that model and level have run unbroken, and `open` where they may have run before it. A subagent's turns are not the session's.
+
+## `server/sources.json`: what a state was read from
+
+Input: the state's `rule`. Expected: the `source` shown, and as `time` the reading it is dated by: the row's own (`at`), the transcript's latest usage (`usage`), or when the state began (`since`).
+
 ## `collector/usage.json`: context from transcript lines
 
-Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window.
+Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window. Where a case gives `model`, the model named by the latest reply or turn, `""` for text that is no identifier.
 
 ## `collector/hosts.json`: which machine a session is on
 
@@ -59,3 +69,31 @@ Input: the name `measured` from the machine and the one `recorded` in the row. E
 Input: why no pane was found (`place`) and whether the seat's mail listener is running (`listening`). Expected: `state` and `rule`. A seat whose only trace is its listener is `no-runner`, never `gone`.
 
 A Codex or Claude Code row whose pane is alive but holds only shells is `gone` with rule `harness.exited`.
+
+## `server/retention.json`: when the journal is cut
+
+Input: the journal `size` and its `limit` in bytes, the size the last rewrite left, `rewritten` (zero if none), the age of its oldest record `oldestHours` and the kept age `ageHours`. Expected: whether a trim is `due` and, if so, the `target` size it cuts to. A trim that is not due changes nothing.
+
+## `collector/activity.json`: the one line of session text
+
+Input: in `lines`, any `text`; in `entries`, one transcript `entry` of a `harness`. Expected: the `line` that may leave the machine, `""` for none. A line is at most 120 characters. A tool call gives its name and the free-text description in its input; prompts, reasoning, tool output, the command and every other argument never become a line. In `consent`, `steps` happen in order: `owner` turns lines `on` or `off`, `revoke` revokes the device, `on-without-grant` is a stored on state lacking a grant, or `report` sends that text with the grant `current`, `earlier` (from before the last off) or `none`. Expected after each step: the `shown` line. `(withheld: it may hold a secret)` is the whole of a line that names or shows a credential.
+
+## `server/pr-ages.json`: old and quiet open pull requests
+
+Input: the time `at`, a repository's open `total` and the `read` pull requests, earliest created first, each with `created`, last commit `committed` and last `updated`. A pull request is `old` when more than 48 hours have passed since creation or the last commit, whichever is later, and `quiet` when more than 48 hours have passed since its last update. `more` says either count may be higher than found because some were not read. `since` is the earliest moment an old one is measured from, `""` if none.
+
+## `collector/flags.json`: heavy context and idle sessions with open work
+
+Input: the limits `contextTokens` and `idleSeconds` (0 is none; a message is late after 1800 s and the window fraction is 0.85), and a session read as `state` with `tokens` of a `window`, last active `idleFor` seconds ago, with `pending` messages, the oldest `mailAge` seconds old. Expected: the state `expect` and its `rule`; an `idle-owing` session has been so since the later of its last activity and its oldest pending message.
+
+## `server/worktrees.json`: one path on several machines
+
+Input: `reports`, each from the collector `device` on `host` with one worktree `tree` (identifier) at `path`. Expected: one worktree on the board for each report, each with its own identifier, its machine and its path, and the same identifier for a collector whether or not the others report.
+
+## `collector/paths.json`: when worktree paths may be sent
+
+Input: `steps` on one machine, in order: `on` or `off` as this release does it, `on-earlier` or `off-earlier` as a release before worktree paths did it. Expected after each step: whether scanning is on (`scan`) and whether `paths` are sent.
+
+## `server/reader.json`: the read-only board key
+
+`row`, `usage` and `mail` are every field a read-only key is given for a session, its usage and its message counts (`Name` is left out when empty). In `keys`, two enrollments of the kinds `first` and `second` use one public key and both start before either is approved: the first completes, the second is refused, and the key is stored once.

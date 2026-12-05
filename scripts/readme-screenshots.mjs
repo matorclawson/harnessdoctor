@@ -41,7 +41,7 @@ for (const scheme of (process.env.SCHEMES || 'light dark').split(' ')) {
     await page.locator('tbody tr').first().waitFor();
     await shot('attention');
     await page.goto(origin + '/sessions');
-    await page.getByRole('link', { name: /Context nearly full/ }).last().click();
+    await page.getByRole('link', { name: /Context heavy/ }).last().click();
     await page.getByRole('heading', { name: /% of the context window is in use/ }).waitFor();
     await shot('session');
     await page.goto(origin + '/repositories');

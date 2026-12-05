@@ -58,7 +58,7 @@ bin/harnessdoctor register --harness codex
 ## What makes it different
 
 - **It reads; it never types.** Nothing is sent into your panes.
-- **Screen text stays on the machine.** The collector turns each screen into a state and a short fingerprint and discards the text. [What is recorded](docs/using.md#what-is-recorded).
+- **Screen text stays on the machine.** The collector turns each screen into a state and a short fingerprint and discards the text. The one exception is off until the owner turns it on: an [activity line](docs/using.md#show-what-each-session-is-doing) from each session's transcript. [What is recorded](docs/using.md#what-is-recorded).
 - **It says when it does not know.** A screen it cannot read or recognize shows as Unknown, with the reason.
 - **Any harness.** If it runs in tmux, it can be listed. Token use and context are read from Codex and Claude Code logs when you point a session at its log.
 - **The machine with the sessions needs no open port.** A collector sends signed observations to your server; its credential can send observations and nothing else.

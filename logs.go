@@ -3,7 +3,9 @@ package main
 // With "findLogs": true a collector finds each row's transcript from its running
 // harness, so that context use needs no path configured. Claude Code records the
 // session of each of its processes; Codex holds its rollout file open. Only the
-// numbers read from a transcript leave the machine, as with a configured one.
+// numbers, times, model name, reasoning level and harness version read from a
+// transcript leave the machine, as with a configured one, unless the owner has
+// turned activity lines on (activity.go).
 
 import (
 	"context"
@@ -55,7 +57,7 @@ func claudeDirs(home string) []string {
 // A record is that process's only if its session began after the process did:
 // an earlier process with the same number leaves one that did not. Two such
 // records, or two transcripts, decide nothing.
-func claudeLog(home string, pid int, began time.Time) string {
+func claudeLog(home string, pid int, began time.Time) (path, config string) {
 	var found []string
 	records := 0
 	// One account's directories can share projects through links.
@@ -76,6 +78,7 @@ func claudeLog(home string, pid int, began time.Time) string {
 			continue
 		}
 		records++
+		config = dir
 		matches, _ := filepath.Glob(filepath.Join(dir, "projects", "*", s.Session+".jsonl"))
 		for _, path := range matches {
 			if slices.ContainsFunc(stores, func(store string) bool { return within(path, store) }) {
@@ -84,9 +87,9 @@ func claudeLog(home string, pid int, began time.Time) string {
 		}
 	}
 	if records != 1 || len(found) != 1 {
-		return ""
+		return "", ""
 	}
-	return found[0]
+	return found[0], config
 }
 
 // openOwn opens a regular file of this account, never through a final link.
@@ -255,11 +258,16 @@ var openFiles = func(ctx context.Context, pids []int) map[int][]string {
 
 type logKey struct{}
 
+// emailKey marks a sweep whose owner asked for config emails.
+type emailKey struct{}
+
 // transcript is a log found for a row, whose format it is, and whose account's
 // stores it was found in.
 type transcript struct {
 	path, cli, home string
 	file            fileID // the file that was found; none until it has been told
+	config          string // the folder its harness is configured from, if told
+	started         int64  // when the process asked about it began
 }
 
 // fileID tells a file by what it is.
@@ -343,18 +351,30 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	}
 	found := map[string]transcript{}
 	for id, h := range rows {
-		path := ""
-		switch start, ok := began[h.PID]; {
-		case h.CLI == "Claude Code" && ok:
-			path = claudeLog(home, h.PID, start)
-		case h.CLI == "Codex":
-			path = onlyRollout(home, open[h.PID])
-		}
-		if path != "" {
-			found[id] = transcript{path: path, cli: h.CLI, home: home}
+		if t := logOf(home, h, began, open); t.path != "" {
+			found[id] = t
 		}
 	}
 	return unshared(found, c)
+}
+
+// logOf is the transcript of one harness process, given when processes began and
+// what those of Codex hold open.
+func logOf(home string, h censusHarness, began map[int]time.Time, open map[int][]string) transcript {
+	t := transcript{cli: h.CLI, home: home}
+	start, ok := began[h.PID]
+	if ok {
+		t.started = start.Unix()
+	}
+	switch {
+	case h.CLI == "Claude Code" && ok:
+		t.path, t.config = claudeLog(home, h.PID, start)
+	case h.CLI == "Codex":
+		if t.path = onlyRollout(home, open[h.PID]); t.path != "" {
+			t.config = codexConfig(home, t.path)
+		}
+	}
+	return t
 }
 
 // unshared drops every transcript that more than one row would show, however

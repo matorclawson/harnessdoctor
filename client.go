@@ -219,6 +219,8 @@ func collectorCommand(args []string) error {
 	var found finding
 	var host string
 	var mail mailCounter
+	sharer := &activitySharer{}
+	defer func() { cancel(); sharer.done.Wait() }()
 	home, _ := os.UserHomeDir()
 	var mailError, discoverError, followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
@@ -319,7 +321,10 @@ func collectorCommand(args []string) error {
 		if c.FindLogs {
 			table = readProcesses(ctx)
 		}
-		sweep = context.WithValue(sweep, logKey{}, findLogs(ctx, home, c, sample, table))
+		logs := findLogs(ctx, home, c, sample, table)
+		sweep = context.WithValue(sweep, logKey{}, logs)
+		sweep = context.WithValue(sweep, emailKey{}, c.ConfigEmail)
+		sharer.step(ctx, p, c.Seats, logs, time.Now())
 		active := map[string]bool{}
 		for _, t := range c.Seats {
 			active[t.ID] = true
@@ -486,11 +491,17 @@ func sweepWhile(ctx context.Context, local *scanner, targets []Target, scanning 
 	return repos, missing, !scanning()
 }
 
+// plainFor is how long the newer fields are left out after a refusal.
+const plainFor = 10 * time.Minute
+
 // deliver sends the queue in order. A request the server can never take is
 // split, and a single such observation dropped, so the rest always gets through.
 func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64) bool, cleared func(int64)) {
 	status := ""
 	limit := n
+	// A server of an earlier release refuses the model and the worktree path.
+	// When it refuses a request that carries them, they are left out for a while.
+	var plainUntil time.Time
 	for ctx.Err() == nil {
 		batch, err := q.batch(ctx, limit)
 		// Reports queued before repository scanning was turned off keep their
@@ -504,6 +515,13 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			Status string
 			Next   int64
 		}
+		detailed := false
+		if time.Now().Before(plainUntil) {
+			batch.withoutDetail()
+		} else {
+			bare := batch
+			detailed = bare.withoutDetail()
+		}
 		if err == nil {
 			if jsonSize(batch) > wireLimit {
 				err = statusError{http.StatusRequestEntityTooLarge}
@@ -515,6 +533,9 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 		state := res.Status
 		var refused statusError
 		switch {
+		case detailed && errors.As(err, &refused) && refused.status == http.StatusBadRequest:
+			state = "the server refused the model, session facts or worktree path; sending without them (upgrade the server)"
+			plainUntil, wait = time.Now().Add(plainFor), 50*time.Millisecond
 		case errors.As(err, &refused) && (refused.status == http.StatusRequestEntityTooLarge || refused.status == http.StatusBadRequest) && len(batch.Events) > 0:
 			state = err.Error()
 			if len(batch.Events) > 1 {
