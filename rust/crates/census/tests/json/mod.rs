@@ -163,8 +163,10 @@ fn string(c: &mut Vec<char>) -> String {
                 'n' => '\n',
                 'r' => '\r',
                 't' => '\t',
-                other => other,
+                same @ ('"' | '\\' | '/') => same,
+                other => panic!("no such escape: {other:?}"),
             },
+            control if control < ' ' => panic!("a control character in a string"),
             other => other,
         };
         units.extend_from_slice(plain.encode_utf16(&mut [0; 2]));
