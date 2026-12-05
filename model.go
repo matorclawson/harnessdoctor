@@ -270,6 +270,7 @@ var part = d.Partition{Topic: "seat-observations"}
 
 type Engine struct {
 	unread       holds
+	rewritten    int64 // the journal's size after the last trim; used by trim alone
 	activity     activityHeld
 	checkpointMu sync.Mutex
 	fleet        *fleet
