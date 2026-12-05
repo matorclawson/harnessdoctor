@@ -88,6 +88,9 @@ func validateEvent(e observation) bool {
 		if s.Name != "" && (!validID(s.Name) || s.State == "retired") {
 			return false
 		}
+		if u := s.Usage; u.Effort != effortName(u.Effort) || u.Version != versionName(u.Version) || u.ModelAt < 0 || u.ModelSince < 0 || !configFolder(s.Config) || s.ConfigEmail != emailName(s.ConfigEmail) || s.Started < 0 || s.FlagSource != "" || s.FlagAt != 0 {
+			return false
+		}
 		if s.Doing != "" || s.Usage.Model != modelName(s.Usage.Model) || !validID(s.ID) || !hashID(s.Hash, 0, 24) || s.Usage.File != 0 || s.Usage.Offset != 0 {
 			return false
 		}
@@ -153,10 +156,14 @@ func (b *envelope) withoutDetail() bool {
 	found := false
 	events := append([]observation(nil), b.Events...)
 	for i, e := range events {
-		if s := e.Session; s != nil && s.Usage.Model != "" {
+		if s := e.Session; s != nil {
 			c := *s
-			c.Usage.Model = ""
-			events[i].Session, found = &c, true
+			c.Usage.Model, c.Usage.Effort, c.Usage.Version = "", "", ""
+			c.Usage.ModelAt, c.Usage.ModelSince, c.Usage.ModelOpen = 0, 0, false
+			c.Config, c.ConfigEmail, c.Started = "", "", 0
+			if c != *s {
+				events[i].Session, found = &c, true
+			}
 		}
 		if r := e.Repository; r != nil {
 			c := *r

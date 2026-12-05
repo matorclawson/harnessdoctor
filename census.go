@@ -35,9 +35,10 @@ type censusPane struct {
 }
 
 type censusHarness struct {
-	CLI  string `json:"cli"`
-	PID  int    `json:"pid"`
-	Seat string `json:"seat,omitempty"` // outside every pane: the seat whose mail listener started it
+	CLI   string        `json:"cli"`
+	PID   int           `json:"pid"`
+	Seat  string        `json:"seat,omitempty"` // outside every pane: the seat whose mail listener started it
+	Facts *harnessFacts `json:"facts,omitempty"`
 }
 
 type censusSession struct {
@@ -268,7 +269,7 @@ func takeCensus(processes []censusProcess, panes []censusPane) censusReport {
 		// A run of this account that another seat's listener started, at or
 		// below the first process of a pane, is that seat's.
 		case !inPane || starter != "" && starter != at.name && !p.Foreign:
-			r.Headless = append(r.Headless, censusHarness{cli, p.PID, starter})
+			r.Headless = append(r.Headless, censusHarness{CLI: cli, PID: p.PID, Seat: starter})
 		default:
 			sessions[at].Harnesses = append(sessions[at].Harnesses, censusHarness{CLI: cli, PID: p.PID})
 		}
@@ -460,9 +461,12 @@ func censusCommand(args []string, out io.Writer) error {
 	var sockets []string
 	inventory, collectorSocket := "", ""
 	expected := map[string]string{}
-	showLogs := false
+	showLogs, emails := false, false
 	for len(args) > 0 {
 		switch {
+		case args[0] == "--emails":
+			emails, args = true, args[1:]
+			continue
 		case args[0] == "--show-logs":
 			showLogs, args = true, args[1:]
 			continue
@@ -476,7 +480,7 @@ func censusCommand(args []string, out io.Writer) error {
 			name, runner, _ := strings.Cut(args[1], "=")
 			expected[name] = runner
 		default:
-			return errors.New("usage: harnessdoctor census [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]... [--show-logs]]")
+			return errors.New("usage: harnessdoctor census [--emails] [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]... [--show-logs]]")
 		}
 		args = args[2:]
 	}
@@ -505,6 +509,8 @@ func censusCommand(args []string, out io.Writer) error {
 	if inventory != "" {
 		return compareCommand(ctx, e, inventory, collectorSocket, expected, showLogs, r)
 	}
+	home, _ := os.UserHomeDir()
+	censusFacts(ctx, home, &r, emails)
 	if err = e.Encode(r); err != nil {
 		return err
 	}

@@ -19,12 +19,18 @@ type Session = {
   Activity: number;
   At: number;
   Window: number;
+  Config?: string;
+  ConfigEmail?: string;
+  Started?: number;
+  FlagSource?: string;
+  FlagAt?: number;
   ProcessCount?: number;
   CPUTimeMS?: number;
   Usage: {
     Tokens: number;
     At: number;
     Model?: string; Latency?: number;
+    Effort?: string; Version?: string; ModelAt?: number; ModelSince?: number; ModelOpen?: boolean;
   };
   Mail: null | {
     Unread: number;
@@ -78,6 +84,18 @@ const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen 
 const why=(s:{State:string;Rule:string})=>s.State==='unknown'||s.State==='collector-stale'?unknownWhy[s.Rule]:undefined;
 const noContext='Not available: no usage log is configured for this session.';
 const noMail='Not available: no message service is configured.';
+const read=(s:{FlagSource?:string;FlagAt?:number},t:number)=>s.FlagSource?s.FlagSource+(s.FlagAt?' · '+age(s.FlagAt,t)+' old':' · age unknown'):'source unknown';
+const sinceModel=(s:Session,t:number)=>s.Usage.ModelSince?(s.Usage.ModelOpen?'at least ':'')+age(s.Usage.ModelSince,t):'unknown';
+// What a session runs, each value with what it was read from and how old that is.
+const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:number)=>at?'transcript · '+age(at,t)+' old':'';return [
+  ['Harness',s.CLI+' '+(s.Usage.Version||'version unknown'),!s.Usage.Version?'':s.CLI==='Codex'?'first record of the session file · age not stated':record(s.Usage.ModelAt)],
+  ['Model of the latest turn',s.Usage.Model||'unknown',s.Usage.Model?record(s.Usage.ModelAt):''],
+  ['Reasoning level',s.Usage.Effort||'unknown',s.Usage.Effort?record(s.Usage.ModelAt):''],
+  ['On this model and level for',sinceModel(s,t),s.Usage.ModelSince?'transcript':''],
+  ['Configuration folder',s.Config||'unknown',s.Config?'harness process records · '+age(s.At,t)+' old':''],
+  ...(s.ConfigEmail?[['Config email',s.ConfigEmail,'that folder\u2019s settings, not necessarily the account billed · '+age(s.At,t)+' old'] as [string,string,string]]:[]),
+  ['Harness process running for',s.Started?age(s.Started,t):'unknown',s.Started?'process table · '+age(s.At,t)+' old':''],
+];};
 const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
 const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
 const band = (s: string) => s === 'no-runner' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
@@ -101,7 +119,7 @@ function Meter({ s }: {
   s: Session;
 }) {
   return <span className="meter">
-    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : '—'}</span>
+    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'}</span>
     <b>
       <i style={{ width: (s.Window ? Math.min(100, 100 * s.Usage.Tokens / s.Window) : 0) + '%', background: s.State === 'context-heavy' ? 'var(--orange)' : undefined }} />
     </b>
@@ -311,7 +329,7 @@ export default function Board({initial}:{initial:PageData}) {
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
-              <tr>{['Session / harness', 'State', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => { const by = columns[k]; return by
+              <tr>{['Session / harness', 'State', 'Model', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => { const by = columns[k]; return by
                 ? <th key={k} aria-sort={sort === by ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}><button className="colsort" onClick={() => sortBy(by)}>{k}{sort === by ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
                 : <th key={k}>{k}</th>})}</tr>
             </thead>
@@ -324,14 +342,17 @@ export default function Board({initial}:{initial:PageData}) {
                 {checkoutBySession.has(s.ID)&&<a className="rowbranch" title={checkoutBySession.get(s.ID)?.repo+' · '+checkoutBySession.get(s.ID)?.branch} href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{checkoutBySession.get(s.ID)?.branch}</a>}
               </td>
               <td>
-                <Badge s={s.State} />{why(s)&&<small className="why" title={why(s)![1]}>{why(s)![0]}</small>}
+                <Badge s={s.State} />{why(s)&&<small className="why" title={why(s)![1]}>{why(s)![0]}</small>}<small className="read">{read(s,t)}</small>
+              </td>
+              <td title={runs(s,t).map(([k,v,from])=>k+': '+v+(from?' ('+from+')':'')).join('\n')}>
+                {s.Usage.Model||'unknown'}<small className="read">{s.Usage.Effort?'reasoning '+s.Usage.Effort:'reasoning unknown'}{s.Usage.ModelAt?' · '+age(s.Usage.ModelAt,t)+' old':''}</small>
               </td>
               <td>{age(s.Since, t)}</td>
               <td>
-                <Meter s={s} />
+                <Meter s={s} />{!!s.Usage.At&&<small className="read">{age(s.Usage.At,t)} old</small>}
               </td>
               <td>{age(s.Activity, t)}</td>
-              <td title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : '—'}</td>
+              <td title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
               <td>
                 <a href={sessionURL(s.ID)} aria-label={'Inspect ' + label(s)}>
                   <ArrowUpRight size={16} />
@@ -354,9 +375,10 @@ function SessionView({ d, doing, t, checkout }: {
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
-    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
+    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
-    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : '—'], ['Unread messages', s.Mail?.Unread ?? '—'], ['Pending messages', s.Mail?.Pending ?? '—']].map(([k, v]) => <section key={k}>
+    <section className="panel setting"><h2>What it runs</h2>{runs(s,t).map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}</section>
+    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].map(([k, v]) => <section key={k}>
       <small>{k}</small>
       <strong>{v}</strong>
     </section>)}</div>

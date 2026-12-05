@@ -3,19 +3,29 @@
   "Activity",
   "At",
   "CLI",
+  "Config",
+  "FlagAt",
+  "FlagSource",
   "Host",
   "ID",
   "Mail",
   "Name",
   "Rule",
   "Since",
+  "Started",
   "State",
   "Usage",
   "Window"
  ],
  "usage": [
   "At",
-  "Tokens"
+  "Effort",
+  "Model",
+  "ModelAt",
+  "ModelOpen",
+  "ModelSince",
+  "Tokens",
+  "Version"
  ],
  "keys": [
   {

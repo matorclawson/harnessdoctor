@@ -6,7 +6,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 
 | Row | Crate | Ported | Not yet |
 | --- | --- | --- | --- |
-| 1 | `harnessdoctor-census` | reading the two process listings and a tmux pane listing, naming mail listeners, sorting a machine's census and printing it | the command and its arguments, running `ps` and tmux, what each session runs, `--compare` |
+| 1 | `harnessdoctor-census` | reading the two process listings and a tmux pane listing, naming mail listeners, sorting a machine's census and printing it | the command, its arguments and exit status, running `ps` and tmux, what each session runs (`facts`, `--emails`), `--compare` |
 
 Expected output is what a Go 1.27 build prints.
 
