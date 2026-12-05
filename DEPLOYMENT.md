@@ -236,6 +236,6 @@ make verify
 ./scripts/package-release.sh
 ```
 
-Run `make verify` with Go 1.22+, Node 24 and npm. The gate checks formatting, vet, race tests and the daemon build, audits the lock against web/lock-audit.tsv, then performs a clean UI installation with lifecycle scripts disabled and builds the static UI. A build host using an offline cache needs tarballs for its OS and architecture. Build a tagged release with `./scripts/package-release.sh` after verification. It emits both the portable release and individual collectors. The supplied base uses the organization's own build host.
+Run `make verify` with Go 1.27+, Rust 1.97+ (with rustfmt and clippy), Node 24 and npm. The gate checks the Rust port against the cases in `contracts/v1`, formatting, vet, race tests and the daemon build, audits the lock against web/lock-audit.tsv, then performs a clean UI installation with lifecycle scripts disabled and builds the static UI. A build host using an offline cache needs tarballs for its OS and architecture. Build a tagged release with `./scripts/package-release.sh` after verification. It emits both the portable release and individual collectors. The supplied base uses the organization's own build host.
 
 If an older and a newer config directory both hold a profile or inventory, install and every other command stop and print the commands to keep one. Nothing is moved or replaced until you choose.
