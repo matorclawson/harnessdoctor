@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- A server whose journal reached its budget rewrote the whole journal every two minutes, and answered no request while it did. It now cuts to three quarters of the budget, so a rewrite is rare, and, for age alone, waits until the oldest record is a tenth past the kept age (about 33 days with the default 30). It counts what the records themselves take on disk, leaving out superseded state that any rewrite drops, so it removes no more history than the new size needs. A rewrite still holds requests while it runs.
 - A repository's page lists each session in it with its harness, model, worktree path, branch and machine, and folds worktrees with no session. Worktree paths are sent too, home shortened to `~` and others in full, once `harnessdoctor repositories on` is run with this release; a machine where scanning was already on sends none until then. the model is sent with each session. Upgrade the server first. Links to a worktree on a server change once, so that two machines with a worktree at one path each have their own page.
 - A tmux session whose name contains `-gate-` is a temporary job: `census` gives it kind `job`, and when it ends its row leaves the overview instead of showing **Process stopped**.
 - A program can be given a key that only reads the board: `harnessdoctor reader pair https://SERVER`, allowed once by the owner, then `harnessdoctor status --json`. See [Read the board from a program](docs/using.md#read-the-board-from-a-program).
