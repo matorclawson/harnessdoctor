@@ -1,0 +1,20 @@
+[
+ {"rule": "prompt.ready", "source": "screen", "time": "at"},
+ {"rule": "a-rule-added-by-hand", "source": "screen", "time": "at"},
+ {"rule": "context.threshold", "source": "transcript", "time": "usage"},
+ {"rule": "context.tokens", "source": "transcript", "time": "usage"},
+ {"rule": "mail.unanswered", "source": "message service", "time": "at"},
+ {"rule": "idle.open-work", "source": "message service", "time": "at"},
+ {"rule": "mail.unavailable", "source": "message service", "time": "at"},
+ {"rule": "activity.changed", "source": "screen and transcript", "time": "at"},
+ {"rule": "progress.unchanged", "source": "screen and transcript", "time": "at"},
+ {"rule": "pane.missing", "source": "tmux", "time": "at"},
+ {"rule": "tmux.timeout", "source": "tmux", "time": "at"},
+ {"rule": "harness.exited", "source": "tmux", "time": "at"},
+ {"rule": "process.missing", "source": "process table", "time": "at"},
+ {"rule": "processes.unavailable", "source": "process table", "time": "at"},
+ {"rule": "runner.headless", "source": "process table", "time": "at"},
+ {"rule": "collector.heartbeat", "source": "server's record of the collector", "time": "since"},
+ {"rule": "collector.revoked", "source": "server's record of the collector", "time": "since"},
+ {"rule": "", "source": "", "time": ""}
+]

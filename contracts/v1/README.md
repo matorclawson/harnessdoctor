@@ -48,6 +48,14 @@ Input: a `command`. Expected: the `seat` it listens for, or none.
 
 Input: an `answer` of the mail-counts command, the time `at` and the `stale` limit in seconds. An answer needs its own time, a time for pending mail and none without it, and each mailbox once. Expected: `rejected`, or the counts by mailbox in `seats`, and in `want` the state of an idle row of each name. A mailbox that is not listed is unknown, not empty.
 
+## `collector/facts.json`: what a session runs
+
+Input: the harness `cli`, transcript `lines`, and in `held` a model already noted by a release that recorded no time for it. Expected: the `model`, reasoning level `effort` and harness `version` of the latest turn, `""` where unknown, the time `at` of the record naming them, the time `since` which that model and level have run unbroken, and `open` where they may have run before it. A subagent's turns are not the session's.
+
+## `server/sources.json`: what a state was read from
+
+Input: the state's `rule`. Expected: the `source` shown, and as `time` the reading it is dated by: the row's own (`at`), the transcript's latest usage (`usage`), or when the state began (`since`).
+
 ## `collector/usage.json`: context from transcript lines
 
 Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window. Where a case gives `model`, the model named by the latest reply or turn, `""` for text that is no identifier.

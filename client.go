@@ -323,6 +323,7 @@ func collectorCommand(args []string) error {
 		}
 		logs := findLogs(ctx, home, c, sample, table)
 		sweep = context.WithValue(sweep, logKey{}, logs)
+		sweep = context.WithValue(sweep, emailKey{}, c.ConfigEmail)
 		sharer.step(ctx, p, c.Seats, logs, time.Now())
 		active := map[string]bool{}
 		for _, t := range c.Seats {
@@ -533,7 +534,7 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 		var refused statusError
 		switch {
 		case detailed && errors.As(err, &refused) && refused.status == http.StatusBadRequest:
-			state = "the server refused the model or worktree path; sending without them (upgrade the server)"
+			state = "the server refused the model, session facts or worktree path; sending without them (upgrade the server)"
 			plainUntil, wait = time.Now().Add(plainFor), 50*time.Millisecond
 		case errors.As(err, &refused) && (refused.status == http.StatusRequestEntityTooLarge || refused.status == http.StatusBadRequest) && len(batch.Events) > 0:
 			state = err.Error()

@@ -41,6 +41,7 @@ type Config struct {
 	Follow                                  bool          // keep Seats in step with tmux
 	Discover                                bool          // add Seats found on this machine
 	FindLogs                                bool          // find transcripts from running harnesses
+	ConfigEmail                             bool          // send the login email of each Claude Code folder's settings
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
@@ -133,6 +134,15 @@ type Usage struct {
 	File                   uint64
 	// Model is the model the latest reply or turn in the transcript names.
 	Model string `json:",omitempty"`
+	// Effort is that turn's reasoning level and Version the harness's, as the
+	// transcript records them. ModelAt is the time of the record naming the
+	// model, ModelSince the start of its unbroken run, and ModelOpen that the
+	// run may have begun before what was read.
+	Effort     string `json:",omitempty"`
+	Version    string `json:",omitempty"`
+	ModelAt    int64  `json:",omitempty"`
+	ModelSince int64  `json:",omitempty"`
+	ModelOpen  bool   `json:",omitempty"`
 }
 type Seat struct {
 	ID, CLI, Host, State, Rule, Hash string
@@ -143,8 +153,17 @@ type Seat struct {
 	Window, Repeats, PID             int
 	Usage                            Usage
 	Mail                             *Mail
-	// Doing is added when a row is shown, from memory; it is never stored.
-	Doing string `json:",omitempty"`
+	// Config is the folder the harness is configured from, ConfigEmail the login
+	// email in its settings where the owner asked for that (not always the
+	// account billed), and Started when the harness process began.
+	Config      string `json:",omitempty"`
+	ConfigEmail string `json:",omitempty"`
+	Started     int64  `json:",omitempty"`
+	// Doing, FlagSource and FlagAt are added when a row is shown; they are
+	// never stored. FlagSource says what the state was read from.
+	Doing      string `json:",omitempty"`
+	FlagSource string `json:",omitempty"`
+	FlagAt     int64  `json:",omitempty"`
 }
 type Point struct {
 	At     int64

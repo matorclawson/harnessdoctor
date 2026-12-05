@@ -61,14 +61,24 @@ type boardRow struct {
 	Window                     int
 	Usage                      boardUsage
 	Mail                       *boardMail
+	// The folder the harness is configured from, when its process began, and
+	// what the state was read from and when. No config email.
+	Config     string
+	Started    int64
+	FlagSource string
+	FlagAt     int64
 }
 type boardMail struct {
 	Unread, Pending int
 	Oldest          int64
 }
 type boardUsage struct {
-	Tokens int
-	At     int64
+	Tokens              int
+	At                  int64
+	Model, Effort       string // of the latest turn; empty is unknown
+	Version             string // of the harness
+	ModelAt, ModelSince int64
+	ModelOpen           bool // the model may be older than ModelSince
 }
 
 // boardAnswer is what a read-only key is given: the rows of the overview, and
@@ -105,7 +115,7 @@ func (e *Engine) readBoard() boardAnswer {
 		if s.Mail != nil {
 			mail = &boardMail{s.Mail.Unread, s.Mail.Pending, s.Mail.Oldest}
 		}
-		answer.Sessions = append(answer.Sessions, boardRow{ID: s.ID, Name: s.Name, CLI: s.CLI, Host: s.Host, State: s.State, Rule: s.Rule, Since: s.Since, Activity: s.Activity, At: s.At, Window: s.Window, Usage: boardUsage{s.Usage.Tokens, s.Usage.At}, Mail: mail})
+		answer.Sessions = append(answer.Sessions, boardRow{ID: s.ID, Name: s.Name, CLI: s.CLI, Host: s.Host, State: s.State, Rule: s.Rule, Since: s.Since, Activity: s.Activity, At: s.At, Window: s.Window, Usage: boardUsage{s.Usage.Tokens, s.Usage.At, s.Usage.Model, s.Usage.Effort, s.Usage.Version, s.Usage.ModelAt, s.Usage.ModelSince, s.Usage.ModelOpen}, Mail: mail, Config: s.Config, Started: s.Started, FlagSource: s.FlagSource, FlagAt: s.FlagAt})
 	}
 	for _, o := range e.owners.view() {
 		c := ownerCounts{Owner: o.Name, Status: o.Status, At: o.At, Old: o.Old, Quiet: o.Quiet, Partial: o.Partial, OldSince: o.OldSince, Repositories: []repoCounts{}}
