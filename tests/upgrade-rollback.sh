@@ -175,6 +175,41 @@ serving_old || fail 'a refusal changed something'
 [ -z "$(find "$work/base/releases" -maxdepth 1 -name '.check.*')" ] || fail 'the copy used for the check was left behind'
 rm -rf "$work/base/releases/$new"
 
+echo '1e. a second upgrade is refused while one holds the lock' >&2
+mkdir "$work/base/upgrade.lock"
+if sh "$upgrade" "$work/$name" 2>"$work/locked.log"; then fail 'upgraded past the lock directory'; fi
+grep -q 'Another upgrade holds' "$work/locked.log" || fail 'no refusal for the lock directory'
+rmdir "$work/base/upgrade.lock"
+if [ "$(uname -s)" != Darwin ]; then
+ # The open-file lock alone refuses, and is gone with its holder.
+ # The holder waits for the lock: one of the probes below can hold it for the
+ # moment in which a holder that does not wait would give up.
+ flock "$work/base/upgrade.flock" sleep 60 &
+ holder=$!
+ i=0; while flock -n "$work/base/upgrade.flock" true 2>/dev/null; do i=$((i+1)); [ $i -lt 100 ] || fail 'the lock was not taken'; sleep 0.1; done
+ if sh "$upgrade" "$work/$name" 2>"$work/flocked.log"; then fail 'upgraded past a held lock'; fi
+ grep -q 'upgrade.flock' "$work/flocked.log" || fail 'no refusal for the held lock'
+ [ ! -e "$work/base/upgrade.lock" ] || fail 'a refused run left the lock directory'
+ pkill -P "$holder" 2>/dev/null || true; kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true
+fi
+serving_old || fail 'a refusal changed something'
+
+if [ "$(uname -s)" != Darwin ]; then
+ echo '1f. an older installed command cannot be started while this one runs' >&2
+ older=$work/bin/harnessdoctor-upgrade
+ mkdir -p "$work/bin"
+ printf '#!/bin/sh\nexit 0\n' >"$older"
+ chmod 0755 "$older"
+ cp "$work/service" "$work/service.saved"
+ { echo '#!/bin/sh'; echo "[ ! -x \"$older\" ] || echo \"\$1\" >>\"$work/older.enabled\""; sed 1d "$work/service.saved"; } >"$work/service"
+ if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" "$work/$name" 2>"$work/older.log"; then fail 'injected switch failure ignored'; fi
+ cp "$work/service.saved" "$work/service"
+ [ ! -e "$work/older.enabled" ] || fail 'the older command was enabled during the upgrade'
+ [ -x "$older" ] || fail 'the older command was not enabled again'
+ rm "$older"
+ wait_for serving_old
+fi
+
 echo '2. unsafe settings are refused' >&2
 chmod 0620 "$work/etc/upgrade.env"
 if sh "$upgrade" "$work/$name" 2>"$work/unsafe.log"; then fail 'group-writable settings accepted'; fi
