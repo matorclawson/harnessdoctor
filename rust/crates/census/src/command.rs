@@ -9,6 +9,7 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -84,16 +85,26 @@ impl Failure {
     }
 }
 
-fn collect(mut from: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+/// Reads a pipe to its end on a thread of its own and sends what it read. The
+/// thread outlives a caller that gave up: it ends when the pipe closes.
+fn collect(mut from: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (send, got) = mpsc::channel();
     thread::spawn(move || {
         let mut all = Vec::new();
         let _ = from.read_to_end(&mut all);
-        all
-    })
+        let _ = send.send(all);
+    });
+    got
 }
 
-/// Runs a program and returns what it printed, giving up at `until`.
+/// Runs a program and returns what it printed, giving up at `until`. The time
+/// allowed covers the whole of it: starting the program, its running, and the
+/// reading of everything it printed, including what a child of its own still
+/// holds open.
 fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
+    if Instant::now() >= until {
+        return Err(Failure::TimedOut);
+    }
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -117,19 +128,25 @@ fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
             Err(e) => return Err(Failure::Other(e.to_string())),
         }
     };
-    let join = |h: Option<thread::JoinHandle<Vec<u8>>>| h.and_then(|h| h.join().ok());
-    let (out, err) = (join(out), join(err));
+    let take = |got: Option<mpsc::Receiver<Vec<u8>>>| match got {
+        None => Ok(Vec::new()),
+        Some(got) => got.recv_timeout(until.saturating_duration_since(Instant::now())),
+    };
+    let (Ok(out), Ok(err)) = (take(out), take(err)) else {
+        return Err(Failure::TimedOut);
+    };
     if status.success() {
-        Ok(out.unwrap_or_default())
+        Ok(out)
     } else {
-        Err(Failure::Exited(status, err.unwrap_or_default()))
+        Err(Failure::Exited(status, err))
     }
 }
 
-/// The account running this program. The standard library does not say, and the
-/// crate allows no unsafe code, so the system's `id` is asked.
+/// The real account running this program, as Go's `os.Getuid` says. The standard
+/// library does not say, and the crate allows no unsafe code, so the system's
+/// `id` is asked for the real user id (`-r`), not the effective one.
 fn own_account(until: Instant) -> Option<u32> {
-    let out = output(Command::new("/usr/bin/id").arg("-u"), until).ok()?;
+    let out = output(Command::new("/usr/bin/id").arg("-ru"), until).ok()?;
     std::str::from_utf8(&out).ok()?.trim().parse().ok()
 }
 
