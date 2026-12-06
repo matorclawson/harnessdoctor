@@ -144,7 +144,7 @@ func collectorCommand(args []string) error {
 	fs := flag.NewFlagSet("collector", flag.ContinueOnError)
 	conf := fs.String("config", "", "local session inventory")
 	limit := fs.Int64("outbox-bytes", 256<<20, "outbox observation budget")
-	age := fs.Duration("outbox-age", 7*24*time.Hour, "maximum observation age")
+	age := fs.Duration("outbox-age", 7*24*time.Hour, "ignored: observations are kept until the server acknowledges them")
 	interval := fs.Duration("interval", 6*time.Second, "time between local observation sweeps")
 	batch := fs.Int("batch", 64, "observations per request")
 	socket := fs.String("tmux-socket", "", "socket of a tmux server shared by another account")
@@ -326,15 +326,26 @@ func collectorCommand(args []string) error {
 		sweep = context.WithValue(sweep, emailKey{}, c.ConfigEmail)
 		sharer.step(ctx, p, c.Seats, logs, time.Now())
 		active := map[string]bool{}
+		saved := true
 		for _, t := range c.Seats {
 			active[t.ID] = true
 			if err = collect(sweep, t, c, r, q); err != nil {
-				return err
+				if ctx.Err() != nil {
+					return err
+				}
+				// A store that cannot take more is not the end of the collector:
+				// delivery goes on, and so frees the room.
+				fmt.Fprintln(os.Stderr, "collector: observations not saved:", err)
+				saved = false
+				break
 			}
 		}
 		var removed []string
 		q.Lock()
 		for id := range q.last {
+			if !saved {
+				break
+			}
 			// Until the machine has been looked at once, a row not in the list
 			// may be one that only looking would find.
 			if !active[id] && (!discover || found.looked) {
@@ -344,7 +355,11 @@ func collectorCommand(args []string) error {
 		q.Unlock()
 		for _, id := range removed {
 			if err = q.put(ctx, Seat{ID: id, State: "retired", At: now()}); err != nil {
-				return err
+				if ctx.Err() != nil {
+					return err
+				}
+				fmt.Fprintln(os.Stderr, "collector: observations not saved:", err)
+				break
 			}
 		}
 		targets := append([]Target(nil), c.Seats...)
