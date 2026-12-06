@@ -5,6 +5,7 @@ mod json;
 
 use std::collections::BTreeMap;
 
+use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
     census_panes, fields, join_processes, listener_seat, ps_rows, take_census, Harness, Pane,
     Process, Socket,
@@ -194,5 +195,36 @@ fn census_report() {
             .collect();
         let got = String::from_utf8(got.encode()).expect("the census is UTF-8");
         assert_eq!(got, c["want"].text(), "{}", c["name"].text());
+    }
+}
+
+#[test]
+fn usage_records() {
+    for case in cases("usage-record.json") {
+        let name = case["name"].text();
+        let (mut u, mut window) = (Usage::default(), 0);
+        for line in case["lines"].list() {
+            parse_usage(
+                line.text().as_bytes(),
+                case["cli"].text(),
+                &mut u,
+                &mut window,
+            );
+        }
+        let want = &case["want"];
+        let wanted = Usage {
+            tokens: want["tokens"].number(),
+            at: want["at"].number(),
+            latency: want["latency"].number(),
+            turn_start: want["turnStart"].number(),
+            model: want["model"].text().to_string(),
+            effort: want["effort"].text().to_string(),
+            version: want["version"].text().to_string(),
+            model_at: want["modelAt"].number(),
+            model_since: want["modelSince"].number(),
+            model_open: false,
+        };
+        assert_eq!(u, wanted, "{name}");
+        assert_eq!(window, want["window"].number(), "{name}: window");
     }
 }

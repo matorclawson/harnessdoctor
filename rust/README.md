@@ -7,6 +7,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | Row | Crate | Ported | Not yet |
 | --- | --- | --- | --- |
 | 1 | `harnessdoctor-census` | reading the two process listings and a tmux pane listing, naming mail listeners, sorting a machine's census and printing it | the command, its arguments and exit status, running `ps` and tmux, what each session runs (`facts`, `--emails`), `--compare` |
+| 3 | `harnessdoctor-census`, `usage` | what one line of a Claude Code or Codex transcript says of a turn: its tokens, window, time, latency, model, reasoning level and harness version, with the JSON and RFC 3339 rules of Go that decide which lines count | finding and opening transcripts, reading a file's tail, following one across restarts |
 
 Expected output is what a Go 1.27 build prints.
 
