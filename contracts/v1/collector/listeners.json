@@ -4,5 +4,15 @@
  {"name":"listeners.another-command-that-mentions-listen","command":"openagentinbox-client --seat alpha send beta listen","seat":""},
  {"name":"listeners.words-of-the-woken-program-do-not-count","command":"openagentinbox-client --seat alpha inbox -- notify listen","seat":""},
  {"name":"listeners.a-seat-named-for-the-woken-program-is-not-this-one","command":"openagentinbox-client notify listen -- wake.sh --seat beta","seat":""},
- {"name":"listeners.another-program","command":"other-client --seat alpha notify listen","seat":""}
+ {"name":"listeners.another-program","command":"other-client --seat alpha notify listen","seat":""},
+ {"name": "listeners.options-before-the-words-are-skipped", "command": "openagentinbox-client --quiet --seat alpha -v notify listen", "seat": "alpha"},
+ {"name": "listeners.the-last-seat-given-counts", "command": "openagentinbox-client --seat alpha --seat=beta listen", "seat": "beta"},
+ {"name": "listeners.a-seat-option-without-a-name", "command": "openagentinbox-client listen --seat", "seat": ""},
+ {"name": "listeners.a-seat-that-is-no-identifier", "command": "openagentinbox-client --seat al/pha listen", "seat": ""},
+ {"name": "listeners.a-dot-is-no-seat", "command": "openagentinbox-client --seat .. listen", "seat": ""},
+ {"name": "listeners.a-seat-longer-than-an-identifier", "command": "openagentinbox-client --seat aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa listen", "seat": ""},
+ {"name": "listeners.notify-alone", "command": "openagentinbox-client --seat alpha notify", "seat": ""},
+ {"name": "listeners.no-command", "command": "", "seat": ""},
+ {"name":"listeners.the-word-after-seat-is-its-name-even-two-dashes","command":"openagentinbox-client --seat -- listen","seat":"--"},
+ {"name":"listeners.another-accounts-process-names-no-seat","command":"openagentinbox-client --seat alpha listen","foreign":true,"seat":""}
 ]
