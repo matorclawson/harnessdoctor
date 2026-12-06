@@ -1,12 +1,9 @@
 [
- {"name":"outbox.within-its-budget-nothing-is-dropped","limit":"ample","age":"ample","puts":4,
-  "want":{"first":0,"held":4,"dropped":0,"over":false}},
- {"name":"outbox.past-its-budget-nothing-unacknowledged-is-dropped-and-it-says-so","limit":"tiny","age":"ample","puts":4,
-  "want":{"first":0,"held":4,"dropped":0,"over":true}},
- {"name":"outbox.past-its-age-nothing-unacknowledged-is-dropped","limit":"ample","age":"tiny","puts":4,
-  "want":{"first":0,"held":4,"dropped":0,"over":false}},
- {"name":"outbox.acknowledged-observations-leave-and-the-alert-stays-while-over","limit":"tiny","age":"ample","puts":4,"acknowledged":2,
-  "want":{"first":2,"held":2,"dropped":0,"over":true}},
- {"name":"outbox.everything-acknowledged-ends-the-alert","limit":"tiny","age":"ample","puts":4,"acknowledged":4,
-  "want":{"first":4,"held":0,"dropped":0,"over":false}}
+ {"name":"outbox.within-its-budget-nothing-is-dropped","limit":"ample","age":"ample","puts":4,"want":{"first":0,"held":4,"dropped":0,"over":false}},
+ {"name":"outbox.past-its-budget-nothing-unacknowledged-is-dropped-and-it-says-so","limit":"tiny","age":"ample","puts":4,"want":{"first":0,"held":4,"dropped":0,"over":true}},
+ {"name":"outbox.past-its-age-nothing-unacknowledged-is-dropped","limit":"ample","age":"tiny","puts":4,"want":{"first":0,"held":4,"dropped":0,"over":false}},
+ {"name":"outbox.acknowledged-observations-leave-and-the-alert-stays-while-over","limit":"tiny","age":"ample","puts":4,"acknowledged":2,"want":{"first":2,"held":2,"dropped":0,"over":true}},
+ {"name":"outbox.everything-acknowledged-ends-the-alert","limit":"tiny","age":"ample","puts":4,"acknowledged":4,"want":{"first":4,"held":0,"dropped":0,"over":false}},
+ {"name":"outbox.a-nearly-full-disk-refuses-new-observations-and-keeps-the-queue","limit":"ample","age":"ample","puts":3,"pressedPuts":2,"want":{"first":0,"held":3,"dropped":0,"over":false,"refused":2}},
+ {"name":"outbox.room-again-after-the-server-takes-the-backlog","limit":"ample","age":"ample","puts":3,"pressedPuts":2,"acknowledged":3,"putsAfter":1,"want":{"first":3,"held":1,"dropped":0,"over":false,"refused":2}}
 ]

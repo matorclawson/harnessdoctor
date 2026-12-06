@@ -11,9 +11,11 @@ func TestContractOutboxRetention(t *testing.T) {
 		Name, Limit, Age string
 		Puts             int
 		Acknowledged     int64
+		PressedPuts      int
+		PutsAfter        int
 		Want             struct {
-			First, Held, Dropped int64
-			Over                 bool
+			First, Held, Dropped, Refused int64
+			Over                          bool
 		}
 	}
 	contractCases(t, "collector/outbox-retention.json", &cases)
@@ -35,15 +37,30 @@ func TestContractOutboxRetention(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		var refused int64
+		q.free = func() int64 { return 0 } // the disk is nearly full
+		for i := 0; i < c.PressedPuts; i++ {
+			if err = q.put(ctx, seatFixture(100+i)); err == errDiskPressure {
+				refused++
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+		q.free = func() int64 { return 1 << 40 }
 		time.Sleep(2 * time.Millisecond)
 		if c.Acknowledged > 0 {
 			if err = q.advance(ctx, c.Acknowledged, false); err != nil {
 				t.Fatal(err)
 			}
 		}
+		for i := 0; i < c.PutsAfter; i++ {
+			if err = q.put(ctx, seatFixture(200+i)); err != nil {
+				t.Fatal(err)
+			}
+		}
 		b, err := q.batch(ctx, 64)
-		if err != nil || b.First != c.Want.First || int64(len(b.Events)) != c.Want.Held || b.Dropped != c.Want.Dropped || q.over != c.Want.Over {
-			t.Errorf("%s: first %d held %d dropped %d over %v (%v), want %+v", c.Name, b.First, len(b.Events), b.Dropped, q.over, err, c.Want)
+		if err != nil || b.First != c.Want.First || int64(len(b.Events)) != c.Want.Held || b.Dropped != c.Want.Dropped || q.over != c.Want.Over || refused != c.Want.Refused {
+			t.Errorf("%s: first %d held %d dropped %d over %v refused %d (%v), want %+v", c.Name, b.First, len(b.Events), b.Dropped, q.over, refused, err, c.Want)
 		}
 		q.node.Close()
 	}
