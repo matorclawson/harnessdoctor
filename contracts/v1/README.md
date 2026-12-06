@@ -97,3 +97,8 @@ Input: `steps` on one machine, in order: `on` or `off` as this release does it, 
 ## `server/reader.json`: the read-only board key
 
 `row`, `usage` and `mail` are every field a read-only key is given for a session, its usage and its message counts (`Name` is left out when empty). In `keys`, two enrollments of the kinds `first` and `second` use one public key and both start before either is approved: the first completes, the second is refused, and the key is stored once.
+
+## `collector/usage-record.json`: what a session's transcript lines say of its turns
+
+Input: the harness `cli` and transcript `lines`, read in order into one empty record. Expected: `want`, the whole record they leave: `tokens`, `window`, `at` (the time of the latest counted reply), `latency` (milliseconds from a prompt to the next reply, or from Codex `task_started` to `task_complete`), `turnStart` (a prompt still awaiting its reply, in milliseconds), the latest `model` and its `effort`, the harness `version`, and `modelAt` and `modelSince`, the time of the record naming the model and the start of its unbroken run of one model and level. A line that is not JSON, has no readable time, counts below zero or comes from another harness changes nothing.
+

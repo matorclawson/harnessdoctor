@@ -33,6 +33,32 @@ func TestContractUsage(t *testing.T) {
 	}
 }
 
+func TestContractUsageRecord(t *testing.T) {
+	var cases []struct {
+		Name, CLI string
+		Lines     []string
+		Want      struct {
+			Tokens, Window         int
+			At, Latency, TurnStart int64
+			Model, Effort, Version string
+			ModelAt, ModelSince    int64
+		}
+	}
+	contractCases(t, "collector/usage-record.json", &cases)
+	for _, c := range cases {
+		var u Usage
+		window := 0
+		for _, line := range c.Lines {
+			parseUsage([]byte(line), c.CLI, &u, &window)
+		}
+		w := c.Want
+		if u.Tokens != w.Tokens || window != w.Window || u.At != w.At || u.Latency != w.Latency || u.TurnStart != w.TurnStart ||
+			u.Model != w.Model || u.Effort != w.Effort || u.Version != w.Version || u.ModelAt != w.ModelAt || u.ModelSince != w.ModelSince || u.ModelOpen {
+			t.Errorf("%s: %+v window %d, want %+v", c.Name, u, window, w)
+		}
+	}
+}
+
 func write(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
