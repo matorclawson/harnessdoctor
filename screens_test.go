@@ -46,10 +46,13 @@ func TestCurrentScreens(t *testing.T) {
 		"codex placeholder":                    {codex("• Done.", "Ask Codex to do anything"), "idle-ok"},
 		"codex queued message":                 {codex("• Done.", "[Messenger] New mail for you"), "idle-ok"},
 		"codex working":                        {codex("• Working (34s • esc to interrupt)", "Ask Codex to do anything"), "working"},
-		"codex approval":                       {"  Would you like to run the following command?\n\n  $ make\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n", "waiting-for-approval"},
-		"codex auth":                           {"  Welcome to Codex\n\n› 1. Sign in with ChatGPT\n  2. Provide your own API key\n", "auth-required"},
-		"codex quota":                          {codex("■ You've hit your usage limit. Try again later.", "Ask Codex to do anything"), "quota-exhausted"},
-		"old news above the fold":              {claude("Usage limit reached"+strings.Repeat("\nline", 30), "auto mode on"), "idle-ok"},
+		"codex working, status line cut before its end":         {"• Working (1m 15s • esc to int…\n  1 background terminal running · /ps to view · /stop to close\n                                  ⚠ weekly limit: 22% left · /status\n", "working"},
+		"codex waiting on a background terminal, prompt hidden": {"◦ Waiting for background terminal (9m 35s · 4 background te…\n\n  GPT-6.2-Sol medium · /home/example · task\n", "working"},
+		"codex finished line is not working":                    {codex("• Worked for 17s", "Ask Codex to do anything"), "idle-ok"},
+		"codex approval":                                        {"  Would you like to run the following command?\n\n  $ make\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n", "waiting-for-approval"},
+		"codex auth":                                            {"  Welcome to Codex\n\n› 1. Sign in with ChatGPT\n  2. Provide your own API key\n", "auth-required"},
+		"codex quota":                                           {codex("■ You've hit your usage limit. Try again later.", "Ask Codex to do anything"), "quota-exhausted"},
+		"old news above the fold":                               {claude("Usage limit reached"+strings.Repeat("\nline", 30), "auto mode on"), "idle-ok"},
 	} {
 		if got, rule, _ := rules.classify([]byte(v.screen)); got != v.want {
 			t.Errorf("%s: %s by %s, want %s", name, got, rule, v.want)
