@@ -97,3 +97,8 @@ Input: `steps` on one machine, in order: `on` or `off` as this release does it, 
 ## `server/reader.json`: the read-only board key
 
 `row`, `usage` and `mail` are every field a read-only key is given for a session, its usage and its message counts (`Name` is left out when empty). In `keys`, two enrollments of the kinds `first` and `second` use one public key and both start before either is approved: the first completes, the second is refused, and the key is stored once.
+
+## `collector/outbox-retention.json`: what the collector keeps until the server has it
+
+Input: the budget `limit` and kept `age` (`tiny`: less than any one observation, or shorter than the time the test takes; `ample`), `puts` observations written, and `acknowledged` (the server's acknowledged offset, default none). Expected: in `want`, the `first` offset still held, the number `held` in the next batch, the `dropped` count the batch reports, and whether the collector is `over` budget (it says so loudly). An observation the server has not acknowledged is never dropped, however old or large the outbox has grown; only acknowledged ones leave.
+

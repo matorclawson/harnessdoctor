@@ -32,6 +32,7 @@ func frameBytes(r d.Record) int64 {
 type outbox struct {
 	unread holds
 	lost   int64
+	over   bool // held observations are past their budget
 	sync.Mutex
 	node                     *d.Node
 	first, end, bytes, limit int64
@@ -191,11 +192,28 @@ func (q *outbox) discard(ctx context.Context, offset int64) error {
 	return q.move(ctx, offset+1, false, true)
 }
 
+// alert says, once for each time the held observations pass their budget and
+// once when they are back within it, that nothing is being dropped.
+func (q *outbox) alert(over bool) {
+	if over == q.over {
+		return
+	}
+	q.over = over
+	if over {
+		log.Printf("collector: ALERT the outbox holds %d bytes the server has not acknowledged, over its budget of %d; nothing is dropped, and delivery must resume", q.bytes, q.limit)
+	} else {
+		log.Print("collector: the outbox is back within its budget")
+	}
+}
+
 func (q *outbox) move(ctx context.Context, to int64, expire, lose bool) error {
 	if to > q.end {
 		return errors.New("acknowledgment past end")
 	}
-	if expire && q.bytes <= q.limit && (q.end == q.first || time.Since(q.oldest) <= q.age) {
+	if expire {
+		// The bounds only say when to complain. What the server has not
+		// acknowledged is never dropped, however old or large it has grown.
+		q.alert(q.bytes > q.limit)
 		return nil
 	}
 	i := q.first
@@ -206,7 +224,7 @@ func (q *outbox) move(ctx context.Context, to int64, expire, lose bool) error {
 		if err != nil {
 			return err
 		}
-		if i >= to && (!expire || size <= q.limit && time.Since(r.Time) <= q.age) {
+		if i >= to {
 			q.oldest = r.Time
 			break
 		}
