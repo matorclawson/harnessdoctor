@@ -56,17 +56,43 @@ fn census_command() {
                 0o700,
             );
         }
-        for (socket, v) in c.object().get("tmux").map(Json::object).into_iter().flatten() {
-            write(&fake.join(format!("{socket}.out")), v["listing"].text(), 0o600);
-            write(&fake.join(format!("{socket}.err")), v["stderr"].text(), 0o600);
-            write(&fake.join(format!("{socket}.exit")), &v["exit"].number().to_string(), 0o600);
+        for (socket, v) in c
+            .object()
+            .get("tmux")
+            .map(Json::object)
+            .into_iter()
+            .flatten()
+        {
+            write(
+                &fake.join(format!("{socket}.out")),
+                v["listing"].text(),
+                0o600,
+            );
+            write(
+                &fake.join(format!("{socket}.err")),
+                v["stderr"].text(),
+                0o600,
+            );
+            write(
+                &fake.join(format!("{socket}.exit")),
+                &v["exit"].number().to_string(),
+                0o600,
+            );
             if v["hangs"].flag() {
                 write(&fake.join(format!("{socket}.hangs")), "", 0o600);
             }
         }
         let uid = account.to_string();
-        write(&fake.join("comm"), &c["names"].text().replace("{uid}", &uid), 0o600);
-        write(&fake.join("args"), &c["process"].text().replace("{uid}", &uid), 0o600);
+        write(
+            &fake.join("comm"),
+            &c["names"].text().replace("{uid}", &uid),
+            0o600,
+        );
+        write(
+            &fake.join("args"),
+            &c["process"].text().replace("{uid}", &uid),
+            0o600,
+        );
         let exit = u8::from(c["psFails"].flag());
         write(
             &bin.join("ps"),
@@ -91,7 +117,11 @@ fn census_command() {
         drop(open);
         fs::remove_dir_all(&dir).unwrap();
         let want = &c["want"];
-        assert_eq!(ran.status.code(), Some(want["exit"].number() as i32), "{name}");
+        assert_eq!(
+            ran.status.code(),
+            Some(want["exit"].number() as i32),
+            "{name}"
+        );
         let printed = String::from_utf8(ran.stdout).unwrap();
         assert_eq!(without_time(&printed), want["stdout"].text(), "{name}");
         let said = String::from_utf8(ran.stderr).unwrap().replace(at, "{dir}");
