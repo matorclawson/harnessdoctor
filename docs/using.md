@@ -258,7 +258,7 @@ The operator's deployed endpoint contract and mailbox credentials are pending. T
 
 ## Build and verify
 
-Use Go 1.22+ for the daemon. Build and test with the commands below. The only daemon module dependency is the vendored Dostoevsky engine. The UI uses the supplied Next.js 16, React 19, TypeScript 5.9, Tailwind 4 and Lucide versions. Node 24 is needed only to rebuild the static export with `make web`. The daemon serves the resulting directory directly. For a browser smoke test, run the demo and execute `node scripts/browser-smoke.mjs` with Playwright available. CHROME_BIN, PLAYWRIGHT_PACKAGE and DOCTOR_URL can override the test environment.
+Use Go 1.22+ for the daemon; its full verification needs Go 1.27+ and Rust 1.97+. Build and test with the commands below. The only daemon module dependency is the vendored Dostoevsky engine. The UI uses the supplied Next.js 16, React 19, TypeScript 5.9, Tailwind 4 and Lucide versions. Node 24 is needed only to rebuild the static export with `make web`. The daemon serves the resulting directory directly. For a browser smoke test, run the demo and execute `node scripts/browser-smoke.mjs` with Playwright available. CHROME_BIN, PLAYWRIGHT_PACKAGE and DOCTOR_URL can override the test environment.
 
 **Run as:** your own account · **Where:** your build machine · **sudo:** no, do not use sudo
 

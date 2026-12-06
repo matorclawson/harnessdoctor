@@ -3,7 +3,7 @@ package main
 import (
 	"net/http/httptest"
 	"net/url"
-	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -16,6 +16,7 @@ func TestContractStoreRecovery(t *testing.T) {
 			Disk, Revoke string
 			Status       int
 		}
+		After map[string]string
 	}
 	contractCases(t, "server/store-recovery.json", &cases)
 	for _, c := range cases {
@@ -32,13 +33,15 @@ func TestContractStoreRecovery(t *testing.T) {
 		for _, id := range c.Devices {
 			f.state.Devices[id] = &device{ID: id, Status: "approved"}
 		}
+		if err = atomicJSON(f.path, f.state); err != nil {
+			t.Fatal(err)
+		}
+		good := f.path
 		for i, s := range c.Steps {
-			mode := os.FileMode(0700)
+			// A disk that refuses writes: no file can be made where the state lives.
+			f.path = good
 			if s.Disk == "full" {
-				mode = 0500 // no file can be made in it
-			}
-			if err = os.Chmod(dir, mode); err != nil {
-				t.Fatal(err)
+				f.path = filepath.Join(dir, "no-such-directory", "collectors.json")
 			}
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest("POST", "/collectors/revoke", strings.NewReader(url.Values{"id": {s.Revoke}}.Encode()))
@@ -48,7 +51,15 @@ func TestContractStoreRecovery(t *testing.T) {
 				t.Errorf("%s: step %d answered %d, want %d", c.Name, i, w.Code, s.Status)
 			}
 		}
-		os.Chmod(dir, 0700)
+		f.path = good
+		f.Lock()
+		f.stuck()
+		for id, status := range c.After {
+			if got := f.state.Devices[id].Status; got != status {
+				t.Errorf("%s: %s is %s, want %s", c.Name, id, got, status)
+			}
+		}
+		f.Unlock()
 		e.node.Close()
 	}
 }

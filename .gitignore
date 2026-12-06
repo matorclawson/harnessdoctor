@@ -9,3 +9,4 @@
 /config/sessions.json
 /config/*.json.lock
 /dist/
+/rust/target/

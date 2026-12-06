@@ -1,0 +1,6 @@
+[
+ {"name": "panes.live-and-dead", "socket": "default", "listing": "%1\t0\t10\tseat\n%2\t1\t11\tgone\n", "want": [{"session": "seat", "pane": "%1", "pid": 10, "dead": false, "socket": "default"}, {"session": "gone", "pane": "%2", "pid": 11, "dead": true, "socket": "default"}]},
+ {"name": "panes.a-line-that-is-not-a-pane-is-dropped", "socket": "s", "listing": "not a pane\n%x\t0\t1\ta\n1\t0\t1\tb\n%3\t0\t1\n\n", "want": []},
+ {"name": "panes.a-tab-or-space-in-a-session-name-is-kept", "socket": "s", "listing": "%4\t0\t12\ta\tb c \n", "want": [{"session": "a\tb c ", "pane": "%4", "pid": 12, "dead": false, "socket": "s"}]},
+ {"name": "panes.an-unreadable-process-number-is-zero", "socket": "s", "listing": "%5\t0\t\tnone\n%6\t2\tx\todd\n", "want": [{"session": "none", "pane": "%5", "pid": 0, "dead": false, "socket": "s"}, {"session": "odd", "pane": "%6", "pid": 0, "dead": false, "socket": "s"}]}
+]

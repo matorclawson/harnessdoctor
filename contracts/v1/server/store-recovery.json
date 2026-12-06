@@ -1,14 +1,5 @@
 [
- {"name":"recovery.a-failed-write-refuses-until-the-disk-takes-writes-again",
-  "devices":["a","b","c"],
-  "steps":[
-   {"disk":"ok","revoke":"a","status":303},
-   {"disk":"full","revoke":"b","status":503},
-   {"disk":"full","revoke":"b","status":503},
-   {"disk":"ok","revoke":"b","status":303},
-   {"disk":"ok","revoke":"c","status":303}]},
- {"name":"recovery.a-store-that-never-failed-needs-no-write-to-answer",
-  "devices":["a"],
-  "steps":[
-   {"disk":"full","revoke":"missing","status":404}]}
+ {"name":"recovery.a-failed-write-refuses-until-the-disk-takes-writes-again","devices":["a","b","c"],"steps":[{"disk":"ok","revoke":"a","status":303},{"disk":"full","revoke":"b","status":503},{"disk":"full","revoke":"b","status":503},{"disk":"ok","revoke":"b","status":303},{"disk":"ok","revoke":"c","status":303}]},
+ {"name":"recovery.what-a-refused-request-changed-is-not-kept","devices":["b","c"],"steps":[{"disk":"full","revoke":"b","status":503},{"disk":"ok","revoke":"c","status":303}],"after":{"b":"approved","c":"revoked"}},
+ {"name":"recovery.a-store-that-never-failed-needs-no-write-to-answer","devices":["a"],"steps":[{"disk":"full","revoke":"missing","status":404}]}
 ]

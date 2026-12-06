@@ -16,8 +16,13 @@ start: web build
 census: build
 	./bin/harnessdoctor census
 
+.PHONY: rust
+rust:
+	cd rust && cargo fmt --check && cargo clippy --offline --locked --all-targets -- -D warnings && cargo test --offline --locked
+
 .PHONY: verify
 verify:
+	$(MAKE) rust
 	@test -z "$$(gofmt -l *.go)" || { echo 'Run gofmt on Go source'; exit 1; }
 	go vet ./...
 	go test -race ./...

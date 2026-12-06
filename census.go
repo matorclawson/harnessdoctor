@@ -355,16 +355,7 @@ func processTable(ctx context.Context) ([]censusProcess, error) {
 		if err != nil {
 			return nil, errors.New("the process table could not be read")
 		}
-		rows := map[int][3]string{}
-		for _, line := range strings.Split(string(out), "\n") {
-			pid, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
-			parent, rest, _ := strings.Cut(strings.TrimSpace(rest), " ")
-			uid, rest, _ := strings.Cut(strings.TrimSpace(rest), " ")
-			if n, err := strconv.Atoi(pid); err == nil {
-				rows[n] = [3]string{parent, uid, strings.TrimSpace(rest)}
-			}
-		}
-		return rows, nil
+		return psRows(out), nil
 	}
 	names, err := read("comm")
 	if err != nil {
@@ -375,6 +366,21 @@ func processTable(ctx context.Context) ([]censusProcess, error) {
 		return nil, err
 	}
 	return joinProcesses(names, arguments, strconv.Itoa(collectionAccount())), nil
+}
+
+// psRows reads one ps listing of "pid ppid uid text" lines, by process number:
+// parent, account and the rest of the line.
+func psRows(out []byte) map[int][3]string {
+	rows := map[int][3]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		pid, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+		parent, rest, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		uid, rest, _ := strings.Cut(strings.TrimSpace(rest), " ")
+		if n, err := strconv.Atoi(pid); err == nil {
+			rows[n] = [3]string{parent, uid, strings.TrimSpace(rest)}
+		}
+	}
+	return rows
 }
 
 // joinProcesses joins two readings of the process table: parent, account and
@@ -392,6 +398,9 @@ func joinProcesses(names, arguments map[int][3]string, account string) []censusP
 	}
 	return table
 }
+
+// censusMail is why the census counts no pending mail.
+const censusMail = "not counted: no source of other seats' counts is configured"
 
 const censusFormat = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{session_name}"
 
@@ -494,7 +503,7 @@ func censusCommand(args []string, out io.Writer) error {
 	}
 	r := takeCensus(processes, panes)
 	r.At, r.Sockets, r.TmuxProblem = time.Now().Unix(), read, problem
-	r.Mail = "not counted: no source of other seats' counts is configured"
+	r.Mail = censusMail
 	e := json.NewEncoder(out)
 	e.SetIndent("", " ")
 	if inventory != "" {

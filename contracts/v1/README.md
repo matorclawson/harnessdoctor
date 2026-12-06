@@ -98,7 +98,19 @@ Input: `steps` on one machine, in order: `on` or `off` as this release does it, 
 
 `row`, `usage` and `mail` are every field a read-only key is given for a session, its usage and its message counts (`Name` is left out when empty). In `keys`, two enrollments of the kinds `first` and `second` use one public key and both start before either is approved: the first completes, the second is refused, and the key is stored once.
 
+## `collector/processes.json`: the process table
+
+Input: the listing of process `names` and the listing of `args`, each line a process number, parent, account and text, and the collection `account`. Expected: the processes in `want`, by number. A number whose parent or account differs between the listings keeps no arguments.
+
+## `collector/panes.json`: one tmux socket's panes
+
+Input: the `socket` name and its pane `listing`, tab separated: pane, dead, first process, session. Expected: the panes in `want`; any other line is dropped.
+
+## `collector/census-report.json`: the census as printed
+
+Input: the time `at`, the `sockets` read, each socket's pane `listings` (as text, or as `listingHex` where it is not UTF-8; each such byte prints as one U+FFFD, as Go 1.27 writes it), `tmuxProblem`, and the two process listings with the collection `account`. Expected: `want`, the whole output byte for byte. The sentences in `evidence` and `mail` are part of those bytes.
+
 ## `server/store-recovery.json`: a store that could not write
 
-Input: the collectors `devices` (approved) and `steps`, each a revocation request (`revoke`: a device id) made while the server's data `disk` takes writes (`ok`) or refuses them (`full`). Expected: the HTTP `status` of each. A request whose state write is refused answers 503 and the store then refuses every request with 503 as long as the write keeps failing; the first request after writes work again is served, with no restart. A request that writes nothing (an unknown id) is not refused by a store that never failed.
+Input: the collectors `devices` (approved) and `steps`, each a revocation request (`revoke`: a device id) made while the server's data `disk` takes writes (`ok`) or refuses them (`full`). Expected: the HTTP `status` of each. Where a case gives `after`, the status each named device has once writes work again: a change a refused request made is gone, as after a restart. A request whose state write is refused answers 503 and the store then refuses every request with 503 as long as the write keeps failing; the first request after writes work again is served, with no restart. A request that writes nothing (an unknown id) is not refused by a store that never failed.
 
