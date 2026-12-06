@@ -251,3 +251,17 @@ fn process_starts() {
         assert_eq!(got, want, "{name}");
     }
 }
+
+#[test]
+fn claude_session_match() {
+    for c in cases("claude-session-match.json") {
+        let matched = harnessdoctor_census::claude_session::matches(
+            c["pid"].number(),
+            c["recordedPid"].number(),
+            c["session"].text(),
+            c["startedMs"].number(),
+            (c["at"].number(), c["nsec"].number()),
+        );
+        assert_eq!(matched, c["want"].flag(), "{}", c["name"].text());
+    }
+}

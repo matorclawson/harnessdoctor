@@ -3,6 +3,7 @@
 //! the cases both must pass.
 
 mod civil;
+pub mod claude_session;
 mod go;
 mod json;
 pub mod starts;

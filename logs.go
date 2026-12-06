@@ -74,7 +74,7 @@ func claudeLog(home string, pid int, began time.Time) (path, config string) {
 		}
 		err := json.NewDecoder(io.LimitReader(f, 1<<16)).Decode(&s)
 		f.Close()
-		if err != nil || s.PID != pid || !sessionID.MatchString(s.Session) || time.UnixMilli(s.Started).Before(began) {
+		if err != nil || !matchesClaudeSession(pid, s.PID, s.Session, s.Started, began) {
 			continue
 		}
 		records++
@@ -90,6 +90,11 @@ func claudeLog(home string, pid int, began time.Time) (path, config string) {
 		return "", ""
 	}
 	return found[0], config
+}
+
+// matchesClaudeSession checks a decoded record against the process that owns it.
+func matchesClaudeSession(pid, recordedPID int, session string, startedMS int64, began time.Time) bool {
+	return recordedPID == pid && sessionID.MatchString(session) && !time.UnixMilli(startedMS).Before(began)
 }
 
 // openOwn opens a regular file of this account, never through a final link.
