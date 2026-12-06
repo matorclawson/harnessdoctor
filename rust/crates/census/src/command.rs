@@ -146,7 +146,10 @@ fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
 /// library does not say, and the crate allows no unsafe code, so the system's
 /// `id` is asked for the real user id (`-r`), not the effective one.
 fn own_account(until: Instant) -> Option<u32> {
-    let out = output(Command::new("/usr/bin/id").arg("-ru"), until).ok()?;
+    // By absolute path, so that nothing on the search path is run in its place.
+    let out = ["/usr/bin/id", "/bin/id"]
+        .iter()
+        .find_map(|id| output(Command::new(id).arg("-ru"), until).ok())?;
     std::str::from_utf8(&out).ok()?.trim().parse().ok()
 }
 

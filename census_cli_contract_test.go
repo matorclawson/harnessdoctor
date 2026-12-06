@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net"
 	"os"
@@ -118,15 +117,6 @@ func TestContractCensusCommand(t *testing.T) {
 			tmuxSocket, os.Stderr = previous, stderr
 			printed := censusAt.ReplaceAllString(out.String(), "\n \"at\": 0,")
 			complaint := strings.ReplaceAll(string(<-said), dir, "{dir}")
-			if path := os.Getenv("CENSUS_CLI_OUT"); path != "" {
-				f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer f.Close()
-				json.NewEncoder(f).Encode(map[string]any{"name": c.Name, "exit": code, "stdout": printed, "stderr": complaint})
-				return
-			}
 			if code != c.Want.Exit || printed != c.Want.Stdout {
 				t.Errorf("exit %d, printed %q; want %d, %q", code, printed, c.Want.Exit, c.Want.Stdout)
 			}
