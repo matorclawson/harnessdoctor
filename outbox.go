@@ -7,6 +7,7 @@ import (
 	d "github.com/rodriveracom/dostoevsky"
 	"log"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -29,9 +30,30 @@ func frameBytes(r d.Record) int64 {
 	return int64(len(b)) + 20
 }
 
+// diskReserve is what the disk holding the outbox must keep free.
+const diskReserve = 64 << 20
+
+var errDiskPressure = errors.New("the disk is nearly full: observation not stored")
+
+func freeBytes(path string) int64 {
+	var st syscall.Statfs_t
+	if syscall.Statfs(path, &st) != nil {
+		return 1 << 62 // unknown: do not refuse
+	}
+	return int64(st.Bavail) * int64(st.Bsize)
+}
+
 type outbox struct {
 	unread holds
 	lost   int64
+	over   bool // held observations are past their budget
+	path   string
+	// free is the bytes the disk holding the outbox has free, and reserve what
+	// is kept back so that an acknowledgment can still be written and reclaim
+	// space: below it, new observations are refused, not stored.
+	free    func() int64
+	reserve int64
+	pressed bool
 	sync.Mutex
 	node                     *d.Node
 	first, end, bytes, limit int64
@@ -49,7 +71,8 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 	if err != nil {
 		return nil, err
 	}
-	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}}
+	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}, path: path, reserve: diskReserve}
+	q.free = func() int64 { return freeBytes(path) }
 	q.unread.path = path + "-held.json"
 	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
 	pos, err := n.Position(ctx, outPart, outGroup)
@@ -162,6 +185,17 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 	}
 	q.Lock()
 	defer q.Unlock()
+	if free := q.free(); free < q.reserve {
+		if !q.pressed {
+			q.pressed = true
+			log.Printf("collector: ALERT the disk has %d bytes free, below the %d kept back for acknowledgments; new observations are not stored until the server takes the backlog", free, q.reserve)
+		}
+		return errDiskPressure
+	}
+	if q.pressed {
+		q.pressed = false
+		log.Print("collector: the disk has room again; observations are stored")
+	}
 	r, err := q.node.Publish(ctx, outPart.Topic, d.Message{Value: b})
 	if err != nil {
 		return err
@@ -191,11 +225,28 @@ func (q *outbox) discard(ctx context.Context, offset int64) error {
 	return q.move(ctx, offset+1, false, true)
 }
 
+// alert says, once for each time the held observations pass their budget and
+// once when they are back within it, that nothing is being dropped.
+func (q *outbox) alert(over bool) {
+	if over == q.over {
+		return
+	}
+	q.over = over
+	if over {
+		log.Printf("collector: ALERT the outbox holds %d bytes the server has not acknowledged, over its budget of %d; nothing is dropped, and delivery must resume", q.bytes, q.limit)
+	} else {
+		log.Print("collector: the outbox is back within its budget")
+	}
+}
+
 func (q *outbox) move(ctx context.Context, to int64, expire, lose bool) error {
 	if to > q.end {
 		return errors.New("acknowledgment past end")
 	}
-	if expire && q.bytes <= q.limit && (q.end == q.first || time.Since(q.oldest) <= q.age) {
+	if expire {
+		// The bounds only say when to complain. What the server has not
+		// acknowledged is never dropped, however old or large it has grown.
+		q.alert(q.bytes > q.limit)
 		return nil
 	}
 	i := q.first
@@ -206,7 +257,7 @@ func (q *outbox) move(ctx context.Context, to int64, expire, lose bool) error {
 		if err != nil {
 			return err
 		}
-		if i >= to && (!expire || size <= q.limit && time.Since(r.Time) <= q.age) {
+		if i >= to {
 			q.oldest = r.Time
 			break
 		}

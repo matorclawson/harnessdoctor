@@ -340,8 +340,8 @@ func TestTrimAndRestore(t *testing.T) {
 		}
 	}
 	b, err := q.batch(ctx, 64)
-	if err != nil || b.Floor <= 0 || b.Dropped != b.Floor || int(b.Floor)+len(b.Events) != 20 {
-		t.Fatal("incorrect retention floor", b.Floor, err)
+	if err != nil || b.Floor != 0 || b.Dropped != 0 || len(b.Events) != 20 {
+		t.Fatal("the outbox dropped what the server had not acknowledged", b.Floor, b.Dropped, len(b.Events), err)
 	}
 }
 
@@ -372,7 +372,7 @@ func TestUnrecognizedKey(t *testing.T) {
 		t.Fatal("unrecognized key accepted")
 	}
 }
-func TestOutboxLossAndLocalUsageSurviveRestart(t *testing.T) {
+func TestOutboxKeepsEverythingAndLocalUsageSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	q, err := openOutbox(ctx, dir, 1, time.Hour)
@@ -400,7 +400,12 @@ func TestOutboxLossAndLocalUsageSurviveRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := q.batch(ctx, 5)
-	if err != nil || b.First != 4 || b.Dropped != 4 || len(b.Events) != 1 || b.Events[0].Session.Usage.Offset != 0 || b.Events[0].Session.Usage.File != 0 {
-		t.Fatal("loss or privacy", b, err)
+	if err != nil || b.First != 0 || b.Dropped != 0 || len(b.Events) != 5 {
+		t.Fatal("loss", b, err)
+	}
+	for _, e := range b.Events {
+		if e.Session.Usage.Offset != 0 || e.Session.Usage.File != 0 {
+			t.Fatal("privacy", e)
+		}
 	}
 }
