@@ -4,6 +4,8 @@
 //! as `time.Parse` reads RFC 3339. `contracts/v1/collector/usage-record.json`
 //! holds the cases both must pass.
 
+use crate::civil::{days_from_civil, days_in, nanoseconds};
+
 /// The most the Go scanner allows containers to nest.
 const MAX_DEPTH: usize = 10_000;
 
@@ -704,13 +706,7 @@ fn parse_time(s: &str) -> Option<(i64, i64)> {
             .iter()
             .take_while(|c| c.is_ascii_digit())
             .count();
-        let kept = digits.min(9);
-        nsec = b[rest + 1..rest + 1 + kept]
-            .iter()
-            .fold(0i64, |n, &c| n * 10 + i64::from(c - b'0'));
-        for _ in kept..9 {
-            nsec *= 10;
-        }
+        nsec = nanoseconds(&b[rest + 1..rest + 1 + digits]);
         rest += 1 + digits;
     }
     let offset = match b.get(rest..) {
@@ -734,23 +730,4 @@ fn parse_time(s: &str) -> Option<(i64, i64)> {
         days * 86400 + hour * 3600 + minute * 60 + second - offset,
         nsec,
     ))
-}
-
-fn days_in(month: i64, year: i64) -> i64 {
-    match month {
-        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
-/// Days from 1970-01-01 to a date of the proleptic Gregorian calendar.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }

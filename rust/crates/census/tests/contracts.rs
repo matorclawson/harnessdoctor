@@ -5,6 +5,7 @@ mod json;
 
 use std::collections::BTreeMap;
 
+use harnessdoctor_census::starts::parse_starts;
 use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
     census_panes, fields, join_processes, listener_seat, ps_rows, take_census, Harness, Pane,
@@ -226,5 +227,27 @@ fn usage_records() {
         };
         assert_eq!(u, wanted, "{name}");
         assert_eq!(window, want["window"].number(), "{name}: window");
+    }
+}
+
+#[test]
+fn process_starts() {
+    for case in cases("process-starts.json") {
+        let name = case["name"].text();
+        let got = parse_starts(case["listing"].text().as_bytes());
+        let want: Vec<(i64, (i64, i64))> = case["want"]
+            .object()
+            .iter()
+            .map(|(pid, w)| {
+                (
+                    pid.parse().expect("a process number"),
+                    (w["at"].number(), w["nsec"].number()),
+                )
+            })
+            .collect();
+        let got: Vec<(i64, (i64, i64))> = got.into_iter().collect();
+        let mut want = want;
+        want.sort();
+        assert_eq!(got, want, "{name}");
     }
 }

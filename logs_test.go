@@ -334,3 +334,23 @@ func TestAnotherAccountsRunIsNeverReadForAListenersSeat(t *testing.T) {
 		t.Fatal(h)
 	}
 }
+
+func TestContractProcessStarts(t *testing.T) {
+	var cases []struct {
+		Name, Listing string
+		Want          map[string]struct{ At, Nsec int64 }
+	}
+	contractCases(t, "collector/process-starts.json", &cases)
+	for _, c := range cases {
+		got := parseStarts(c.Listing)
+		if len(got) != len(c.Want) {
+			t.Errorf("%s: %d starts %v, want %d", c.Name, len(got), got, len(c.Want))
+		}
+		for pid, w := range c.Want {
+			n, _ := strconv.Atoi(pid)
+			if began, ok := got[n]; !ok || began.Unix() != w.At || int64(began.Nanosecond()) != w.Nsec {
+				t.Errorf("%s: process %s began %v, want %d.%09d", c.Name, pid, began, w.At, w.Nsec)
+			}
+		}
+	}
+}
