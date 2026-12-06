@@ -113,3 +113,8 @@ Input: the time `at`, the `sockets` read, each socket's pane `listings` (as text
 ## `collector/census-cli.json`: the `census` command
 
 Input: the command line `args` (`{dir}` is the test's temporary directory); the `sockets` of this account and other `files` in its tmux socket directory; for each socket what tmux does (`listing` it prints, `stderr` and `exit` status, or `hangs`); `noTmux` where there is no tmux program; the two process listings `names` and `process` (`{uid}` is the account); `psFails` where `ps` fails. Expected: `want`, with the `exit` status, the `stdout` byte for byte (the time `at` is 0) and the `stderr`, or only its `stderrPrefix` where the rest is wording of the machine's own error. A usage mistake prints the usage line and exits 1; a census with a problem or no socket prints the report and then `the census is incomplete`, exit 1.
+
+## `server/store-recovery.json`: a store that could not write
+
+Input: the collectors `devices` (approved) and `steps`, each a revocation request (`revoke`: a device id) made while the server's data `disk` takes writes (`ok`) or refuses them (`full`). Expected: the HTTP `status` of each. Where a case gives `after`, the status each named device has once writes work again: a change a refused request made is gone, as after a restart. A request whose state write is refused answers 503 and the store then refuses every request with 503 as long as the write keeps failing; the first request after writes work again is served, with no restart. A request that writes nothing (an unknown id) is not refused by a store that never failed.
+
