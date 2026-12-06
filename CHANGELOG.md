@@ -2,7 +2,7 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.5.4 · 6 December 2026
 
 - The Rust port begins: the machine census is ported as a library and held to the same cases in `contracts/v1` as the Go program, which is still what ships. `make verify` now needs Rust 1.97 or later.
 - On Linux the server upgrader holds its one-at-a-time lock on an open file (`flock`, from util-linux): making a directory is not exclusive with every `mkdir` program. It still takes the directory lock that earlier versions use, and makes an older installed command non-executable while it runs. Until the installed command is from this release, run only one upgrade at a time on Linux, and use this release's own `upgrade.sh` for the upgrade to it: see [Upgrade](DEPLOYMENT.md#upgrade).
