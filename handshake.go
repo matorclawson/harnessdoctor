@@ -262,7 +262,7 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 	defer a.mu.Unlock()
 	f.Lock()
 	defer f.Unlock()
-	if f.failed {
+	if f.stuck() {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
@@ -423,7 +423,7 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 	}
 	f.Lock()
 	defer f.Unlock()
-	if f.failed {
+	if f.stuck() {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
@@ -906,9 +906,13 @@ func (a *access) complete(w http.ResponseWriter, f *fleet, p *pairing, owner str
 	f.Lock()
 	defer f.Unlock()
 	live := owner != "" && digest([]byte(owner)) == p.approver && a.sessions[p.approver] > now()
+	if f.stuck() {
+		http.Error(w, "collector store needs recovery", 503)
+		return false, false
+	}
 	if p.reader {
 		k := f.state.Readers[p.device]
-		if k == nil || k.Status != "pending" || f.failed {
+		if k == nil || k.Status != "pending" {
 			return false, true
 		}
 		if live {
@@ -928,7 +932,7 @@ func (a *access) complete(w http.ResponseWriter, f *fleet, p *pairing, owner str
 		return true, true
 	}
 	d := f.state.Devices[p.device]
-	if d == nil || d.Status != "pending" || f.failed {
+	if d == nil || d.Status != "pending" {
 		return false, true
 	}
 	if live {

@@ -150,7 +150,7 @@ func (f *fleet) readerAPI(w http.ResponseWriter, r *http.Request) {
 func (f *fleet) admitReader(w http.ResponseWriter, r *http.Request, body []byte) bool {
 	f.Lock()
 	defer f.Unlock()
-	if f.failed {
+	if f.stuck() {
 		http.Error(w, "collector store needs recovery", 503)
 		return false
 	}

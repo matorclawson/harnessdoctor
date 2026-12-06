@@ -109,3 +109,8 @@ Input: the `socket` name and its pane `listing`, tab separated: pane, dead, firs
 ## `collector/census-report.json`: the census as printed
 
 Input: the time `at`, the `sockets` read, each socket's pane `listings` (as text, or as `listingHex` where it is not UTF-8; each such byte prints as one U+FFFD, as Go 1.27 writes it), `tmuxProblem`, and the two process listings with the collection `account`. Expected: `want`, the whole output byte for byte. The sentences in `evidence` and `mail` are part of those bytes.
+
+## `server/store-recovery.json`: a store that could not write
+
+Input: the collectors `devices` (approved) and `steps`, each a revocation request (`revoke`: a device id) made while the server's data `disk` takes writes (`ok`) or refuses them (`full`). Expected: the HTTP `status` of each. Where a case gives `after`, the status each named device has once writes work again: a change a refused request made is gone, as after a restart. A request whose state write is refused answers 503 and the store then refuses every request with 503 as long as the write keeps failing; the first request after writes work again is served, with no restart. A request that writes nothing (an unknown id) is not refused by a store that never failed.
+
