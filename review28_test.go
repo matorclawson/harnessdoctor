@@ -59,10 +59,13 @@ func TestContractLiveness(t *testing.T) {
 }
 
 func TestContractListeners(t *testing.T) {
-	var cases []struct{ Name, Command, Seat string }
+	var cases []struct {
+		Name, Command, Seat string
+		Foreign             bool
+	}
 	contractCases(t, "collector/listeners.json", &cases)
 	for _, c := range cases {
-		if got := listenerSeat(censusProcess{Args: strings.Fields(c.Command)}); got != c.Seat {
+		if got := listenerSeat(censusProcess{Args: strings.Fields(c.Command), Foreign: c.Foreign}); got != c.Seat {
 			t.Errorf("%s: %q, want %q", c.Name, got, c.Seat)
 		}
 	}

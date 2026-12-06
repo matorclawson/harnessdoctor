@@ -1,0 +1,16 @@
+# The Rust port of Harnessdoctor, row by row. Each row passes the cases in
+# contracts/v1 byte for byte; the Go program ships until a whole process type
+# has passed all of its rows. See README.md.
+[workspace]
+resolver = "2"
+members = ["crates/census"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.97"
+license = "MIT"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
