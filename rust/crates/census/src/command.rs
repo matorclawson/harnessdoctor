@@ -1,0 +1,257 @@
+//! The census command: its arguments, reading tmux and the process table, and
+//! its exit status. This is the port of `censusCommand` in `census.go`, without
+//! what each session runs and without `--compare`.
+
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::{Command, ExitStatus, Stdio};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::{census_panes, go, join_processes, ps_rows, take_census, Pane, Rows, Socket};
+
+const USAGE: &str = "usage: harnessdoctor census [--emails] [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]... [--show-logs]]";
+const FORMAT: &str = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{session_name}";
+const INCOMPLETE: &str = "the census is incomplete";
+const NO_PROCESSES: &str = "the process table could not be read";
+
+#[derive(Default)]
+struct Options {
+    sockets: Vec<OsString>,
+    compare: OsString,
+    collector_socket: OsString,
+}
+
+fn options(args: &[OsString]) -> Option<Options> {
+    let mut o = Options::default();
+    let mut rest = args;
+    while let Some((first, after)) = rest.split_first() {
+        match (first.as_bytes(), after.first()) {
+            (b"--emails" | b"--show-logs", _) => {
+                rest = after;
+                continue;
+            }
+            (b"--socket", Some(v)) => o.sockets.push(v.clone()),
+            (b"--compare", Some(v)) if o.compare.is_empty() => o.compare = v.clone(),
+            (b"--tmux-socket", Some(v)) => o.collector_socket = v.clone(),
+            (b"--expect", Some(v)) if v.as_bytes().contains(&b'=') => {}
+            _ => return None,
+        }
+        rest = &after[1..];
+    }
+    Some(o)
+}
+
+enum Failure {
+    Missing,
+    TimedOut,
+    Exited(ExitStatus, Vec<u8>),
+    Other(String),
+}
+
+impl Failure {
+    /// Why tmux could not be read.
+    fn rule(&self) -> &'static str {
+        match self {
+            Failure::TimedOut => "tmux.timeout",
+            Failure::Missing => "tmux.missing",
+            _ => "tmux.failed",
+        }
+    }
+
+    /// For this machine's log only: it can name a socket path.
+    fn detail(&self) -> Vec<u8> {
+        match self {
+            Failure::Missing => b"tmux was not found".to_vec(),
+            Failure::TimedOut => b"tmux did not answer in time".to_vec(),
+            Failure::Other(e) => e.clone().into_bytes(),
+            Failure::Exited(status, stderr) => {
+                let said = go::trim_space(stderr);
+                let line = said.split(|&b| b == b'\n').next().unwrap_or_default();
+                if !line.is_empty() {
+                    return line.to_vec();
+                }
+                match (status.code(), status.signal()) {
+                    (Some(code), _) => format!("exit status {code}").into_bytes(),
+                    (None, signal) => format!("signal: {}", signal.unwrap_or(0)).into_bytes(),
+                }
+            }
+        }
+    }
+}
+
+fn collect(mut from: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut all = Vec::new();
+        let _ = from.read_to_end(&mut all);
+        all
+    })
+}
+
+/// Runs a program and returns what it printed, giving up at `until`.
+fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => Failure::Missing,
+            _ => Failure::Other(e.to_string()),
+        })?;
+    let out = child.stdout.take().map(collect);
+    let err = child.stderr.take().map(collect);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < until => thread::sleep(Duration::from_millis(5)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Failure::TimedOut);
+            }
+            Err(e) => return Err(Failure::Other(e.to_string())),
+        }
+    };
+    let join = |h: Option<thread::JoinHandle<Vec<u8>>>| h.and_then(|h| h.join().ok());
+    let (out, err) = (join(out), join(err));
+    if status.success() {
+        Ok(out.unwrap_or_default())
+    } else {
+        Err(Failure::Exited(status, err.unwrap_or_default()))
+    }
+}
+
+/// The account running this program. The standard library does not say, and the
+/// crate allows no unsafe code, so the system's `id` is asked.
+fn own_account(until: Instant) -> Option<u32> {
+    let out = output(Command::new("/usr/bin/id").arg("-u"), until).ok()?;
+    std::str::from_utf8(&out).ok()?.trim().parse().ok()
+}
+
+/// This account's tmux sockets, in name order.
+fn own_sockets(account: u32) -> Vec<OsString> {
+    let base = std::env::var_os("TMUX_TMPDIR")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "/tmp".into());
+    let dir = PathBuf::from(base).join(format!("tmux-{account}"));
+    let Ok(entries) = std::fs::read_dir(dir).and_then(Iterator::collect::<Result<Vec<_>, _>>)
+    else {
+        return Vec::new();
+    };
+    let mut paths: Vec<OsString> = entries
+        .iter()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_socket()))
+        .map(|e| e.path().into_os_string())
+        .collect();
+    paths.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    paths
+}
+
+/// Reads every socket. A socket left behind by a server that has gone is not a
+/// failure to read.
+fn list_panes(
+    sockets: &[OsString],
+    until: Instant,
+    log: &mut dyn Write,
+) -> (Vec<Pane>, Vec<Socket>, &'static str) {
+    let (mut panes, mut read, mut problem) = (Vec::new(), Vec::new(), "");
+    for path in sockets {
+        let name = go::base(path.as_bytes()).to_vec();
+        let mut tmux = Command::new("tmux");
+        tmux.arg("-S")
+            .arg(path)
+            .args(["list-panes", "-a", "-F", FORMAT])
+            // Without a UTF-8 locale tmux replaces the tabs in its listing.
+            .env("LC_ALL", "C.UTF-8");
+        let one = until.min(Instant::now() + Duration::from_secs(1));
+        let socket_problem = match output(&mut tmux, one) {
+            Ok(listing) => {
+                panes.extend(census_panes(&name, &listing));
+                ""
+            }
+            Err(f) if f.detail().starts_with(b"no server running") => "no server",
+            Err(f) => {
+                problem = f.rule();
+                let line = [
+                    b"tmux socket ".as_slice(),
+                    &name,
+                    b" could not be read: ",
+                    &f.detail(),
+                    b"\n",
+                ]
+                .concat();
+                let _ = log.write_all(&line);
+                problem
+            }
+        };
+        read.push(Socket {
+            name,
+            problem: socket_problem.into(),
+        });
+    }
+    (panes, read, problem)
+}
+
+fn process_rows(format: &str, until: Instant) -> Result<Rows, String> {
+    let mut ps = Command::new("ps");
+    ps.args(["-axww", "-o", &format!("pid=,ppid=,uid=,{format}=")]);
+    output(&mut ps, until)
+        .map(|out| ps_rows(&out))
+        .map_err(|_| NO_PROCESSES.to_string())
+}
+
+fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result<(), String> {
+    let o = options(args).ok_or(USAGE)?;
+    if !o.compare.is_empty() {
+        return Err("census --compare is not ported to Rust yet".into());
+    }
+    let until = Instant::now() + Duration::from_secs(30);
+    let own = own_account(until).ok_or("the account could not be read")?;
+    let explicit = !o.sockets.is_empty();
+    let sockets = if explicit {
+        o.sockets
+    } else {
+        own_sockets(own)
+    };
+    let (panes, read, problem) = list_panes(&sockets, until, log);
+    // Processes are read for one account: the owner of the collector's socket,
+    // or of the single socket asked about, else the one running this program.
+    let mut asked = o.collector_socket;
+    if asked.is_empty() && explicit && sockets.len() == 1 {
+        asked = sockets[0].clone();
+    }
+    let account = Some(asked)
+        .filter(|p| !p.is_empty())
+        .and_then(|p| std::fs::metadata(p).ok())
+        .map_or(own, |m| m.uid());
+    let names = process_rows("comm", until)?;
+    let arguments = process_rows("args", until)?;
+    let table = join_processes(&names, &arguments, account.to_string().as_bytes());
+    let mut report = take_census(&table, &panes);
+    report.at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    report.sockets = read;
+    report.tmux_problem = problem.into();
+    out.write_all(&report.encode()).map_err(|e| e.to_string())?;
+    if !problem.is_empty() || sockets.is_empty() {
+        return Err(INCOMPLETE.into());
+    }
+    Ok(())
+}
+
+/// Runs the census command and returns its exit status.
+pub fn run(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> u8 {
+    match census(args, out, log) {
+        Ok(()) => 0,
+        Err(e) => {
+            let _ = writeln!(log, "{e}");
+            1
+        }
+    }
+}

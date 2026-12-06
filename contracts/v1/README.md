@@ -109,3 +109,7 @@ Input: the `socket` name and its pane `listing`, tab separated: pane, dead, firs
 ## `collector/census-report.json`: the census as printed
 
 Input: the time `at`, the `sockets` read, each socket's pane `listings` (as text, or as `listingHex` where it is not UTF-8; each such byte prints as one U+FFFD, as Go 1.27 writes it), `tmuxProblem`, and the two process listings with the collection `account`. Expected: `want`, the whole output byte for byte. The sentences in `evidence` and `mail` are part of those bytes.
+
+## `collector/census-cli.json`: the `census` command
+
+Input: the command line `args` (`{dir}` is the test's temporary directory); the `sockets` of this account and other `files` in its tmux socket directory; for each socket what tmux does (`listing` it prints, `stderr` and `exit` status, or `hangs`); `noTmux` where there is no tmux program; the two process listings `names` and `process` (`{uid}` is the account); `psFails` where `ps` fails. Expected: `want`, with the `exit` status, the `stdout` byte for byte (the time `at` is 0) and the `stderr`, or only its `stderrPrefix` where the rest is wording of the machine's own error. A usage mistake prints the usage line and exits 1; a census with a problem or no socket prints the report and then `the census is incomplete`, exit 1.
