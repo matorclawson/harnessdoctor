@@ -7,6 +7,7 @@ import (
 	d "github.com/rodriveracom/dostoevsky"
 	"log"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -29,10 +30,30 @@ func frameBytes(r d.Record) int64 {
 	return int64(len(b)) + 20
 }
 
+// diskReserve is what the disk holding the outbox must keep free.
+const diskReserve = 64 << 20
+
+var errDiskPressure = errors.New("the disk is nearly full: observation not stored")
+
+func freeBytes(path string) int64 {
+	var st syscall.Statfs_t
+	if syscall.Statfs(path, &st) != nil {
+		return 1 << 62 // unknown: do not refuse
+	}
+	return int64(st.Bavail) * int64(st.Bsize)
+}
+
 type outbox struct {
 	unread holds
 	lost   int64
 	over   bool // held observations are past their budget
+	path   string
+	// free is the bytes the disk holding the outbox has free, and reserve what
+	// is kept back so that an acknowledgment can still be written and reclaim
+	// space: below it, new observations are refused, not stored.
+	free    func() int64
+	reserve int64
+	pressed bool
 	sync.Mutex
 	node                     *d.Node
 	first, end, bytes, limit int64
@@ -50,7 +71,8 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 	if err != nil {
 		return nil, err
 	}
-	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}}
+	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}, path: path, reserve: diskReserve}
+	q.free = func() int64 { return freeBytes(path) }
 	q.unread.path = path + "-held.json"
 	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
 	pos, err := n.Position(ctx, outPart, outGroup)
@@ -163,6 +185,17 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 	}
 	q.Lock()
 	defer q.Unlock()
+	if free := q.free(); free < q.reserve {
+		if !q.pressed {
+			q.pressed = true
+			log.Printf("collector: ALERT the disk has %d bytes free, below the %d kept back for acknowledgments; new observations are not stored until the server takes the backlog", free, q.reserve)
+		}
+		return errDiskPressure
+	}
+	if q.pressed {
+		q.pressed = false
+		log.Print("collector: the disk has room again; observations are stored")
+	}
 	r, err := q.node.Publish(ctx, outPart.Topic, d.Message{Value: b})
 	if err != nil {
 		return err
