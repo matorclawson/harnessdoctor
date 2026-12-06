@@ -441,7 +441,7 @@ func (a *access) finishSetup(w http.ResponseWriter, r *http.Request, f *fleet) {
 	a.mu.Lock()
 	f.Lock()
 	claiming := !f.claimed()
-	if f.failed {
+	if f.stuck() {
 		err = errors.New("collector store needs recovery")
 	} else {
 		if claiming {

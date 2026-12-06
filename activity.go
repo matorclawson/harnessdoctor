@@ -416,7 +416,7 @@ func (f *fleet) sharing() int64 {
 func (f *fleet) share(on bool) error {
 	f.Lock()
 	defer f.Unlock()
-	if f.failed {
+	if f.stuck() {
 		return errors.New("collector store needs recovery")
 	}
 	before, grant := f.state.Activity, f.state.ActivityGrant
