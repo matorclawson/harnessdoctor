@@ -262,7 +262,7 @@ func (a *access) start(w http.ResponseWriter, r *http.Request, f *fleet, body []
 	defer a.mu.Unlock()
 	f.Lock()
 	defer f.Unlock()
-	if f.failed {
+	if f.stuck() {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
@@ -423,7 +423,7 @@ func (a *access) finish(w http.ResponseWriter, f *fleet, body []byte) {
 	}
 	f.Lock()
 	defer f.Unlock()
-	if f.failed {
+	if f.stuck() {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}

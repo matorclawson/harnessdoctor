@@ -97,3 +97,8 @@ Input: `steps` on one machine, in order: `on` or `off` as this release does it, 
 ## `server/reader.json`: the read-only board key
 
 `row`, `usage` and `mail` are every field a read-only key is given for a session, its usage and its message counts (`Name` is left out when empty). In `keys`, two enrollments of the kinds `first` and `second` use one public key and both start before either is approved: the first completes, the second is refused, and the key is stored once.
+
+## `server/store-recovery.json`: a store that could not write
+
+Input: the collectors `devices` (approved) and `steps`, each a revocation request (`revoke`: a device id) made while the server's data `disk` takes writes (`ok`) or refuses them (`full`). Expected: the HTTP `status` of each. A request whose state write is refused answers 503 and the store then refuses every request with 503 as long as the write keeps failing; the first request after writes work again is served, with no restart. A request that writes nothing (an unknown id) is not refused by a store that never failed.
+

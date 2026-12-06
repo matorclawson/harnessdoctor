@@ -136,6 +136,21 @@ func (f *fleet) save(w http.ResponseWriter) bool {
 	}
 	return true
 }
+
+// stuck reports whether the store is refusing work, called with the lock. A write
+// that failed (a full disk, say) leaves it refusing only until the state can be
+// written again, which the next request finds out: nothing else would clear it
+// short of a restart, and every collector would stay refused until then.
+func (f *fleet) stuck() bool {
+	if !f.failed {
+		return false
+	}
+	if atomicJSON(f.path, f.state) != nil {
+		return true
+	}
+	f.failed = false
+	return false
+}
 func (d *device) Health() string {
 	if d.Status == "pending" && now() >= d.PendingUntil {
 		return "expired"
@@ -163,7 +178,7 @@ func (f *fleet) revoked(id string) bool {
 func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	f.Lock()
 	defer f.Unlock()
-	if f.failed {
+	if f.stuck() {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
@@ -207,7 +222,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	f.Lock()
 	defer f.Unlock()
-	if f.failed {
+	if f.stuck() {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
