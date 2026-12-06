@@ -272,3 +272,26 @@ pub fn run(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> u8 {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_child_holding_the_pipe_open_is_given_up_on_at_the_deadline() {
+        let began = Instant::now();
+        let until = began + Duration::from_millis(300);
+        let mut shell = Command::new("sh");
+        shell.args(["-c", "sleep 5 & exit 0"]);
+        let got = output(&mut shell, until);
+        assert!(matches!(got, Err(Failure::TimedOut)));
+        assert!(began.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn nothing_is_started_after_the_deadline() {
+        let until = Instant::now();
+        let got = output(&mut Command::new("/no/such/program"), until);
+        assert!(matches!(got, Err(Failure::TimedOut)));
+    }
+}
