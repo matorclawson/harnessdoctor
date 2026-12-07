@@ -77,7 +77,7 @@ The link works once, for 15 minutes; a newer one replaces it. Its code sits afte
 
    Without a browser on the host, complete the page with `curl`:
 
-   Paste the whole block, then paste your terminal's code at the prompt. The code is not shown, and it reaches `curl` on standard input, so it stays out of shell history and process lists. The block runs in a subshell: if the prompt is interrupted, the terminal's settings are restored and the cookie file is removed.
+   Paste the whole block, then paste your terminal's code at the prompt. The code is not shown, and it reaches `curl` on standard input, so it stays out of shell history and process lists. The block runs in a subshell: if the prompt is interrupted, the terminal's settings are restored and the cookie file is removed. It ends with a code to paste into the waiting terminal, or says that none came back.
 
    **Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
 
@@ -88,9 +88,11 @@ The link works once, for 15 minutes; a newer one replaces it. Its code sits afte
      trap 'stty "$tty"; rm -f "$jar"' EXIT
      trap 'exit 130' HUP INT TERM
      csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)
-     printf 'Code from your terminal: '; stty -echo; read -r code || exit 1; stty "$tty"; echo
+     printf 'Code from your terminal: '; stty -echo || exit 1; read -r code || exit 1; stty "$tty"; echo
      printf %s "$code" | curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode code@- -o /dev/null $base/login
-     curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'
+     page=$(curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p')
+     [ -n "$page" ] || { echo 'No code came back: the code you pasted was wrong or has expired.'; exit 1; }
+     echo "Paste into the waiting terminal: $page"
      curl -s -c "$jar" -b "$jar" -o /dev/null $base/login/confirm
    )
    ```
