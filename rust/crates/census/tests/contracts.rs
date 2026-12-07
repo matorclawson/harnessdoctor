@@ -235,13 +235,18 @@ fn places() {
         let got = locate(&rows, c["server"].text(), &panes);
         let name = c["name"].text();
         for (id, want) in c["expect"].object() {
+            if want["absent"].flag() {
+                assert!(!got.contains_key(id.as_str()), "{name}: {id} was placed");
+                continue;
+            }
             let g = got.get(id.as_str()).cloned().unwrap_or_default();
             assert_eq!(g.pane, want["pane"].text(), "{name}: {id} pane");
             assert_eq!(g.rule, want["rule"].text(), "{name}: {id} rule");
-            if !want["session"].text().is_empty() {
+            let exact = want["exact"].flag();
+            if exact || !want["session"].text().is_empty() {
                 assert_eq!(g.session, want["session"].text(), "{name}: {id} session");
             }
-            if !want["server"].text().is_empty() {
+            if exact || !want["server"].text().is_empty() {
                 assert_eq!(g.server, want["server"].text(), "{name}: {id} server");
             }
         }
