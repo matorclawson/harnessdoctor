@@ -22,7 +22,10 @@ func TestContractBoardAgreesWithCensus(t *testing.T) {
 			Name, Command string
 			Foreign       bool
 		}
-		Want map[string]struct{ State, Census string }
+		Want map[string]struct {
+			State, Census string
+			Agrees        *bool // true when absent
+		}
 	}
 	contractCases(t, "collector/agreement.json", &cases)
 	for _, c := range cases {
@@ -44,8 +47,9 @@ func TestContractBoardAgreesWithCensus(t *testing.T) {
 		}
 		for _, r := range rows {
 			want := c.Want[r.Name]
-			if r.Board != want.State || r.Census != want.Census || !r.Agrees {
-				t.Errorf("%s: %s board %q census %q agrees %v, want %q %q", c.Name, r.Name, r.Board, r.Census, r.Agrees, want.State, want.Census)
+			agrees := want.Agrees == nil || *want.Agrees
+			if r.Board != want.State || r.Census != want.Census || r.Agrees != agrees {
+				t.Errorf("%s: %s board %q census %q agrees %v, want %q %q agreeing %v", c.Name, r.Name, r.Board, r.Census, r.Agrees, want.State, want.Census, agrees)
 			}
 		}
 	}

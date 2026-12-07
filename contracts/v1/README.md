@@ -30,7 +30,7 @@ A session whose name contains `-gate-` is a temporary `job`, not a `seat`.
 
 ## `collector/agreement.json`: the board and the census
 
-Input: inventory `rows`, tmux `panes` and the process table of one machine. Expected: for each seat the `state` the collector reports and the runner the `census` finds. Every seat must also agree.
+Input: inventory `rows`, tmux `panes` and the process table of one machine. Expected: for each seat the `state` the collector reports and the runner the `census` finds, and whether they `agrees` (true when not written). Cases cover a running seat, a dead harness, a listener-only seat, a restarted seat, ended and running jobs the census names with no row, and a row that disagrees. `collector/agrees.json` is the whole table of which states can be true of which runner; this file runs it through the collector's own sweep.
 
 ## `collector/discovery.json`: rows for what nobody registered
 

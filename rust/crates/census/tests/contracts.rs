@@ -382,7 +382,8 @@ fn agreement() {
             let w = &want[&key];
             assert_eq!(r.board, w["state"].text(), "{name}: {key} board");
             assert_eq!(r.census, w["census"].text(), "{name}: {key} census");
-            assert!(r.agrees, "{name}: {key} disagrees");
+            let agreeing = !matches!(w["agrees"], Json::Bool(false));
+            assert_eq!(r.agrees, agreeing, "{name}: {key} agrees");
         }
     }
 }
