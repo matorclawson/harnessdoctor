@@ -285,11 +285,19 @@ func (s paneSample) runningFor(tree processTree, t Target) string {
 	return ""
 }
 
-// live is a row as it runs now. A transcript named by hand belongs to the
-// harness the row was written for.
+// live is a row as it runs now.
 func (s paneSample) live(t Target) Target {
-	if cli := s.running[t.ID]; cli != "" && cli != t.CLI {
-		t.CLI, t.Log = cli, ""
+	if cli := s.running[t.ID]; cli != "" {
+		return t.as(cli)
+	}
+	return t
+}
+
+// as is the row running cli. A transcript, process name and context window set
+// by hand belong to the harness the row was written for.
+func (t Target) as(cli string) Target {
+	if cli != t.CLI {
+		t.CLI, t.Log, t.ProcessName, t.Window = cli, "", "", 0
 	}
 	return t
 }

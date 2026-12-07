@@ -16,7 +16,7 @@ Set `"follow": false`, or remove it, to stop. From its next check the collector 
 
 ### What a row shows
 
-A row for Codex or Claude Code shows the harness that runs in its pane, so a session restarted in the other one changes with it; with nothing running it keeps the last one seen. A row leaves the board when its tmux session is closed: the tmux server it was recorded on answers and has no session of that name, and no mail listener or background run of that name is waiting. The row stays in the inventory and returns with its session. A tmux server that restarted, or cannot be read, removes nothing.
+A row for Codex or Claude Code shows the harness that runs in its pane, so a session restarted in the other one changes with it; with nothing running it keeps the last one seen. A `log`, `processName` or `window` set by hand applies only to the harness the row was written for. A row leaves the board when its tmux session is closed: the tmux server it was recorded on answers and has no session of that name, and no mail listener or background run of that name is waiting. The row stays in the inventory and returns with its session. A tmux server that restarted, or cannot be read, removes nothing.
 
 ### Find sessions without registering them
 
