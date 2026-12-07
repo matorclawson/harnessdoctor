@@ -77,20 +77,22 @@ The link works once, for 15 minutes; a newer one replaces it. Its code sits afte
 
    Without a browser on the host, complete the page with `curl`:
 
+   Paste the whole block, then paste your terminal's code at the prompt. The code is not shown, and it reaches `curl` on standard input, so it stays out of shell history and process lists. The block runs in a subshell: if the prompt is interrupted, the terminal's settings are restored and the cookie file is removed.
+
    **Run as:** the server's service user · **Where:** the server · **sudo:** no, do not use sudo
 
    ```sh
-   jar=$(mktemp); base=http://127.0.0.1:8812
-   csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)
-   # Paste the whole block, then paste your terminal's code at the prompt. It is not shown,
-   # and it reaches curl on standard input, so it stays out of history and process lists.
-   {
-     printf 'Code from your terminal: '; stty -echo; read -r code; stty echo; echo
+   (
+     base=http://127.0.0.1:8812
+     tty=$(stty -g) && jar=$(mktemp) || exit 1
+     trap 'stty "$tty"; rm -f "$jar"' EXIT
+     trap 'exit 130' HUP INT TERM
+     csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)
+     printf 'Code from your terminal: '; stty -echo; read -r code || exit 1; stty "$tty"; echo
      printf %s "$code" | curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode code@- -o /dev/null $base/login
-     unset code
      curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'
-     curl -s -c "$jar" -b "$jar" -o /dev/null $base/login/confirm; rm "$jar"
-   }
+     curl -s -c "$jar" -b "$jar" -o /dev/null $base/login/confirm
+   )
    ```
 
 The server logs `ownership claimed`, and `/api/health` reports `owned`.
