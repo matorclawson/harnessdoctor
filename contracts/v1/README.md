@@ -38,7 +38,7 @@ Input: inventory `rows`, tmux `panes` and the process table, in which a `foreign
 
 ## `collector/lookup.json`: a transcript lookup that could not be made
 
-Input: a row's last reading `prev` (`tokens`, `at`, `window`) and the `lookup` of its transcript in this sweep: `none` (made, and found no transcript), `unknown` (the harness's start time could not be read) or `no-table` (the process table could not be read, for a collector that finds transcripts). Expected: the `tokens`, `at` and `window` the row shows. A lookup that was made and found nothing shows nothing, as after /clear or a restart before the first reply; one that could not be made keeps what was last read.
+Input: a row's last reading `prev` (`tokens`, `at`, `window`) and the `lookup` of its transcript in this sweep: `none` (made, and found no transcript), `unknown` (the harness's start time could not be read) or `no-table` (the process table could not be read, for a collector that finds transcripts), and `unreadableFor`, the seconds since the first sweep of an unbroken run of lookups that could not be made. Expected: the `tokens`, `at` and `window` the row shows. A lookup that was made and found nothing shows nothing, as after /clear or a restart before the first reply; one that could not be made keeps what was last read for less than 120 seconds and then shows nothing, because the session can have been restarted unseen. A lookup that is made ends the run. The run is not stored, so a restarted collector starts a new one.
 
 ## `collector/liveness.json`: a harness that is not in the recorded pane
 

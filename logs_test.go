@@ -319,6 +319,7 @@ func TestContractLookup(t *testing.T) {
 		Name   string
 		Prev   reading
 		Lookup string
+		For    int64 `json:"unreadableFor"`
 		Want   reading
 	}
 	contractCases(t, "collector/lookup.json", &cases)
@@ -339,7 +340,10 @@ func TestContractLookup(t *testing.T) {
 			t.Fatal(c.Name, c.Lookup)
 		}
 		s := prev
-		readFound(context.WithValue(context.Background(), logKey{}, found), Target{ID: "a"}, prev, &s)
+		var h holds
+		unknown := found["a"].unknown
+		h.carried("a", unknown, prev, 1000)
+		readFound(context.WithValue(context.Background(), logKey{}, found), Target{ID: "a"}, h.carried("a", unknown, prev, 1000+c.For), &s)
 		if s.Usage.Tokens != c.Want.Tokens || s.Usage.At != c.Want.At || s.Window != c.Want.Window {
 			t.Errorf("%s: %d at %d window %d, want %+v", c.Name, s.Usage.Tokens, s.Usage.At, s.Window, c.Want)
 		}
@@ -350,5 +354,55 @@ func TestAClaudeRowWhoseStartTimeIsUnreadableIsUnknown(t *testing.T) {
 	h := censusHarness{CLI: "Claude Code", PID: 10}
 	if got := logOf(t.TempDir(), h, map[int]time.Time{}, nil); !got.unknown || got.path != "" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestAMadeLookupStartsTheBoundAfresh(t *testing.T) {
+	var h holds
+	prev := Seat{Window: 1000, Usage: Usage{Tokens: 900}}
+	h.carried("a", true, prev, 1000)
+	h.carried("a", false, prev, 1100)
+	if got := h.carried("a", true, prev, 1000+carrySeconds); got.Usage.Tokens != 900 {
+		t.Fatalf("an earlier run counted against a new one: %+v", got)
+	}
+}
+
+// A restart that happens while lookups fail must not leave the earlier
+// session's reading on the row for good.
+func TestRepeatedUnreadableSweepsDropTheReading(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	if err = e.put(context.Background(), Seat{ID: "a", Window: 1000, Usage: Usage{Tokens: 900, At: 50}, At: 100, Since: 100}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(context.Background(), logKey{}, map[string]transcript{"a": {unknown: true}})
+	ctx = context.WithValue(ctx, paneKey{}, paneSample{available: true, places: map[string]placement{}, panes: map[string]*sampledPane{}})
+	sweep := func() Seat {
+		if err := collect(ctx, Target{ID: "a", Pane: "%1"}, Config{LoopSamples: 8, ContextFraction: .85}, Rules{}, e); err != nil {
+			t.Fatal(err)
+		}
+		return e.prior("a")
+	}
+	for range 3 {
+		if got := sweep(); got.Usage.Tokens != 900 || got.Window != 1000 {
+			t.Fatalf("a short run keeps the reading: %+v", got)
+		}
+	}
+	e.unread.unlooked["a"] -= carrySeconds
+	// The second sweep after the bound has nothing earlier to bring back. A row
+	// that did not change is not stored again, so age what is stored.
+	for range 2 {
+		sweep()
+		old := e.prior("a")
+		old.At -= 60
+		if err = e.put(context.Background(), old); err != nil {
+			t.Fatal(err)
+		}
+		if old.Usage.Tokens != 0 || old.Window != 0 {
+			t.Fatalf("the reading outlasted the bound: %+v", old)
+		}
 	}
 }
