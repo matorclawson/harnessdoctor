@@ -315,3 +315,82 @@ fn liveness() {
         }
     }
 }
+
+#[test]
+fn agreement() {
+    use harnessdoctor_census::compare::{compare, Seen};
+    use harnessdoctor_census::places::{locate, SampledPane};
+    use harnessdoctor_census::sample::Sample;
+    for c in cases("agreement.json") {
+        let name = c["name"].text();
+        let rows: Vec<_> = c["rows"].list().iter().map(row_of).collect();
+        let table: Vec<Process> = c["processes"]
+            .list()
+            .iter()
+            .map(|p| Process {
+                pid: p["pid"].number(),
+                parent: p["parent"].number(),
+                name: p["name"].bytes(),
+                args: fields(p["command"].text().as_bytes()),
+                foreign: p["foreign"].flag(),
+            })
+            .collect();
+        let mut sample = Sample {
+            available: true,
+            server: "now".to_string(),
+            ..Sample::default()
+        };
+        let mut panes = Vec::new();
+        for p in c["panes"].list() {
+            panes.push(Pane {
+                session: p["session"].bytes(),
+                pane: p["pane"].bytes(),
+                pid: p["pid"].number(),
+                dead: p["dead"].flag(),
+                socket: Vec::new(),
+            });
+            sample.panes.insert(
+                p["pane"].text().to_string(),
+                SampledPane {
+                    pid: p["pid"].number(),
+                    dead: p["dead"].flag(),
+                    state: "working".to_string(),
+                    rule: "screen".to_string(),
+                    sessions: vec![p["session"].text().to_string()],
+                },
+            );
+        }
+        sample.places = locate(&rows, "now", &sample.panes);
+        sample.judge(&rows, Some(table.as_slice()));
+        let seen: BTreeMap<String, Seen> = rows
+            .iter()
+            .map(|t| {
+                let (state, rule) = sample.facts(t);
+                (t.id.clone(), Seen { state, rule })
+            })
+            .collect();
+        let compared = compare(&rows, &seen, &take_census(&table, &panes));
+        let want = c["want"].object();
+        assert_eq!(compared.len(), want.len(), "{name}: seats compared");
+        for r in &compared {
+            let key = String::from_utf8(r.name.clone()).expect("a name");
+            let w = &want[&key];
+            assert_eq!(r.board, w["state"].text(), "{name}: {key} board");
+            assert_eq!(r.census, w["census"].text(), "{name}: {key} census");
+            assert!(r.agrees, "{name}: {key} disagrees");
+        }
+    }
+}
+
+#[test]
+fn agrees_table() {
+    for c in cases("agrees.json") {
+        assert_eq!(
+            harnessdoctor_census::compare::agrees(c["state"].text(), c["runner"].text()),
+            c["agrees"].flag(),
+            "{} with {}",
+            c["state"].text(),
+            c["runner"].text()
+        );
+    }
+}

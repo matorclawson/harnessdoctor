@@ -36,6 +36,10 @@ Input: inventory `rows`, tmux `panes` and the process table of one machine. Expe
 
 Input: inventory `rows`, tmux `panes` and the process table, in which a `foreign` process belongs to another account. Expected: the rows to `keep` (a session with a harness that no row covers) and the `passing` rows (a seat with only its mail listener), as ID, harness and pane. A restarted or renamed seat is not a second row, and the recorded number of a pane that is gone blocks nothing.
 
+## `collector/agrees.json`: which board states can be true of a census runner
+
+Input: a `state` on the board and the census `runner`. Expected: whether they `agrees`. Every state is paired with every runner, an unknown runner included.
+
 ## `collector/liveness.json`: a harness that is not in the recorded pane
 
 Input: inventory `rows`, tmux `panes`, whether tmux runs at all (`noTmux`), the process table, or none (`noProcesses`). Expected: each row's `state` and `rule`, and its `pane` after the sweep. A harness anywhere in the session, or started by the seat's listener, keeps the row from being stopped. Cases also cover a dead pane (gone, or working when a run its listener started exists), and a session with several panes and none recorded, which takes the one pane that runs the harness or is a harness that exited.

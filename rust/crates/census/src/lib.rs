@@ -2,6 +2,7 @@
 //! table alone. This is the port of `census.go`; `contracts/v1/collector` holds
 //! the cases both must pass.
 
+pub mod compare;
 mod go;
 mod json;
 pub mod places;
@@ -279,7 +280,7 @@ fn above<'a>(tree: &Tree<'a>, pane_of: &BTreeMap<i64, Key<'a>>, from: &'a Proces
 }
 
 /// A session whose name contains "-gate-" is a temporary job, not a seat.
-fn is_job(session: &[u8]) -> bool {
+pub(crate) fn is_job(session: &[u8]) -> bool {
     session.windows(6).any(|w| w == b"-gate-")
 }
 

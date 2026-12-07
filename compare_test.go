@@ -58,3 +58,19 @@ func TestDisagreementIsSeen(t *testing.T) {
 		}
 	}
 }
+
+func TestContractAgrees(t *testing.T) {
+	var cases []struct {
+		State, Runner string
+		Agrees        bool
+	}
+	contractCases(t, "collector/agrees.json", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range cases {
+		if got := agrees(c.State, c.Runner); got != c.Agrees {
+			t.Errorf("%s with %s: %v, want %v", c.State, c.Runner, got, c.Agrees)
+		}
+	}
+}
