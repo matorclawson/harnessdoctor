@@ -53,7 +53,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - `/login` is a username and password sign-in for the owner. Choose them after the first sign-in or under **Account**; signing in with a code from the CLI stays available.
 - The page says when your session expired, returns you to the page you were on, and **Account** has sign-out.
 - Setup is shown only while the server has no owner.
-- Rolling back to 0.4.4-hotfix.1 and upgrading again keeps the password, unless **Sign out everywhere** was ever used while a password was set; then sign in by code and choose a new one.
+- Rolling back to a release before 0.5.0 is not supported. If it is done, rolling back to 0.4.4-hotfix.1 and upgrading again keeps the password, unless **Sign out everywhere** was ever used while a password was set; then sign in by code and choose a new one.
 - The server inventory can name `gh` by absolute path (`ghPath`). The server checks it at startup and its health report says when GitHub cannot be read.
 - With no collector paired, signing in opens **Connect your first machine** with its command ready, and the empty pages link to it.
 - The command panels say which account to use.
