@@ -38,6 +38,8 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - A single screen that cannot be captured is logged on the collector's machine.
 - With following on, a hand-registered session whose pane exits is no longer retired while the same tmux server runs: it keeps its settings and history and moves to its session's next pane. After tmux itself restarts, a row whose session is not back yet waits under `parked`, as before.
 - Before taking a following collector back to 0.5.1, switch following off first: see [Upgrade](DEPLOYMENT.md#upgrade).
+- Upgrade the server with or before the collectors. An earlier server accepts their reports but has neither the degraded notice nor the wording of the new reasons.
+- A demo data directory that an earlier release left incomplete is refused. Use an empty data directory.
 
 ## 0.5.1 · 29 November 2026
 
