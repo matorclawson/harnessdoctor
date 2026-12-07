@@ -391,9 +391,19 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
 	prev := e.prior(t.ID)
+	sample, _ := ctx.Value(paneKey{}).(paneSample)
+	// What runs now; with nothing seen running, what was last seen.
+	if sample.running[t.ID] != "" {
+		t = sample.live(t)
+	} else if runsHarness(t) && (prev.CLI == "Codex" || prev.CLI == "Claude Code") && prev.CLI != t.CLI {
+		t.CLI, t.Log = prev.CLI, ""
+	}
 	s := Seat{ID: t.ID, Name: t.Name, CLI: t.CLI, Host: hostOf(ctx, t), At: now(), Window: t.Window, Usage: prev.Usage}
 	if prev.Window > 0 && t.Window == 0 {
 		s.Window = prev.Window
+	}
+	if prev.CLI != "" && prev.CLI != t.CLI {
+		s.Usage, s.Window = Usage{}, t.Window // another harness's figures
 	}
 	if t.Log != "" {
 		var err error
@@ -423,8 +433,9 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	if name := sessionName(t); validID(name) && isJob(name) != isJob(s.Label()) {
 		s.Name = name
 	}
-	// A job that has ended leaves the board: nothing is wrong with it.
-	if isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
+	// A job that has ended leaves the board: nothing is wrong with it. So does a
+	// row whose tmux session was closed.
+	if sample.closed(t) || isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
 		if prev.At > 0 && prev.State != "retired" {
 			return e.put(ctx, Seat{ID: t.ID, State: "retired", At: s.At})
 		}

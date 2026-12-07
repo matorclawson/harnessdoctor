@@ -276,10 +276,15 @@ func TestPartialScanStaysDue(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	budget := sweepBudget
-	sweepBudget = 5 * time.Second
 	defer func() { sweepBudget = budget }()
+	// What both repositories cost on this machine as loaded now, without the
+	// stall, so that the budget reaches the second and is spent in its counts.
+	sweepBudget = time.Minute
+	began := time.Now()
+	newScanner("").sweep(context.Background(), targets)
+	sweepBudget = max(5*time.Second, time.Since(began)*3)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	s := newScanner("")
 	clock := time.Now()
 	s.now = func() time.Time { return clock }
