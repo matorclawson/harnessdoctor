@@ -228,3 +228,29 @@ fn usage_records() {
         assert_eq!(window, want["window"].number(), "{name}: window");
     }
 }
+
+#[test]
+fn facts() {
+    for case in cases("facts.json") {
+        let name = case["name"].text();
+        let mut u = Usage {
+            model: case["held"].text().to_string(),
+            ..Usage::default()
+        };
+        let mut window = 0;
+        for line in case["lines"].list() {
+            parse_usage(
+                line.text().as_bytes(),
+                case["cli"].text(),
+                &mut u,
+                &mut window,
+            );
+        }
+        assert_eq!(u.model, case["model"].text(), "{name}: model");
+        assert_eq!(u.effort, case["effort"].text(), "{name}: effort");
+        assert_eq!(u.version, case["version"].text(), "{name}: version");
+        assert_eq!(u.model_at, case["at"].number(), "{name}: at");
+        assert_eq!(u.model_since, case["since"].number(), "{name}: since");
+        assert_eq!(u.model_open, case["open"].flag(), "{name}: open");
+    }
+}
