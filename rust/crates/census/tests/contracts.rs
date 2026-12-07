@@ -244,3 +244,55 @@ fn derivation() {
         assert_eq!(got.hash, want["hash"].text(), "{name}");
     }
 }
+
+/// The token, idle and unanswered-mail limits, run as the Go test runs them.
+#[test]
+fn flags() {
+    use harnessdoctor_census::derive::{derive, Config, Mail, Seat};
+    const AT: i64 = 1_800_000_000;
+    for c in cases("flags.json") {
+        let name = c["name"].text();
+        let config = Config {
+            stale_seconds: 1800,
+            context_fraction: 0.85,
+            loop_samples: 6,
+            context_tokens: c["contextTokens"].number(),
+            idle_seconds: c["idleSeconds"].number(),
+            mail_configured: false,
+        };
+        let state = c["state"].text();
+        let rule = match state {
+            "idle-ok" => "prompt.ready",
+            "working" => "turn.progress",
+            other => panic!("{name}: no rule for {other}"),
+        };
+        let pending = c["pending"].number();
+        let seat = Seat {
+            at: AT,
+            state: state.to_string(),
+            rule: rule.to_string(),
+            hash: "a".to_string(),
+            activity: AT - c["idleFor"].number(),
+            window: c["window"].number(),
+            tokens: c["tokens"].number(),
+            mail: Some(Mail {
+                unread: 0,
+                pending,
+                oldest: if pending > 0 {
+                    AT - c["mailAge"].number()
+                } else {
+                    0
+                },
+            }),
+            ..Seat::default()
+        };
+        let got = derive(&Seat::default(), seat.clone(), &config);
+        assert_eq!(got.state, c["expect"].text(), "{name}");
+        assert_eq!(got.rule, c["rule"].text(), "{name}");
+        if got.state == "idle-owing" {
+            let since = AT - c["idleFor"].number().min(c["mailAge"].number());
+            assert_eq!(got.since, since, "{name}: since");
+            assert_eq!(derive(&got, seat, &config).since, since, "{name}: kept");
+        }
+    }
+}
