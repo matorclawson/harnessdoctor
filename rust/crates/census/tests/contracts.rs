@@ -206,6 +206,7 @@ fn places() {
             .iter()
             .map(|r| Row {
                 id: r["id"].text().to_string(),
+                cli: r["cli"].text().to_string(),
                 name: r["name"].text().to_string(),
                 pane: r["pane"].text().to_string(),
                 session: r["session"].text().to_string(),
@@ -226,6 +227,7 @@ fn places() {
                             .map(|s| s.text().to_string())
                             .collect(),
                         dead: p["dead"].flag(),
+                        ..SampledPane::default()
                     },
                 )
             })
@@ -241,6 +243,74 @@ fn places() {
             }
             if !want["server"].text().is_empty() {
                 assert_eq!(g.server, want["server"].text(), "{name}: {id} server");
+            }
+        }
+    }
+}
+
+fn row_of(r: &Json) -> harnessdoctor_census::places::Row {
+    harnessdoctor_census::places::Row {
+        id: r["id"].text().to_string(),
+        cli: r["cli"].text().to_string(),
+        name: r["name"].text().to_string(),
+        pane: r["pane"].text().to_string(),
+        session: r["session"].text().to_string(),
+        server: r["tmux"].text().to_string(),
+        followed: r["followed"].flag(),
+    }
+}
+
+#[test]
+fn liveness() {
+    use harnessdoctor_census::places::{locate, SampledPane};
+    use harnessdoctor_census::sample::Sample;
+    for c in cases("liveness.json") {
+        let name = c["name"].text();
+        let rows: Vec<_> = c["rows"].list().iter().map(row_of).collect();
+        let table: Vec<Process> = c["processes"]
+            .list()
+            .iter()
+            .map(|p| Process {
+                pid: p["pid"].number(),
+                parent: p["parent"].number(),
+                name: p["name"].bytes(),
+                args: fields(p["command"].text().as_bytes()),
+                foreign: p["foreign"].flag(),
+            })
+            .collect();
+        let mut sample = Sample {
+            available: !c["noTmux"].flag(),
+            problem: "tmux.failed".to_string(),
+            server: "now".to_string(),
+            ..Sample::default()
+        };
+        for p in c["panes"].list() {
+            sample.panes.insert(
+                p["id"].text().to_string(),
+                SampledPane {
+                    pid: p["pid"].number(),
+                    dead: p["dead"].flag(),
+                    state: "working".to_string(),
+                    rule: "screen".to_string(),
+                    sessions: vec![p["session"].text().to_string()],
+                },
+            );
+        }
+        if sample.available {
+            sample.places = locate(&rows, "now", &sample.panes);
+        }
+        sample.judge(
+            &rows,
+            (!c["noProcesses"].flag()).then_some(table.as_slice()),
+        );
+        for t in &rows {
+            let want = &c["want"][&t.id];
+            let (state, rule) = sample.facts(t);
+            let pane = sample.pane(t);
+            assert_eq!(state, want["state"].text(), "{name}: {} state", t.id);
+            assert_eq!(rule, want["rule"].text(), "{name}: {} rule", t.id);
+            if !want["pane"].text().is_empty() {
+                assert_eq!(pane, want["pane"].text(), "{name}: {} pane", t.id);
             }
         }
     }

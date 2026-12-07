@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Row {
     pub id: String,
+    /// The harness the row says runs it: "Codex", "Claude Code" or another.
+    pub cli: String,
     pub name: String,
     pub pane: String,
     pub session: String,
@@ -20,8 +22,12 @@ pub struct Row {
 /// A pane of the sweep and the sessions it belongs to.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SampledPane {
-    pub sessions: Vec<String>,
+    pub pid: i64,
     pub dead: bool,
+    /// What the screen was read as.
+    pub state: String,
+    pub rule: String,
+    pub sessions: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

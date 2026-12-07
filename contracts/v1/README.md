@@ -38,7 +38,7 @@ Input: inventory `rows`, tmux `panes` and the process table, in which a `foreign
 
 ## `collector/liveness.json`: a harness that is not in the recorded pane
 
-Input: inventory `rows`, tmux `panes`, whether tmux runs at all (`noTmux`), the process table, or none (`noProcesses`). Expected: each row's `state` and `rule`, and its `pane` after the sweep. A harness anywhere in the session, or started by the seat's listener, keeps the row from being stopped.
+Input: inventory `rows`, tmux `panes`, whether tmux runs at all (`noTmux`), the process table, or none (`noProcesses`). Expected: each row's `state` and `rule`, and its `pane` after the sweep. A harness anywhere in the session, or started by the seat's listener, keeps the row from being stopped. Cases also cover a dead pane (gone, or working when a run its listener started exists), and a session with several panes and none recorded, which takes the one pane that runs the harness or is a harness that exited.
 
 ## `collector/listeners.json`: which processes are mail listeners
 
