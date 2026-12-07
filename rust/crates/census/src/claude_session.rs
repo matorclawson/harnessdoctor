@@ -11,10 +11,10 @@ pub fn matches(
     started_ms: i64,
     began: (i64, i64),
 ) -> bool {
-    let started = (
-        started_ms.div_euclid(1_000),
-        started_ms.rem_euclid(1_000) * 1_000_000,
-    );
+    // Compare instants rather than raw pairs, matching Go's normalization of
+    // nanoseconds outside the usual one-second range.
+    let started = i128::from(started_ms) * 1_000_000;
+    let began = i128::from(began.0) * 1_000_000_000 + i128::from(began.1);
     recorded_pid == pid
         && session.len() == 36
         && session

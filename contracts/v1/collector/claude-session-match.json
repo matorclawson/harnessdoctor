@@ -9,5 +9,7 @@
   {"name": "identifier has a nonhex character", "pid": 71, "recordedPid": 71, "session": "g1234567-89AB-CDEF-0123-456789abcdef", "startedMs": 1767225600000, "at": 1767225600, "nsec": 0, "want": false},
   {"name": "Go accepts hex characters with no hyphens", "pid": 71, "recordedPid": 71, "session": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "startedMs": 1767225600000, "at": 1767225600, "nsec": 0, "want": true},
   {"name": "before the epoch an exact millisecond matches", "pid": 71, "recordedPid": 71, "session": "01234567-89AB-CDEF-0123-456789abcdef", "startedMs": -1, "at": -1, "nsec": 999000000, "want": true},
-  {"name": "before the epoch one nanosecond later refuses", "pid": 71, "recordedPid": 71, "session": "01234567-89AB-CDEF-0123-456789abcdef", "startedMs": -1, "at": -1, "nsec": 999000001, "want": false}
+  {"name": "before the epoch one nanosecond later refuses", "pid": 71, "recordedPid": 71, "session": "01234567-89AB-CDEF-0123-456789abcdef", "startedMs": -1, "at": -1, "nsec": 999000001, "want": false},
+  {"name": "positive nanosecond overflow makes the process start later", "pid": 71, "recordedPid": 71, "session": "01234567-89AB-CDEF-0123-456789abcdef", "startedMs": 1767225601000, "at": 1767225600, "nsec": 1000000001, "want": false},
+  {"name": "negative nanoseconds normalize to an equal instant", "pid": 71, "recordedPid": 71, "session": "01234567-89AB-CDEF-0123-456789abcdef", "startedMs": 1767225599999, "at": 1767225600, "nsec": -1000000, "want": true}
 ]
