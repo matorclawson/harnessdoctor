@@ -1,0 +1,7 @@
+[
+ {"name":"signout.a-password-from-before-the-sign-out-is-refused","record":{"Claimed":1,"PasswordEpoch":1},"passwordEpoch":0,"usable":false,"saved":1},
+ {"name":"signout.a-password-set-since-the-sign-out-works","record":{"Claimed":1,"PasswordEpoch":1},"passwordEpoch":1,"usable":true,"saved":1},
+ {"name":"signout.a-second-sign-out-refuses-the-password-of-the-first","record":{"Claimed":1,"PasswordEpoch":2},"passwordEpoch":1,"usable":false,"saved":2},
+ {"name":"signout.a-record-that-lost-its-epoch-takes-the-old-password-again","record":{"Claimed":1},"passwordEpoch":0,"usable":true,"saved":0},
+ {"name":"signout.an-unclaimed-record-takes-no-password","record":{"PasswordEpoch":1},"passwordEpoch":1,"usable":false,"saved":1}
+]
