@@ -204,8 +204,13 @@ func TestSweepStopsAtItsGitBudget(t *testing.T) {
 	slow := slowGit(t, 300*time.Millisecond)
 	t.Setenv("PATH", slow)
 	budget := sweepBudget
-	sweepBudget = 3 * time.Second
 	defer func() { sweepBudget = budget }()
+	// What one repository costs on this machine as loaded now, so that the
+	// budget lets some of the four through and not all, on a slow one too.
+	sweepBudget = time.Minute
+	began := time.Now()
+	newScanner("").sweep(context.Background(), targets[:1])
+	sweepBudget = max(3*time.Second, time.Since(began)*5/2)
 	s := newScanner("")
 	_, before := gitUsage()
 	repos, missing := s.sweep(context.Background(), targets)
