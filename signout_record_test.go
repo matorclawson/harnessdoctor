@@ -7,13 +7,14 @@ import (
 	"testing"
 )
 
-// The stored record is what keeps "Sign out everywhere" in effect across a
-// restart, a rollback and an upgrade, so its field names are fixed here.
+// The stored record and the password file together keep "Sign out everywhere"
+// in effect across a restart, a rollback and an upgrade, so both are given here
+// as stored: neither is written from the structs that read it.
 func TestContractSignOutRecord(t *testing.T) {
 	var cases []struct {
 		Name          string
 		Record        json.RawMessage
-		PasswordEpoch int
+		Password      json.RawMessage
 		Usable        bool
 		Saved         int
 	}
@@ -35,8 +36,7 @@ func TestContractSignOutRecord(t *testing.T) {
 				}
 				return f
 			}
-			stored := &ownerPassword{User: "owner", Salt: []byte("salt"), Hash: make([]byte, 32), Iterations: 1000, SetBy: recoveryOrigin, Epoch: c.PasswordEpoch}
-			if err := atomicJSON(filepath.Join(dir, passwordFile), stored); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "owner-password.json"), c.Password, 0600); err != nil {
 				t.Fatal(err)
 			}
 			f := read()
