@@ -1101,5 +1101,202 @@
    "repeats": 0,
    "hash": "a"
   }
+ },
+ {
+  "name": "stale mail comes before a heavy context",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "tokens": 900000,
+   "window": 1000000,
+   "mail": {
+    "unread": 0,
+    "pending": 1,
+    "oldest": 1799998000
+   }
+  },
+  "want": {
+   "state": "stale",
+   "rule": "mail.unanswered",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a heavy context comes before the loop limit",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "working",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 4
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "working",
+   "rule": "turn.progress",
+   "hash": "a",
+   "tokens": 900000,
+   "window": 1000000
+  },
+  "want": {
+   "state": "context-heavy",
+   "rule": "context.threshold",
+   "since": 1800000000,
+   "activity": 1799999950,
+   "repeats": 5,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "the token limit comes before the loop limit",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 350000,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "working",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 5
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "working",
+   "rule": "turn.progress",
+   "hash": "a",
+   "tokens": 400000
+  },
+  "want": {
+   "state": "context-heavy",
+   "rule": "context.tokens",
+   "since": 1800000000,
+   "activity": 1799999950,
+   "repeats": 6,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "pending mail with no known activity is not owing",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 100,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "mail": {
+    "unread": 0,
+    "pending": 1,
+    "oldest": 1799999500
+   }
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "subtraction wraps as Go's does",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": -9223372036854775800,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "mail": {
+    "unread": 0,
+    "pending": 1,
+    "oldest": 100
+   }
+  },
+  "want": {
+   "state": "stale",
+   "rule": "mail.unanswered",
+   "since": -9223372036854775800,
+   "activity": -9223372036854775800,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a repeat count wraps as Go's does",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "working",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 9223372036854775807
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "working",
+   "rule": "turn.progress",
+   "hash": "a"
+  },
+  "want": {
+   "state": "working",
+   "rule": "turn.progress",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": -9223372036854775808,
+   "hash": "a"
+  }
  }
 ]
