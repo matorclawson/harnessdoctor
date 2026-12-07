@@ -202,7 +202,11 @@ func registerTarget(path string, t Target) (string, error) {
 				return nil, err
 			}
 		}
-		row, err := json.Marshal(map[string]string{"id": t.ID, "host": t.Host, "cli": t.CLI, "pane": t.Pane})
+		fields := map[string]string{"id": t.ID, "host": t.Host, "cli": t.CLI, "pane": t.Pane}
+		if t.Session != "" {
+			fields["session"], fields["tmux"] = t.Session, t.Server
+		}
+		row, err := json.Marshal(fields)
 		if err != nil {
 			return nil, err
 		}
@@ -300,7 +304,15 @@ func onboardingCommand(command string, args []string) (any, error) {
 		if !validID(*id) || !validID(*host) {
 			return nil, errors.New("invalid session or host identifier; use --id and --host with letters, digits, dots, hyphens or underscores")
 		}
-		state, err := registerTarget(inventoryPath(*conf), Target{ID: *id, CLI: cli, Pane: *pane, Host: *host})
+		target := Target{ID: *id, CLI: cli, Pane: *pane, Host: *host}
+		// Recorded now, so that the first sweep does not look for a session
+		// named like the row and move it there.
+		if where, err := tmux(context.Background(), "display-message", "-p", "-t", *pane, "#{pid}.#{start_time}\t#{session_name}"); err == nil {
+			if server, session, found := strings.Cut(strings.TrimRight(string(where), "\n"), "\t"); found && session != "" {
+				target.Server, target.Session = server, session
+			}
+		}
+		state, err := registerTarget(inventoryPath(*conf), target)
 		if err != nil {
 			return nil, err
 		}
