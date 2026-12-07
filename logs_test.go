@@ -354,3 +354,19 @@ func TestContractProcessStarts(t *testing.T) {
 		}
 	}
 }
+
+func TestContractClaudeSessionMatch(t *testing.T) {
+	var cases []struct {
+		Name, Session       string
+		PID, RecordedPID    int
+		StartedMS, At, Nsec int64
+		Want                bool
+	}
+	contractCases(t, "collector/claude-session-match.json", &cases)
+	for _, c := range cases {
+		got := matchesClaudeSession(c.PID, c.RecordedPID, c.Session, c.StartedMS, time.Unix(c.At, c.Nsec))
+		if got != c.Want {
+			t.Errorf("%s: matched %t, want %t", c.Name, got, c.Want)
+		}
+	}
+}

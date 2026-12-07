@@ -125,3 +125,7 @@ Input: the harness `cli` and transcript `lines`, read in order into one empty re
 ## `collector/process-starts.json`: when processes began
 
 Input: the `listing` of `ps -o pid=,lstart=` lines. Expected: `want`, for each process number the start in `at` (seconds since the epoch, UTC) and `nsec`. Only a line of six words whose first is a number (as `strconv.Atoi` reads it, with a sign or leading zeros) and the rest a time as Go's `time.Parse` reads `Mon Jan 2 15:04:05 2006` counts; the last line of a process wins. The cases fix what that layout takes: a weekday and a month in any letter case, the weekday not checked against the date, a day and an hour of one or two digits, a fraction of a second (with a point or a comma) after the seconds though the layout has none, and a day the month lacks refused.
+
+## `collector/claude-session-match.json`: whether a decoded record belongs to a Claude process
+
+Input: the observed `pid`, its start at `at` Unix seconds and `nsec` nanoseconds, and the decoded record's `recordedPid`, `session` ID and `startedMs` Unix milliseconds. Expected: `want`, true only when process numbers match, the ID consists of 36 ASCII hex digits or hyphens, and the record starts at or after the observed process. The cases distinguish an earlier record for a reused PID, subsecond comparisons, and the existing ID grammar.
