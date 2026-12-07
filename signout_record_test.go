@@ -12,11 +12,11 @@ import (
 // as stored: neither is written from the structs that read it.
 func TestContractSignOutRecord(t *testing.T) {
 	var cases []struct {
-		Name          string
-		Record        json.RawMessage
-		Password      json.RawMessage
-		Usable        bool
-		Saved         int
+		Name     string
+		Record   json.RawMessage
+		Password json.RawMessage
+		Usable   bool
+		Saved    int
 	}
 	contractCases(t, "server/sign-out-record.json", &cases)
 	for _, c := range cases {
