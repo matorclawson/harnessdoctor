@@ -4,6 +4,7 @@
 
 pub mod derive;
 mod go;
+pub mod holds;
 mod json;
 
 use std::collections::{BTreeMap, BTreeSet};

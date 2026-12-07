@@ -244,3 +244,37 @@ fn derivation() {
         assert_eq!(got.hash, want["hash"].text(), "{name}");
     }
 }
+
+#[test]
+fn times() {
+    use harnessdoctor_census::derive::{derive, Config, Seat};
+    use harnessdoctor_census::holds::Holds;
+    let config = Config {
+        loop_samples: 8,
+        context_fraction: 0.85,
+        ..Config::default()
+    };
+    for c in cases("times.json") {
+        let name = c["name"].text();
+        let mut holds = Holds::default();
+        let mut prev = Seat::default();
+        for (i, step) in c["steps"].list().iter().enumerate() {
+            if step["restart"].flag() {
+                holds = Holds::new(std::mem::take(&mut holds.kept));
+            }
+            let mut s = derive(&prev, row(step), &config);
+            holds.settle("one", &prev, &mut s);
+            let want = &step["want"];
+            assert_eq!(s.since, want["since"].number(), "{name} step {i}: since");
+            assert_eq!(
+                s.activity,
+                want["activity"].number(),
+                "{name} step {i}: activity"
+            );
+            if !step["lost"].flag() {
+                holds.committed("one", &s);
+                prev = s;
+            }
+        }
+    }
+}
