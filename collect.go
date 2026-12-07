@@ -360,6 +360,15 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	found, _ := ctx.Value(logKey{}).(map[string]transcript)
 	log := found[t.ID]
 	s.Usage, s.Window = Usage{}, t.Window
+	if log.unknown {
+		// The lookup could not be made, so what was last read still stands.
+		// Only a lookup that is made and finds nothing shows nothing.
+		s.Usage = prev.Usage
+		if prev.Window > 0 {
+			s.Window = prev.Window
+		}
+		return
+	}
 	if log.path == "" {
 		return
 	}

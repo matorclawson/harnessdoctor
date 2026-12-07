@@ -308,3 +308,47 @@ func TestAnotherAccountsRunIsNeverReadForAListenersSeat(t *testing.T) {
 		t.Fatal(h)
 	}
 }
+
+func TestContractLookup(t *testing.T) {
+	type reading struct {
+		Tokens int
+		At     int64
+		Window int
+	}
+	var cases []struct {
+		Name   string
+		Prev   reading
+		Lookup string
+		Want   reading
+	}
+	contractCases(t, "collector/lookup.json", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range cases {
+		prev := Seat{ID: "a", Window: c.Prev.Window, Usage: Usage{Tokens: c.Prev.Tokens, At: c.Prev.At, File: 7, Offset: 3}}
+		var found map[string]transcript
+		switch c.Lookup {
+		case "none":
+			found = map[string]transcript{}
+		case "unknown":
+			found = map[string]transcript{"a": {unknown: true}}
+		case "no-table":
+			found = findLogs(context.Background(), t.TempDir(), Config{FindLogs: true, Seats: []Target{{ID: "a"}}}, paneSample{}, nil)
+		default:
+			t.Fatal(c.Name, c.Lookup)
+		}
+		s := prev
+		readFound(context.WithValue(context.Background(), logKey{}, found), Target{ID: "a"}, prev, &s)
+		if s.Usage.Tokens != c.Want.Tokens || s.Usage.At != c.Want.At || s.Window != c.Want.Window {
+			t.Errorf("%s: %d at %d window %d, want %+v", c.Name, s.Usage.Tokens, s.Usage.At, s.Window, c.Want)
+		}
+	}
+}
+
+func TestAClaudeRowWhoseStartTimeIsUnreadableIsUnknown(t *testing.T) {
+	h := censusHarness{CLI: "Claude Code", PID: 10}
+	if got := logOf(t.TempDir(), h, map[int]time.Time{}, nil); !got.unknown || got.path != "" {
+		t.Fatalf("%+v", got)
+	}
+}
