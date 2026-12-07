@@ -1,0 +1,1105 @@
+[
+ {
+  "name": "a first look with no transcript says nothing of activity",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a"
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a first look takes the transcript's time as the last activity",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "usageAt": 1799999900
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999900,
+   "activity": 1799999900,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a transcript time in the future is cut to now",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "usageAt": 1800000500
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 1800000000,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "tmux activity is kept when the transcript is older",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "idle-ok",
+   "hash": "a",
+   "since": 1799999500,
+   "activity": 1799999500
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "activity": 1799999500,
+   "usageAt": 1799999100
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999500,
+   "activity": 1799999500,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "the transcript's later time wins over tmux's",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "idle-ok",
+   "hash": "a",
+   "since": 1799999900,
+   "activity": 1799999500,
+   "usageAt": 1799999900
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "activity": 1799999500,
+   "usageAt": 1799999900
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999900,
+   "activity": 1799999900,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a changed screen is activity now",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "idle-ok",
+   "hash": "a",
+   "since": 1799999000,
+   "activity": 1799999950
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "b"
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999000,
+   "activity": 1800000000,
+   "repeats": 0,
+   "hash": "b"
+  }
+ },
+ {
+  "name": "a newer transcript reply is activity now",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "idle-ok",
+   "hash": "a",
+   "since": 1799999000,
+   "activity": 1799999950,
+   "usageAt": 1799999940
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "usageAt": 1799999999
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999000,
+   "activity": 1800000000,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "an unchanged screen keeps the earlier activity",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "idle-ok",
+   "hash": "a",
+   "since": 1799999000,
+   "activity": 1799999950
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a"
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999000,
+   "activity": 1799999950,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a working row with nothing new counts a repeat",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "working",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 2
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "working",
+   "rule": "turn.progress",
+   "hash": "a"
+  },
+  "want": {
+   "state": "working",
+   "rule": "turn.progress",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 3,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "repeats reach the loop limit",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "working",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 5
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "working",
+   "rule": "turn.progress",
+   "hash": "a"
+  },
+  "want": {
+   "state": "looping",
+   "rule": "progress.unchanged",
+   "since": 1800000000,
+   "activity": 1799999950,
+   "repeats": 6,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "one repeat short of the limit is still working",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "working",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 4
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "working",
+   "rule": "turn.progress",
+   "hash": "a"
+  },
+  "want": {
+   "state": "working",
+   "rule": "turn.progress",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 5,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a changed screen resets the repeats",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "working",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 5
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "working",
+   "rule": "turn.progress",
+   "hash": "b"
+  },
+  "want": {
+   "state": "working",
+   "rule": "turn.progress",
+   "since": 1799999990,
+   "activity": 1800000000,
+   "repeats": 0,
+   "hash": "b"
+  }
+ },
+ {
+  "name": "an unrecognised screen that changed is working",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "unknown",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "unknown",
+   "rule": "screen.unrecognized",
+   "hash": "b"
+  },
+  "want": {
+   "state": "working",
+   "rule": "activity.changed",
+   "since": 1800000000,
+   "activity": 1800000000,
+   "repeats": 0,
+   "hash": "b"
+  }
+ },
+ {
+  "name": "an unrecognised screen that did not change stays unknown",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "unknown",
+   "hash": "a",
+   "since": 1799999990,
+   "activity": 1799999950
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "unknown",
+   "rule": "screen.unrecognized",
+   "hash": "a"
+  },
+  "want": {
+   "state": "unknown",
+   "rule": "screen.unrecognized",
+   "since": 1799999990,
+   "activity": 1799999950,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a first look at an unrecognised screen stays unknown",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "unknown",
+   "rule": "screen.unrecognized",
+   "hash": "a"
+  },
+  "want": {
+   "state": "unknown",
+   "rule": "screen.unrecognized",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "idle with a mail service that did not answer is unknown",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": true
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a"
+  },
+  "want": {
+   "state": "unknown",
+   "rule": "mail.unavailable",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "idle with no mail service is idle",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a"
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "mail waiting past the stale limit is stale",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "mail": {
+    "unread": 0,
+    "pending": 1,
+    "oldest": 1799998000
+   }
+  },
+  "want": {
+   "state": "stale",
+   "rule": "mail.unanswered",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "unread mail counts as waiting, at exactly the limit",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "mail": {
+    "unread": 2,
+    "pending": 0,
+    "oldest": 1799998200
+   }
+  },
+  "want": {
+   "state": "stale",
+   "rule": "mail.unanswered",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "one second short of the limit is idle",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "mail": {
+    "unread": 2,
+    "pending": 0,
+    "oldest": 1799998201
+   }
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "no mail oldest time is not stale",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "mail": {
+    "unread": 2,
+    "pending": 0,
+    "oldest": 0
+   }
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a working row is not stale",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "working",
+   "rule": "turn.progress",
+   "hash": "a",
+   "mail": {
+    "unread": 2,
+    "pending": 1,
+    "oldest": 1799995000
+   }
+  },
+  "want": {
+   "state": "working",
+   "rule": "turn.progress",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a sweep that read no screen keeps the last fingerprint and flags nothing",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "idle-ok",
+   "hash": "p",
+   "since": 1799999000,
+   "activity": 1799999950
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "",
+   "tokens": 900000,
+   "window": 1000000
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999000,
+   "activity": 1799999950,
+   "repeats": 0,
+   "hash": "p"
+  }
+ },
+ {
+  "name": "a row waiting for approval is not judged on its context",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "waiting-for-approval",
+   "rule": "permission.dialog",
+   "hash": "a",
+   "tokens": 999999,
+   "window": 1000000
+  },
+  "want": {
+   "state": "waiting-for-approval",
+   "rule": "permission.dialog",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "the window fraction is met exactly",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "tokens": 850000,
+   "window": 1000000
+  },
+  "want": {
+   "state": "context-heavy",
+   "rule": "context.threshold",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "one token under the window fraction",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "tokens": 849999,
+   "window": 1000000
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "no window means no fraction",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "tokens": 999999
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "the token limit flags a small window's row too",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 350000,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "tokens": 400000,
+   "window": 2000000
+  },
+  "want": {
+   "state": "context-heavy",
+   "rule": "context.tokens",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "the token limit is met exactly",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 350000,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "tokens": 350000
+  },
+  "want": {
+   "state": "context-heavy",
+   "rule": "context.tokens",
+   "since": 1800000000,
+   "activity": 0,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "idle long with mail waiting is owing, from the later of the two",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 100,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "activity": 1799999600,
+   "mail": {
+    "unread": 0,
+    "pending": 1,
+    "oldest": 1799999500
+   }
+  },
+  "want": {
+   "state": "idle-owing",
+   "rule": "idle.open-work",
+   "since": 1799999600,
+   "activity": 1799999600,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "owing counts from the mail when that is later",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 100,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "activity": 1799999000,
+   "mail": {
+    "unread": 0,
+    "pending": 1,
+    "oldest": 1799999700
+   }
+  },
+  "want": {
+   "state": "idle-owing",
+   "rule": "idle.open-work",
+   "since": 1799999700,
+   "activity": 1799999000,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "owing beats a heavy context",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 100,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "activity": 1799999600,
+   "tokens": 900000,
+   "window": 1000000,
+   "mail": {
+    "unread": 0,
+    "pending": 1,
+    "oldest": 1799999500
+   }
+  },
+  "want": {
+   "state": "idle-owing",
+   "rule": "idle.open-work",
+   "since": 1799999600,
+   "activity": 1799999600,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "not idle long enough is not owing",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 100,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "idle-ok",
+   "hash": "a",
+   "since": 1799999950,
+   "activity": 1799999950
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "activity": 1799999950,
+   "mail": {
+    "unread": 0,
+    "pending": 1,
+    "oldest": 1799999940
+   }
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999950,
+   "activity": 1799999950,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "the state keeps its time while it holds",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "idle-ok",
+   "hash": "a",
+   "since": 1799999000,
+   "activity": 1799999950
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a"
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999000,
+   "activity": 1799999950,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a new state starts now",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {
+   "at": 1799999998,
+   "state": "working",
+   "hash": "a",
+   "since": 1799999000,
+   "activity": 1799999950
+  },
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a"
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1800000000,
+   "activity": 1799999950,
+   "repeats": 0,
+   "hash": "a"
+  }
+ },
+ {
+  "name": "a first idle look is idle since its last output",
+  "config": {
+   "staleSeconds": 1800,
+   "loopSamples": 6,
+   "contextTokens": 0,
+   "idleSeconds": 0,
+   "contextPercent": 85,
+   "mailConfigured": false
+  },
+  "prev": {},
+  "seat": {
+   "at": 1800000000,
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "hash": "a",
+   "activity": 1799999700
+  },
+  "want": {
+   "state": "idle-ok",
+   "rule": "prompt.ready",
+   "since": 1799999700,
+   "activity": 1799999700,
+   "repeats": 0,
+   "hash": "a"
+  }
+ }
+]

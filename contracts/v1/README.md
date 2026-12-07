@@ -86,6 +86,10 @@ Input: the time `at`, a repository's open `total` and the `read` pull requests, 
 
 Input: the limits `contextTokens` and `idleSeconds` (0 is none; a message is late after 1800 s and the window fraction is 0.85), and a session read as `state` with `tokens` of a `window`, last active `idleFor` seconds ago, with `pending` messages, the oldest `mailAge` seconds old. Expected: the state `expect` and its `rule`; an `idle-owing` session has been so since the later of its last activity and its oldest pending message.
 
+## `collector/derivation.json`: a row's state, activity and repeats from what was read
+
+Input: a `config` (`staleSeconds`, `loopSamples`, `contextTokens`, `idleSeconds`, `contextPercent` as a whole number so that no language reads a fraction, and whether a `mailConfigured` service exists), the row `prev` as last published (empty on a first look, which is `at` 0) and the `seat` as just read: `at`, `state` and `rule` from the screen, its `hash` (empty when no screen was read), `activity` from tmux, `usageAt`, `tokens` and `window` from the transcript, and `mail` (absent when none could be counted). Expected, `want`: the row's `state` and `rule`, how long it has been in that state (`since`), its last `activity`, the `repeats` of an unchanged working screen and the `hash` kept. Cases cover the order of the rules (owing, stale, window, token limit, loop, changed screen, no mail service), the boundaries of each, and the clocks.
+
 ## `server/worktrees.json`: one path on several machines
 
 Input: `reports`, each from the collector `device` on `host` with one worktree `tree` (identifier) at `path`. Expected: one worktree on the board for each report, each with its own identifier, its machine and its path, and the same identifier for a collector whether or not the others report.

@@ -196,3 +196,51 @@ fn census_report() {
         assert_eq!(got, c["want"].text(), "{}", c["name"].text());
     }
 }
+
+fn row(r: &Json) -> harnessdoctor_census::derive::Seat {
+    use harnessdoctor_census::derive::{Mail, Seat};
+    Seat {
+        at: r["at"].number(),
+        state: r["state"].text().to_string(),
+        rule: r["rule"].text().to_string(),
+        hash: r["hash"].text().to_string(),
+        activity: r["activity"].number(),
+        since: r["since"].number(),
+        repeats: r["repeats"].number(),
+        window: r["window"].number(),
+        tokens: r["tokens"].number(),
+        usage_at: r["usageAt"].number(),
+        mail: match &r["mail"] {
+            Json::Null => None,
+            m => Some(Mail {
+                unread: m["unread"].number(),
+                pending: m["pending"].number(),
+                oldest: m["oldest"].number(),
+            }),
+        },
+    }
+}
+
+#[test]
+fn derivation() {
+    use harnessdoctor_census::derive::{derive, Config};
+    for c in cases("derivation.json") {
+        let config = Config {
+            stale_seconds: c["config"]["staleSeconds"].number(),
+            loop_samples: c["config"]["loopSamples"].number(),
+            context_tokens: c["config"]["contextTokens"].number(),
+            idle_seconds: c["config"]["idleSeconds"].number(),
+            context_fraction: c["config"]["contextPercent"].number() as f64 / 100.0,
+            mail_configured: c["config"]["mailConfigured"].flag(),
+        };
+        let got = derive(&row(&c["prev"]), row(&c["seat"]), &config);
+        let want = &c["want"];
+        let name = c["name"].text();
+        assert_eq!(got.state, want["state"].text(), "{name}");
+        assert_eq!(got.rule, want["rule"].text(), "{name}");
+        assert_eq!(got.since, want["since"].number(), "{name}");
+        assert_eq!(got.activity, want["activity"].number(), "{name}");
+        assert_eq!(got.repeats, want["repeats"].number(), "{name}");
+        assert_eq!(got.hash, want["hash"].text(), "{name}");
+    }
+}
