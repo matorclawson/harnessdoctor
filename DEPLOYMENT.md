@@ -82,9 +82,15 @@ The link works once, for 15 minutes; a newer one replaces it. Its code sits afte
    ```sh
    jar=$(mktemp); base=http://127.0.0.1:8812
    csrf=$(curl -s -c "$jar" -b "$jar" $base/login | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)
-   curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode "code=CODE_A" -o /dev/null $base/login
-   curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'
-   curl -s -c "$jar" -b "$jar" -o /dev/null $base/login/confirm; rm "$jar"
+   # Paste the whole block, then paste your terminal's code at the prompt. It is not shown,
+   # and it reaches curl on standard input, so it stays out of history and process lists.
+   {
+     printf 'Code from your terminal: '; stty -echo; read -r code; stty echo; echo
+     printf %s "$code" | curl -s -c "$jar" -b "$jar" --data-urlencode "csrf=$csrf" --data-urlencode code@- -o /dev/null $base/login
+     unset code
+     curl -s -c "$jar" -b "$jar" $base/login/confirm | sed -n 's/.*<strong><code>\([^<]*\)<.*/\1/p'
+     curl -s -c "$jar" -b "$jar" -o /dev/null $base/login/confirm; rm "$jar"
+   }
    ```
 
 The server logs `ownership claimed`, and `/api/health` reports `owned`.
