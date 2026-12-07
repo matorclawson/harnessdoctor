@@ -93,6 +93,25 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 			t.Fatal(p, w.Code)
 		}
 	}
+	// The public route is the font and nothing around it: HEAD is answered like
+	// GET, other methods, a foreign Host and an encoded slash are not served as
+	// fonts, and no refusal is kept for a month.
+	font := fonts[0][1]
+	if w := req(api, "HEAD", font, nil, nil); w.Code != 200 || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "public, max-age=2592000" {
+		t.Fatal("HEAD", w.Code, w.Body.Len(), w.Header())
+	}
+	for _, v := range []struct{ method, path string }{{"POST", font}, {"PUT", font}, {"DELETE", font}, {"GET", strings.Replace(font, "/fonts/", "/fonts%2F", 1)}, {"GET", font + "/"}, {"GET", "/fonts/../" + strings.TrimPrefix(font, "/fonts/")}} {
+		w := req(api, v.method, v.path, nil, nil)
+		if w.Code == 200 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") == "font/woff2" {
+			t.Fatal(v.method, v.path, w.Code, w.Header())
+		}
+	}
+	foreign := httptest.NewRequest("GET", "http://foreign.example:8812"+font, nil)
+	fw := httptest.NewRecorder()
+	api.ServeHTTP(fw, foreign)
+	if fw.Code != 403 || fw.Header().Get("Cache-Control") == "public, max-age=2592000" || fw.Header().Get("Content-Type") == "font/woff2" {
+		t.Fatal("foreign Host", fw.Code, fw.Header())
+	}
 	if w := req(api, "GET", "/login", nil, nil); !strings.Contains(w.Body.String(), `rel="icon" type="image/svg+xml" href="data:image/svg+xml,`) {
 		t.Fatal("the sign-in page names no icon, so the browser asks for /favicon.ico")
 	}
