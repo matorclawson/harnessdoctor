@@ -4,7 +4,7 @@ Behaviour every implementation must show, as data. A case never depends on messa
 
 ## `collector/places.json`: where a session is
 
-Input: inventory `rows` (as stored), the tmux `server` identity and its `panes`. Expected, for each row `id`: the `pane` it is in, or a `rule` saying why none. A row with `rule` `""` was found.
+Input: inventory `rows` (as stored), the tmux `server` identity and its `panes`. Expected, for each row `id`: the `pane` it is in, or a `rule` saying why none; where given, the `session` and `server` it was placed on. A row with `rule` `""` was found. A row may carry `name` and `followed` (added by following: it holds its pane and is not placed). Cases cover renamed sessions, restarted servers, rows without a recorded session, two rows for one pane, a dead pane, and several panes.
 
 ## `collector/times.json`: activity and time in state
 

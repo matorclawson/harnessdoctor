@@ -196,3 +196,52 @@ fn census_report() {
         assert_eq!(got, c["want"].text(), "{}", c["name"].text());
     }
 }
+
+#[test]
+fn places() {
+    use harnessdoctor_census::places::{locate, Row, SampledPane};
+    for c in cases("places.json") {
+        let rows: Vec<Row> = c["rows"]
+            .list()
+            .iter()
+            .map(|r| Row {
+                id: r["id"].text().to_string(),
+                name: r["name"].text().to_string(),
+                pane: r["pane"].text().to_string(),
+                session: r["session"].text().to_string(),
+                server: r["tmux"].text().to_string(),
+                followed: r["followed"].flag(),
+            })
+            .collect();
+        let panes: BTreeMap<String, SampledPane> = c["panes"]
+            .list()
+            .iter()
+            .map(|p| {
+                (
+                    p["id"].text().to_string(),
+                    SampledPane {
+                        sessions: p["sessions"]
+                            .list()
+                            .iter()
+                            .map(|s| s.text().to_string())
+                            .collect(),
+                        dead: p["dead"].flag(),
+                    },
+                )
+            })
+            .collect();
+        let got = locate(&rows, c["server"].text(), &panes);
+        let name = c["name"].text();
+        for (id, want) in c["expect"].object() {
+            let g = got.get(id.as_str()).cloned().unwrap_or_default();
+            assert_eq!(g.pane, want["pane"].text(), "{name}: {id} pane");
+            assert_eq!(g.rule, want["rule"].text(), "{name}: {id} rule");
+            if !want["session"].text().is_empty() {
+                assert_eq!(g.session, want["session"].text(), "{name}: {id} session");
+            }
+            if !want["server"].text().is_empty() {
+                assert_eq!(g.server, want["server"].text(), "{name}: {id} server");
+            }
+        }
+    }
+}
