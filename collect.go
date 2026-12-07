@@ -395,8 +395,8 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	// What runs now; with nothing seen running, what was last seen.
 	if sample.running[t.ID] != "" {
 		t = sample.live(t)
-	} else if runsHarness(t) && (prev.CLI == "Codex" || prev.CLI == "Claude Code") && prev.CLI != t.CLI {
-		t.CLI, t.Log = prev.CLI, ""
+	} else if runsHarness(t) && (prev.CLI == "Codex" || prev.CLI == "Claude Code") {
+		t = t.as(prev.CLI)
 	}
 	s := Seat{ID: t.ID, Name: t.Name, CLI: t.CLI, Host: hostOf(ctx, t), At: now(), Window: t.Window, Usage: prev.Usage}
 	if prev.Window > 0 && t.Window == 0 {

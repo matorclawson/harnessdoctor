@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"testing"
 )
 
@@ -42,5 +43,31 @@ func TestARowFollowsItsHarnessAndLeavesWithItsSession(t *testing.T) {
 	look("beta", "zsh")
 	if rows, _ := e.board(); len(rows) != 0 {
 		t.Fatalf("a closed session is still listed: %+v", rows)
+	}
+}
+
+// A process name and a context window set by hand were for the other harness:
+// kept, they would report the one that runs as gone, with the old window. The
+// pane's first process is this test, so the process table can be read for it.
+func TestSettingsForAnotherHarnessDoNotFollowTheRow(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	row := Target{ID: "alpha", CLI: "Codex", Host: "h", Pane: "%1", Session: "alpha", Server: "now", ProcessName: "codex", Window: 1000}
+	pid := os.Getpid()
+	for _, running := range []string{"claude", "zsh"} {
+		sample := paneSample{available: true, server: "now", panes: map[string]*sampledPane{
+			"%1": {pid: pid, sessions: []string{"alpha"}, state: "working", rule: "screen"},
+		}}
+		sample.places = locate([]Target{row}, "now", sample.panes)
+		sample.judge([]Target{row}, []censusProcess{{pid, 1, running, []string{running}, false}})
+		if err := collect(context.WithValue(context.Background(), paneKey{}, sample), row, Config{LoopSamples: 3}, Rules{}, e); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.prior("alpha"); got.CLI != "Claude Code" || got.Rule == "process.missing" || got.Window != 0 {
+			t.Fatalf("with %s in the pane: %q, rule %q, window %d", running, got.CLI, got.Rule, got.Window)
+		}
 	}
 }
