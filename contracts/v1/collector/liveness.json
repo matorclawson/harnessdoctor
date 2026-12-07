@@ -97,5 +97,10 @@
   "rows":[{"id":"alpha","cli":"Codex","host":"h","pane":"%9","session":"alpha","tmux":"now"}],
   "panes":[{"id":"%1","session":"alpha","pid":10},{"id":"%2","session":"alpha","pid":20}],
   "processes":[{"pid":10,"parent":1,"name":"zsh","command":"-zsh"},{"pid":20,"parent":1,"name":"zsh","command":"-zsh"}],
-  "want":{"alpha":{"state":"gone","rule":"harness.exited"}}}
+  "want":{"alpha":{"state":"gone","rule":"harness.exited"}}},
+ {"name":"liveness.a-followed-row-s-pane-is-not-open-to-another-row-of-its-session",
+  "rows":[{"id":"f","cli":"Codex","host":"h","pane":"%1","session":"alpha","tmux":"now","followed":true},{"id":"b","cli":"Codex","host":"h","pane":"%9","session":"alpha","tmux":"now"}],
+  "panes":[{"id":"%1","session":"alpha","pid":10},{"id":"%2","session":"alpha","pid":20},{"id":"%3","session":"alpha","pid":30}],
+  "processes":[{"pid":10,"parent":1,"name":"codex","command":"codex"},{"pid":20,"parent":1,"name":"codex","command":"codex"},{"pid":30,"parent":1,"name":"zsh","command":"-zsh"}],
+  "want":{"f":{"state":"working","rule":"screen","pane":"%1"},"b":{"state":"working","rule":"screen","pane":"%2"}}}
 ]
