@@ -127,6 +127,46 @@ func TestPlacesAreRecordedForFoundRows(t *testing.T) {
 	}
 }
 
+// The sweep reads the inventory, and a person may edit it before the places
+// are written back. A row changed since keeps the place its owner gave it.
+func TestPlacesLeaveARowEditedSinceTheSweep(t *testing.T) {
+	read := func(path string) Target {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := parseInventory(b)
+		if err != nil || len(c.Seats) != 1 {
+			t.Fatalf("%s %v", b, err)
+		}
+		return c.Seats[0]
+	}
+	swept, err := parseInventory([]byte(discovering))
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := map[string]placement{"old": {pane: "%7", session: "old", server: "after"}}
+	for name, current := range map[string]string{
+		"unchanged": discovering,
+		"edited":    strings.Replace(discovering, `"cli":"Codex"`, `"cli":"none"`, 1),
+	} {
+		path := filepath.Join(t.TempDir(), "sessions.json")
+		if err = os.WriteFile(path, []byte(current), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err = rememberPlaces(path, swept.Seats, moved); err != nil {
+			t.Fatal(name, err)
+		}
+		got, wantPane := read(path), "%7"
+		if name == "edited" {
+			wantPane = "%1"
+		}
+		if got.Pane != wantPane {
+			t.Errorf("%s: pane %s, want %s", name, got.Pane, wantPane)
+		}
+	}
+}
+
 func TestEitherWithdrawalFencesEarlierWork(t *testing.T) {
 	for _, off := range [][2]bool{{false, true}, {true, false}} {
 		s := &followScope{}
