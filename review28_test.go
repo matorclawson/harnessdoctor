@@ -262,3 +262,34 @@ func TestArgumentsOfAReusedProcessNumberAreNotRead(t *testing.T) {
 		}
 	}
 }
+
+// A monitor that runs its collector itself reconciles the board when the
+// inventory file changes: a row it no longer lists is retired, the rest stay.
+func TestTheServerLocalCollectorRetiresRowsTheInventoryDropped(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, id := range []string{"kept", "dropped"} {
+		if err = e.put(ctx, Seat{ID: id, Host: "h", CLI: "Codex", State: "idle-ok", Rule: "prompt.ready", At: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = retireMissing(ctx, e, Config{Seats: []Target{{ID: "kept"}}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.board()
+	if len(rows) != 1 || rows[0].ID != "kept" {
+		t.Fatalf("%+v", rows)
+	}
+	// Nothing listed retires everything, and a second pass has nothing left to do.
+	for i := 0; i < 2; i++ {
+		if err = retireMissing(ctx, e, Config{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows, _ = e.board(); len(rows) != 0 {
+		t.Fatalf("%+v", rows)
+	}
+}
