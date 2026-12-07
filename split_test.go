@@ -456,3 +456,33 @@ func TestOnlyAServedFontIsCached(t *testing.T) {
 		}
 	}
 }
+
+// A font streamed in several writes has one header, and a status given first
+// is the one that stands.
+func TestAFontIsGivenOneHeader(t *testing.T) {
+	var headers []int
+	inner := headerCounter{ResponseWriter: httptest.NewRecorder(), seen: &headers}
+	w := &fontHeaders{ResponseWriter: inner}
+	w.Write([]byte("wO"))
+	w.Write([]byte("F2"))
+	if len(headers) != 1 || headers[0] != 200 {
+		t.Fatalf("headers written: %v", headers)
+	}
+	headers = nil
+	w = &fontHeaders{ResponseWriter: headerCounter{ResponseWriter: httptest.NewRecorder(), seen: &headers}}
+	w.WriteHeader(404)
+	w.Write([]byte("missing"))
+	if len(headers) != 1 || headers[0] != 404 || w.Header().Get("Cache-Control") == "public, max-age=2592000" {
+		t.Fatalf("headers written: %v, cache %q", headers, w.Header().Get("Cache-Control"))
+	}
+}
+
+type headerCounter struct {
+	http.ResponseWriter
+	seen *[]int
+}
+
+func (h headerCounter) WriteHeader(code int) {
+	*h.seen = append(*h.seen, code)
+	h.ResponseWriter.WriteHeader(code)
+}

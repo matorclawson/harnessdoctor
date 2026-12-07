@@ -340,12 +340,13 @@ type fontHeaders struct {
 }
 
 func (f *fontHeaders) WriteHeader(code int) {
-	if !f.sent {
-		f.sent = true
-		if code == http.StatusOK || code == http.StatusPartialContent || code == http.StatusNotModified {
-			f.Header().Set("Cache-Control", "public, max-age=2592000")
-			f.Header().Set("Content-Type", "font/woff2")
-		}
+	if f.sent {
+		return // only the first final status goes on; a repeat is the caller's
+	}
+	f.sent = true
+	if code == http.StatusOK || code == http.StatusPartialContent || code == http.StatusNotModified {
+		f.Header().Set("Cache-Control", "public, max-age=2592000")
+		f.Header().Set("Content-Type", "font/woff2")
 	}
 	f.ResponseWriter.WriteHeader(code)
 }
