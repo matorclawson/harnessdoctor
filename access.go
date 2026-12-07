@@ -191,9 +191,8 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		// The sign-in pages use these fonts, so they load before anyone signs in.
 		if publicFonts[r.URL.Path] && (r.Method == "GET" || r.Method == "HEAD") {
 			// Their names carry no version, so they are kept a month, not for good.
-			w.Header().Set("Cache-Control", "public, max-age=2592000")
-			w.Header().Set("Content-Type", "font/woff2")
-			inner.ServeHTTP(w, r)
+			// Only a font that is served is kept: an error stays no-store.
+			inner.ServeHTTP(&fontHeaders{ResponseWriter: w}, r)
 			return
 		}
 		// These routes are the sign-in itself and carry no fleet data.
@@ -331,4 +330,26 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 		}
 		inner.ServeHTTP(w, r)
 	})
+}
+
+// fontHeaders gives a served font its type and a month's caching when the
+// status is known, and leaves the headers of any other answer alone.
+type fontHeaders struct {
+	http.ResponseWriter
+	sent bool
+}
+
+func (f *fontHeaders) WriteHeader(code int) {
+	if !f.sent {
+		f.sent = true
+		if code == http.StatusOK || code == http.StatusPartialContent || code == http.StatusNotModified {
+			f.Header().Set("Cache-Control", "public, max-age=2592000")
+			f.Header().Set("Content-Type", "font/woff2")
+		}
+	}
+	f.ResponseWriter.WriteHeader(code)
+}
+func (f *fontHeaders) Write(b []byte) (int, error) {
+	f.WriteHeader(http.StatusOK)
+	return f.ResponseWriter.Write(b)
 }

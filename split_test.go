@@ -409,3 +409,31 @@ func TestOutboxKeepsEverythingAndLocalUsageSurvivesRestart(t *testing.T) {
 		}
 	}
 }
+
+// A font that is not there is an error, and an error is never kept for a month.
+func TestOnlyAServedFontIsCached(t *testing.T) {
+	serve := func(inner http.HandlerFunc, method string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		w.Header().Set("Cache-Control", "no-store")
+		inner(&fontHeaders{ResponseWriter: w}, httptest.NewRequest(method, "/fonts/x.woff2", nil))
+		return w
+	}
+	for name, v := range map[string]struct {
+		inner  http.HandlerFunc
+		method string
+		code   int
+		cached bool
+	}{
+		"served":       {func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("font")) }, "GET", 200, true},
+		"head":         {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }, "HEAD", 200, true},
+		"not modified": {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(304) }, "GET", 304, true},
+		"missing":      {http.NotFound, "GET", 404, false},
+		"unreadable":   {func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 500) }, "GET", 500, false},
+	} {
+		w := serve(v.inner, v.method)
+		cache, kind := w.Header().Get("Cache-Control"), w.Header().Get("Content-Type")
+		if w.Code != v.code || (cache == "public, max-age=2592000") != v.cached || (kind == "font/woff2") != v.cached || !v.cached && cache != "no-store" {
+			t.Errorf("%s: %d %q %q", name, w.Code, cache, kind)
+		}
+	}
+}
