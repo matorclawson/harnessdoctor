@@ -25,6 +25,7 @@ struct Options {
     sockets: Vec<OsString>,
     compare: OsString,
     collector_socket: OsString,
+    emails: bool,
 }
 
 fn options(args: &[OsString]) -> Option<Options> {
@@ -32,7 +33,12 @@ fn options(args: &[OsString]) -> Option<Options> {
     let mut rest = args;
     while let Some((first, after)) = rest.split_first() {
         match (first.as_bytes(), after.first()) {
-            (b"--emails" | b"--show-logs", _) => {
+            (b"--show-logs", _) => {
+                rest = after;
+                continue;
+            }
+            (b"--emails", _) => {
+                o.emails = true;
                 rest = after;
                 continue;
             }
@@ -230,6 +236,9 @@ fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result
     if !o.compare.is_empty() {
         return Err("census --compare is not ported to Rust yet".into());
     }
+    if o.emails {
+        return Err("census --emails is not ported to Rust yet".into());
+    }
     let until = Instant::now() + Duration::from_secs(30);
     let own = own_account(until).ok_or("the account could not be read")?;
     let explicit = !o.sockets.is_empty();
@@ -296,5 +305,18 @@ mod tests {
         let until = Instant::now();
         let got = output(&mut Command::new("/no/such/program"), until);
         assert!(matches!(got, Err(Failure::TimedOut)));
+    }
+
+    #[test]
+    fn a_feature_that_is_not_ported_is_refused_not_ignored() {
+        for (flag, value) in [("--emails", None), ("--compare", Some("inventory.json"))] {
+            let mut args = vec![OsString::from(flag)];
+            args.extend(value.map(OsString::from));
+            let (mut out, mut log) = (Vec::new(), Vec::new());
+            assert_eq!(run(&args, &mut out, &mut log), 1, "{flag}");
+            assert!(out.is_empty(), "{flag} printed a census");
+            let said = String::from_utf8(log).expect("text");
+            assert!(said.contains("not ported to Rust yet"), "{flag}: {said}");
+        }
     }
 }
