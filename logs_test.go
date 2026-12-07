@@ -218,6 +218,30 @@ func TestNothingOldIsShownOnceATranscriptIsLost(t *testing.T) {
 	}
 }
 
+// After /clear or a restart the row's transcript is a new file. Until it holds
+// a reply the context is none, not the old session's.
+func TestANewSessionShowsNoContextUntilItsFirstReply(t *testing.T) {
+	dir := t.TempDir()
+	reply := func(tokens int) string {
+		return `{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":1,"cache_read_input_tokens":` + strconv.Itoa(tokens) + `}}}` + "\n"
+	}
+	old, fresh := filepath.Join(dir, "old.jsonl"), filepath.Join(dir, "new.jsonl")
+	write(t, old, reply(966000))
+	window := 0
+	u, err := tail(old, "Claude Code", Usage{}, &window)
+	if err != nil || u.Tokens != 966001 {
+		t.Fatalf("%+v %v", u, err)
+	}
+	write(t, fresh, `{"type":"user","timestamp":"2026-01-02T00:00:00Z"}`+"\n")
+	if u, err = tail(fresh, "Claude Code", u, &window); err != nil || u.Tokens != 0 || u.At != 0 {
+		t.Fatalf("a new session shows %+v %v", u, err)
+	}
+	write(t, fresh, `{"type":"user","timestamp":"2026-01-02T00:00:00Z"}`+"\n"+reply(500))
+	if u, err = tail(fresh, "Claude Code", u, &window); err != nil || u.Tokens != 501 {
+		t.Fatalf("after its first reply %+v %v", u, err)
+	}
+}
+
 func TestALineLongerThanASweepIsPassedOver(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "log.jsonl")
 	first := `{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"model":"claude-sonnet-5-5","usage":{"input_tokens":1}}}` + "\n"
