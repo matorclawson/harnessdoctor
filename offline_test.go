@@ -61,3 +61,24 @@ func TestACollectedOfflineSeatKeepsTheHostsTime(t *testing.T) {
 		}
 	}
 }
+
+// Only the end of a long record is read, and a line cut there is not a line:
+// what is left of "old-alpha" must not close "alpha".
+func TestALongRecordIsReadFromAWholeLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "closed.txt")
+	for _, c := range []struct {
+		before string // what comes just before the part that is read
+		head   string // the first line of that part
+		found  bool
+	}{
+		{"old-", "alpha 2027-01-02T03:04:05Z", false},
+		{"other 2027-01-01T00:00:00Z\n", "alpha 2027-01-02T03:04:05Z", true},
+	} {
+		tail := c.head + "\n" + strings.Repeat("x", offlineTail-len(c.head)-2) + "\n"
+		write(t, path, c.before+tail)
+		s := Seat{State: "no-runner", Rule: "runner.absent"}
+		if got := offline(path, "alpha", &s) > 0; got != c.found {
+			t.Errorf("after %q: found %v", c.before, got)
+		}
+	}
+}

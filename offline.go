@@ -56,16 +56,23 @@ func offline(path, name string, s *Seat) int64 {
 		return 0
 	}
 	defer f.Close()
-	if info.Size() > offlineTail {
-		if _, err = f.Seek(-offlineTail, io.SeekEnd); err != nil {
+	// One byte more than the tail says whether the tail starts a line.
+	cut := info.Size() > offlineTail
+	if cut {
+		if _, err = f.Seek(-offlineTail-1, io.SeekEnd); err != nil {
 			return 0
 		}
 	}
-	b, err := io.ReadAll(io.LimitReader(f, offlineTail))
+	b, err := io.ReadAll(io.LimitReader(f, offlineTail+1))
 	if err != nil {
 		return 0
 	}
-	at, rule := offlineRecord(string(b), name)
+	text := string(b)
+	if cut {
+		// What is left of a line cut in two could read as another session's.
+		_, text, _ = strings.Cut(text, "\n")
+	}
+	at, rule := offlineRecord(text, name)
 	if at > 0 {
 		s.State, s.Rule = "offline", rule
 	}
