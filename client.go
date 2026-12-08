@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -121,6 +122,8 @@ func privateProfile(path string) error {
 	return nil
 }
 func collectorCommand(args []string) error {
+	// log.Print lines carry the time already; keep them in the same zone.
+	log.SetFlags(log.LstdFlags | log.LUTC)
 	// collector pair enrolls a credential that only sends observations.
 	if len(args) == 1 && args[0] == "status" {
 		return collectorStatus()
@@ -230,7 +233,7 @@ func collectorCommand(args []string) error {
 			problem = err.Error()
 		}
 		if problem != "" && problem != followError {
-			fmt.Fprintln(os.Stderr, "could not follow tmux sessions:", problem)
+			note("could not follow tmux sessions:", problem)
 		}
 		followError = problem
 		if current, err := os.ReadFile(*conf); err == nil {
@@ -240,7 +243,7 @@ func collectorCommand(args []string) error {
 					problem = err.Error()
 				}
 				if problem != "" && problem != discoverError {
-					fmt.Fprintln(os.Stderr, "could not discover sessions:", problem)
+					note("could not discover sessions:", problem)
 				}
 				discoverError = problem
 			}
@@ -256,7 +259,7 @@ func collectorCommand(args []string) error {
 		if err == nil {
 			lastCollectorConfig = c
 		} else {
-			fmt.Fprintln(os.Stderr, "inventory rejected:", err)
+			note("inventory rejected:", err)
 			c = lastCollectorConfig
 		}
 		// Sampling, reports and repository scanning all start from this.
@@ -278,15 +281,15 @@ func collectorCommand(args []string) error {
 		// Each said once when it changes.
 		if sample.detail != tmuxError {
 			if sample.detail != "" {
-				fmt.Fprintf(os.Stderr, "degraded: tmux could not be read (%s): %s\n", sample.problem, sample.detail)
+				notef("degraded: tmux could not be read (%s): %s\n", sample.problem, sample.detail)
 			} else {
-				fmt.Fprintln(os.Stderr, "tmux is answering again")
+				note("tmux is answering again")
 			}
 			tmuxError = sample.detail
 		}
 		if sample.captureDetail != captureError {
 			if sample.captureDetail != "" {
-				fmt.Fprintln(os.Stderr, "a screen could not be captured:", sample.captureDetail)
+				note("a screen could not be captured:", sample.captureDetail)
 			}
 			captureError = sample.captureDetail
 		}
@@ -295,7 +298,7 @@ func collectorCommand(args []string) error {
 			problem = err.Error()
 		}
 		if problem != "" && problem != placeError {
-			fmt.Fprintln(os.Stderr, "could not record where sessions are:", problem)
+			note("could not record where sessions are:", problem)
 		}
 		placeError = problem
 		sweep := context.WithValue(ctx, paneKey{}, sample)
@@ -307,9 +310,9 @@ func collectorCommand(args []string) error {
 			}
 			if problem != mailError {
 				if problem != "" {
-					fmt.Fprintln(os.Stderr, "degraded:", problem)
+					note("degraded:", problem)
 				} else {
-					fmt.Fprintln(os.Stderr, "mail counts are arriving again")
+					note("mail counts are arriving again")
 				}
 				mailError = problem
 			}
@@ -335,7 +338,7 @@ func collectorCommand(args []string) error {
 				}
 				// A store that cannot take more is not the end of the collector:
 				// delivery goes on, and so frees the room.
-				fmt.Fprintln(os.Stderr, "collector: observations not saved:", err)
+				note("collector: observations not saved:", err)
 				saved = false
 				break
 			}
@@ -358,7 +361,7 @@ func collectorCommand(args []string) error {
 				if ctx.Err() != nil {
 					return err
 				}
-				fmt.Fprintln(os.Stderr, "collector: observations not saved:", err)
+				note("collector: observations not saved:", err)
 				break
 			}
 		}
@@ -429,7 +432,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		if pendingClear(dir) && time.Since(clearAt) >= 15*time.Minute {
 			if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
 				// Nothing newer may be queued ahead of the clear.
-				fmt.Fprintln(os.Stderr, "repository clear not saved:", err)
+				note("repository clear not saved:", err)
 				wait = 10 * time.Second
 				continue
 			}
@@ -469,7 +472,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		}
 		published, err := scope.publish(mark, func() error { return q.append(ctx, entry{Event: observation{Repository: &report}}) })
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "repository observation not saved:", err)
+			note("repository observation not saved:", err)
 			continue
 		}
 		if !published {
@@ -556,7 +559,7 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			if len(batch.Events) > 1 {
 				limit, wait = len(batch.Events)/2, 50*time.Millisecond
 			} else if err = q.discard(ctx, batch.First); err == nil {
-				fmt.Fprintf(os.Stderr, "collector: dropped one observation the server refused (HTTP %d)\n", refused.status)
+				notef("collector: dropped one observation the server refused (HTTP %d)\n", refused.status)
 				limit, wait = n, 50*time.Millisecond
 			}
 		case err != nil:
@@ -578,7 +581,7 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			limit = min(n, 2*limit)
 		}
 		if state != status {
-			fmt.Fprintln(os.Stderr, "collector:", state)
+			note("collector:", state)
 			status = state
 		}
 		select {
