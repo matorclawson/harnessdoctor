@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -24,7 +25,8 @@ type chartSeat struct {
 	folder string
 }
 
-func readChart(path string) ([]chartSeat, error) {
+// readListed reads a small regular file the inventory names.
+func readListed(path string) ([]byte, error) {
 	if strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
@@ -37,37 +39,82 @@ func readChart(path string) ([]chartSeat, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > chartLimit {
-		return nil, errors.New("the chart is not a file of at most 4 MiB")
+		return nil, errors.New("not a file of at most 4 MiB")
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, chartLimit))
+	return io.ReadAll(io.LimitReader(f, chartLimit))
+}
+
+func readChart(path string) ([]chartSeat, error) {
+	b, err := readListed(path)
 	if err != nil {
 		return nil, err
 	}
 	return parseChart(b)
 }
 
-// chartReader keeps the last chart that could be read, and never waits long.
-type chartReader struct {
-	seats   []chartSeat
-	problem string
-	pending chan chartAnswer
+// readRetired reads {"retired":[{"repo","successor"}]}: project names no longer
+// worked on, with what took their place. They are marked, never left out.
+func readRetired(path string) (map[string]string, error) {
+	b, err := readListed(path)
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Retired []struct{ Repo, Successor string }
+	}
+	if err = json.Unmarshal(b, &list); err != nil {
+		return nil, errors.New("not JSON with a list of retired projects")
+	}
+	out := map[string]string{}
+	for _, r := range list.Retired {
+		if validID(r.Repo) {
+			if !validID(r.Successor) {
+				r.Successor = "none"
+			}
+			out[strings.ToLower(r.Repo)] = r.Successor
+		}
+	}
+	return out, nil
 }
-type chartAnswer struct {
-	seats []chartSeat
+
+// retiredProjects is the last list read, applied to each report.
+var retiredProjects atomic.Value // map[string]string
+
+func retiredAs(repoID string) string {
+	list, _ := retiredProjects.Load().(map[string]string)
+	_, name, ok := strings.Cut(repoID, "/")
+	if !ok {
+		return ""
+	}
+	return list[strings.ToLower(name)]
+}
+
+// fileReader keeps the last reading of a file that could be read, and never
+// waits long for the next.
+type fileReader[T any] struct {
+	what    string
+	load    func(path string) (T, error)
+	last    T
+	problem string
+	pending chan fileAnswer[T]
+}
+type fileAnswer[T any] struct {
+	value T
 	err   error
 }
 
-func (r *chartReader) read(path string) []chartSeat {
+func (r *fileReader[T]) read(path string) T {
 	if r.pending == nil {
-		r.pending = make(chan chartAnswer, 1)
-		go func(done chan<- chartAnswer) {
-			seats, err := readChart(path)
-			done <- chartAnswer{seats, err}
+		r.pending = make(chan fileAnswer[T], 1)
+		load := r.load
+		go func(done chan<- fileAnswer[T]) {
+			v, err := load(path)
+			done <- fileAnswer[T]{v, err}
 		}(r.pending)
 	}
 	problem := ""
@@ -77,16 +124,16 @@ func (r *chartReader) read(path string) []chartSeat {
 		if a.err != nil {
 			problem = a.err.Error()
 		} else {
-			r.seats = a.seats
+			r.last = a.value
 		}
 	case <-time.After(checkoutPatience):
 		problem = "reading it has not finished"
 	}
 	if problem != "" && problem != r.problem {
-		note("collector: the org chart could not be read:", problem)
+		note("collector: "+r.what+" could not be read:", problem)
 	}
 	r.problem = problem
-	return r.seats
+	return r.last
 }
 
 // parseChart reads {"seats":[{"seat_id","name","desired_tmux","desired_folder"}]},

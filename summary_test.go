@@ -223,3 +223,19 @@ func TestOtherOwnersOfAProject(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRetiredProjectsAreMarked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "retired.json")
+	if err := os.WriteFile(path, []byte(`{"retired":[{"repo":"Widget","successor":"gadget"},{"repo":"bolt","successor":"not a name"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := readRetired(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retiredProjects.Store(list)
+	defer retiredProjects.Store(map[string]string{})
+	if retiredAs("owner/widget") != "gadget" || retiredAs("owner/bolt") != "none" || retiredAs("owner/other") != "" || retiredAs("local-widget") != "" {
+		t.Fatal(list)
+	}
+}

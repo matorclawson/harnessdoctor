@@ -205,6 +205,7 @@ func collectorCommand(args []string) error {
 		sync.Mutex
 		targets []Target
 		chart   string
+		retired string
 		roots   []string
 		authors []string
 	}
@@ -212,17 +213,21 @@ func collectorCommand(args []string) error {
 	scanned := make(chan struct{})
 	go func() {
 		defer close(scanned)
-		var chart chartReader
+		chart := fileReader[[]chartSeat]{what: "the org chart", load: readChart}
+		retired := fileReader[map[string]string]{what: "the retired list", load: readRetired}
 		var below rootFinder
 		reportRepositories(ctx, q, dir, scanning, func() []Target {
 			watched.Lock()
 			targets, path := slices.Clone(watched.targets), watched.chart
-			roots, authors := watched.roots, watched.authors
+			roots, authors, list := watched.roots, watched.authors, watched.retired
 			watched.Unlock()
 			// Read here, so that a slow chart or folder delays repository facts
 			// alone. Until the machine has been looked at once, nothing is read.
 			if targets == nil {
 				return nil
+			}
+			if list != "" {
+				retiredProjects.Store(retired.read(list))
 			}
 			if path != "" {
 				targets = withChart(targets, chart.read(path))
@@ -392,7 +397,7 @@ func collectorCommand(args []string) error {
 		}
 		watched.Lock()
 		watched.targets, watched.chart = targets, c.Chart
-		watched.roots, watched.authors = c.RepositoryRoots, c.SeatedAuthors
+		watched.roots, watched.authors, watched.retired = c.RepositoryRoots, c.SeatedAuthors, c.Retired
 		watched.Unlock()
 		loaded = true
 		meter.sample(scanning(), r.Version)
@@ -488,7 +493,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		// Dated from the sweep's start, so a later opt-out always covers it.
 		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
 		for _, r := range repos {
-			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed})
+			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed, retiredAs(r.ID)})
 		}
 		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending})
 		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {

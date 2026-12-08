@@ -73,6 +73,7 @@ type RepoFact struct {
 	Truncated      bool         `json:",omitempty"` // lists were cut to fit
 	Summary        *RepoSummary `json:",omitempty"`
 	Failed         string       `json:",omitempty"` // why it has not been read: timeout or git-error
+	Retired        string       `json:",omitempty"` // what took its place, for a project no longer worked on
 	Owners         []string     `json:",omitempty"` // seats whose session or chart folder is here
 	Hosts          []string     `json:",omitempty"` // machines that reported it. The server fills it in.
 	// Forks holds the same project under other owners, as GitHub shows it.

@@ -23,6 +23,7 @@ type localRepo struct {
 	Summary   *RepoSummary `json:",omitempty"`
 	Owners    []string     `json:",omitempty"`
 	Failed    string       `json:",omitempty"`
+	Retired   string       `json:",omitempty"`
 }
 type localReport struct {
 	At       int64
@@ -118,7 +119,7 @@ func validateEvent(e observation) bool {
 		return false
 	}
 	for _, r := range e.Repository.Repos {
-		if r.Failed != "" && r.Failed != "timeout" && r.Failed != "git-error" {
+		if r.Failed != "" && r.Failed != "timeout" && r.Failed != "git-error" || r.Retired != "" && !validID(r.Retired) {
 			return false
 		}
 		if s := r.Summary; s != nil && min(s.Worktrees, s.Branches, s.Merged, s.Pushed, s.Unpushed, s.Uncounted, s.Copies, s.Idle) < 0 || s != nil && s.LastCommit < 0 {
@@ -195,8 +196,8 @@ func (b *envelope) withoutDetail() bool {
 			c.Why, c.Pending = nil, 0
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {
-				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != ""
-				c.Repos[j].Summary, c.Repos[j].Owners, c.Repos[j].Failed = nil, nil, ""
+				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != "" || c.Repos[j].Retired != ""
+				c.Repos[j].Summary, c.Repos[j].Owners, c.Repos[j].Failed, c.Repos[j].Retired = nil, nil, "", ""
 				trees := append([]TreeFact(nil), c.Repos[j].Trees...)
 				for k := range trees {
 					found = found || trees[k].Path != ""
@@ -272,6 +273,9 @@ func (f *fleet) merged(at int64) RepoBoard {
 			v.Summary = addSummary(v.Summary, r.Summary)
 			if r.Failed != "" {
 				v.Failed = r.Failed
+			}
+			if r.Retired != "" {
+				v.Retired = r.Retired
 			}
 			if r.Head.At > v.LocalHead.At {
 				v.LocalHead = r.Head

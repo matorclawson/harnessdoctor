@@ -10,7 +10,7 @@ type Tree={Path?:string;Host?:string;CheckedAt?:number;Changes:Record<string,num
 type PR={Number:number;State:string;CreatedAt:string;UpdatedAt:string};
 type Summary={Copies?:number;Idle?:number;Worktrees:number;Branches:number;Merged:number;Pushed:number;Unpushed:number;Uncounted:number;LastCommit?:number;Partial?:boolean;Shallow?:boolean};
 export type Remote={PushedAt?:number;LastMerge?:number;OldestOpen?:PR;Branches:number;Total:number;Open:number;Merged:number;Latest:PR|null;DefaultBranch:string;Commit:Commit;BranchPR:Record<string,PR>;Sample:number;MedianHours:number;P90Hours:number;At:number};
-export type Repo={Forks?:Record<string,Remote>;Summary?:Summary;Owners?:string[];Hosts?:string[];Failed?:string;ObservedTips:number;ID:string;Name:string;Slug:string;Trees:Tree[]|null;LocalHead:Commit;Remote:Remote|null;GitHubStatus:string;PeerWorktrees:number|null;PeerCoverage:string;Branches?:Branch[]|null;Base?:string;ScannedAt?:number;Truncated?:boolean};
+export type Repo={Retired?:string;Forks?:Record<string,Remote>;Summary?:Summary;Owners?:string[];Hosts?:string[];Failed?:string;ObservedTips:number;ID:string;Name:string;Slug:string;Trees:Tree[]|null;LocalHead:Commit;Remote:Remote|null;GitHubStatus:string;PeerWorktrees:number|null;PeerCoverage:string;Branches?:Branch[]|null;Base?:string;ScannedAt?:number;Truncated?:boolean};
 export type RepositoryBoard={Why?:Record<string,string>;Pending?:number;Off?:string[]|null;At:number;Repos:Repo[]|null;Unmapped:string[]|null;History:{RepoID:string;Repo:string;Detail:string;At:number}[]|null};
 const when=(t:number)=>t?new Date(t*1000).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
 const date=(s:string)=>when(Date.parse(s)/1000);

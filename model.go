@@ -48,6 +48,7 @@ type Config struct {
 	OfflineLog                              string        // the host's record of sessions it closed on purpose
 	Chart                                   string        // org chart file whose seat folders repository scanning also reads
 	RepositoryRoots, SeatedAuthors          []string      // folders to look below, and whose recent commits mark a repository
+	Retired                                 string        // list of retired projects, to mark them
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
