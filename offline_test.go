@@ -204,41 +204,18 @@ func TestClosureTextOnTheWire(t *testing.T) {
 	}
 }
 
-// Of a closing note only the lines under its waits-on heading are sent.
-func TestAClosingNoteSaysWhatItWaitsOn(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "held.md")
-	write(t, path, "# Held\nsecret preamble\n## What each item waits on\n\n| Item | State | Waits on |\n|---|---|---|\n| **[PR 4](https://example.invalid/4)** | HELD | operator item `60` |\n- a ruling\n## Resume\nsecret steps\n")
-	if got, want := waitsOn(path), "PR 4 · HELD · operator item 60 ‖ a ruling"; got != want {
-		t.Errorf("%q", got)
-	}
-	write(t, path, "# Held\nit waits on everything\n")
-	if got := waitsOn(path); got != "" {
-		t.Errorf("without a heading: %q", got)
-	}
-	write(t, path, "## Held items\n"+strings.Repeat("- "+strings.Repeat("x", 300)+"\n", 20))
-	if got := waitsOn(path); len([]rune(got)) > waitsMost || got != shortLine(got, waitsMost) {
-		t.Errorf("%d runes", len([]rune(got)))
-	}
-	if waitsOn("") != "" || waitsOn(filepath.Dir(path)) != "" {
-		t.Error("read something that is not a note")
-	}
-}
-
 // Without offlineDetail an offline row says its kind and time and nothing more.
 func TestClosureDetailIsSentOnlyWhenAskedFor(t *testing.T) {
 	record := filepath.Join(t.TempDir(), "closed")
-	note := filepath.Join(t.TempDir(), "held.md")
-	write(t, note, "## Held items\n- a ruling\n")
-	write(t, record, "alpha 2027-01-02T03:04:05Z lever: "+note+" screen=/srv/screens/alpha.txt\n")
+	note := "/srv/notes/alpha.md"
+	write(t, record, `{"schema":1,"seat":"alpha","closed_at":"2027-01-02T03:04:05Z","kind":"lever","by":"alpha","closeout":"/srv/notes/alpha.md","screen":"/srv/screens/alpha.txt","waits_on":"a ruling"}`+"\n")
 	row := Target{ID: "alpha", CLI: "Codex", Host: "h", Pane: "%2", Session: "alpha", Server: "now"}
 	for _, c := range []struct {
 		cfg                Config
 		closeout, waitsFor string
 	}{
 		{Config{OfflineLog: record}, "", ""},
-		{Config{OfflineLog: record, OfflineWaits: true}, "", ""},
-		{Config{OfflineLog: record, OfflineDetail: true}, note, ""},
-		{Config{OfflineLog: record, OfflineDetail: true, OfflineWaits: true}, note, "a ruling"},
+		{Config{OfflineLog: record, OfflineDetail: true}, note, "a ruling"},
 	} {
 		e, err := open(t.TempDir())
 		if err != nil {
@@ -253,7 +230,7 @@ func TestClosureDetailIsSentOnlyWhenAskedFor(t *testing.T) {
 		}
 		got := e.prior("alpha")
 		e.node.Close()
-		if got.State != "offline" || got.Closeout != c.closeout || got.WaitsOn != c.waitsFor || (c.closeout == "") != (got.ClosedBy+got.SavedScreen == "") {
+		if got.State != "offline" || got.Closeout != c.closeout || got.WaitsOn != c.waitsFor || (c.closeout == "") != (got.ClosedBy+got.SavedScreen+got.WaitsOn == "") {
 			t.Errorf("%+v: %+v", c.cfg, got)
 		}
 	}
@@ -303,5 +280,15 @@ func TestCompareReadsClosedAndUnrecordedAsNoRunner(t *testing.T) {
 		if !agrees(state, "no-runner") || agrees(state, "running") || agrees(state, "unclear") {
 			t.Error(state)
 		}
+	}
+}
+
+// In a record too long to read whole, a missing line proves nothing.
+func TestALongRecordDoesNotMakeASessionUnrecorded(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "closed")
+	write(t, path, "alpha 2027-01-02T03:04:05Z\n"+strings.Repeat("x\n", offlineTail))
+	s := Seat{State: "no-runner", Rule: "runner.absent"}
+	if offline(path, "", "", "alpha", &s); s.State != "no-runner" {
+		t.Fatalf("%q %q", s.State, s.Rule)
 	}
 }

@@ -4,7 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
-- An **Offline** session says how it was closed, who closed it and why, and where its closing note and last screen are on its host. With a readable `offlineLog`, a session that is gone and not named there reads **Gone without a record** and counts as attention. Who, the reason and the two paths are sent to the server only with `"offlineDetail": true`, which is off unless set; with `offlineWaits` as well, a few lines of each closing note. Screen contents are never sent. The **Offline** filter lists these sessions and their number.
+- An **Offline** session says how it was closed, who closed it and why, and where its closing note and last screen are on its host. With a readable `offlineLog`, a session that is gone and not named there reads **Gone without a record** and counts as attention. Who, the reason and the two paths are sent to the server only with `"offlineDetail": true`, which is off unless set, with what the record says the session waits on. No closing note or screen is read. The **Offline** filter lists these sessions and their number.
 - **Process stopped** is now called **Crashed**.
 - **Offline** sessions are no longer listed among the others on **Session overview**. The **Offline** filter or a search shows them.
 - Pages drawn without JavaScript listed **No runner on this host** under Attention; the live board never did.

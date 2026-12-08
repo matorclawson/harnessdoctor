@@ -3,17 +3,17 @@ package main
 // A host may keep a record of the sessions it closed on purpose, one line each:
 //
 //	NAME RFC3339-TIME [reason] [screen=PATH]
-//	{"schema":1,"seat":NAME,"closed_at":TIME,"kind":"lever|ruling|idle","by":...,"reason":...,"closeout":PATH,"screen":PATH}
+//	{"schema":1,"seat":NAME,"closed_at":TIME,"kind":"lever|ruling|idle","by":...,"reason":...,"closeout":PATH,"screen":PATH,"waits_on":...}
 //
 // A seat listed there whose mail listener still waits is offline, with who
 // closed it, why and where its notes are. One that is not listed went without a
-// record. Nothing of a screen's contents is read.
+// record. Neither a closing note nor a screen is opened: what a session waits on
+// is only what the writer of the record says.
 
 import (
 	"encoding/json"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +26,7 @@ const offlineTail = 1 << 20
 type closure struct {
 	at                               int64
 	rule, by, why, closeout, screens string
+	waits                            string
 }
 
 // offlineRecord is the latest line for a session. A zero time is no record.
@@ -50,6 +51,7 @@ func closureOf(line, name string) (closure, bool) {
 			Reason   string `json:"reason"`
 			Closeout string `json:"closeout"`
 			Screen   string `json:"screen"`
+			WaitsOn  string `json:"waits_on"`
 		}
 		// A line of another schema or kind is not understood, so says nothing.
 		kinds := map[string]string{"lever": "offline.closeout", "idle": "offline.idle", "ruling": "offline.shutdown"}
@@ -60,7 +62,7 @@ func closureOf(line, name string) (closure, bool) {
 		if err != nil {
 			return closure{}, false
 		}
-		return closure{t.Unix(), kinds[r.Kind], shortLine(r.By, 64), shortLine(r.Reason, 200), recordPath(r.Closeout), recordPath(r.Screen)}, true
+		return closure{t.Unix(), kinds[r.Kind], shortLine(r.By, 64), shortLine(r.Reason, 200), recordPath(r.Closeout), recordPath(r.Screen), shortLine(r.WaitsOn, waitsMost)}, true
 	}
 	f := strings.Fields(line)
 	if len(f) < 2 || f[0] != name {
@@ -129,98 +131,38 @@ func recordPath(v string) string {
 	return v
 }
 
-// waitsMost bounds what is sent of a closing note: a few of its lines.
-const (
-	waitsMost  = 600
-	waitsLines = 5
-)
+// waitsMost bounds a record's account of what a closed session waits on.
+const waitsMost = 600
 
-var noteLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-
-var waitsHeading = regexp.MustCompile(`(?i)^#{1,6} .*(waits? on|held items|waiting on)`)
-
-// waitsOn is what a closing note says it waits for: the first lines under a
-// heading that says so. Nothing else of the note is sent.
-func waitsOn(path string) string {
-	info, err := os.Stat(path)
-	if path == "" || err != nil || !info.Mode().IsRegular() {
-		return ""
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
-	if err != nil {
-		return ""
-	}
-	var found []string
-	inside, header := false, false
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "#") {
-			if inside {
-				break
-			}
-			inside = waitsHeading.MatchString(line)
-			continue
-		}
-		if !inside || line == "" {
-			continue
-		}
-		if strings.HasPrefix(line, "|") {
-			// A table's first row names its columns, and a rule follows it.
-			if !header {
-				header = true
-				continue
-			}
-			if strings.Trim(line, "|-: ") == "" {
-				continue
-			}
-			var cells []string
-			for _, c := range strings.Split(strings.Trim(line, "|"), "|") {
-				cells = append(cells, strings.TrimSpace(c))
-			}
-			line = strings.Join(cells, " · ")
-		}
-		line = strings.TrimLeft(line, "-*> ")
-		found = append(found, shortLine(strings.NewReplacer("**", "", "`", "").Replace(noteLink.ReplaceAllString(line, "$1")), 160))
-		if len(found) == waitsLines {
-			break
-		}
-	}
-	return shortLine(strings.Join(found, " ‖ "), waitsMost)
-}
-
-// recordTail reads the end of a regular file, from a whole line on.
-func recordTail(path string) (string, bool) {
+// recordTail reads the end of a regular file, from a whole line on, and says
+// whether an earlier part was left unread.
+func recordTail(path string) (text string, cut, ok bool) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return "", false
+		return "", false, false
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
 	defer f.Close()
 	// One byte more than the tail says whether the tail starts a line.
-	cut := info.Size() > offlineTail
+	cut = info.Size() > offlineTail
 	if cut {
 		if _, err = f.Seek(-offlineTail-1, io.SeekEnd); err != nil {
-			return "", false
+			return "", false, false
 		}
 	}
 	b, err := io.ReadAll(io.LimitReader(f, offlineTail+1))
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
-	text := string(b)
+	text = string(b)
 	if cut {
 		// What is left of a line cut in two could read as another session's.
 		_, text, _ = strings.Cut(text, "\n")
 	}
-	return text, true
+	return text, cut, true
 }
 
 // offline restates a row with only a listener from the record at path, and
@@ -232,22 +174,26 @@ func offline(path, older, reasons, name string, s *Seat) int64 {
 	if path == "" || s.State != "no-runner" {
 		return 0
 	}
-	text, ok := recordTail(path)
+	text, cut, ok := recordTail(path)
 	if !ok {
 		return 0
 	}
 	c := offlineRecord(text, name)
-	if earlier, ok := recordTail(older); ok && c.at == 0 {
-		c = offlineRecord(earlier, name)
+	if earlier, olderCut, ok := recordTail(older); ok && c.at == 0 {
+		c, cut = offlineRecord(earlier, name), cut || olderCut
+	}
+	// A line may be in the part of a long record that is not read.
+	if c.at == 0 && cut {
+		return 0
 	}
 	if c.at == 0 || s.Activity > c.at {
 		s.State, s.Rule = "lost", "runner.unrecorded"
 		return 0
 	}
-	if table, ok := recordTail(reasons); ok {
+	if table, _, ok := recordTail(reasons); ok {
 		c.explain(table, name)
 	}
 	s.State, s.Rule = "offline", c.rule
-	s.ClosedBy, s.ClosedWhy, s.Closeout, s.SavedScreen = c.by, c.why, c.closeout, c.screens
+	s.ClosedBy, s.ClosedWhy, s.Closeout, s.SavedScreen, s.WaitsOn = c.by, c.why, c.closeout, c.screens, c.waits
 	return c.at
 }

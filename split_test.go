@@ -268,7 +268,7 @@ func TestWireStringAllowlist(t *testing.T) {
 	// Session.ClosedBy, .ClosedWhy, .Closeout and .SavedScreen: from the host's
 	// own record of closed sessions, for an offline row only. Who, one bounded
 	// line of why, and two absolute paths; never a screen's contents.
-	// Session.WaitsOn: with offlineWaits, a few bounded lines of the closing note.
+	// Session.WaitsOn: the record's own bounded account, never read from a note.
 	if s := seatFixture(1); !validateEvent(observation{Session: &s}) {
 		t.Fatal("fixture refused")
 	} else if s.Doing = "text"; validateEvent(observation{Session: &s}) {

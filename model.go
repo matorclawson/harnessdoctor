@@ -45,8 +45,7 @@ type Config struct {
 	OfflineLog                              string        // the host's record of sessions it closed on purpose
 	OfflineReasons                          string        // reasons for lines of that record that give none
 	OfflineFallback                         string        // an older record, for sessions the first does not name
-	OfflineDetail                           bool          // send who closed a session, why, and two paths
-	OfflineWaits                            bool          // send what a closing note says it waits on
+	OfflineDetail                           bool          // send who closed a session, why, two paths and what it waits on
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
@@ -158,16 +157,16 @@ type Seat struct {
 	Window, Repeats, PID             int
 	Usage                            Usage
 	Mail                             *Mail
-	// Config is the folder the harness is configured from, ConfigEmail the login
-	// email in its settings where the owner asked for that (not always the
-	// account billed), and Started when the harness process began.
-	// Who closed an offline session, why, and where its notes and last screen
-	// were saved on its host.
+	// Who closed an offline session, why, where its notes and last screen were
+	// saved on its host, and what its record says it waits on.
 	ClosedBy    string `json:",omitempty"`
 	ClosedWhy   string `json:",omitempty"`
 	Closeout    string `json:",omitempty"`
 	SavedScreen string `json:",omitempty"`
 	WaitsOn     string `json:",omitempty"`
+	// Config is the folder the harness is configured from, ConfigEmail the login
+	// email in its settings where the owner asked for that (not always the
+	// account billed), and Started when the harness process began.
 	Config      string `json:",omitempty"`
 	ConfigEmail string `json:",omitempty"`
 	Started     int64  `json:",omitempty"`
