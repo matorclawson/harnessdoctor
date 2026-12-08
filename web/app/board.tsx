@@ -222,7 +222,7 @@ export default function Board({initial}:{initial:PageData}) {
   const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host));
   const focus = route === 'attention';
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
-  const mailCell = sessions.some(s => s.Mail) ? undefined : 'nomail';
+  const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
   const list = subset.filter(s => (s.State === 'offline' ? filter === 'offline' || filter === 'all' && !!query : filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4);
@@ -331,7 +331,7 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
