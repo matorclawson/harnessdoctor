@@ -45,3 +45,4 @@ th.nomail,td.nomail{display:none!important}
 .offlinetable tr{display:table-row!important}
 .offlinewrap{overflow-x:auto}
 .offlinetable td.lost{color:#c62828;font-weight:600}
+@media(max-width:900px){.offlinetable,.offlinetable tbody,.offlinetable tr,.offlinetable td{display:block!important;width:100%}.offlinetable thead{display:none}.offlinetable tr{padding:10px 0}.offlinetable td{border:0;padding:3px 14px}.offlinetable td[data-label]:before{content:attr(data-label) " · "!important;font-weight:600}}

@@ -351,11 +351,11 @@ export default function Board({initial}:{initial:PageData}) {
             <thead><tr>{['Seat / harness', 'Offline since', 'How', 'Reason', 'Waits on', 'Closeout and saved screen'].map(k => <th key={k}>{k}</th>)}</tr></thead>
             <tbody>{list.map(s => <tr key={s.ID}>
               <td><a href={sessionURL(s.ID)}><strong>{label(s)}</strong></a><small className="read">{s.CLI} · {s.Host}</small></td>
-              <td>{age(s.Since, t)}</td>
-              <td className={s.State === 'lost' ? 'lost' : undefined}>{s.State === 'lost' ? 'Gone without a record' : why(s)?.[0] || 'Offline'}{s.ClosedBy && s.Rule === 'offline.closeout' ? <small className="read">{s.ClosedBy}</small> : null}</td>
-              <td>{s.ClosedWhy || (s.State === 'lost' || !s.Closeout ? 'no reason on record' : 'in the closeout')}</td>
-              <td>{s.WaitsOn ? s.WaitsOn.split(' ‖ ').map(v => <small className="read" key={v}>{v}</small>) : s.Closeout ? 'not listed here; see the closeout' : 'no closeout'}</td>
-              <td><small className="read">{s.Closeout || 'no closeout'}</small><small className="read">{s.SavedScreen || 'no saved screen'}</small></td>
+              <td data-label="Offline since">{age(s.Since, t)}</td>
+              <td data-label="How" className={s.State === 'lost' ? 'lost' : undefined}>{s.State === 'lost' ? 'Gone without a record' : why(s)?.[0] || 'Offline'}{s.ClosedBy && s.Rule === 'offline.closeout' ? <small className="read">{s.ClosedBy}</small> : null}</td>
+              <td data-label="Reason">{s.ClosedWhy || (s.State === 'lost' || !s.Closeout ? 'no reason on record' : 'in the closeout')}</td>
+              <td data-label="Waits on">{s.WaitsOn ? s.WaitsOn.split(' ‖ ').map(v => <small className="read" key={v}>{v}</small>) : s.Closeout ? 'not listed here; see the closeout' : 'no closeout'}</td>
+              <td data-label="Closeout and saved screen"><small className="read">{s.Closeout || 'no closeout'}</small><small className="read">{s.SavedScreen || 'no saved screen'}</small></td>
             </tr>)}</tbody>
           </table>
         </div> : list.length ? <div className="tablewrap">
@@ -409,7 +409,7 @@ function SessionView({ d, doing, t, checkout }: {
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
     <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
-    {s.State==='offline' && <section className="panel setting"><h2>Why it is offline</h2>{([['Closed',closedHow[s.Rule]],['By',s.ClosedBy],['Reason',s.ClosedWhy||(s.Closeout?'':'no reason on record')],['Closeout on '+s.Host,s.Closeout],['Saved screen on '+s.Host,s.SavedScreen]] as [string,string|undefined][]).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} · <strong>{v}</strong></p>)}</section>}
+    {s.State==='offline' && <section className="panel setting"><h2>Why it is offline</h2>{([['Closed',closedHow[s.Rule]],['By',s.ClosedBy],['Waits on',s.WaitsOn?.split(' ‖ ').join('; ')],['Reason',s.ClosedWhy||(s.Closeout?'':'no reason on record')],['Closeout on '+s.Host,s.Closeout],['Saved screen on '+s.Host,s.SavedScreen]] as [string,string|undefined][]).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} · <strong>{v}</strong></p>)}</section>}
     <section className="panel setting"><h2>What it runs</h2>{runs(s,t).map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}</section>
     {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].map(([k, v]) => <section key={k}>
       <small>{k}</small>
