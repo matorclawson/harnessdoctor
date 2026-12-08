@@ -104,7 +104,7 @@ func band(k string) string {
 	switch k {
 	case "working", "idle-ok", "unknown":
 		return k
-	case "offline":
+	case "offline", "no-runner":
 		return "unknown"
 	}
 	return "attention"
@@ -124,6 +124,14 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 	var out []Seat
 	for _, s := range rows {
 		state := band(s.State)
+		// A session closed on purpose is listed when it is asked for: by its
+		// own filter or by a search.
+		if s.State == "offline" {
+			if x := q.Get("status"); x != "offline" && !((x == "" || x == "all") && q.Get("q") != "") {
+				continue
+			}
+			state = "offline"
+		}
 		if focus && state != "attention" {
 			continue
 		}

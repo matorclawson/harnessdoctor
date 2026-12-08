@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestContractOffline(t *testing.T) {
@@ -118,4 +119,34 @@ func TestAnOlderRecordDoesNotCloseALaterRun(t *testing.T) {
 	look("no-runner")
 	write(t, log, "alpha 2026-01-02T03:04:05Z lever: x\nalpha 2026-01-02T03:06:00Z auto: idle\n")
 	look("offline")
+}
+
+// A sweep that could not read the process table learns nothing about a session
+// whose pane is gone: its time in state is not started again.
+func TestATimeInStateOutlastsASweepWithoutProcesses(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	row := Target{ID: "alpha", CLI: "Codex", Host: "h", Pane: "%2", Session: "alpha", Server: "now"}
+	listener := []censusProcess{{10, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "alpha", "notify", "listen"}, false}}
+	sweep := func(table []censusProcess) Seat {
+		sample := paneSample{available: true, server: "now", panes: map[string]*sampledPane{}}
+		sample.places = locate([]Target{row}, "now", sample.panes)
+		sample.judge([]Target{row}, table)
+		if err := collect(context.WithValue(context.Background(), paneKey{}, sample), row, Config{LoopSamples: 3}, Rules{}, e); err != nil {
+			t.Fatal(err)
+		}
+		return e.prior("alpha")
+	}
+	first := sweep(listener)
+	time.Sleep(1100 * time.Millisecond) // times are whole seconds
+	if got := sweep(nil); got.State != "unknown" || got.Rule != "processes.unavailable" {
+		t.Fatalf("blind: %q %q", got.State, got.Rule)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if got := sweep(listener); got.State != first.State || got.Since != first.Since {
+		t.Fatalf("%q since %d, was %q since %d", got.State, got.Since, first.State, first.Since)
+	}
 }
