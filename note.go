@@ -15,8 +15,14 @@ import (
 // that every line of the log reads alike.
 const stamp = "2006/01/02 15:04:05"
 
+// noteTo writes text with the time before each of its lines: an error can hold
+// several, and each must be found by its time.
 func noteTo(w io.Writer, at time.Time, text string) {
-	fmt.Fprintf(w, "%s %s\n", at.UTC().Format(stamp), strings.TrimRight(text, "\n"))
+	var b strings.Builder
+	for _, line := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		fmt.Fprintf(&b, "%s %s\n", at.UTC().Format(stamp), line)
+	}
+	io.WriteString(w, b.String())
 }
 
 func note(a ...any) { noteTo(os.Stderr, time.Now(), fmt.Sprintln(a...)) }

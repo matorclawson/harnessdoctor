@@ -13,4 +13,9 @@ func TestACollectorLineStartsWithItsTime(t *testing.T) {
 	if b.String() != "2027/01/02 03:04:05 collector: live\n" {
 		t.Fatalf("%q", b.String())
 	}
+	b.Reset()
+	noteTo(&b, at, "degraded: first\nsecond\n")
+	if b.String() != "2027/01/02 03:04:05 degraded: first\n2027/01/02 03:04:05 second\n" {
+		t.Fatalf("%q", b.String())
+	}
 }
