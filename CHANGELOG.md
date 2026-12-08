@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- A row whose pane was gone started **In state** again after one moment in which the process table could not be read. Its time is now kept.
 - A row lost its context use whenever the collector could not look up its transcript for a moment (the process table or a start time could not be read). It now keeps the last reading for up to two minutes, then shows **unknown**.
 - Each line the collector writes to its log now starts with the time, in UTC.
 - A Claude Code session waiting on a question with choices showed **Unknown**, **Screen not recognized**. It now shows **Awaiting approval**.
