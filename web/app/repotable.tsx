@@ -4,7 +4,7 @@ import {repositoryURL} from './urls';
 import type {Remote,Repo,RepositoryBoard} from './repositories';
 
 const failed:Record<string,string>={timeout:'Git did not finish in time','git-error':'Git could not read it'};
-export const unresolved:Record<string,string>={'no-folder':'no session is running and no chart folder is known','not-a-checkout':'its folder is not inside a Git checkout','unreadable':'reading its folder or repository did not finish'};
+const unresolved:Record<string,string>={'no-folder':'no session is running and no chart folder is known','not-a-checkout':'its folder is not inside a Git checkout','unreadable':'reading its folder or repository did not finish'};
 
 // Ages are whole minutes, hours or days at the time the board was made.
 const age=(at:number,since:number)=>{if(!since||!at)return '—';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
@@ -42,12 +42,14 @@ function compare(a:Row,b:Row,key:Key,down:boolean){
 type Sum='branches'|'unpushed'|'merged'|'copies'|'worktrees'|'idle';
 const sum=(rows:Row[],key:Sum)=>rows.reduce((n,r)=>n+r[key],0);
 
-export function RepositoryTable({board}:{board:RepositoryBoard}){
+export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:string)=>string}){
  const [key,setKey]=useState<Key>('unpushed'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState('');
  const wanted=filter.trim().toLowerCase();
  const rows=projects(board.Repos||[]).filter(r=>!wanted||[r.name,...r.seats,...r.hosts,...r.owned.map(o=>o.owner),...r.repos.map(x=>x.Name)].some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,key,down));
  const counted=rows.filter(r=>r.counted===r.repos.length).length,onGitHub=rows.filter(r=>r.repos.some(x=>x.Slug)),asked=onGitHub.filter(r=>r.owned.length).length;
  const uncounted=rows.reduce((n,r)=>n+r.uncounted,0);
+ // Seats with no repository are a row of the table, above the projects, whatever the order.
+ const lost=(board.Unmapped||[]).filter(id=>!wanted||shown(id).toLowerCase().includes(wanted));
  const choose=(k:Key)=>{if(k===key)setDown(!down);else{setKey(k);setDown(k!=='name'&&k!=='seats')}};
  const local=(r:Row,v:number)=>r.counted?v:'—';
  const perOwner=(r:Row,f:(o:Owned)=>string)=>r.owned.length?r.owned.map(o=><span className="owned" key={o.owner}><small>{o.owner}</small> {f(o)}</span>):<small>{r.repos.find(x=>x.Slug)?.GitHubStatus||'No GitHub origin'}</small>;
@@ -60,7 +62,7 @@ export function RepositoryTable({board}:{board:RepositoryBoard}){
  <div className="tablewrap repowrap"><table className="repotable">
  <thead><tr>{columns.map(([k,label])=><th key={k} aria-sort={k===key?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===key?(down?' ↓':' ↑'):''}</button></th>)}</tr>
  <tr className="totals"><th>Total · {rows.length}</th><th/><th>{sum(rows,'unpushed')}</th><th>{sum(rows,'branches')}</th><th>{sum(rows,'merged')}</th><th>{asked?rows.reduce((n,r)=>n+(r.remoteBranches||0),0):'—'}</th><th>{asked?rows.reduce((n,r)=>n+(r.open||0),0):'—'}</th><th/><th/><th>{sum(rows,'copies')}</th><th>{sum(rows,'worktrees')}</th><th>{sum(rows,'idle')}</th><th/></tr></thead>
- <tbody>{rows.map(r=><Fragment key={r.key}><tr>
+ <tbody>{!!lost.length&&<tr className="flagged"><td colSpan={columns.length}><strong>No repository · {lost.length} seat{lost.length===1?'':'s'}</strong><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'reason not reported by its collector'}</li>)}</ul></td></tr>}{rows.map(r=><Fragment key={r.key}><tr>
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button>{r.repos.some(x=>x.Retired)&&<small role="note">Retired{(()=>{const to=r.repos.find(x=>x.Retired)!.Retired;return to==='none'?'':', replaced by '+to})()}</small>}{r.repos.some(x=>x.Failed)&&<small role="note">Scan failed: {r.repos.filter(x=>x.Failed).map(x=>failed[x.Failed!]||x.Failed).join(', ')}</small>}{r.repos.some(x=>x.Summary?.Shallow)&&<small role="note">Shallow clone: unpushed may be low</small>}{r.repos.some(x=>x.Summary?.Partial)&&<small role="note">More branches than were read</small>}</td>
  <td title={r.seats.join(', ')}>{r.seats[0]||'—'}{r.seats.length>1?' +'+(r.seats.length-1):''}{!!r.hosts.length&&<small>{r.hosts.join(', ')}</small>}</td>
  <td>{local(r,r.unpushed)}{!!r.uncounted&&<small>{r.uncounted} not counted</small>}</td><td>{local(r,r.branches)}</td><td>{local(r,r.merged)}</td>

@@ -1,6 +1,6 @@
 'use client';
 import {sessionURL,repositoryURL,treeURL} from './urls';
-import {RepositoryTable,unresolved} from './repotable';
+import {RepositoryTable} from './repotable';
 import {useEffect,useState} from 'react';
 import {ArrowLeft,ArrowUpRight,GitBranch} from 'lucide-react';
 
@@ -81,9 +81,9 @@ export function Repositories({board,id,demo,offline,shown,seats}:{board:Reposito
  {!!r.Branches?.length&&<section className="panel setting"><div className="repohead"><h2>Local branches</h2><small>{r.ScannedAt?'Read '+when(r.ScannedAt):''}</small></div><p>{r.Summary?r.Summary.Branches+' branches: '+r.Summary.Merged+' merged and not deleted, '+r.Summary.Pushed+' pushed, '+r.Summary.Unpushed+' unpushed'+(r.Summary.Uncounted?', '+r.Summary.Uncounted+' could not be counted':''):totals(r.Branches)}. Merged means contained in {r.Base||'upstream main (none found)'}; all of it is as of the last fetch.</p><details><summary>{r.Branches.length} branch{r.Branches.length===1?'':'es'} listed</summary>{r.Truncated&&<p role="note">This list was cut to fit, keeping unpushed work first.{r.Summary?' The totals were counted before the cut.':' The totals cover only what is shown.'}</p>}{r.Branches.map(b=><div className="branchrow" key={b.Name}><div><GitBranch size={15}/>{b.Name}</div><span>{branchState(b)}</span></div>)}</details></section>}
  <p className="repo-note">To check whether a worktree is clean, run <code>harnessdoctor repositories check</code> inside it.</p>
  <section className="panel setting"><h2>Observed changes</h2>{(board?.History||[]).filter(h=>h.RepoID===r.ID).reverse().map((h,i)=><div className="change" key={i}><time>{when(h.At)}</time>{h.Detail}</div>)}</section></>:<p>Repository is outside the current inventory.</p>:<>
- {repos.length?<RepositoryTable board={board!}/>:board?.At?<section className="panel setting"><h2>No repositories observed</h2><p>{board.Pending?board.Pending+' found and not yet read.':'Start a session inside a Git checkout, or set a chart or repository roots in the inventory.'}</p></section>:null}
+ {repos.length||board?.Unmapped?.length?<RepositoryTable board={board!} shown={shown}/>:board?.At?<section className="panel setting"><h2>No repositories observed</h2><p>{board.Pending?board.Pending+' found and not yet read.':'Start a session inside a Git checkout, or set a chart or repository roots in the inventory.'}</p></section>:null}
  <OwnerRepositories/>
- {!!board?.Unmapped?.length&&<section className="panel setting"><h2>Seats without a repository · {board.Unmapped.length}</h2>{board.Unmapped.map(id=><p key={id}>{shown(id)} · {unresolved[board.Why?.[id]||'']||'reason not reported by its collector'}</p>)}</section>}</>}</>;
+</>}</>;
 }
 
 export function Worktree({board,id,treeID,demo,shown}:{board:RepositoryBoard|null;id:string;treeID:string;demo:boolean;shown:Shown}){

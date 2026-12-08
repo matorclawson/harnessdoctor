@@ -706,5 +706,6 @@ func seedRepositories(ctx context.Context, e *Engine) error {
 		b.Repos = append(b.Repos, r)
 	}
 	b.History = repoChanges(RepoBoard{}, b, "")
+	b.Unmapped, b.Why = []string{"release-notes"}, map[string]string{"release-notes": "not-a-checkout"}
 	return e.publishRepos(ctx, b)
 }
