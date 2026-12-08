@@ -106,7 +106,7 @@ func pendingClear(dir string) bool {
 func noteCleared(dir string) func(int64) {
 	return func(at int64) {
 		if err := os.WriteFile(filepath.Join(dir, clearedMark), []byte(strconv.FormatInt(at, 10)+"\n"), 0600); err != nil {
-			fmt.Fprintln(os.Stderr, "collector: repository clear not recorded:", err)
+			note("collector: repository clear not recorded:", err)
 		}
 	}
 }
