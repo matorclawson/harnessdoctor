@@ -48,18 +48,23 @@ func summarize(branches []BranchFact, base string) RepoSummary {
 }
 
 // remoteSlug names a repository by its upstream on GitHub, else by its origin.
-// It reads `git config --get-regexp` lines: a key and a URL.
-func remoteSlug(config string) string {
+// fork is the origin where it differs from the upstream. It reads
+// `git config --get-regexp` lines: a key and a URL.
+func remoteSlug(config string) (slug, fork string) {
 	slugs := map[string]string{}
 	for _, line := range strings.Split(config, "\n") {
 		if key, url, ok := strings.Cut(line, " "); ok {
 			slugs[key] = githubSlug(url)
 		}
 	}
-	if s := slugs["remote.upstream.url"]; s != "" {
-		return s
+	upstream, origin := slugs["remote.upstream.url"], slugs["remote.origin.url"]
+	if upstream == "" {
+		return origin, ""
 	}
-	return slugs["remote.origin.url"]
+	if strings.EqualFold(upstream, origin) {
+		origin = ""
+	}
+	return upstream, origin
 }
 
 // graphLimit is the most unpushed commits counted from one listing. A longer

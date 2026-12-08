@@ -192,10 +192,23 @@ func TestRootsFindSeatedRepositories(t *testing.T) {
 
 func TestUpstreamNamesTheRepository(t *testing.T) {
 	both := "remote.origin.url git@github.com:fork/widget.git\nremote.upstream.url https://github.com/owner/widget.git"
-	if got := remoteSlug(both); got != "owner/widget" {
-		t.Fatal(got)
+	if slug, fork := remoteSlug(both); slug != "owner/widget" || fork != "fork/widget" {
+		t.Fatal(slug, fork)
 	}
-	if got := remoteSlug("remote.origin.url git@github.com:fork/widget.git"); got != "fork/widget" {
-		t.Fatal(got)
+	if slug, fork := remoteSlug("remote.origin.url git@github.com:fork/widget.git"); slug != "fork/widget" || fork != "" {
+		t.Fatal(slug, fork)
+	}
+}
+
+// A copy of a fork that names no upstream is the same repository as one that
+// does, so both are counted under the upstream.
+func TestAForkWithoutUpstreamJoinsItsRepository(t *testing.T) {
+	full, bare := newRepo(t), newRepo(t)
+	setupGit(t, full, "remote", "add", "origin", "https://github.com/fork/widget.git")
+	setupGit(t, full, "remote", "add", "upstream", "https://github.com/owner/widget.git")
+	setupGit(t, bare, "remote", "add", "origin", "https://github.com/fork/widget.git")
+	repos, _ := newScanner(t.TempDir()).sweep(context.Background(), []Target{{ID: "a", Checkout: full}, {ID: "b", Checkout: bare}})
+	if len(repos) != 1 || repos[0].ID != "owner/widget" || !reflect.DeepEqual(repos[0].Owners, []string{"a", "b"}) || repos[0].Summary.Worktrees != 2 {
+		t.Fatalf("%+v", repos)
 	}
 }

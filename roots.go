@@ -41,7 +41,7 @@ func findRepositories(ctx context.Context, roots, authors []string) []string {
 				return nil
 			}
 			seen++
-			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
+			if path != root && (d.Name() == ".git" || d.Name() == "node_modules") {
 				return filepath.SkipDir
 			}
 			if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {

@@ -41,6 +41,7 @@ type cachedRepo struct {
 	partial    bool // the budget ran out before every count and date was read
 	at, next   time.Time
 	slug, base string
+	fork       string // the origin, where the upstream is another repository
 	trees      []cachedTree
 	branches   []BranchFact
 	upstream   map[string]string // branch to the branch name on origin
@@ -181,7 +182,7 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 		// An unread origin would give the repository another identity.
 		return nil, err
 	}
-	r.slug = remoteSlug(remotes)
+	r.slug, r.fork = remoteSlug(remotes)
 	if listing, common, ok := findCheckout(path); ok && listing != "" {
 		_, err := os.Stat(filepath.Join(common, "shallow"))
 		r.shallow = err == nil
@@ -427,6 +428,12 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 	checks := readChecks(s.dir)
 	paths := s.dir != "" && pathsOn(s.dir)
 	byID := map[string]*RepoFact{}
+	upstream := map[string]string{} // a fork to the repository it is a copy of
+	for _, c := range s.cache {
+		if c.fork != "" && c.slug != "" {
+			upstream[strings.ToLower(c.fork)] = c.slug
+		}
+	}
 	for _, common := range order {
 		c := s.cache[common]
 		if c == nil {
@@ -442,14 +449,18 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			byID[id] = r
 			continue
 		}
-		id, name := c.slug, c.slug
+		slug := c.slug
+		if up := upstream[strings.ToLower(slug)]; up != "" {
+			slug = up
+		}
+		id, name := slug, slug
 		if id == "" {
 			id = "local-" + shortID(common)
 			name = filepath.Base(filepath.Dir(common))
 		}
 		r := byID[id]
 		if r == nil {
-			r = &RepoFact{ID: id, Name: name, Slug: c.slug, Base: c.base, ScannedAt: c.at.Unix()}
+			r = &RepoFact{ID: id, Name: name, Slug: slug, Base: c.base, ScannedAt: c.at.Unix()}
 			byID[id] = r
 		}
 		r.Branches = mergeBranches(r.Branches, c.branches)

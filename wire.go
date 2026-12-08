@@ -298,17 +298,26 @@ func (f *fleet) merged(at int64) RepoBoard {
 	b.At = at
 	return b
 }
+
+// remoteEvery spaces the questions about one repository, so that a hundred of
+// them stay within GitHub's hourly allowance.
+const remoteEvery = 5 * time.Minute
+
 func (f *fleet) repositories(ctx context.Context, c Config) {
+	asked := map[string]time.Time{}
 	for ctx.Err() == nil {
 		previous := f.e.repoSnapshot()
 		facts := map[string]RepoFact{}
 		counts, coverage := peerCounts(ctx, c.Peers)
 		for _, r := range previous.Repos {
-			remote, status := readRemote(ctx, r)
-			if remote != nil {
-				r.Remote = remote
+			if time.Since(asked[r.ID]) >= remoteEvery {
+				asked[r.ID] = time.Now()
+				remote, status := readRemote(ctx, r)
+				if remote != nil {
+					r.Remote = remote
+				}
+				r.GitHubStatus = status
 			}
-			r.GitHubStatus = status
 			r.PeerCoverage = coverage
 			r.PeerWorktrees = nil
 			if counts != nil && r.Slug != "" {
