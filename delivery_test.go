@@ -212,7 +212,7 @@ func TestSweepStopsAtItsGitBudget(t *testing.T) {
 	}
 	bin := t.TempDir()
 	// exec, so that what is cut off is the process that waits.
-	shim := "#!/bin/sh\ncase \"$*\" in *'/r2 '*|*'/r3 '*) exec sleep 60;; esac\nexec '" + real + "' \"$@\"\n"
+	shim := "#!/bin/sh\ncase \"$*\" in *'/r2 '*|*'/r3 '*) exec sleep 600;; esac\nexec '" + real + "' \"$@\"\n"
 	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -224,8 +224,14 @@ func TestSweepStopsAtItsGitBudget(t *testing.T) {
 	lowPriority = func() []string { return nil }
 	budget := sweepBudget
 	defer func() { sweepBudget = budget }()
-	// Room for the two that answer on a slow machine, far short of a hang.
-	sweepBudget = 10 * time.Second
+	// Room for the two that answer, as this machine is loaded now: four times
+	// what they have just cost. Whatever that comes to, a hang outlasts it.
+	sweepBudget = 5 * time.Minute
+	began := time.Now()
+	if got, _ := newScanner("").sweep(context.Background(), targets[:2]); len(got) != 2 {
+		t.Fatal("the two that answer were not scanned", len(got))
+	}
+	sweepBudget = min(max(5*time.Second, 4*time.Since(began)), 5*time.Minute)
 	s := newScanner("")
 	_, before := gitUsage()
 	repos, missing := s.sweep(context.Background(), targets)
