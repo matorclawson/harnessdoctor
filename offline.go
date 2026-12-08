@@ -1,83 +1,186 @@
 package main
 
 // A host may keep a record of the sessions it closed on purpose, one line each:
-// NAME RFC3339-TIME [reason] [screen=PATH]. A seat listed there whose mail
-// listener still waits is offline, not missing a runner. Only the kind of
-// reason leaves the machine: the line's text and paths stay on it.
+//
+//	NAME RFC3339-TIME [reason] [screen=PATH]
+//	{"schema":1,"seat":NAME,"closed_at":TIME,"kind":"lever|ruling|idle","by":...,"reason":...,"closeout":PATH,"screen":PATH}
+//
+// A seat listed there whose mail listener still waits is offline, with who
+// closed it, why and where its notes are. One that is not listed went without a
+// record. Nothing of a screen's contents is read.
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // offlineTail bounds what is read of a record that only grows.
 const offlineTail = 1 << 20
 
-// offlineRecord is the latest line for a session: its time and the rule that
-// names the kind of reason. A zero time is no record.
-func offlineRecord(text, name string) (int64, string) {
-	at, rule := int64(0), ""
-	for _, line := range strings.Split(text, "\n") {
-		f := strings.Fields(line)
-		if len(f) < 2 || f[0] != name {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, f[1])
-		if err != nil {
-			continue
-		}
-		at, rule = t.Unix(), "offline.shutdown"
-		if len(f) > 2 {
-			switch {
-			case strings.HasPrefix(f[2], "lever:"):
-				rule = "offline.closeout"
-			case strings.HasPrefix(f[2], "auto:"):
-				rule = "offline.idle"
-			}
-		}
-	}
-	return at, rule
+// closure is what a record says of one session.
+type closure struct {
+	at                               int64
+	rule, by, why, closeout, screens string
 }
 
-// offline restates a row with only a listener from the record at path, and
-// returns since when, or 0 if the row is left as it was. A session seen busy
-// after the record was written has run again since, so the record does not say
-// why it is gone now.
-func offline(path, name string, s *Seat) int64 {
-	if path == "" || s.State != "no-runner" {
-		return 0
+// offlineRecord is the latest line for a session. A zero time is no record.
+func offlineRecord(text, name string) closure {
+	var found closure
+	for _, line := range strings.Split(text, "\n") {
+		if c, ok := closureOf(line, name); ok {
+			found = c
+		}
 	}
+	return found
+}
+
+func closureOf(line, name string) (closure, bool) {
+	if strings.HasPrefix(line, "{") {
+		var r struct {
+			Seat     string `json:"seat"`
+			At       string `json:"closed_at"`
+			Kind     string `json:"kind"`
+			By       string `json:"by"`
+			Reason   string `json:"reason"`
+			Closeout string `json:"closeout"`
+			Screen   string `json:"screen"`
+		}
+		if json.Unmarshal([]byte(line), &r) != nil || r.Seat != name {
+			return closure{}, false
+		}
+		t, err := time.Parse(time.RFC3339, r.At)
+		if err != nil {
+			return closure{}, false
+		}
+		rule := map[string]string{"lever": "offline.closeout", "idle": "offline.idle"}[r.Kind]
+		if rule == "" {
+			rule = "offline.shutdown"
+		}
+		return closure{t.Unix(), rule, shortLine(r.By, 64), shortLine(r.Reason, 200), recordPath(r.Closeout), recordPath(r.Screen)}, true
+	}
+	f := strings.Fields(line)
+	if len(f) < 2 || f[0] != name {
+		return closure{}, false
+	}
+	t, err := time.Parse(time.RFC3339, f[1])
+	if err != nil {
+		return closure{}, false
+	}
+	c := closure{at: t.Unix(), rule: "offline.shutdown"}
+	// What follows the name and the time, spaces in it kept.
+	rest := strings.TrimSpace(line[strings.Index(line, f[1])+len(f[1]):])
+	rest, screen, _ := strings.Cut(rest, "screen=")
+	c.screens = recordPath(strings.TrimSpace(screen))
+	rest = strings.TrimSpace(rest)
+	if note, ok := strings.CutPrefix(rest, "lever:"); ok {
+		c.rule, c.by = "offline.closeout", shortLine(name, 64)
+		if c.closeout = recordPath(strings.TrimSpace(note)); c.closeout == "" {
+			c.why = shortLine(note, 200)
+		}
+	} else if note, ok := strings.CutPrefix(rest, "auto:"); ok {
+		c.rule, c.by, c.why = "offline.idle", "idle rule", shortLine(note, 200)
+	} else {
+		c.why = shortLine(rest, 200)
+	}
+	return c, true
+}
+
+// explain fills in who and why from a table of NAME, TIME, HOW and REASON
+// separated by tabs, for a record whose own line gives no reason.
+func (c *closure) explain(table, name string) {
+	if c.why != "" || c.closeout != "" {
+		return
+	}
+	for _, line := range strings.Split(table, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 4 || f[0] != name {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, f[1]); err == nil && t.Unix() == c.at {
+			c.by, c.why = shortLine(f[2], 64), shortLine(f[3], 200)
+		}
+	}
+}
+
+// shortLine is text fit to send: one line of printable characters, bounded.
+func shortLine(v string, most int) string {
+	var out []rune
+	for _, r := range strings.TrimSpace(v) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			r = ' '
+		}
+		if len(out) == most {
+			break
+		}
+		out = append(out, r)
+	}
+	return strings.ToValidUTF8(string(out), "")
+}
+
+// recordPath is an absolute path fit to send, or nothing.
+func recordPath(v string) string {
+	if !strings.HasPrefix(v, "/") || !sendablePath(v) {
+		return ""
+	}
+	return v
+}
+
+// recordTail reads the end of a regular file, from a whole line on.
+func recordTail(path string) (string, bool) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return 0
+		return "", false
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return 0
+		return "", false
 	}
 	defer f.Close()
 	// One byte more than the tail says whether the tail starts a line.
 	cut := info.Size() > offlineTail
 	if cut {
 		if _, err = f.Seek(-offlineTail-1, io.SeekEnd); err != nil {
-			return 0
+			return "", false
 		}
 	}
 	b, err := io.ReadAll(io.LimitReader(f, offlineTail+1))
 	if err != nil {
-		return 0
+		return "", false
 	}
 	text := string(b)
 	if cut {
 		// What is left of a line cut in two could read as another session's.
 		_, text, _ = strings.Cut(text, "\n")
 	}
-	at, rule := offlineRecord(text, name)
-	if at == 0 || s.Activity > at {
+	return text, true
+}
+
+// offline restates a row with only a listener from the record at path, and
+// returns since when it was closed, or 0 if no record says so. A session seen
+// busy after the record was written has run again since, so the record does not
+// say why it is gone now. With a record that can be read and says nothing, the
+// session went without one.
+func offline(path, reasons, name string, s *Seat) int64 {
+	if path == "" || s.State != "no-runner" {
 		return 0
 	}
-	s.State, s.Rule = "offline", rule
-	return at
+	text, ok := recordTail(path)
+	if !ok {
+		return 0
+	}
+	c := offlineRecord(text, name)
+	if c.at == 0 || s.Activity > c.at {
+		s.State, s.Rule = "lost", "runner.unrecorded"
+		return 0
+	}
+	if table, ok := recordTail(reasons); ok {
+		c.explain(table, name)
+	}
+	s.State, s.Rule = "offline", c.rule
+	s.ClosedBy, s.ClosedWhy, s.Closeout, s.SavedScreen = c.by, c.why, c.closeout, c.screens
+	return c.at
 }

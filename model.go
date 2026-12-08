@@ -43,6 +43,7 @@ type Config struct {
 	FindLogs                                bool          // find transcripts from running harnesses
 	ConfigEmail                             bool          // send the login email of each Claude Code folder's settings
 	OfflineLog                              string        // the host's record of sessions it closed on purpose
+	OfflineReasons                          string        // reasons for lines of that record that give none
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
@@ -157,6 +158,12 @@ type Seat struct {
 	// Config is the folder the harness is configured from, ConfigEmail the login
 	// email in its settings where the owner asked for that (not always the
 	// account billed), and Started when the harness process began.
+	// Who closed an offline session, why, and where its notes and last screen
+	// were saved on its host.
+	ClosedBy    string `json:",omitempty"`
+	ClosedWhy   string `json:",omitempty"`
+	Closeout    string `json:",omitempty"`
+	SavedScreen string `json:",omitempty"`
 	Config      string `json:",omitempty"`
 	ConfigEmail string `json:",omitempty"`
 	Started     int64  `json:",omitempty"`
@@ -404,7 +411,7 @@ func (e *Engine) board() ([]Seat, int64) {
 }
 func rank(s string) int {
 	switch s {
-	case "gone", "auth-required", "quota-exhausted":
+	case "gone", "lost", "auth-required", "quota-exhausted":
 		return 0
 	case "collector-stale", "collector-revoked", "stale", "idle-owing", "waiting-for-approval", "context-heavy", "looping":
 		return 1

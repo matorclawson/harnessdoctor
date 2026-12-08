@@ -23,13 +23,13 @@ func TestContractOffline(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "closed.txt")
 		write(t, path, strings.Join(c.Log, "\n")+"\n")
 		s := Seat{State: c.State, Rule: c.Rule, Activity: c.Activity}
-		since := offline(path, c.Seat, &s)
+		since := offline(path, "", c.Seat, &s)
 		if s.State != c.Want.State || s.Rule != c.Want.Rule || since != c.Want.Since {
 			t.Errorf("%s: %q %q %d", c.Name, s.State, s.Rule, since)
 		}
 	}
 	s := Seat{State: "no-runner", Rule: "runner.absent"}
-	if offline(filepath.Join(t.TempDir(), "none"), "alpha", &s) != 0 || s.State != "no-runner" {
+	if offline(filepath.Join(t.TempDir(), "none"), "", "alpha", &s) != 0 || s.State != "no-runner" {
 		t.Errorf("a missing record changed the row: %+v", s)
 	}
 }
@@ -82,7 +82,7 @@ func TestALongRecordIsReadFromAWholeLine(t *testing.T) {
 		tail := c.head + "\n" + strings.Repeat("x", offlineTail-len(c.head)-2) + "\n"
 		write(t, path, c.before+tail)
 		s := Seat{State: "no-runner", Rule: "runner.absent"}
-		if got := offline(path, "alpha", &s) > 0; got != c.found {
+		if got := offline(path, "", "alpha", &s) > 0; got != c.found {
 			t.Errorf("after %q: found %v", c.before, got)
 		}
 	}
@@ -115,8 +115,8 @@ func TestAnOlderRecordDoesNotCloseALaterRun(t *testing.T) {
 			t.Fatalf("%q %q, want %q", got.State, got.Rule, want)
 		}
 	}
-	look("no-runner")
-	look("no-runner")
+	look("lost")
+	look("lost")
 	write(t, log, "alpha 2026-01-02T03:04:05Z lever: x\nalpha 2026-01-02T03:06:00Z auto: idle\n")
 	look("offline")
 }
@@ -148,5 +148,58 @@ func TestATimeInStateOutlastsASweepWithoutProcesses(t *testing.T) {
 	time.Sleep(1100 * time.Millisecond)
 	if got := sweep(listener); got.State != first.State || got.Since != first.Since {
 		t.Fatalf("%q since %d, was %q since %d", got.State, got.Since, first.State, first.Since)
+	}
+}
+
+// Who closed a session, why and where its notes are, from a line of text, a JSON
+// record, and a table of reasons for lines that give none.
+func TestAClosedSessionSaysWhoAndWhy(t *testing.T) {
+	record := filepath.Join(t.TempDir(), "closed")
+	reasons := filepath.Join(t.TempDir(), "reasons.tsv")
+	write(t, record, strings.Join([]string{
+		"lever 2027-01-02T03:04:05Z lever: /srv/notes/held.md screen=/srv/screens/lever.txt",
+		"idle 2027-01-02T03:04:05Z auto: no work since 01:00Z screen=/srv/screens/idle.txt",
+		"old 2027-01-02T03:04:05Z",
+		`{"schema":1,"seat":"json","closed_at":"2027-01-02T03:04:05Z","kind":"ruling","by":"architect","reason":"work\tdone","closeout":"relative.md","screen":"/srv/screens/json.txt"}`,
+	}, "\n")+"\n")
+	write(t, reasons, "# comment\nold\t2027-01-02T03:04:05Z\tapproved list\tclosed on its summary\n")
+	for name, want := range map[string]Seat{
+		"lever": {State: "offline", Rule: "offline.closeout", ClosedBy: "lever", Closeout: "/srv/notes/held.md", SavedScreen: "/srv/screens/lever.txt"},
+		"idle":  {State: "offline", Rule: "offline.idle", ClosedBy: "idle rule", ClosedWhy: "no work since 01:00Z", SavedScreen: "/srv/screens/idle.txt"},
+		"old":   {State: "offline", Rule: "offline.shutdown", ClosedBy: "approved list", ClosedWhy: "closed on its summary"},
+		"json":  {State: "offline", Rule: "offline.shutdown", ClosedBy: "architect", ClosedWhy: "work done", SavedScreen: "/srv/screens/json.txt"},
+		"none":  {State: "lost", Rule: "runner.unrecorded"},
+	} {
+		got := Seat{State: "no-runner", Rule: "runner.absent"}
+		offline(record, reasons, name, &got)
+		if got != want {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
+// The text of a closure travels only with an offline row, and not at all to a
+// server that does not know it.
+func TestClosureTextOnTheWire(t *testing.T) {
+	s := seatFixture(1)
+	s.State, s.Rule, s.ClosedBy, s.ClosedWhy, s.Closeout = "offline", "offline.closeout", "alpha", "held", "/srv/notes/held.md"
+	if !validateEvent(observation{Session: &s}) {
+		t.Fatal("an offline row was refused")
+	}
+	for name, change := range map[string]func(*Seat){
+		"on a running row": func(s *Seat) { s.State = "working" },
+		"two lines":        func(s *Seat) { s.ClosedWhy = "a\nb" },
+		"too long":         func(s *Seat) { s.ClosedWhy = strings.Repeat("x", 201) },
+		"relative path":    func(s *Seat) { s.Closeout = "notes.md" },
+	} {
+		bad := s
+		change(&bad)
+		if validateEvent(observation{Session: &bad}) {
+			t.Error("accepted:", name)
+		}
+	}
+	b := envelope{Events: []observation{{Session: &s}}}
+	if !b.withoutDetail() || b.Events[0].Session.ClosedWhy != "" || b.Events[0].Session.Closeout != "" || s.ClosedWhy != "held" {
+		t.Fatalf("%+v", b.Events[0].Session)
 	}
 }

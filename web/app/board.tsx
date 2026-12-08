@@ -19,6 +19,10 @@ type Session = {
   Activity: number;
   At: number;
   Window: number;
+  ClosedBy?: string;
+  ClosedWhy?: string;
+  Closeout?: string;
+  SavedScreen?: string;
   Config?: string;
   ConfigEmail?: string;
   Started?: number;
@@ -51,7 +55,7 @@ type Detail = {
     Tokens: number;
   }[] | null;
 };
-const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'offline':'Offline', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context heavy', 'idle-owing': 'Idle with open work', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
+const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'offline':'Offline', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context heavy', 'idle-owing': 'Idle with open work', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Crashed', 'lost': 'Gone without a record', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
 const reasons: Record<string, string> = {
   'context.tokens': 'The session holds more context than the configured limit.', 'idle.open-work': 'Idle past the configured limit while messages wait for it.',
   "permission.dialog": "The terminal is waiting for an approval decision.",
@@ -66,6 +70,7 @@ const reasons: Record<string, string> = {
   "pane.missing": "tmux no longer has this session or its pane.",
   "harness.exited": "The pane is still open, but only a shell runs in it.",
   "runner.absent": "Only this seat's mail listener runs on this machine.",
+  "runner.unrecorded": "No session runs and the record of closed sessions does not name it.",
   "offline.closeout": "The seat closed out its work and was taken offline.",
   "offline.idle": "The seat was idle and was taken offline.",
   "offline.shutdown": "The seat was shut down.",
@@ -85,7 +90,15 @@ const reasons: Record<string, string> = {
 };
 // Why a state could not be told, and what to try.
 const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'processes.unavailable':['Processes not readable','The collector could not run ps on that machine.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'pane.ambiguous':['Several panes in this session','Its recorded pane is gone and the session has more than one. Register the pane to watch.'],'tmux.timeout':['tmux did not answer in time','The collector is degraded. See its log on that machine.'],'tmux.missing':['tmux not found','Check the PATH of the collector service.'],'tmux.failed':['tmux reported an error','The collector log on that machine has the message.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
-const why=(s:{State:string;Rule:string})=>s.State==='unknown'||s.State==='collector-stale'?unknownWhy[s.Rule]:undefined;
+const reasonOf=(rule:string)=>reasons[rule]||'';
+const closedHow:Record<string,string>={'offline.closeout':'By its own lever','offline.idle':'Shut down by the idle rule','offline.shutdown':'Shut down'};
+const why=(s:{State:string;Rule:string;ClosedBy?:string;ClosedWhy?:string}):[string,string]|undefined=>{
+  if(s.State==='unknown'||s.State==='collector-stale')return unknownWhy[s.Rule];
+  if(s.State!=='offline'||!closedHow[s.Rule])return undefined;
+  const who=s.Rule==='offline.shutdown'&&s.ClosedBy?' · '+s.ClosedBy:'';
+  const note=s.ClosedWhy||(s.Rule==='offline.shutdown'?'no reason on record':'');
+  return [closedHow[s.Rule]+who,note||reasonOf(s.Rule)];
+};
 const noContext='Not available: no usage log is configured for this session.';
 const noMail='Not available: no message service is configured.';
 const read=(s:{FlagSource?:string;FlagAt?:number},t:number)=>s.FlagSource?s.FlagSource+(s.FlagAt?' · '+age(s.FlagAt,t)+' old':' · age unknown'):'source unknown';
@@ -101,7 +114,7 @@ const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:num
   ['Harness process running for',s.Started?age(s.Started,t):'unknown',s.Started?'process table · '+age(s.At,t)+' old':''],
 ];};
 const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
-const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
+const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','lost':'Find out how its session ended, then start it again or retire it.','no-runner':'If this seat should run on this machine, start its session or runner.'};
 const band = (s: string) => s === 'no-runner' || s === 'offline' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
 const age = (ts: number, t: number) => {
   if (!ts)
@@ -383,6 +396,7 @@ function SessionView({ d, doing, t, checkout }: {
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
     <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
+    {s.State==='offline' && <section className="panel setting"><h2>Why it is offline</h2>{([['Closed',closedHow[s.Rule]],['By',s.ClosedBy],['Reason',s.ClosedWhy||(s.Closeout?'':'no reason on record')],['Closeout on '+s.Host,s.Closeout],['Saved screen on '+s.Host,s.SavedScreen]] as [string,string|undefined][]).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} · <strong>{v}</strong></p>)}</section>}
     <section className="panel setting"><h2>What it runs</h2>{runs(s,t).map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}</section>
     {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].map(([k, v]) => <section key={k}>
       <small>{k}</small>

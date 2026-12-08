@@ -94,6 +94,9 @@ func validateEvent(e observation) bool {
 		if s.Doing != "" || s.Usage.Model != modelName(s.Usage.Model) || !validID(s.ID) || !hashID(s.Hash, 0, 24) || s.Usage.File != 0 || s.Usage.Offset != 0 {
 			return false
 		}
+		if s.State != "offline" && s.ClosedBy+s.ClosedWhy+s.Closeout+s.SavedScreen != "" || s.ClosedBy != shortLine(s.ClosedBy, 64) || s.ClosedWhy != shortLine(s.ClosedWhy, 200) || s.Closeout != recordPath(s.Closeout) || s.SavedScreen != recordPath(s.SavedScreen) {
+			return false
+		}
 		if s.State == "retired" {
 			return s.Host == "" && s.CLI == "" && s.Rule == ""
 		}
@@ -161,6 +164,7 @@ func (b *envelope) withoutDetail() bool {
 			c.Usage.Model, c.Usage.Effort, c.Usage.Version = "", "", ""
 			c.Usage.ModelAt, c.Usage.ModelSince, c.Usage.ModelOpen = 0, 0, false
 			c.Config, c.ConfigEmail, c.Started = "", "", 0
+			c.ClosedBy, c.ClosedWhy, c.Closeout, c.SavedScreen = "", "", "", ""
 			if c != *s {
 				events[i].Session, found = &c, true
 			}

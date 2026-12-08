@@ -452,10 +452,18 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		}
 		return nil
 	}
+	// Restated before settle, which compares states, and its time set after.
+	closed := offline(c.OfflineLog, c.OfflineReasons, sessionName(t), &s)
+	if s.State == "lost" {
+		s.Since = s.At
+		if prev.State == "lost" {
+			s.Since = prev.Since
+		}
+	}
 	e.held().settle(prev, &s)
 	// Offline since the host closed it, not since the collector noticed.
-	if since := offline(c.OfflineLog, sessionName(t), &s); since > 0 {
-		s.Since = since
+	if closed > 0 {
+		s.Since = closed
 	}
 	// Coalesce identical facts. Keep a periodic heartbeat for the collector.
 	a, b := s, prev
