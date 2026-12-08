@@ -2,8 +2,12 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## 0.5.4 · 6 December 2026
+## 0.5.4 · 8 December 2026
 
+- A row lost its context use whenever the collector could not look up its transcript for a moment (the process table or a start time could not be read). It now keeps the last reading for up to two minutes, then shows **unknown**.
+- Each line the collector writes to its log now starts with the time, in UTC.
+- A Claude Code session waiting on a question with choices showed **Unknown**, **Screen not recognized**. It now shows **Awaiting approval**.
+- A seat that was closed on purpose showed **No runner on this host**. With `"offlineLog"` in `sessions.json` naming the host's record of closed sessions, it shows **Offline**, why in general terms, and since when. Upgrade the server too, or the label is missing.
 - A session restarted in another harness under the same name was still shown as the old one, and a closed tmux session stayed on the board as **Process stopped**. A Codex or Claude Code row now shows what runs in its pane, and a row whose session is closed on the same tmux server leaves the board until the session is back.
 - The Rust port begins: the machine census is ported as a library and held to the same cases in `contracts/v1` as the Go program, which is still what ships. `make verify` now needs Rust 1.97 or later.
 - A server whose data disk filled for a moment refused every collector with 503 until it was restarted, which left the whole board stale. It now writes its state again at the next request and carries on as soon as the disk takes writes.

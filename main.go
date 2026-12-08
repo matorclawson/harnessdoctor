@@ -249,7 +249,13 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "collector":
-			must(collectorCommand(os.Args[2:]))
+			err := collectorCommand(os.Args[2:])
+			// The running collector's last words go to its log, with the time.
+			if err != nil && (len(os.Args) == 2 || strings.HasPrefix(os.Args[2], "-")) {
+				note(err)
+				os.Exit(1)
+			}
+			must(err)
 			return
 		case "repositories":
 			must(repositoriesCommand(os.Args[2:], os.Stdout))

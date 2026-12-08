@@ -36,6 +36,10 @@ Input: inventory `rows`, tmux `panes` and the process table of one machine. Expe
 
 Input: inventory `rows`, tmux `panes` and the process table, in which a `foreign` process belongs to another account. Expected: the rows to `keep` (a session with a harness that no row covers) and the `passing` rows (a seat with only its mail listener), as ID, harness and pane. A restarted or renamed seat is not a second row, and the recorded number of a pane that is gone blocks nothing.
 
+## `collector/lookup.json`: a transcript lookup that could not be made
+
+Input: a row's last reading `prev` (`tokens`, `at`, `window`) and the `lookup` of its transcript in this sweep: `none` (made, and found no transcript), `unknown` (the harness's start time could not be read) or `no-table` (the process table could not be read, for a collector that finds transcripts), and `unreadableFor`, the seconds since the first sweep of an unbroken run of lookups that could not be made. Expected: the `tokens`, `at` and `window` the row shows. A lookup that was made and found nothing shows nothing, as after /clear or a restart before the first reply; one that could not be made keeps what was last read for less than 120 seconds and then shows nothing, because the session can have been restarted unseen. A lookup that is made ends the run. The run is not stored, so a restarted collector starts a new one.
+
 ## `collector/liveness.json`: a harness that is not in the recorded pane
 
 Input: inventory `rows`, tmux `panes`, whether tmux runs at all (`noTmux`), the process table, or none (`noProcesses`). Expected: each row's `state` and `rule`, and its `pane` after the sweep. A harness anywhere in the session, or started by the seat's listener, keeps the row from being stopped.
@@ -69,6 +73,10 @@ Input: the name `measured` from the machine and the one `recorded` in the row. E
 Input: why no pane was found (`place`) and whether the seat's mail listener is running (`listening`). Expected: `state` and `rule`. A seat whose only trace is its listener is `no-runner`, never `gone`.
 
 A Codex or Claude Code row whose pane is alive but holds only shells is `gone` with rule `harness.exited`.
+
+## `collector/offline.json`: a seat closed on purpose
+
+Input: the host's record of closed sessions as `log` lines (`NAME RFC3339-TIME [reason] [screen=PATH]`), the `seat`, the row's `state` and `rule`, and its last seen `activity`. Expected: `state`, `rule` and `since`, zero where the row is left alone. Only a `no-runner` row becomes `offline`, and not by a record older than its last activity: that session has run again. The latest line wins; a reason starting `lever:` is `offline.closeout`, `auto:` is `offline.idle`, anything else or none is `offline.shutdown`. No text of the line is sent.
 
 ## `server/retention.json`: when the journal is cut
 

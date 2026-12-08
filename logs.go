@@ -268,6 +268,9 @@ type transcript struct {
 	file            fileID // the file that was found; none until it has been told
 	config          string // the folder its harness is configured from, if told
 	started         int64  // when the process asked about it began
+	// unknown: the lookup could not be made (the process table or a process's
+	// start time was unreadable), as against made and finding no transcript.
+	unknown bool
 }
 
 // fileID tells a file by what it is.
@@ -317,8 +320,18 @@ func candidates(t Target, sample paneSample, tree processTree, headless []census
 // findLogs returns the transcript of each row that has exactly one runner to
 // ask, and that no other row has. Nothing is kept from an earlier look.
 func findLogs(ctx context.Context, home string, c Config, sample paneSample, table []censusProcess) map[string]transcript {
-	if !c.FindLogs || table == nil {
+	if !c.FindLogs {
 		return nil
+	}
+	if table == nil {
+		// Without the process table nothing is known of any row's transcript.
+		unknown := map[string]transcript{}
+		for _, t := range c.Seats {
+			if t.Log == "" {
+				unknown[t.ID] = transcript{unknown: true}
+			}
+		}
+		return unknown
 	}
 	tree := treeOf(table)
 	headless := takeCensus(table, sample.censusPanes()).Headless
@@ -350,13 +363,21 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	if len(codex) > 0 {
 		open = openFiles(ctx, codex)
 	}
-	found := map[string]transcript{}
+	found, unknown := map[string]transcript{}, []string{}
 	for id, h := range rows {
 		if t := logOf(home, h, began, open); t.path != "" {
 			found[id] = t
+		} else if t.unknown {
+			unknown = append(unknown, id)
 		}
 	}
-	return unshared(found, c)
+	found = unshared(found, c)
+	for _, id := range unknown {
+		if _, ok := found[id]; !ok {
+			found[id] = transcript{unknown: true}
+		}
+	}
+	return found
 }
 
 // logOf is the transcript of one harness process, given when processes began and
@@ -370,6 +391,8 @@ func logOf(home string, h censusHarness, began map[int]time.Time, open map[int][
 	switch {
 	case h.CLI == "Claude Code" && ok:
 		t.path, t.config = claudeLog(home, h.PID, start)
+	case h.CLI == "Claude Code":
+		t.unknown = true // its start time could not be read
 	case h.CLI == "Codex":
 		if t.path = onlyRollout(home, open[h.PID]); t.path != "" {
 			t.config = codexConfig(home, t.path)
