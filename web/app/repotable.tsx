@@ -9,12 +9,14 @@ const unresolved:Record<string,string>={'no-folder':'no session is running and n
 // Ages are whole minutes, hours or days at the time the board was made.
 const age=(at:number,since:number)=>{if(!since||!at)return '—';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
 
+const scannedAgo=(at:number,since:number)=>!since||!at?'—':at-since<60?'just now':age(at,since)+' ago';
+
 // Every cell holds one value. A row is a project, or under it one repository.
 type Counts='unpushed'|'branches'|'merged'|'copies'|'worktrees'|'idle';
 type Remotes='onGitHub'|'onForks'|'open';
 type Times='oldest'|'pushed'|'mergedAt'|'scanned';
 type Values={[k in Counts|Remotes]:number|null}&{[k in Times]:number};
-type Line=Values&{key:string;name:string;href?:string;seats:number;notes:string[]};
+type Line=Values&{key:string;name:string;href?:string;seats:number;notes:string[];who?:string};
 type Row=Line&{members:Line[];words:string[]};
 const countKeys:Counts[]=['unpushed','branches','merged','copies','worktrees','idle'];
 const projectName=(r:Repo)=>r.Slug?r.Slug.split('/')[1]:r.Name;
@@ -59,9 +61,9 @@ function projects(repos:Repo[],at:number,shown:(id:string)=>string):Row[]{
    const seats=r.Owners||[],notes=warnings(r);
    if(r.Slug&&!found)notes.push('GitHub: '+(r.GitHubStatus||'not asked yet'));
    if(!r.Slug)notes.push('No GitHub origin');
-   if(seats.length)notes.push('Seats: '+seats.map(shown).join(', '));
-   if(r.Hosts?.length)notes.push('On '+r.Hosts.join(', '));
-   return {key:r.ID,name:r.Slug||r.Name,href:repositoryURL(r.ID),seats:seats.length,notes,...local(r),...github(found?.remote,mine===main),scanned:r.ScannedAt||0};
+   // Who is there goes on a line of its own, the width of the table.
+   const who=[seats.length?'Seats: '+seats.map(shown).join(', '):'',r.Hosts?.length?'On '+r.Hosts.join(', '):''].filter(Boolean).join('. ');
+   return {key:r.ID,name:r.Slug||r.Name,href:repositoryURL(r.ID),seats:seats.length,notes,who,...local(r),...github(found?.remote,mine===main),scanned:r.ScannedAt||0};
   });
   const read=new Set(ordered.map(r=>r.Slug.toLowerCase()));
   for(const [id,{slug,remote}] of remotes)if(!read.has(id))members.push({key:id,name:slug,seats:0,notes:['On GitHub only, no local clone'],...local(undefined),...github(remote,id===main),scanned:0});
@@ -105,7 +107,7 @@ function compare(a:Row,b:Row,key:Key,down:boolean){
  if(y===null)return -1;
  return (x<y?-1:1)*(down?-1:1);
 }
-const cell=(l:Line,k:Key,at:number)=>k==='name'?null:isTime(k)?age(at,l[k]):l[k]??'—';
+const cell=(l:Line,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'—';
 
 export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:string)=>string}){
  const [key,setKey]=useState<Key>('unpushed'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState('');
@@ -132,7 +134,7 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  <tr className="totals"><th>Total of {plural(rows.length,'project','projects')}</th>{columns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr></thead>
  <tbody>{!!lost.length&&<tr className="flagged"><td colSpan={columns.length+1}><strong>No repository · {plural(lost.length,'seat','seats')}</strong><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'reason not reported by its collector'}</li>)}</ul></td></tr>}{rows.map(r=><Fragment key={r.key}><tr>
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{values(r)}<td className="notes">{r.notes.join('. ')}</td></tr>
- {opened===r.key&&r.members.map(m=><tr className="member" key={m.key}><td>{m.href?<a href={m.href}>{m.name} ↗</a>:m.name}</td>{values(m)}<td className="notes">{m.notes.join('. ')}</td></tr>)}
+ {opened===r.key&&r.members.map(m=><Fragment key={m.key}><tr className="member"><td>{m.href?<a href={m.href}>{m.name} ↗</a>:m.name}</td>{values(m)}<td className="notes">{m.notes.join('. ')}</td></tr>{!!m.who&&<tr className="who"><td colSpan={columns.length+1}>{m.who}</td></tr>}</Fragment>)}
  </Fragment>)}</tbody></table></div>
  {!rows.length&&<p className="repo-note">No project matches.</p>}
  </>;
