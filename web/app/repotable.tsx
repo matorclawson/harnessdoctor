@@ -30,7 +30,7 @@ function projects(repos:Repo[]):Row[]{
 }
 type Key='name'|'seats'|'remoteBranches'|'open'|'pushed'|'mergedAt'|'copies'|'branches'|'unpushed'|'merged'|'worktrees'|'idle'|'scanned';
 const columns:[Key,string][]=[['name','Project'],['seats','Seats'],['unpushed','Unpushed branches'],['branches','Local branches'],['merged','Merged, not deleted'],['remoteBranches','Remote branches'],['open','Open PRs (oldest)'],['pushed','Last push'],['mergedAt','Last merge'],['copies','Local copies'],['worktrees','Worktrees'],['idle','Idle over 7 d'],['scanned','Scanned']];
-const branchUnit='Distinct branch names across every clone and machine, each as its copy with the most at risk.';
+const branchUnit='Distinct branch names in each repository, across clones and machines, each as its copy with the most at risk. A project row adds its repositories, such as an upstream and a fork.';
 const help:Partial<Record<Key,string>>={unpushed:branchUnit+' Commits on no remote branch.',branches:branchUnit,merged:branchUnit+' Merged into the base branch and still there.',copies:'Clones, on every machine.',worktrees:'Worktrees of every clone, on every machine.'};
 // An unknown value sorts last whichever way the column runs.
 function compare(a:Row,b:Row,key:Key,down:boolean){
