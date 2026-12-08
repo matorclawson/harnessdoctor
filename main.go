@@ -421,6 +421,7 @@ func main() {
 		tokens := false
 		for _, o := range c.GitHubOwners {
 			tokens = tokens || o.TokenFile != ""
+			ownerTokens[strings.ToLower(o.Name)] = o.TokenFile
 		}
 		if ghBinary, e.ghProblem = settleGH(ctx, c.GHPath, tokens); e.ghProblem != "" {
 			log.Print(e.ghProblem)

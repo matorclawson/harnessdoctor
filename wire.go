@@ -121,7 +121,7 @@ func validateEvent(e observation) bool {
 		if r.Failed != "" && r.Failed != "timeout" && r.Failed != "git-error" {
 			return false
 		}
-		if s := r.Summary; s != nil && min(s.Worktrees, s.Branches, s.Merged, s.Pushed, s.Unpushed, s.Uncounted) < 0 || s != nil && s.LastCommit < 0 {
+		if s := r.Summary; s != nil && min(s.Worktrees, s.Branches, s.Merged, s.Pushed, s.Unpushed, s.Uncounted, s.Copies, s.Idle) < 0 || s != nil && s.LastCommit < 0 {
 			return false
 		}
 		for _, id := range r.Owners {
@@ -288,6 +288,7 @@ func (f *fleet) merged(at int64) RepoBoard {
 				v.PeerWorktrees = p.PeerWorktrees
 				v.PeerCoverage = p.PeerCoverage
 				v.Remote = p.Remote
+				v.Forks = p.Forks
 				v.GitHubStatus = p.GitHubStatus
 				break
 			}
@@ -303,8 +304,57 @@ func (f *fleet) merged(at int64) RepoBoard {
 // them stay within GitHub's hourly allowance.
 const remoteEvery = 5 * time.Minute
 
+// forkEvery spaces the questions about the same project under another owner.
+const forkEvery = 30 * time.Minute
+
+// forkRound bounds those questions in one pass, so that the first of them do
+// not hold back the figures of the repositories themselves.
+const forkRound = 40
+
+// otherOwners lists, for each repository, the other owners its project may be
+// under: those named in the inventory and those seen in any report.
+func otherOwners(repos []RepoFact, named []GitHubOwner) map[string][]string {
+	owners := map[string]string{} // lower case to the name as written
+	for _, o := range named {
+		owners[strings.ToLower(o.Name)] = o.Name
+	}
+	held := map[string]bool{}
+	for _, r := range repos {
+		if owner, _, ok := strings.Cut(r.Slug, "/"); ok {
+			owners[strings.ToLower(owner)] = owner
+			held[strings.ToLower(r.Slug)] = true
+		}
+	}
+	names := make([]string, 0, len(owners))
+	for _, name := range owners {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out, done := map[string][]string{}, map[string]bool{}
+	for _, r := range repos {
+		_, project, ok := strings.Cut(r.Slug, "/")
+		// One repository of a project asks for the others, so none is asked twice.
+		if !ok || done[strings.ToLower(project)] {
+			continue
+		}
+		done[strings.ToLower(project)] = true
+		for _, owner := range names {
+			if slug := owner + "/" + project; !held[strings.ToLower(slug)] {
+				out[r.ID] = append(out[r.ID], slug)
+			}
+		}
+	}
+	return out
+}
+
+type forkAnswer struct {
+	at   time.Time
+	fact *RemoteFact
+}
+
 func (f *fleet) repositories(ctx context.Context, c Config) {
 	asked := map[string]time.Time{}
+	forks := map[string]forkAnswer{}
 	for ctx.Err() == nil {
 		previous := f.e.repoSnapshot()
 		facts := map[string]RepoFact{}
@@ -326,6 +376,32 @@ func (f *fleet) repositories(ctx context.Context, c Config) {
 			}
 			facts[r.ID] = r
 		}
+		// A repository that does not exist under an owner is remembered as such.
+		round := forkRound
+		for id, slugs := range otherOwners(previous.Repos, c.GitHubOwners) {
+			r := facts[id]
+			found := map[string]RemoteFact{}
+			for _, slug := range slugs {
+				answer := forks[slug]
+				if time.Since(answer.at) >= forkEvery && ctx.Err() == nil && round > 0 {
+					round--
+					remote, status := readRemote(ctx, RepoFact{Slug: slug})
+					if remote == nil && status != "Repository inaccessible" {
+						remote = answer.fact
+					}
+					answer = forkAnswer{time.Now(), remote}
+					forks[slug] = answer
+				}
+				if answer.fact != nil {
+					owner, _, _ := strings.Cut(slug, "/")
+					v := *answer.fact
+					v.BranchPR, v.Latest = nil, nil
+					found[owner] = v
+				}
+			}
+			r.Forks = found
+			facts[id] = r
+		}
 		f.Lock()
 		b := f.merged(now())
 		for i, r := range b.Repos {
@@ -334,6 +410,7 @@ func (f *fleet) repositories(ctx context.Context, c Config) {
 				b.Repos[i].GitHubStatus = v.GitHubStatus
 				b.Repos[i].PeerCoverage = v.PeerCoverage
 				b.Repos[i].PeerWorktrees = v.PeerWorktrees
+				b.Repos[i].Forks = v.Forks
 			}
 		}
 		b.History = repoChanges(f.e.repoSnapshot(), b, changedByServer)

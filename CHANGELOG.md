@@ -4,7 +4,8 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
-- The Repositories page is one table, a row per repository: seats, host, worktrees, branches, merged and not deleted, pushed, unpushed, open pull requests and the oldest one's age, last commit and last scan, with totals. It sorts and filters, unpushed first.
+- The Repositories page opens on one table, a row per project (every repository of one name, whoever owns it): seats, unpushed and local branches, merged and not deleted, remote branches and open pull requests per owner with the oldest one's age, last push, last merge, local copies, worktrees, idle worktrees and last scan, with totals. It sorts and filters, unpushed first; a row opens to its repositories, and long lists are folded.
+- The server reads a repository with the token file of its owner where `githubOwners` names one, and asks about the same project under the other owners every half hour.
 - A repository's counts are taken before any list is cut to fit. Unpushed commits are counted from one Git listing, so a repository with many branches is no longer left uncounted. A repository that cannot be read is listed with the reason.
 - With `"chart"` or `"repositoryRoots"` in `sessions.json`, repositories of seats that are not running are read too, and each seat without a repository says why. Reading one folder is given ten seconds.
 - A repository is named by its `upstream` remote on GitHub, else its `origin`. The server asks GitHub about one repository at most every five minutes. **Upgrade the server before the collectors.**

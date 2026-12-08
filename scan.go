@@ -472,6 +472,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			r.Summary = &RepoSummary{}
 		}
 		r.Summary.Worktrees += len(c.trees)
+		r.Summary.Copies++
 		r.Summary.LastCommit = max(r.Summary.LastCommit, c.latest)
 		r.Summary.Partial = r.Summary.Partial || c.truncated
 		r.Summary.Shallow = r.Summary.Shallow || c.shallow
@@ -493,6 +494,9 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			}
 			r.Trees = append(r.Trees, tree)
 			r.Summary.LastCommit = max(r.Summary.LastCommit, tree.Commit.At)
+			if len(tree.Sessions) == 0 && tree.Commit.At > 0 && now()-tree.Commit.At > idleAfter {
+				r.Summary.Idle++
+			}
 			if tree.Commit.At > r.LocalHead.At {
 				r.LocalHead = tree.Commit
 			}
@@ -503,6 +507,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		if r.Summary != nil {
 			counted := summarize(r.Branches, r.Base)
 			counted.Worktrees, counted.LastCommit, counted.Partial, counted.Shallow = r.Summary.Worktrees, r.Summary.LastCommit, r.Summary.Partial, r.Summary.Shallow
+			counted.Copies, counted.Idle = r.Summary.Copies, r.Summary.Idle
 			r.Summary = &counted
 		}
 		sort.Slice(r.Trees, func(i, j int) bool { return r.Trees[i].ID < r.Trees[j].ID })

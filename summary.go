@@ -22,7 +22,14 @@ type RepoSummary struct {
 	Partial bool `json:",omitempty"`
 	// Shallow says that a clone lacks history, so unpushed counts can be low.
 	Shallow bool `json:",omitempty"`
+	// Copies counts clones; worktrees of one clone share it.
+	Copies int `json:",omitempty"`
+	// Idle counts worktrees with no session whose checkout commit is over seven
+	// days old.
+	Idle int `json:",omitempty"`
 }
+
+const idleAfter = 7 * 24 * 60 * 60 // seconds
 
 // summarize counts branches. base is the remote branch they are compared with,
 // such as origin/main.
@@ -125,7 +132,7 @@ func addSummary(a, b *RepoSummary) *RepoSummary {
 		v := *b
 		return &v
 	}
-	return &RepoSummary{a.Worktrees + b.Worktrees, a.Branches + b.Branches, a.Merged + b.Merged, a.Pushed + b.Pushed, a.Unpushed + b.Unpushed, a.Uncounted + b.Uncounted, max(a.LastCommit, b.LastCommit), a.Partial || b.Partial, a.Shallow || b.Shallow}
+	return &RepoSummary{a.Worktrees + b.Worktrees, a.Branches + b.Branches, a.Merged + b.Merged, a.Pushed + b.Pushed, a.Unpushed + b.Unpushed, a.Uncounted + b.Uncounted, max(a.LastCommit, b.LastCommit), a.Partial || b.Partial, a.Shallow || b.Shallow, a.Copies + b.Copies, a.Idle + b.Idle}
 }
 
 // unmappedReason lists why a seat has no repository.

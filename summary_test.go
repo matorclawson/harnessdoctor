@@ -212,3 +212,14 @@ func TestAForkWithoutUpstreamJoinsItsRepository(t *testing.T) {
 		t.Fatalf("%+v", repos)
 	}
 }
+
+// A project is asked about under every owner it is not already listed under,
+// once.
+func TestOtherOwnersOfAProject(t *testing.T) {
+	repos := []RepoFact{{ID: "a/widget", Slug: "a/widget"}, {ID: "b/widget", Slug: "b/widget"}, {ID: "a/other", Slug: "a/other"}, {ID: "local-x"}}
+	got := otherOwners(repos, []GitHubOwner{{Name: "c"}})
+	want := map[string][]string{"a/widget": {"c/widget"}, "a/other": {"b/other", "c/other"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+}
