@@ -2,9 +2,9 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.0 · 9 December 2026
 
-- The Repositories page opens on one table, a row per project (every repository of one name, whoever owns it): seats, unpushed and local branches, merged and not deleted, remote branches and open pull requests per owner with the oldest one's age, last push, last merge, local copies, worktrees, idle worktrees and last scan, with totals. Seats with no repository are a flagged row with each reason. It sorts and filters, unpushed first; a row opens to its repositories, and long lists are folded.
+- The Repositories page opens on one table, a row per project (every repository of one name, whoever owns it): seats, unpushed and local branches, merged and not deleted, branches on GitHub and on forks, open pull requests, the oldest one's age, last push, last merge, local copies, worktrees, idle worktrees, last scan and notes. Every cell holds one value and each total is the sum of its column. A row opens to its repositories by their full names. Seats with no repository are a flagged row with each reason.
 - The server reads a repository with the token file of its owner where `githubOwners` names one, and asks about the same project under the other owners every half hour.
 - A repository's counts are taken before any list is cut to fit. Unpushed commits are counted from one Git listing, so a repository with many branches is no longer left uncounted. A repository that cannot be read is listed with the reason.
 - With `"chart"` or `"repositoryRoots"` in `sessions.json`, repositories of seats that are not running are read too, and each seat without a repository says why. Reading one folder is given ten seconds.
