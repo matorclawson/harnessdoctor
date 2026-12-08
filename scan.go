@@ -211,9 +211,15 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 	}
 	r.remotes = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(remoteLines, "\n"))))
 	var unmerged []string
+	remoteTips := map[string]bool{}
+	for _, line := range remoteLines {
+		if _, sha, ok := strings.Cut(line, " "); ok {
+			remoteTips[sha] = true
+		}
+	}
 	for _, h := range heads {
 		r.latest = max(r.latest, r.dates[h.sha])
-		if merged[h.name] && base != "" {
+		if merged[h.name] && base != "" || remoteTips[h.sha] {
 			continue
 		}
 		// Unchanged refs are not counted again.
@@ -243,6 +249,8 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 		switch {
 		case b.Merged != nil && *b.Merged:
 			// The base is a remote branch, so these commits are on one.
+			known = true
+		case remoteTips[h.sha]:
 			known = true
 		default:
 			if n, known = listed[h.sha]; !known && old != nil && old.remotes == r.remotes {

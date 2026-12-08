@@ -423,7 +423,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 	var sentAt time.Time
 	noted := false
 	var optedOut int64
-	var clearAt time.Time
+	var clearAt, swept time.Time
 	wait := 10 * time.Second
 	for {
 		select {
@@ -467,6 +467,14 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		if len(current) == 0 {
 			continue
 		}
+		var start bool
+		if swept.IsZero() {
+			swept = time.Now()
+		}
+		if start, wait = pace(loadPerCore(ctx), time.Since(swept)); !start {
+			continue
+		}
+		swept = time.Now()
 		started := now()
 		repos, missing, stopped := sweepWhile(ctx, local, current, scanning)
 		if ctx.Err() != nil {

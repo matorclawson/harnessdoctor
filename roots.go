@@ -17,7 +17,9 @@ import (
 const (
 	rootDepth   = 4
 	rootFolders = 20000 // most folders looked at in one walk
-	rootEvery   = 15 * time.Minute
+	rootEvery   = 24 * time.Hour
+	// rootRest spaces the folders, so that a walk does not load the disk.
+	rootRest = time.Millisecond
 )
 
 // seatMarks are files at the top of a checkout that say a seat works there.
@@ -41,6 +43,7 @@ func findRepositories(ctx context.Context, roots, authors []string) []string {
 				return nil
 			}
 			seen++
+			time.Sleep(rootRest)
 			if path != root && (d.Name() == ".git" || d.Name() == "node_modules") {
 				return filepath.SkipDir
 			}
