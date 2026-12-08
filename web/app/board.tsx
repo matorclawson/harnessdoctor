@@ -51,7 +51,7 @@ type Detail = {
     Tokens: number;
   }[] | null;
 };
-const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context heavy', 'idle-owing': 'Idle with open work', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
+const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'offline':'Offline', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context heavy', 'idle-owing': 'Idle with open work', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
 const reasons: Record<string, string> = {
   'context.tokens': 'The session holds more context than the configured limit.', 'idle.open-work': 'Idle past the configured limit while messages wait for it.',
   "permission.dialog": "The terminal is waiting for an approval decision.",
@@ -65,6 +65,9 @@ const reasons: Record<string, string> = {
   "pane.missing": "tmux no longer has this session or its pane.",
   "harness.exited": "The pane is still open, but only a shell runs in it.",
   "runner.absent": "Only this seat's mail listener runs on this machine.",
+  "offline.closeout": "The seat closed out its work and was taken offline.",
+  "offline.idle": "The seat was idle and was taken offline.",
+  "offline.shutdown": "The seat was shut down.",
   "runner.headless": "A harness started by this seat's mail listener is running.",
   "processes.unavailable": "The collector could not read the process list, so it cannot say whether the session runs.",
   "pane.ambiguous": "The session has several panes and none is the recorded one.",
@@ -98,7 +101,7 @@ const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:num
 ];};
 const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
 const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
-const band = (s: string) => s === 'no-runner' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
+const band = (s: string) => s === 'no-runner' || s === 'offline' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
 const age = (ts: number, t: number) => {
   if (!ts)
     return '—'; const n = Math.max(0, t - ts); return n < 60 ? n + 's' : n < 3600 ? Math.floor(n / 60) + 'm' : n < 86400 ? Math.floor(n / 3600) + 'h' : Math.floor(n / 86400) + 'd';

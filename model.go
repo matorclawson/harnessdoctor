@@ -42,6 +42,7 @@ type Config struct {
 	Discover                                bool          // add Seats found on this machine
 	FindLogs                                bool          // find transcripts from running harnesses
 	ConfigEmail                             bool          // send the login email of each Claude Code folder's settings
+	OfflineLog                              string        // the host's record of sessions it closed on purpose
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
@@ -407,7 +408,7 @@ func rank(s string) int {
 		return 0
 	case "collector-stale", "collector-revoked", "stale", "idle-owing", "waiting-for-approval", "context-heavy", "looping":
 		return 1
-	case "unknown", "no-runner":
+	case "unknown", "no-runner", "offline":
 		return 2
 	default:
 		return 3

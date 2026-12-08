@@ -442,6 +442,10 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		return nil
 	}
 	e.held().settle(prev, &s)
+	// Offline since the host closed it, not since the collector noticed.
+	if since := offline(c.OfflineLog, sessionName(t), &s); since > 0 {
+		s.Since = since
+	}
 	// Coalesce identical facts. Keep a periodic heartbeat for the collector.
 	a, b := s, prev
 	a.At = b.At
