@@ -135,6 +135,6 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  <tbody>{!!lost.length&&<tr className="flagged"><td colSpan={columns.length+1}><strong>No repository · {plural(lost.length,'seat','seats')}</strong><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'reason not reported by its collector'}</li>)}</ul></td></tr>}{rows.map(r=><Fragment key={r.key}><tr>
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{values(r)}<td className="notes">{r.notes.join('. ')}</td></tr>
  {opened===r.key&&r.members.map(m=><Fragment key={m.key}><tr className="member"><td>{m.href?<a href={m.href}>{m.name} ↗</a>:m.name}</td>{values(m)}<td className="notes">{m.notes.join('. ')}</td></tr>{!!m.who&&<tr className="who"><td colSpan={columns.length+1}>{m.who}</td></tr>}</Fragment>)}
- </Fragment>)}{!rows.length&&<tr className="nomatch"><td colSpan={columns.length+1}><span>No project matches{wanted?' "'+filter.trim()+'"':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
+ </Fragment>)}{!rows.length&&<tr className="nomatch"><td colSpan={columns.length+1}><span>No project matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
  </>;
 }
