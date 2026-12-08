@@ -666,9 +666,19 @@ func seedRepositories(ctx context.Context, e *Engine) error {
 			}
 		}
 		r.Remote = &f
+		f.OldestOpen = &PRFact{Number: 80 + i, State: "OPEN", CreatedAt: time.Unix(b.At-int64(i+1)*90000, 0)}
+		r.Hosts = []string{"demo-host"}
+		for _, tree := range r.Trees {
+			for _, id := range tree.Sessions {
+				r.Owners = addOwner(r.Owners, id)
+			}
+		}
 		yes, no, none, ahead := true, false, 0, 2+i
 		r.Base, r.ScannedAt = "origin/main", b.At
 		r.Branches = []BranchFact{{"main", &yes, &none}, {"work/merged-change", &yes, &none}, {"work/in-review", &no, &none}, {"work/local-only", &no, &ahead}}
+		counted := summarize(r.Branches, r.Base)
+		counted.Worktrees, counted.LastCommit = len(r.Trees), r.LocalHead.At
+		r.Summary = &counted
 		b.Repos = append(b.Repos, r)
 	}
 	b.History = repoChanges(RepoBoard{}, b, "")

@@ -1,25 +1,27 @@
 'use client';
 import {sessionURL,repositoryURL,treeURL} from './urls';
+import {RepositoryTable,unresolved} from './repotable';
 import {useEffect,useState} from 'react';
-import {ArrowLeft,ArrowUpRight,GitBranch,GitCommitHorizontal,GitPullRequest,FolderGit2} from 'lucide-react';
+import {ArrowLeft,ArrowUpRight,GitBranch} from 'lucide-react';
 
 type Commit={SHA:string;At:number};
 type Branch={Name:string;Merged:boolean|null;Unpushed:number|null};
 type Tree={Path?:string;Host?:string;CheckedAt?:number;Changes:Record<string,number>|null;ID:string;Branch:string;RemoteBranch:string;Commit:Commit;Sessions:string[]|null;Dirty:number|null};
 type PR={Number:number;State:string;CreatedAt:string;UpdatedAt:string};
-type Remote={Branches:number;Total:number;Open:number;Merged:number;Latest:PR|null;DefaultBranch:string;Commit:Commit;BranchPR:Record<string,PR>;Sample:number;MedianHours:number;P90Hours:number;At:number};
-type Repo={ObservedTips:number;ID:string;Name:string;Slug:string;Trees:Tree[]|null;LocalHead:Commit;Remote:Remote|null;GitHubStatus:string;PeerWorktrees:number|null;PeerCoverage:string;Branches?:Branch[]|null;Base?:string;ScannedAt?:number;Truncated?:boolean};
-export type RepositoryBoard={Off?:string[]|null;At:number;Repos:Repo[]|null;Unmapped:string[]|null;History:{RepoID:string;Repo:string;Detail:string;At:number}[]|null};
+type Summary={Worktrees:number;Branches:number;Merged:number;Pushed:number;Unpushed:number;Uncounted:number;LastCommit?:number;Partial?:boolean;Shallow?:boolean};
+type Remote={OldestOpen?:PR;Branches:number;Total:number;Open:number;Merged:number;Latest:PR|null;DefaultBranch:string;Commit:Commit;BranchPR:Record<string,PR>;Sample:number;MedianHours:number;P90Hours:number;At:number};
+export type Repo={Summary?:Summary;Owners?:string[];Hosts?:string[];Failed?:string;ObservedTips:number;ID:string;Name:string;Slug:string;Trees:Tree[]|null;LocalHead:Commit;Remote:Remote|null;GitHubStatus:string;PeerWorktrees:number|null;PeerCoverage:string;Branches?:Branch[]|null;Base?:string;ScannedAt?:number;Truncated?:boolean};
+export type RepositoryBoard={Why?:Record<string,string>;Pending?:number;Off?:string[]|null;At:number;Repos:Repo[]|null;Unmapped:string[]|null;History:{RepoID:string;Repo:string;Detail:string;At:number}[]|null};
 const when=(t:number)=>t?new Date(t*1000).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
 const date=(s:string)=>when(Date.parse(s)/1000);
 const short=(sha:string)=>sha.slice(0,8);
 // A worktree is read only when someone asks, so its state carries that time.
 const cleanState=(t:Tree)=>t.Dirty===null?'Not checked':(t.Dirty===0?'Clean':t.Dirty+' changed path'+(t.Dirty===1?'':'s'))+(t.CheckedAt?' · checked '+when(t.CheckedAt):'');
-const branchState=(b:Branch)=>b.Merged?'Merged':b.Unpushed===null?'Not counted yet':b.Unpushed===0?'Pushed, not merged':b.Unpushed+' unpushed commit'+(b.Unpushed===1?'':'s');
+const branchState=(b:Branch)=>b.Merged?'Merged':b.Unpushed===null?'Could not be counted':b.Unpushed===0?'Pushed, not merged':b.Unpushed+' unpushed commit'+(b.Unpushed===1?'':'s');
 function totals(branches:Branch[]){
  const merged=branches.filter(b=>b.Merged).length,rest=branches.filter(b=>!b.Merged);
  const pushed=rest.filter(b=>b.Unpushed===0).length,unpushed=rest.filter(b=>!!b.Unpushed).length,unknown=rest.filter(b=>b.Unpushed===null).length;
- return branches.length+(branches.length===1?' branch: ':' branches: ')+merged+' merged, '+pushed+' pushed, '+unpushed+' unpushed'+(unknown?', '+unknown+' not counted yet':'');
+ return branches.length+(branches.length===1?' branch: ':' branches: ')+merged+' merged, '+pushed+' pushed, '+unpushed+' unpushed'+(unknown?', '+unknown+' could not be counted':'');
 }
 function ScanOff({hosts}:{hosts?:string[]|null}){return hosts?.length?<section className="panel setting" role="alert"><h2>Repository scanning is off</h2><p>Off on {hosts.join(', ')}. On that machine, as the account that runs the sessions: <code>harnessdoctor repositories on</code></p></section>:null}
 const idLink=repositoryURL;
@@ -76,12 +78,12 @@ export function Repositories({board,id,demo,offline,shown,seats}:{board:Reposito
  {id?r?<><section className="repo-metrics">{[['Local worktrees',r.Trees?.length??0,'This monitor'],['Remote worktrees',r.PeerWorktrees??'—',r.PeerCoverage],['Remote branches',remote?.Branches??'—','GitHub branch refs'],['Open PRs',remote?.Open??'—',remote?remote.Total+' lifetime · '+remote.Merged+' merged':r.GitHubStatus]].map(([label,value,caption])=><div key={label}><small>{label}</small><strong>{value}</strong><span>{caption}</span></div>)}</section>
  <section className="panel setting"><div className="repohead"><h2>GitHub activity</h2><small>{r.GitHubStatus}{remote?' · '+when(remote.At):''}</small></div><div className="repo-facts"><div><small>Most recently opened PR</small>{remote?.Latest?<><PRLink repo={r} pr={remote.Latest} demo={demo}/><span>{date(remote.Latest.CreatedAt)}</span></>:<strong>{remote?'No pull requests':'Unknown'}</strong>}</div><div><small>Latest default-branch commit</small>{!demo&&remote?.Commit.SHA?<a href={'https://github.com/'+r.Slug+'/commit/'+remote.Commit.SHA} target="_blank" rel="noreferrer">{short(remote.Commit.SHA)} <ArrowUpRight size={13}/></a>:<code>{short(remote?.Commit.SHA||'')||'—'}</code>}<span>{remote?.DefaultBranch} {when(remote?.Commit.At||0)}</span></div><div><small>Time to merge · estimated</small><strong>{remote?.Sample?remote.MedianHours.toFixed(1)+' h median':'—'}</strong><span>{remote?.Sample?'P90 '+remote.P90Hours.toFixed(1)+' h · '+remote.Sample+' sampled PRs':'No merged PR sample'}</span></div></div></section>
  <SeatTrees repo={r} seats={seats} shown={shown}/>
- {!!r.Branches?.length&&<section className="panel setting"><div className="repohead"><h2>Local branches</h2><small>{r.ScannedAt?'Read '+when(r.ScannedAt):''}</small></div><p>{totals(r.Branches)}. Merged means contained in {r.Base||'upstream main (none found)'}; all of it is as of the last fetch.</p>{r.Truncated&&<p role="note">This list was cut to fit, keeping unpushed work first. The totals cover only what is shown.</p>}{r.Branches.map(b=><div className="branchrow" key={b.Name}><div><GitBranch size={15}/>{b.Name}</div><span>{branchState(b)}</span></div>)}</section>}
+ {!!r.Branches?.length&&<section className="panel setting"><div className="repohead"><h2>Local branches</h2><small>{r.ScannedAt?'Read '+when(r.ScannedAt):''}</small></div><p>{r.Summary?r.Summary.Branches+' branches: '+r.Summary.Merged+' merged and not deleted, '+r.Summary.Pushed+' pushed, '+r.Summary.Unpushed+' unpushed'+(r.Summary.Uncounted?', '+r.Summary.Uncounted+' could not be counted':''):totals(r.Branches)}. Merged means contained in {r.Base||'upstream main (none found)'}; all of it is as of the last fetch.</p>{r.Truncated&&<p role="note">This list was cut to fit, keeping unpushed work first.{r.Summary?' The totals were counted before the cut.':' The totals cover only what is shown.'}</p>}{r.Branches.map(b=><div className="branchrow" key={b.Name}><div><GitBranch size={15}/>{b.Name}</div><span>{branchState(b)}</span></div>)}</section>}
  <p className="repo-note">To check whether a worktree is clean, run <code>harnessdoctor repositories check</code> inside it.</p>
  <section className="panel setting"><h2>Observed changes</h2>{(board?.History||[]).filter(h=>h.RepoID===r.ID).reverse().map((h,i)=><div className="change" key={i}><time>{when(h.At)}</time>{h.Detail}</div>)}</section></>:<p>Repository is outside the current inventory.</p>:<>
- {repos.length?<div className="repo-list">{repos.map(r=><a className="repo-item" key={r.ID} href={idLink(r.ID)}><div className="repo-name"><FolderGit2/><strong>{r.Name}</strong><ArrowUpRight size={16}/></div><div className="repo-summary"><span><GitBranch/>{r.Trees?.length??0} local worktree{r.Trees?.length===1?'':'s'}</span><span><GitPullRequest/>{r.Remote?.Open??'—'} open PR{r.Remote?.Open===1?'':'s'}</span><span><GitCommitHorizontal/>{short(r.LocalHead.SHA)||'—'} · {when(r.LocalHead.At)}</span></div>{!!r.Branches?.length&&<p>{totals(r.Branches)}</p>}<small>{r.GitHubStatus} · {r.Trees?.reduce((n,t)=>n+(t.Sessions?.length||0),0)} linked session{r.Trees?.reduce((n,t)=>n+(t.Sessions?.length||0),0)===1?'':'s'}</small></a>)}</div>:board?.At?<section className="panel setting"><h2>No repositories observed</h2><p>Start a session inside a Git checkout or set its checkout path in the inventory.</p></section>:null}
+ {repos.length?<RepositoryTable board={board!}/>:board?.At?<section className="panel setting"><h2>No repositories observed</h2><p>{board.Pending?board.Pending+' found and not yet read.':'Start a session inside a Git checkout, or set a chart or repository roots in the inventory.'}</p></section>:null}
  <OwnerRepositories/>
- {!!board?.Unmapped?.length&&<section className="panel setting"><h2>Sessions without a checkout</h2><p>{board.Unmapped.map(shown).join(', ')}</p></section>}</>}</>;
+ {!!board?.Unmapped?.length&&<section className="panel setting"><h2>Seats without a repository · {board.Unmapped.length}</h2>{board.Unmapped.map(id=><p key={id}>{shown(id)} · {unresolved[board.Why?.[id]||'']||'reason not reported by its collector'}</p>)}</section>}</>}</>;
 }
 
 export function Worktree({board,id,treeID,demo,shown}:{board:RepositoryBoard|null;id:string;treeID:string;demo:boolean;shown:Shown}){

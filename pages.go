@@ -85,7 +85,7 @@ func branchState(b BranchFact) string {
 	case b.Merged != nil && *b.Merged:
 		return "merged"
 	case b.Unpushed == nil:
-		return "not counted yet"
+		return "could not be counted"
 	case *b.Unpushed == 0:
 		return "pushed, not merged"
 	}

@@ -585,7 +585,7 @@ func (r RepoFact) Totals() string {
 	}
 	text := fmt.Sprintf("%d merged, %d pushed, %d unpushed", merged, pushed, unpushed)
 	if unknown > 0 {
-		text += fmt.Sprintf(", %d not counted yet", unknown)
+		text += fmt.Sprintf(", %d could not be counted", unknown)
 	}
 	noun := " branches: "
 	if len(r.Branches) == 1 {
