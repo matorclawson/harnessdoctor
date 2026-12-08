@@ -97,7 +97,7 @@ const why=(s:{State:string;Rule:string;ClosedBy?:string;ClosedWhy?:string}):[str
   if(s.State==='unknown'||s.State==='collector-stale')return unknownWhy[s.Rule];
   if(s.State!=='offline'||!closedHow[s.Rule])return undefined;
   const who=s.Rule==='offline.shutdown'&&s.ClosedBy?' · '+s.ClosedBy:'';
-  const note=s.ClosedWhy||(s.Rule==='offline.shutdown'?'no reason on record':'');
+  const note=s.ClosedWhy||(s.Rule==='offline.shutdown'?'no reason received':'');
   return [closedHow[s.Rule]+who,note||reasonOf(s.Rule)];
 };
 const noContext='Not available: no usage log is configured for this session.';
@@ -353,9 +353,9 @@ export default function Board({initial}:{initial:PageData}) {
               <td><a href={sessionURL(s.ID)}><strong>{label(s)}</strong></a><small className="read">{s.CLI} · {s.Host}</small></td>
               <td data-label="Offline since">{age(s.Since, t)}</td>
               <td data-label="How" className={s.State === 'lost' ? 'lost' : undefined}>{s.State === 'lost' ? 'Gone without a record' : why(s)?.[0] || 'Offline'}{s.ClosedBy && s.Rule === 'offline.closeout' ? <small className="read">{s.ClosedBy}</small> : null}</td>
-              <td data-label="Reason">{s.ClosedWhy || (s.State === 'lost' || !s.Closeout ? 'no reason on record' : 'in the closeout')}</td>
-              <td data-label="Waits on">{s.WaitsOn || (s.Closeout ? 'not in the record; see the closeout' : 'not in the record')}</td>
-              <td data-label="Closeout and saved screen"><small className="read">{s.Closeout || 'no closeout'}</small><small className="read">{s.SavedScreen || 'no saved screen'}</small></td>
+              <td data-label="Reason">{s.ClosedWhy || (s.State === 'lost' ? 'no record' : s.Closeout ? 'in the closeout' : 'not received')}</td>
+              <td data-label="Waits on">{s.WaitsOn || (s.Closeout ? 'not received; see the closeout' : 'not received')}</td>
+              <td data-label="Closeout and saved screen"><small className="read">{s.Closeout || 'closeout path not received'}</small><small className="read">{s.SavedScreen || 'screen path not received'}</small></td>
             </tr>)}</tbody>
           </table>
         </div> : list.length ? <div className="tablewrap">
@@ -409,7 +409,7 @@ function SessionView({ d, doing, t, checkout }: {
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
     <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
-    {s.State==='offline' && <section className="panel setting"><h2>Why it is offline</h2>{([['Closed',closedHow[s.Rule]],['By',s.ClosedBy],['Waits on',s.WaitsOn],['Reason',s.ClosedWhy||(s.Closeout?'':'no reason on record')],['Closeout on '+s.Host,s.Closeout],['Saved screen on '+s.Host,s.SavedScreen]] as [string,string|undefined][]).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} · <strong>{v}</strong></p>)}</section>}
+    {s.State==='offline' && <section className="panel setting"><h2>Why it is offline</h2>{([['Closed',closedHow[s.Rule]],['By',s.ClosedBy],['Waits on',s.WaitsOn],['Reason',s.ClosedWhy||(s.Closeout?'':'not received')],['Closeout on '+s.Host,s.Closeout],['Saved screen on '+s.Host,s.SavedScreen]] as [string,string|undefined][]).filter(([,v])=>v).map(([k,v])=><p key={k}>{k} · <strong>{v}</strong></p>)}</section>}
     <section className="panel setting"><h2>What it runs</h2>{runs(s,t).map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}</section>
     {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].map(([k, v]) => <section key={k}>
       <small>{k}</small>
