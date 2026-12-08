@@ -691,7 +691,7 @@ func seedRepositories(ctx context.Context, e *Engine) error {
 		}
 		r.Remote = &f
 		f.PushedAt, f.LastMerge = b.At-int64(i+1)*3600, b.At-int64(i+1)*7200
-		r.Forks = map[string]RemoteFact{"fork": {Branches: 2 + i, At: b.At}}
+		r.Forks = map[string]RemoteFact{"example-fork": {Branches: 2 + i, At: b.At}}
 		f.OldestOpen = &PRFact{Number: 80 + i, State: "OPEN", CreatedAt: time.Unix(b.At-int64(i+1)*90000, 0)}
 		r.Hosts = []string{"demo-host"}
 		for _, tree := range r.Trees {

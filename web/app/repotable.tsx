@@ -9,70 +9,130 @@ const unresolved:Record<string,string>={'no-folder':'no session is running and n
 // Ages are whole minutes, hours or days at the time the board was made.
 const age=(at:number,since:number)=>{if(!since||!at)return '—';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
 
-// A project is every repository of one name, whoever owns it.
-type Owned={owner:string;remote:Remote};
-type Row={key:string;name:string;repos:Repo[];seats:string[];hosts:string[];owned:Owned[];counted:number;copies:number;branches:number;unpushed:number;uncounted:number;merged:number;worktrees:number;idle:number;remoteBranches:number|null;open:number|null;oldest:number;pushed:number;mergedAt:number;scanned:number};
+// Every cell holds one value. A row is a project, or under it one repository.
+type Counts='unpushed'|'branches'|'merged'|'copies'|'worktrees'|'idle';
+type Remotes='onGitHub'|'onForks'|'open';
+type Times='oldest'|'pushed'|'mergedAt'|'scanned';
+type Values={[k in Counts|Remotes]:number|null}&{[k in Times]:number};
+type Line=Values&{key:string;name:string;href?:string;seats:number;notes:string[]};
+type Row=Line&{members:Line[];words:string[]};
+const countKeys:Counts[]=['unpushed','branches','merged','copies','worktrees','idle'];
 const projectName=(r:Repo)=>r.Slug?r.Slug.split('/')[1]:r.Name;
-function projects(repos:Repo[]):Row[]{
+const openSince=(m:Remote)=>m.OldestOpen?Date.parse(m.OldestOpen.CreatedAt)/1000:0;
+const plural=(n:number,one:string,many:string)=>n+' '+(n===1?one:many);
+
+function local(r:Repo|undefined):{[k in Counts]:number|null}{
+ const s=r?.Summary;
+ return {unpushed:s?s.Unpushed:null,branches:s?s.Branches:null,merged:s?s.Merged:null,copies:s?s.Copies||0:null,worktrees:s?s.Worktrees:null,idle:s?s.Idle||0:null};
+}
+// A GitHub repository counts in one of two columns: the project's main
+// repository, or a fork of it (the same project under another owner).
+function github(m:Remote|undefined,main:boolean):{[k in Remotes]:number|null}&{oldest:number;pushed:number;mergedAt:number}{
+ return {onGitHub:m&&main?m.Branches:null,onForks:m&&!main?m.Branches:null,open:m?m.Open:null,oldest:m?openSince(m):0,pushed:m?.PushedAt||0,mergedAt:m?.LastMerge||0};
+}
+function warnings(r:Repo):string[]{
+ const s=r.Summary,out:string[]=[];
+ if(r.Retired)out.push(r.Retired==='none'?'Retired':'Retired, replaced by '+r.Retired);
+ if(r.Failed)out.push('Scan failed: '+(failed[r.Failed]||r.Failed));
+ if(s?.Uncounted)out.push(plural(s.Uncounted,'branch','branches')+' not counted');
+ if(s?.Shallow)out.push('Shallow clone: unpushed may be low');
+ if(s?.Partial)out.push('More branches than were read');
+ if(s?.Summed)out.push('Added per machine: a branch on two may count twice');
+ return out;
+}
+const sumOf=(lines:Line[],k:Counts|Remotes)=>lines.some(l=>l[k]!==null)?lines.reduce((n,l)=>n+(l[k]||0),0):null;
+const newest=(lines:Line[],k:Times)=>Math.max(0,...lines.map(l=>l[k]));
+
+// A project is every repository of one name, whoever owns it. Its main
+// repository is the one with the most local clones here.
+function projects(repos:Repo[],at:number,shown:(id:string)=>string):Row[]{
  const by=new Map<string,Repo[]>();
  for(const r of repos){const k=r.Slug?projectName(r).toLowerCase():r.ID;by.set(k,[...(by.get(k)||[]),r])}
  return [...by].map(([key,list])=>{
-  const owned=new Map<string,Remote>();
-  for(const r of list){for(const [owner,remote] of Object.entries(r.Forks||{}))owned.set(owner,remote);if(r.Remote&&r.Slug)owned.set(r.Slug.split('/')[0],r.Remote)}
-  const all=[...owned].map(([owner,remote])=>({owner,remote})).sort((a,b)=>a.owner.localeCompare(b.owner));
-  const total=(f:(r:Repo)=>number|undefined)=>list.reduce((n,r)=>n+(f(r)||0),0);
-  const oldest=all.map(o=>o.remote.OldestOpen?Date.parse(o.remote.OldestOpen.CreatedAt)/1000:0).filter(Boolean);
-  return {key,name:projectName(list[0]),repos:list,seats:[...new Set(list.flatMap(r=>r.Owners||[]))].sort(),hosts:[...new Set(list.flatMap(r=>r.Hosts||[]))].sort(),owned:all,
-   counted:list.filter(r=>r.Summary).length,copies:total(r=>r.Summary?.Copies),branches:total(r=>r.Summary?.Branches),unpushed:total(r=>r.Summary?.Unpushed),uncounted:total(r=>r.Summary?.Uncounted),merged:total(r=>r.Summary?.Merged),worktrees:total(r=>r.Summary?.Worktrees),idle:total(r=>r.Summary?.Idle),
-   remoteBranches:all.length?all.reduce((n,o)=>n+o.remote.Branches,0):null,open:all.length?all.reduce((n,o)=>n+o.remote.Open,0):null,oldest:oldest.length?Math.min(...oldest):0,
-   pushed:Math.max(0,...all.map(o=>o.remote.PushedAt||0)),mergedAt:Math.max(0,...all.map(o=>o.remote.LastMerge||0)),scanned:Math.max(0,...list.map(r=>r.ScannedAt||0))};
+  const ordered=[...list].sort((a,b)=>(b.Summary?.Copies||0)-(a.Summary?.Copies||0)||a.ID.localeCompare(b.ID));
+  const main=ordered.find(r=>r.Slug)?.Slug.toLowerCase();
+  const remotes=new Map<string,{slug:string;remote:Remote}>();
+  for(const r of ordered)for(const [owner,remote] of Object.entries(r.Forks||{})){const slug=owner+'/'+projectName(r);remotes.set(slug.toLowerCase(),{slug,remote})}
+  for(const r of ordered)if(r.Slug&&r.Remote)remotes.set(r.Slug.toLowerCase(),{slug:r.Slug,remote:r.Remote});
+  const members:Line[]=ordered.map(r=>{
+   const mine=r.Slug.toLowerCase(),found=r.Slug?remotes.get(mine):undefined;
+   const seats=r.Owners||[],notes=warnings(r);
+   if(r.Slug&&!found)notes.push('GitHub: '+(r.GitHubStatus||'not asked yet'));
+   if(!r.Slug)notes.push('No GitHub origin');
+   if(seats.length)notes.push('Seats: '+seats.map(shown).join(', '));
+   if(r.Hosts?.length)notes.push('On '+r.Hosts.join(', '));
+   return {key:r.ID,name:r.Slug||r.Name,href:repositoryURL(r.ID),seats:seats.length,notes,...local(r),...github(found?.remote,mine===main),scanned:r.ScannedAt||0};
+  });
+  const read=new Set(ordered.map(r=>r.Slug.toLowerCase()));
+  for(const [id,{slug,remote}] of remotes)if(!read.has(id))members.push({key:id,name:slug,seats:0,notes:['On GitHub only, no local clone'],...local(undefined),...github(remote,id===main),scanned:0});
+  const seats=[...new Set(list.flatMap(r=>r.Owners||[]))];
+  const notes=[...new Set(list.flatMap(warnings))];
+  if(main&&!remotes.size)notes.push('GitHub: '+(list.find(r=>r.Slug)?.GitHubStatus||'not asked yet'));
+  if(!main)notes.push('No GitHub origin');
+  const totals=Object.fromEntries([...countKeys,'onGitHub','onForks','open'].map(k=>[k,sumOf(members,k as Counts|Remotes)])) as {[k in Counts|Remotes]:number|null};
+  // A main repository that answered has no forks counted as none, not unknown.
+  if(totals.onForks===null&&totals.onGitHub!==null)totals.onForks=0;
+  const open=members.map(m=>m.oldest).filter(Boolean);
+  return {key,name:projectName(ordered[0]),seats:seats.length,notes,members,...totals,oldest:open.length?Math.min(...open):0,pushed:newest(members,'pushed'),mergedAt:newest(members,'mergedAt'),scanned:newest(members,'scanned'),
+   words:[projectName(ordered[0]),...seats,...seats.map(shown),...list.flatMap(r=>r.Hosts||[]),...members.map(m=>m.name)]};
  });
 }
-type Key='name'|'seats'|'remoteBranches'|'open'|'pushed'|'mergedAt'|'copies'|'branches'|'unpushed'|'merged'|'worktrees'|'idle'|'scanned';
-const columns:[Key,string][]=[['name','Project'],['seats','Seats'],['unpushed','Unpushed branches'],['branches','Local branches'],['merged','Merged, not deleted'],['remoteBranches','Remote branches'],['open','Open PRs (oldest)'],['pushed','Last push'],['mergedAt','Last merge'],['copies','Local copies'],['worktrees','Worktrees'],['idle','Idle over 7 d'],['scanned','Scanned']];
-const branchUnit='Distinct branch names in each repository, across clones and machines, each as its copy with the most at risk. A project row adds its repositories, such as an upstream and a fork.';
-const help:Partial<Record<Key,string>>={unpushed:branchUnit+' Commits on no remote branch.',branches:branchUnit,merged:branchUnit+' Merged into the base branch and still there.',copies:'Clones, on every machine.',worktrees:'Worktrees of every clone, on every machine.'};
+type Key='name'|'seats'|Counts|Remotes|Times;
+const columns:[Key,string,string][]=[
+ ['name','Project','Every repository of one name, whoever owns it. Open a row to see each by its full name.'],
+ ['seats','Seats','Seats whose session or chart folder is in it. Open the row for their names.'],
+ ['unpushed','Unpushed branches','Distinct local branch names with commits on no remote branch.'],
+ ['branches','Local branches','Distinct branch names in each repository, across clones and machines, each as its copy with the most at risk.'],
+ ['merged','Merged,\u00a0not deleted','Local branches merged into the base branch and still there.'],
+ ['onGitHub','Branches on\u00a0GitHub','Branches of the main repository, the one with the most local clones.'],
+ ['onForks','Branches on\u00a0forks','Branches of the same project under other owners, added. A branch on both counts in both columns.'],
+ ['open','Open\u00a0PRs','Open pull requests of the main repository and of its forks, added.'],
+ ['oldest','Oldest open\u00a0PR','Age of the oldest open pull request of any of them.'],
+ ['pushed','Last push','Newest push to any of them.'],
+ ['mergedAt','Last merge','Newest merged pull request in any of them.'],
+ ['copies','Local copies','Clones, on every machine.'],
+ ['worktrees','Worktrees','Worktrees of every clone, on every machine.'],
+ ['idle','Idle 7+ days','Worktrees with no session whose commit is over seven days old.'],
+ ['scanned','Scanned','Age of the newest local scan.']];
+const isTime=(k:Key):k is Times=>k==='oldest'||k==='pushed'||k==='mergedAt'||k==='scanned';
 // An unknown value sorts last whichever way the column runs.
 function compare(a:Row,b:Row,key:Key,down:boolean){
- const value=(r:Row)=>key==='name'?r.name.toLowerCase():key==='seats'?r.seats.join(' '):key==='pushed'||key==='mergedAt'||key==='scanned'?r[key]||null:key==='remoteBranches'||key==='open'?r[key]:r.counted?r[key]:null;
+ // The oldest pull request sorts by its age, the other times by their date.
+ const value=(r:Row)=>key==='name'?r.name.toLowerCase():key==='oldest'?(r.oldest?-r.oldest:null):isTime(key)?r[key]||null:r[key];
  const x=value(a),y=value(b);
  if(x===y)return a.name.localeCompare(b.name);
- if(x===null||x==='')return 1;
- if(y===null||y==='')return -1;
+ if(x===null)return 1;
+ if(y===null)return -1;
  return (x<y?-1:1)*(down?-1:1);
 }
-type Sum='branches'|'unpushed'|'merged'|'copies'|'worktrees'|'idle';
-const sum=(rows:Row[],key:Sum)=>rows.reduce((n,r)=>n+r[key],0);
+const cell=(l:Line,k:Key,at:number)=>k==='name'?null:isTime(k)?age(at,l[k]):l[k]??'—';
 
 export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:string)=>string}){
  const [key,setKey]=useState<Key>('unpushed'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState('');
  const wanted=filter.trim().toLowerCase();
- const rows=projects(board.Repos||[]).filter(r=>!wanted||[r.name,...r.seats,...r.hosts,...r.owned.map(o=>o.owner),...r.repos.map(x=>x.Name)].some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,key,down));
- const complete=rows.filter(r=>r.repos.every(x=>x.Summary&&!x.Failed&&!x.Summary.Partial&&!x.Summary.Shallow&&!x.Summary.Uncounted&&!x.Summary.Summed)).length,onGitHub=rows.filter(r=>r.repos.some(x=>x.Slug)),asked=onGitHub.filter(r=>r.owned.length).length;
- const uncounted=rows.reduce((n,r)=>n+r.uncounted,0);
+ const all=projects(board.Repos||[],board.At,shown);
+ const rows=all.filter(r=>!wanted||r.words.some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,key,down));
+ const repos=board.Repos||[];
+ const complete=rows.filter(r=>repos.filter(x=>(x.Slug?projectName(x).toLowerCase():x.ID)===r.key).every(x=>x.Summary&&!x.Failed&&!x.Summary.Partial&&!x.Summary.Shallow&&!x.Summary.Uncounted&&!x.Summary.Summed)).length;
+ const hosted=rows.filter(r=>r.members.some(m=>!m.notes.includes('No GitHub origin'))),asked=hosted.filter(r=>r.onGitHub!==null||r.onForks!==null).length;
  // Seats with no repository are a row of the table, above the projects, whatever the order.
  const lost=(board.Unmapped||[]).filter(id=>!wanted||shown(id).toLowerCase().includes(wanted));
- const choose=(k:Key)=>{if(k===key)setDown(!down);else{setKey(k);setDown(k!=='name'&&k!=='seats')}};
- const local=(r:Row,v:number)=>r.counted?v:'—';
- const perOwner=(r:Row,f:(o:Owned)=>string)=>r.owned.length?r.owned.map(o=><span className="owned" key={o.owner}><small>{o.owner}</small> {f(o)}</span>):<small>{r.repos.find(x=>x.Slug)?.GitHubStatus||'No GitHub origin'}</small>;
+ const choose=(k:Key)=>{if(k===key)setDown(!down);else{setKey(k);setDown(k!=='name')}};
+ // A total is the sum of the values shown above it; times have none.
+ const total=(k:Key)=>k==='name'||isTime(k)?'':k==='seats'?rows.reduce((n,r)=>n+r.seats,0):rows.some(r=>r[k]!==null)?rows.reduce((n,r)=>n+(r[k]||0),0):'—';
+ const values=(l:Line)=>columns.slice(1).map(([k])=><td key={k}>{cell(l,k,board.At)}</td>);
  return <>
  <div className="controls"><label className="search"><input aria-label="Filter projects" placeholder="Filter by project, owner, seat or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label></div>
  {!!board.Pending&&<p className="repo-note" role="status">{board.Pending} repositories found and not yet read; totals do not include them.</p>}
  {complete<rows.length&&<p className="repo-note" role="status">Local totals are complete for {complete} of {rows.length} projects.</p>}
  {!!board.WalkCut?.length&&<p className="repo-note" role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}
- {asked<onGitHub.length&&<p className="repo-note" role="status">GitHub totals cover {asked} of {onGitHub.length} projects on GitHub.</p>}
- {!!uncounted&&<p className="repo-note" role="status">{uncounted} branches could not be counted and are not in Unpushed.</p>}
+ {asked<hosted.length&&<p className="repo-note" role="status">GitHub totals cover {asked} of {hosted.length} projects on GitHub.</p>}
  <div className="tablewrap repowrap"><table className="repotable">
- <thead><tr>{columns.map(([k,label])=><th key={k} title={help[k]} aria-sort={k===key?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===key?(down?' ↓':' ↑'):''}</button></th>)}</tr>
- <tr className="totals"><th>Total · {rows.length}</th><th/><th>{sum(rows,'unpushed')}</th><th>{sum(rows,'branches')}</th><th>{sum(rows,'merged')}</th><th>{asked?rows.reduce((n,r)=>n+(r.remoteBranches||0),0):'—'}</th><th>{asked?rows.reduce((n,r)=>n+(r.open||0),0):'—'}</th><th/><th/><th>{sum(rows,'copies')}</th><th>{sum(rows,'worktrees')}</th><th>{sum(rows,'idle')}</th><th/></tr></thead>
- <tbody>{!!lost.length&&<tr className="flagged"><td colSpan={columns.length}><strong>No repository · {lost.length} seat{lost.length===1?'':'s'}</strong><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'reason not reported by its collector'}</li>)}</ul></td></tr>}{rows.map(r=><Fragment key={r.key}><tr>
- <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button>{r.repos.some(x=>x.Retired)&&<small role="note">Retired{(()=>{const to=r.repos.find(x=>x.Retired)!.Retired;return to==='none'?'':', replaced by '+to})()}</small>}{r.repos.some(x=>x.Failed)&&<small role="note">Scan failed: {r.repos.filter(x=>x.Failed).map(x=>failed[x.Failed!]||x.Failed).join(', ')}</small>}{r.repos.some(x=>x.Summary?.Shallow)&&<small role="note">Shallow clone: unpushed may be low</small>}{r.repos.some(x=>x.Summary?.Partial)&&<small role="note">More branches than were read</small>}{r.repos.some(x=>x.Summary?.Summed)&&<small role="note">Added per machine: a branch on two may count twice</small>}</td>
- <td title={r.seats.join(', ')}>{r.seats[0]||'—'}{r.seats.length>1?' +'+(r.seats.length-1):''}{!!r.hosts.length&&<small>{r.hosts.join(', ')}</small>}</td>
- <td>{local(r,r.unpushed)}{!!r.uncounted&&<small>{r.uncounted} not counted</small>}</td><td>{local(r,r.branches)}</td><td>{local(r,r.merged)}</td>
- <td>{perOwner(r,o=>String(o.remote.Branches))}</td>
- <td>{perOwner(r,o=>o.remote.Open+(o.remote.OldestOpen?' ('+age(board.At,Date.parse(o.remote.OldestOpen.CreatedAt)/1000)+')':''))}</td>
- <td>{age(board.At,r.pushed)}</td><td>{age(board.At,r.mergedAt)}</td><td>{local(r,r.copies)}</td><td>{local(r,r.worktrees)}</td><td>{local(r,r.idle)}</td><td>{age(board.At,r.scanned)}</td></tr>
- {opened===r.key&&r.repos.map(x=><tr className="member" key={x.ID}><td><a href={repositoryURL(x.ID)}>{x.Name} ↗</a></td><td>{(x.Owners||[]).join(', ')||'—'}</td><td>{x.Summary?x.Summary.Unpushed:'—'}</td><td>{x.Summary?x.Summary.Branches:'—'}</td><td>{x.Summary?x.Summary.Merged:'—'}</td><td>{x.Remote?x.Remote.Branches:'—'}</td><td>{x.Remote?x.Remote.Open:'—'}</td><td>{age(board.At,x.Remote?.PushedAt||0)}</td><td>{age(board.At,x.Remote?.LastMerge||0)}</td><td>{x.Summary?.Copies??'—'}</td><td>{x.Summary?x.Summary.Worktrees:'—'}</td><td>{x.Summary?x.Summary.Idle||0:'—'}</td><td>{age(board.At,x.ScannedAt||0)}</td></tr>)}
+ <thead><tr>{columns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===key?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===key?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
+ <tr className="totals"><th>Total of {plural(rows.length,'project','projects')}</th>{columns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr></thead>
+ <tbody>{!!lost.length&&<tr className="flagged"><td colSpan={columns.length+1}><strong>No repository · {plural(lost.length,'seat','seats')}</strong><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'reason not reported by its collector'}</li>)}</ul></td></tr>}{rows.map(r=><Fragment key={r.key}><tr>
+ <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{values(r)}<td className="notes">{r.notes.join('. ')}</td></tr>
+ {opened===r.key&&r.members.map(m=><tr className="member" key={m.key}><td>{m.href?<a href={m.href}>{m.name} ↗</a>:m.name}</td>{values(m)}<td className="notes">{m.notes.join('. ')}</td></tr>)}
  </Fragment>)}</tbody></table></div>
  {!rows.length&&<p className="repo-note">No project matches.</p>}
  </>;
