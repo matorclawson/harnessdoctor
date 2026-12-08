@@ -26,7 +26,10 @@ func TestContractLiveness(t *testing.T) {
 			Name, Command string
 			Foreign       bool
 		}
-		Want map[string]struct{ State, Rule, Pane string }
+		Want map[string]struct {
+			State, Rule, Pane, CLI string
+			Closed                 bool
+		}
 	}
 	contractCases(t, "collector/liveness.json", &cases)
 	for _, c := range cases {
@@ -51,6 +54,12 @@ func TestContractLiveness(t *testing.T) {
 		for _, row := range c.Rows {
 			want, got := c.Want[row.ID], seen[row.ID]
 			pane := sample.pane(row)
+			if cli := sample.live(row).CLI; want.CLI != "" && cli != want.CLI {
+				t.Errorf("%s: %s runs %q, want %q", c.Name, row.ID, cli, want.CLI)
+			}
+			if closed := sample.closed(row); closed != want.Closed {
+				t.Errorf("%s: %s closed %v, want %v", c.Name, row.ID, closed, want.Closed)
+			}
 			if got.State != want.State || got.Rule != want.Rule || want.Pane != "" && pane != want.Pane {
 				t.Errorf("%s: %s %q %q in %q, want %q %q %q", c.Name, row.ID, got.State, got.Rule, pane, want.State, want.Rule, want.Pane)
 			}

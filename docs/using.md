@@ -8,11 +8,15 @@ Registration is a fixed list. To have the collector follow its tmux server inste
 
 - adds each tmux session that has no row, by the pane it currently shows. This reports the state **and the tmux name** of every session on that server, so leave it off if some should stay private. A name made of allowed characters is sent whatever it says: keep secrets, customer names and other private text out of session names on a followed server. A row it adds is marked `"followed": true` and gets an ID built from this collector, the tmux server and the pane, so no other pane ever has it.
 - shows a session under its current tmux name. A row stays with its pane, so its address and history do not change. A name with spaces or other characters outside letters, digits, dots, hyphens and underscores is not shown.
-- retires a row it added once the pane has exited, including a dead pane tmux retains. A row you registered by hand stays, with its `log`, other settings and history: it moves to the pane its session shows next, and until then reads as stopped. Delete it from the inventory if the session is gone for good.
+- retires a row it added once the pane has exited, including a dead pane tmux retains. A row you registered by hand stays, with its `log`, other settings and history: it moves to the pane its session shows next. While its session is closed it is not on the board (see below). Delete it from the inventory if the session is gone for good.
 
 If tmux cannot be listed, nothing changes. After the tmux server restarts, rows you registered by hand keep their IDs and are matched to sessions by name; one whose session is not back yet waits under `parked` in the inventory, settings and all, and returns with it. Delete it there if the session is gone for good. Rows that following added are replaced.
 
 Set `"follow": false`, or remove it, to stop. From its next check the collector stops reporting every row marked `followed`, even one you later registered again, and stops sending names, whether or not it can rewrite the file. It keeps reporting the other rows. Observations already queued are still delivered. The server drops a retired session from its board; records already in its journal, names included, stay until retention removes them.
+
+### What a row shows
+
+A row for Codex or Claude Code shows the harness that runs in its pane, so a session restarted in the other one changes with it; with nothing running it keeps the last one seen. A `log`, `processName` or `window` set by hand applies only to the harness the row was written for. A row leaves the board when its tmux session is closed: the tmux server it was recorded on answers and has no session of that name, and no mail listener or background run of that name is waiting. The row stays in the inventory and returns with its session. A tmux server that restarted, or cannot be read, removes nothing.
 
 ### Find sessions without registering them
 

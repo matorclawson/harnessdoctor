@@ -325,6 +325,7 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	rows := map[string]censusHarness{}
 	asking := map[int]int{} // how many rows would ask each process
 	for _, t := range c.Seats {
+		t = sample.live(t)
 		if r := candidates(t, sample, tree, headless); t.Log == "" && len(r) == 1 {
 			rows[t.ID] = r[0]
 			asking[r[0].PID]++

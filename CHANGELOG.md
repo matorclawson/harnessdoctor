@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- A session restarted in another harness under the same name was still shown as the old one, and a closed tmux session stayed on the board as **Process stopped**. A Codex or Claude Code row now shows what runs in its pane, and a row whose session is closed on the same tmux server leaves the board until the session is back.
 - The Rust port begins: the machine census is ported as a library and held to the same cases in `contracts/v1` as the Go program, which is still what ships. `make verify` now needs Rust 1.97 or later.
 - A server whose data disk filled for a moment refused every collector with 503 until it was restarted, which left the whole board stale. It now writes its state again at the next request and carries on as soon as the disk takes writes.
 - The collector no longer drops observations the server has not acknowledged. Its outbox used to cut the oldest by size or age during a long outage and report them lost; it now keeps them all, logs an ALERT while it is over its budget (`--outbox-bytes`) and resumes sending from the last acknowledged one; only an observation the server refuses outright is still discarded. The disk keeps 64 MiB free for acknowledgments: below it new observations are refused, the collector goes on delivering instead of stopping, and says so. `--outbox-age` no longer has any effect. `tests/outage-accounting.sh` checks lost and duplicate ids after an outage.
