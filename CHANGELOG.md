@@ -2,7 +2,7 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.5.4 · 8 December 2026
 
 - **Offline** sessions are no longer listed among the others on **Session overview**. The **Offline** filter or a search shows them.
 - Pages drawn without JavaScript listed **No runner on this host** under Attention; the live board never did.
