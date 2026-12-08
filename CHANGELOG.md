@@ -10,6 +10,10 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - With `"chart"` or `"repositoryRoots"` in `sessions.json`, repositories of seats that are not running are read too, and each seat without a repository says why. Reading one folder is given ten seconds.
 - A repository is named by its `upstream` remote on GitHub, else its `origin`. The server asks GitHub about one repository at most every five minutes. **Upgrade the server before the collectors.**
 - Branch counts are of distinct names across every clone and machine, as the copy with the most at risk; where a list was cut, machines are added and the row says so. The page also says when the folder search stopped at its limit, calls local totals complete only where they are, and drops retired marks when the list is taken out of the inventory.
+- **Offline** sessions are no longer listed among the others on **Session overview**. The **Offline** filter or a search shows them; a page drawn without JavaScript offers only the search.
+- Pages drawn without JavaScript listed **No runner on this host** under Attention; the live board never did.
+- The **Messages** column is hidden while no session has a message reading.
+- A row whose pane was gone started **In state** again after one moment in which the process table could not be read. Its time is now kept.
 
 ## 0.5.4 · 8 December 2026
 
