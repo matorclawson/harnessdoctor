@@ -2,7 +2,7 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.5.4 · 8 December 2026
 
 - A row lost its context use whenever the collector could not look up its transcript for a moment (the process table or a start time could not be read). It now keeps the last reading for up to two minutes, then shows **unknown**.
 - Each line the collector writes to its log now starts with the time, in UTC.
