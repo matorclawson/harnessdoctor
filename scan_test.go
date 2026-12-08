@@ -272,7 +272,7 @@ func TestPartialScanStaysDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	shim := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rev-list*) sleep 30;; esac\nexec '%s' \"$@\"\n", real)
+	shim := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rev-list*) exec sleep 600;; esac\nexec '%s' \"$@\"\n", real)
 	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -280,10 +280,12 @@ func TestPartialScanStaysDue(t *testing.T) {
 	defer func() { sweepBudget = budget }()
 	// What both repositories cost on this machine as loaded now, without the
 	// stall, so that the budget reaches the second and is spent in its counts.
-	sweepBudget = time.Minute
+	// The margin is wide because load can rise between the two sweeps: the
+	// budget spent on the first repository leaves nothing to see.
+	sweepBudget = 5 * time.Minute
 	began := time.Now()
 	newScanner("").sweep(context.Background(), targets)
-	sweepBudget = max(5*time.Second, time.Since(began)*3)
+	sweepBudget = min(max(20*time.Second, time.Since(began)*8), 5*time.Minute)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	s := newScanner("")
 	clock := time.Now()
