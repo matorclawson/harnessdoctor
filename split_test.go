@@ -267,13 +267,14 @@ func TestWireStringAllowlist(t *testing.T) {
 	// only when a row is shown, and a batch that carries it is refused.
 	// Session.ClosedBy, .ClosedWhy, .Closeout and .SavedScreen: from the host's
 	// own record of closed sessions, for an offline row only. Who, one bounded
-	// line of why, and two absolute paths; never a file's or a screen's contents.
+	// line of why, and two absolute paths; never a screen's contents.
+	// Session.WaitsOn: with offlineWaits, a few bounded lines of the closing note.
 	if s := seatFixture(1); !validateEvent(observation{Session: &s}) {
 		t.Fatal("fixture refused")
 	} else if s.Doing = "text"; validateEvent(observation{Session: &s}) {
 		t.Fatal("a batch carried session text")
 	}
-	allowed := map[string]bool{"Session.Doing": true, "Session.FlagSource": true, "Session.Config": true, "Session.ConfigEmail": true, "Session.Usage.Effort": true, "Session.Usage.Version": true, "Session.ClosedBy": true, "Session.ClosedWhy": true, "Session.Closeout": true, "Session.SavedScreen": true}
+	allowed := map[string]bool{"Session.Doing": true, "Session.FlagSource": true, "Session.Config": true, "Session.ConfigEmail": true, "Session.Usage.Effort": true, "Session.Usage.Version": true, "Session.ClosedBy": true, "Session.ClosedWhy": true, "Session.Closeout": true, "Session.SavedScreen": true, "Session.WaitsOn": true}
 	for _, k := range strings.Fields("Session.Usage.Model Repository.Repos.Trees.Path Repository.Repos.Trees.Host Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base") {
 		allowed[k] = true
 	}

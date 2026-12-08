@@ -132,6 +132,9 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 			}
 			state = "offline"
 		}
+		if s.State == "lost" && q.Get("status") == "offline" {
+			state = "offline"
+		}
 		if focus && state != "attention" {
 			continue
 		}

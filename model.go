@@ -44,6 +44,7 @@ type Config struct {
 	ConfigEmail                             bool          // send the login email of each Claude Code folder's settings
 	OfflineLog                              string        // the host's record of sessions it closed on purpose
 	OfflineReasons                          string        // reasons for lines of that record that give none
+	OfflineWaits                            bool          // send what a closing note says it waits on
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
@@ -164,6 +165,7 @@ type Seat struct {
 	ClosedWhy   string `json:",omitempty"`
 	Closeout    string `json:",omitempty"`
 	SavedScreen string `json:",omitempty"`
+	WaitsOn     string `json:",omitempty"`
 	Config      string `json:",omitempty"`
 	ConfigEmail string `json:",omitempty"`
 	Started     int64  `json:",omitempty"`

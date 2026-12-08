@@ -39,6 +39,7 @@ func TestSortByLastActive(t *testing.T) {
 func TestOfflineRowsAreListedWhenAskedFor(t *testing.T) {
 	rows := []Seat{
 		{ID: "closed", CLI: "Codex", State: "offline"},
+		{ID: "gone", CLI: "Codex", State: "lost"},
 		{ID: "lost", CLI: "Codex", State: "no-runner"},
 		{ID: "busy", CLI: "Codex", State: "working"},
 	}
@@ -47,13 +48,13 @@ func TestOfflineRowsAreListedWhenAskedFor(t *testing.T) {
 		focus bool
 		want  string
 	}{
-		{"", false, "lost busy"},
-		{"status=all", false, "lost busy"},
+		{"", false, "gone lost busy"},
+		{"status=all", false, "gone lost busy"},
 		{"status=unknown", false, "lost"},
-		{"status=offline", false, "closed"},
+		{"status=offline", false, "gone closed"},
 		{"q=closed", false, "closed"},
 		{"status=unknown&q=closed", false, ""},
-		{"", true, ""},
+		{"", true, "gone"},
 		{"q=closed", true, ""},
 	} {
 		q, err := url.ParseQuery(c.query)

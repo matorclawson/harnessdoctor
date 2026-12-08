@@ -203,3 +203,23 @@ func TestClosureTextOnTheWire(t *testing.T) {
 		t.Fatalf("%+v", b.Events[0].Session)
 	}
 }
+
+// Of a closing note only the lines under its waits-on heading are sent.
+func TestAClosingNoteSaysWhatItWaitsOn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "held.md")
+	write(t, path, "# Held\nsecret preamble\n## What each item waits on\n\n| Item | State | Waits on |\n|---|---|---|\n| **[PR 4](https://example.invalid/4)** | HELD | operator item `60` |\n- a ruling\n## Resume\nsecret steps\n")
+	if got, want := waitsOn(path), "PR 4 · HELD · operator item 60 ‖ a ruling"; got != want {
+		t.Errorf("%q", got)
+	}
+	write(t, path, "# Held\nit waits on everything\n")
+	if got := waitsOn(path); got != "" {
+		t.Errorf("without a heading: %q", got)
+	}
+	write(t, path, "## Held items\n"+strings.Repeat("- "+strings.Repeat("x", 300)+"\n", 20))
+	if got := waitsOn(path); len([]rune(got)) > waitsMost || got != shortLine(got, waitsMost) {
+		t.Errorf("%d runes", len([]rune(got)))
+	}
+	if waitsOn("") != "" || waitsOn(filepath.Dir(path)) != "" {
+		t.Error("read something that is not a note")
+	}
+}

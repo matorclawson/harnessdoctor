@@ -454,6 +454,9 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 	// Restated before settle, which compares states, and its time set after.
 	closed := offline(c.OfflineLog, c.OfflineReasons, sessionName(t), &s)
+	if c.OfflineWaits && s.State == "offline" {
+		s.WaitsOn = waitsOn(s.Closeout)
+	}
 	if s.State == "lost" {
 		s.Since = s.At
 		if prev.State == "lost" {

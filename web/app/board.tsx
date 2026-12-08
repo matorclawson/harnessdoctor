@@ -23,6 +23,7 @@ type Session = {
   ClosedWhy?: string;
   Closeout?: string;
   SavedScreen?: string;
+  WaitsOn?: string;
   Config?: string;
   ConfigEmail?: string;
   Started?: number;
@@ -235,9 +236,9 @@ export default function Board({initial}:{initial:PageData}) {
   const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host));
   const focus = route === 'attention';
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
-  const mailCell = sessions.some(s => s.Mail) ? undefined : 'nomail';
+  const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
-  const list = subset.filter(s => (s.State === 'offline' ? filter === 'offline' || filter === 'all' && !!query : filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const list = subset.filter(s => (filter === 'offline' ? s.State === 'offline' || s.State === 'lost' : s.State === 'offline' ? filter === 'all' && !!query : filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4);
     // Never seen active goes last, whichever way round.
     if (sort === 'Last active' && !a.Activity !== !b.Activity) return a.Activity ? -1 : 1;
@@ -344,8 +345,20 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
-        {list.length ? <div className="tablewrap">
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ['offline', 'Offline ' + sessions.filter(s => s.State === 'offline' || s.State === 'lost').length]].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
+        {list.length && filter === 'offline' && !focus ? <div className="tablewrap offlinewrap">
+          <table className="offlinetable">
+            <thead><tr>{['Seat / harness', 'Offline since', 'How', 'Reason', 'Waits on', 'Closeout and saved screen'].map(k => <th key={k}>{k}</th>)}</tr></thead>
+            <tbody>{list.map(s => <tr key={s.ID}>
+              <td><a href={sessionURL(s.ID)}><strong>{label(s)}</strong></a><small className="read">{s.CLI} · {s.Host}</small></td>
+              <td>{age(s.Since, t)}</td>
+              <td className={s.State === 'lost' ? 'lost' : undefined}>{s.State === 'lost' ? 'Gone without a record' : why(s)?.[0] || 'Offline'}{s.ClosedBy && s.Rule === 'offline.closeout' ? <small className="read">{s.ClosedBy}</small> : null}</td>
+              <td>{s.ClosedWhy || (s.State === 'lost' || !s.Closeout ? 'no reason on record' : 'in the closeout')}</td>
+              <td>{s.WaitsOn ? s.WaitsOn.split(' ‖ ').map(v => <small className="read" key={v}>{v}</small>) : s.Closeout ? 'not listed here; see the closeout' : 'no closeout'}</td>
+              <td><small className="read">{s.Closeout || 'no closeout'}</small><small className="read">{s.SavedScreen || 'no saved screen'}</small></td>
+            </tr>)}</tbody>
+          </table>
+        </div> : list.length ? <div className="tablewrap">
           <table>
             <thead>
               <tr>{['Session / harness', 'State', 'Model', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => { const by = columns[k]; return by

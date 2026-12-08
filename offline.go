@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -127,6 +128,70 @@ func recordPath(v string) string {
 		return ""
 	}
 	return v
+}
+
+// waitsMost bounds what is sent of a closing note: a few of its lines.
+const (
+	waitsMost  = 600
+	waitsLines = 5
+)
+
+var noteLink = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+
+var waitsHeading = regexp.MustCompile(`(?i)^#{1,6} .*(waits? on|held items|waiting on)`)
+
+// waitsOn is what a closing note says it waits for: the first lines under a
+// heading that says so. Nothing else of the note is sent.
+func waitsOn(path string) string {
+	info, err := os.Stat(path)
+	if path == "" || err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return ""
+	}
+	var found []string
+	inside, header := false, false
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") {
+			if inside {
+				break
+			}
+			inside = waitsHeading.MatchString(line)
+			continue
+		}
+		if !inside || line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "|") {
+			// A table's first row names its columns, and a rule follows it.
+			if !header {
+				header = true
+				continue
+			}
+			if strings.Trim(line, "|-: ") == "" {
+				continue
+			}
+			var cells []string
+			for _, c := range strings.Split(strings.Trim(line, "|"), "|") {
+				cells = append(cells, strings.TrimSpace(c))
+			}
+			line = strings.Join(cells, " · ")
+		}
+		line = strings.TrimLeft(line, "-*> ")
+		found = append(found, shortLine(strings.NewReplacer("**", "", "`", "").Replace(noteLink.ReplaceAllString(line, "$1")), 160))
+		if len(found) == waitsLines {
+			break
+		}
+	}
+	return shortLine(strings.Join(found, " ‖ "), waitsMost)
 }
 
 // recordTail reads the end of a regular file, from a whole line on.
