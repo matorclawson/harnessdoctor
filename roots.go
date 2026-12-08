@@ -25,18 +25,23 @@ const (
 // rootFolders is the most folders looked at in one walk.
 var rootFolders = 20000
 
-// walkCut says that the last walk stopped there, so that repositories may be
-// missing.
-var walkCut atomic.Bool
+// walkCut is the root in which the last walk stopped there, so that
+// repositories may be missing, or empty.
+var walkCut atomic.Value // string
+
+func cutRoot() string {
+	root, _ := walkCut.Load().(string)
+	return root
+}
 
 // seatMarks are files at the top of a checkout that say a seat works there.
 var seatMarks = []string{".claude", "CLAUDE.md", "AGENTS.md"}
 
 // findRepositories returns one checkout for each repository below the roots
 // that carries a seat mark or has a recent commit by one of the authors.
-func findRepositories(ctx context.Context, roots, authors []string) ([]string, bool) {
+func findRepositories(ctx context.Context, roots, authors []string) ([]string, string) {
 	checkouts := map[string][]string{} // common directory to its checkouts
-	seen, cut := 0, false
+	seen, cut := 0, ""
 	for _, root := range roots {
 		root = filepath.Clean(homeLong(root))
 		if !filepath.IsAbs(root) {
@@ -50,7 +55,9 @@ func findRepositories(ctx context.Context, roots, authors []string) ([]string, b
 				return nil
 			}
 			if seen >= rootFolders {
-				cut = true
+				if cut == "" {
+					cut = root
+				}
 				return filepath.SkipAll
 			}
 			seen++
@@ -116,7 +123,7 @@ type rootFinder struct {
 
 type walked struct {
 	found []string
-	cut   bool
+	cut   string
 }
 
 // targets returns the repositories of the last finished walk, and starts
@@ -124,7 +131,7 @@ type walked struct {
 func (r *rootFinder) targets(ctx context.Context, roots, authors []string) []Target {
 	if len(roots) == 0 {
 		r.found = nil
-		walkCut.Store(false)
+		walkCut.Store("")
 		return nil
 	}
 	if r.pending == nil && time.Since(r.at) >= rootEvery {

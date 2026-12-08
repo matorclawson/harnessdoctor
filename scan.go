@@ -437,8 +437,8 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 	paths := s.dir != "" && pathsOn(s.dir)
 	byID := map[string]*RepoFact{}
 	upstream := map[string]string{} // a fork to the repository it is a copy of
-	for _, c := range s.cache {
-		if c.fork != "" && c.slug != "" {
+	for _, common := range order {
+		if c := s.cache[common]; c != nil && c.fork != "" && c.slug != "" {
 			upstream[strings.ToLower(c.fork)] = c.slug
 		}
 	}

@@ -493,7 +493,14 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 			continue
 		}
 		// Dated from the sweep's start, so a later opt-out always covers it.
-		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending, WalkCut: walkCut.Load()}
+		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
+		if root := cutRoot(); root != "" {
+			// A path is sent only where paths were agreed to.
+			report.WalkCut = "a search root"
+			if pathsOn(dir) && sendablePath(homeShort(root)) {
+				report.WalkCut = homeShort(root)
+			}
+		}
 		for _, r := range repos {
 			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed, retiredAs(r.ID)})
 		}

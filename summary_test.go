@@ -173,7 +173,7 @@ func TestRootsFindSeatedRepositories(t *testing.T) {
 	ours := make("org", "ours")
 	reference := make("reference")
 	got, cut := findRepositories(context.Background(), []string{root}, nil)
-	if cut || !reflect.DeepEqual(got, []string{canonical(marked)}) {
+	if cut != "" || !reflect.DeepEqual(got, []string{canonical(marked)}) {
 		t.Fatal(got, ours, reference)
 	}
 	got, _ = findRepositories(context.Background(), []string{root}, []string{"fixture"})
@@ -187,8 +187,18 @@ func TestRootsFindSeatedRepositories(t *testing.T) {
 	rootFolders = 1
 	_, cut = findRepositories(context.Background(), []string{root}, nil)
 	rootFolders = most
-	if !cut {
-		t.Fatal("a walk stopped at its limit did not say so")
+	if cut != root {
+		t.Fatal("a walk stopped at its limit did not say where", cut)
+	}
+	// Four folders below a root are looked in, and no deeper.
+	deepest, beyond := make("a", "b", "c", "d"), make("e", "f", "g", "h", "i")
+	for _, dir := range []string{deepest, beyond} {
+		if err := os.WriteFile(filepath.Join(dir, "CLAUDE.md"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ = findRepositories(context.Background(), []string{root}, nil); !reflect.DeepEqual(got, []string{canonical(deepest), canonical(marked)}) {
+		t.Fatal(got)
 	}
 	s := newScanner(t.TempDir())
 	repos, missing := s.sweep(context.Background(), []Target{{Checkout: marked, Root: true}})
@@ -277,10 +287,10 @@ func TestBranchCountsDoNotDependOnWhereCopiesAre(t *testing.T) {
 			if cut && host == "second" {
 				r.Branches, r.Truncated = list[:1], true
 			}
-			f.state.Devices[host] = &device{Status: "approved", Host: host, Inventory: &localReport{Repos: []localRepo{r}, WalkCut: host == "second"}}
+			f.state.Devices[host] = &device{Status: "approved", Host: host, Inventory: &localReport{Repos: []localRepo{r}, WalkCut: map[string]string{"second": "~/code"}[host]}}
 		}
 		merged := f.merged(now())
-		if !reflect.DeepEqual(merged.WalkCut, []string{"second"}) {
+		if !reflect.DeepEqual(merged.WalkCut, []string{"~/code on second"}) {
 			t.Fatal(merged.WalkCut)
 		}
 		return merged.Repos[0].Summary

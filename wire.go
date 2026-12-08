@@ -31,7 +31,7 @@ type localReport struct {
 	Unmapped []string
 	Why      map[string]string `json:",omitempty"`
 	Pending  int               `json:",omitempty"`
-	WalkCut  bool              `json:",omitempty"`
+	WalkCut  string            `json:",omitempty"` // the root the folder search stopped in
 }
 type observation struct {
 	Session    *Seat        `json:",omitempty"`
@@ -116,7 +116,7 @@ func validateEvent(e observation) bool {
 			return false
 		}
 	}
-	if e.Repository.Pending < 0 {
+	if e.Repository.Pending < 0 || !sendablePath(e.Repository.WalkCut) {
 		return false
 	}
 	for _, r := range e.Repository.Repos {
@@ -193,8 +193,8 @@ func (b *envelope) withoutDetail() bool {
 		}
 		if r := e.Repository; r != nil {
 			c := *r
-			found = found || len(c.Why) > 0 || c.WalkCut
-			c.Why, c.Pending, c.WalkCut = nil, 0, false
+			found = found || len(c.Why) > 0 || c.WalkCut != ""
+			c.Why, c.Pending, c.WalkCut = nil, 0, ""
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {
 				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != "" || c.Repos[j].Retired != ""
@@ -234,8 +234,8 @@ func (f *fleet) merged(at int64) RepoBoard {
 		report := reports[k]
 		b.Unmapped = append(b.Unmapped, report.Unmapped...)
 		b.Pending += report.Pending
-		if host := f.state.Devices[k].Host; report.WalkCut && host != "" {
-			b.WalkCut = addOwner(b.WalkCut, host)
+		if host := f.state.Devices[k].Host; report.WalkCut != "" && host != "" {
+			b.WalkCut = addOwner(b.WalkCut, report.WalkCut+" on "+host)
 		}
 		for id, why := range report.Why {
 			if b.Why == nil {
@@ -395,8 +395,14 @@ func (f *fleet) repositories(ctx context.Context, c Config) {
 		}
 		// A repository that does not exist under an owner is remembered as such.
 		round := forkRound
-		for id, slugs := range otherOwners(previous.Repos, c.GitHubOwners) {
-			r := facts[id]
+		others := otherOwners(previous.Repos, c.GitHubOwners)
+		ids := make([]string, 0, len(others))
+		for id := range others {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			r, slugs := facts[id], others[id]
 			found := map[string]RemoteFact{}
 			for _, slug := range slugs {
 				answer := forks[slug]
