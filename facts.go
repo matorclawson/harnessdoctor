@@ -253,6 +253,8 @@ func flagSource(s Seat) (string, int64) {
 		return "tmux", s.At
 	case strings.HasPrefix(rule, "process") || strings.HasPrefix(rule, "runner."):
 		return "process table", s.At
+	case strings.HasPrefix(rule, "offline."):
+		return "host's record of closed sessions", s.Since
 	case strings.HasPrefix(rule, "collector."):
 		return "server's record of the collector", s.Since
 	}

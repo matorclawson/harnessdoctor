@@ -70,6 +70,10 @@ Input: why no pane was found (`place`) and whether the seat's mail listener is r
 
 A Codex or Claude Code row whose pane is alive but holds only shells is `gone` with rule `harness.exited`.
 
+## `collector/offline.json`: a seat closed on purpose
+
+Input: the host's record of closed sessions as `log` lines (`NAME RFC3339-TIME [reason] [screen=PATH]`), the `seat`, and the row's `state` and `rule`. Expected: `state`, `rule` and `since`, zero where the row is left alone. Only a `no-runner` row becomes `offline`. The latest line wins; a reason starting `lever:` is `offline.closeout`, `auto:` is `offline.idle`, anything else or none is `offline.shutdown`. No text of the line is sent.
+
 ## `server/retention.json`: when the journal is cut
 
 Input: the journal `size` and its `limit` in bytes, the size the last rewrite left, `rewritten` (zero if none), the age of its oldest record `oldestHours` and the kept age `ageHours`. Expected: whether a trim is `due` and, if so, the `target` size it cuts to. A trim that is not due changes nothing.

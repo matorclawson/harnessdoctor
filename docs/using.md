@@ -50,6 +50,10 @@ On a split server the owner can turn on activity lines under **Account**. It is 
 
 With an OpenAgentInbox server that offers mail counts, create a mailbox for the collector, have the server's owner grant it counts, and add `"mailSeat"` (that mailbox) to the top level of `sessions.json`; add `"mailClient"` with the absolute path of `openagentinbox-client` if the collector service does not find it. At most once a minute the collector asks the client for unread and pending counts and the time of the oldest pending message, and matches them to rows by session name. No subjects, bodies or senders are read, and the credential stays with the client. An idle session whose oldest pending message is older than `staleSeconds` shows **Messages waiting**. With `"idleSeconds"` set, a session that has been idle with a message pending for at least that long, counted from the later of its last activity and its oldest pending message, shows **Idle with open work** instead; pending mail is the only open work the collector knows of. With `"contextTokens"` set, a session holding that many tokens shows **Context heavy**, whatever share of its window that is; so does one past `contextFraction` of its window. A seat the answer does not list shows its counts as unavailable.
 
+## Show seats that were closed on purpose
+
+If something on the machine closes idle sessions while their mail listeners keep waiting, have it append one line per closed session to a file: `NAME RFC3339-TIME [reason]`. A reason starting `lever:` means the session asked to close, `auto:` that it was closed for being idle. Add `"offlineLog": "/absolute/path"` to the top level of `sessions.json`. A row whose session is gone and whose listener waits then reads **Offline** since the latest line for its name, instead of **No runner on this host**. The collector sends the kind of reason and the time, never the text of the line. A session that ran again and then closed without a new line still shows the older time.
+
 ## Register and run
 
 **Try the release.** Extract the runnable ZIP and start the demo:

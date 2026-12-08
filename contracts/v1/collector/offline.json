@@ -1,0 +1,10 @@
+[
+ {"name":"offline.a-closed-out-seat-with-only-its-listener-is-offline","log":["alpha 2027-01-02T03:04:05Z lever: /srv/notes/alpha-held.md screen=/srv/screens/alpha.txt"],"seat":"alpha","state":"no-runner","rule":"runner.absent","want":{"state":"offline","rule":"offline.closeout","since":1798859045}},
+ {"name":"offline.an-idle-seat-that-was-closed-says-so","log":["alpha 2027-01-02T03:04:05Z auto: no work since 01:00Z, warned 02:30Z screen=/srv/screens/alpha.txt"],"seat":"alpha","state":"no-runner","rule":"runner.absent","want":{"state":"offline","rule":"offline.idle","since":1798859045}},
+ {"name":"offline.a-record-with-no-reason-is-a-shutdown","log":["alpha 2027-01-02T03:04:05Z"],"seat":"alpha","state":"no-runner","rule":"runner.absent","want":{"state":"offline","rule":"offline.shutdown","since":1798859045}},
+ {"name":"offline.the-latest-record-wins","log":["alpha 2027-01-01T00:00:00Z","alpha 2027-01-02T03:04:05Z lever: x"],"seat":"alpha","state":"no-runner","rule":"runner.absent","want":{"state":"offline","rule":"offline.closeout","since":1798859045}},
+ {"name":"offline.another-seats-record-says-nothing","log":["alpha-2 2027-01-02T03:04:05Z"],"seat":"alpha","state":"no-runner","rule":"runner.absent","want":{"state":"no-runner","rule":"runner.absent","since":0}},
+ {"name":"offline.a-line-without-a-readable-time-is-ignored","log":["alpha yesterday lever: x",""],"seat":"alpha","state":"no-runner","rule":"runner.absent","want":{"state":"no-runner","rule":"runner.absent","since":0}},
+ {"name":"offline.a-running-seat-is-not-offline","log":["alpha 2027-01-02T03:04:05Z"],"seat":"alpha","state":"working","rule":"activity.changed","want":{"state":"working","rule":"activity.changed","since":0}},
+ {"name":"offline.a-stopped-process-is-not-offline","log":["alpha 2027-01-02T03:04:05Z"],"seat":"alpha","state":"gone","rule":"harness.exited","want":{"state":"gone","rule":"harness.exited","since":0}}
+]
