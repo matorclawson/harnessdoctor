@@ -31,11 +31,11 @@ type comparedRow struct {
 func agrees(state, runner string) bool {
 	switch runner {
 	case "running", "unclear":
-		return state != "gone" && state != "no-runner" && state != "no row"
+		return state != "gone" && state != "no-runner" && state != "offline" && state != "lost" && state != "no row"
 	case "stopped", "absent":
 		return state == "gone"
-	case "no-runner":
-		return state == "no-runner"
+	case "no-runner": // a closed session and one gone without a record are this too
+		return state == "no-runner" || state == "offline" || state == "lost"
 	case "none": // a helper is not a seat
 		return state == "no row"
 	}

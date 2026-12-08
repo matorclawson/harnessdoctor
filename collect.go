@@ -453,9 +453,14 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		return nil
 	}
 	// Restated before settle, which compares states, and its time set after.
-	closed := offline(c.OfflineLog, c.OfflineReasons, sessionName(t), &s)
-	if c.OfflineWaits && s.State == "offline" {
+	closed := offline(c.OfflineLog, c.OfflineFallback, c.OfflineReasons, sessionName(t), &s)
+	// Who, why and where leave the machine only when asked for, and what a
+	// closing note waits on only when asked for as well.
+	if c.OfflineDetail && c.OfflineWaits && s.State == "offline" {
 		s.WaitsOn = waitsOn(s.Closeout)
+	}
+	if !c.OfflineDetail {
+		s.ClosedBy, s.ClosedWhy, s.Closeout, s.SavedScreen = "", "", "", ""
 	}
 	if s.State == "lost" {
 		s.Since = s.At

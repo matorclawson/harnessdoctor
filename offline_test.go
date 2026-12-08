@@ -23,13 +23,13 @@ func TestContractOffline(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "closed.txt")
 		write(t, path, strings.Join(c.Log, "\n")+"\n")
 		s := Seat{State: c.State, Rule: c.Rule, Activity: c.Activity}
-		since := offline(path, "", c.Seat, &s)
+		since := offline(path, "", "", c.Seat, &s)
 		if s.State != c.Want.State || s.Rule != c.Want.Rule || since != c.Want.Since {
 			t.Errorf("%s: %q %q %d", c.Name, s.State, s.Rule, since)
 		}
 	}
 	s := Seat{State: "no-runner", Rule: "runner.absent"}
-	if offline(filepath.Join(t.TempDir(), "none"), "", "alpha", &s) != 0 || s.State != "no-runner" {
+	if offline(filepath.Join(t.TempDir(), "none"), "", "", "alpha", &s) != 0 || s.State != "no-runner" {
 		t.Errorf("a missing record changed the row: %+v", s)
 	}
 }
@@ -82,7 +82,7 @@ func TestALongRecordIsReadFromAWholeLine(t *testing.T) {
 		tail := c.head + "\n" + strings.Repeat("x", offlineTail-len(c.head)-2) + "\n"
 		write(t, path, c.before+tail)
 		s := Seat{State: "no-runner", Rule: "runner.absent"}
-		if got := offline(path, "", "alpha", &s) > 0; got != c.found {
+		if got := offline(path, "", "", "alpha", &s) > 0; got != c.found {
 			t.Errorf("after %q: found %v", c.before, got)
 		}
 	}
@@ -171,7 +171,7 @@ func TestAClosedSessionSaysWhoAndWhy(t *testing.T) {
 		"none":  {State: "lost", Rule: "runner.unrecorded"},
 	} {
 		got := Seat{State: "no-runner", Rule: "runner.absent"}
-		offline(record, reasons, name, &got)
+		offline(record, "", reasons, name, &got)
 		if got != want {
 			t.Errorf("%s: %+v", name, got)
 		}
@@ -221,5 +221,87 @@ func TestAClosingNoteSaysWhatItWaitsOn(t *testing.T) {
 	}
 	if waitsOn("") != "" || waitsOn(filepath.Dir(path)) != "" {
 		t.Error("read something that is not a note")
+	}
+}
+
+// Without offlineDetail an offline row says its kind and time and nothing more.
+func TestClosureDetailIsSentOnlyWhenAskedFor(t *testing.T) {
+	record := filepath.Join(t.TempDir(), "closed")
+	note := filepath.Join(t.TempDir(), "held.md")
+	write(t, note, "## Held items\n- a ruling\n")
+	write(t, record, "alpha 2027-01-02T03:04:05Z lever: "+note+" screen=/srv/screens/alpha.txt\n")
+	row := Target{ID: "alpha", CLI: "Codex", Host: "h", Pane: "%2", Session: "alpha", Server: "now"}
+	for _, c := range []struct {
+		cfg                Config
+		closeout, waitsFor string
+	}{
+		{Config{OfflineLog: record}, "", ""},
+		{Config{OfflineLog: record, OfflineWaits: true}, "", ""},
+		{Config{OfflineLog: record, OfflineDetail: true}, note, ""},
+		{Config{OfflineLog: record, OfflineDetail: true, OfflineWaits: true}, note, "a ruling"},
+	} {
+		e, err := open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		sample := paneSample{available: true, server: "now", panes: map[string]*sampledPane{}}
+		sample.places = locate([]Target{row}, "now", sample.panes)
+		sample.judge([]Target{row}, []censusProcess{{10, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "alpha", "notify", "listen"}, false}})
+		c.cfg.LoopSamples = 3
+		if err := collect(context.WithValue(context.Background(), paneKey{}, sample), row, c.cfg, Rules{}, e); err != nil {
+			t.Fatal(err)
+		}
+		got := e.prior("alpha")
+		e.node.Close()
+		if got.State != "offline" || got.Closeout != c.closeout || got.WaitsOn != c.waitsFor || (c.closeout == "") != (got.ClosedBy+got.SavedScreen == "") {
+			t.Errorf("%+v: %+v", c.cfg, got)
+		}
+	}
+}
+
+// What shortLine gives, it gives again: otherwise the server refuses it.
+func TestShortLineGivesTheSameTwice(t *testing.T) {
+	for _, v := range []string{"a" + strings.Repeat(" ", 300) + "b", strings.Repeat("x", 199) + " yz", "x\u2028", "\u2029x\t", "a\xffb ", "\u200bx\u200b", strings.Repeat("é ", 200)} {
+		once := shortLine(v, 200)
+		if twice := shortLine(once, 200); twice != once || len([]rune(once)) > 200 || strings.ContainsAny(once, "\n\t\u2028\u2029") {
+			t.Errorf("%q: %q then %q", v, once, twice)
+		}
+	}
+}
+
+func TestALineOfAnotherSchemaOrKindSaysNothing(t *testing.T) {
+	good := `{"schema":1,"seat":"a","closed_at":"2027-01-02T03:04:05Z","kind":"ruling"}`
+	for line, want := range map[string]bool{
+		good: true,
+		strings.Replace(good, `"schema":1`, `"schema":2`, 1):          false,
+		strings.Replace(good, `"schema":1,`, "", 1):                   false,
+		strings.Replace(good, `"kind":"ruling"`, `"kind":"other"`, 1): false,
+	} {
+		if got := offlineRecord(line, "a").at != 0; got != want {
+			t.Errorf("%s: %v", line, got)
+		}
+	}
+}
+
+// An older record answers only for a session the first does not name.
+func TestAnOlderRecordIsAFallback(t *testing.T) {
+	first := filepath.Join(t.TempDir(), "first")
+	older := filepath.Join(t.TempDir(), "older")
+	write(t, first, `{"schema":1,"seat":"both","closed_at":"2027-01-02T03:04:05Z","kind":"idle"}`+"\n")
+	write(t, older, "both 2027-01-01T00:00:00Z lever: x\nonly 2027-01-01T00:00:00Z\n")
+	for name, want := range map[string]string{"both": "offline.idle", "only": "offline.shutdown", "none": "runner.unrecorded"} {
+		s := Seat{State: "no-runner", Rule: "runner.absent"}
+		offline(first, older, "", name, &s)
+		if s.Rule != want {
+			t.Errorf("%s: %s", name, s.Rule)
+		}
+	}
+}
+
+func TestCompareReadsClosedAndUnrecordedAsNoRunner(t *testing.T) {
+	for _, state := range []string{"offline", "lost"} {
+		if !agrees(state, "no-runner") || agrees(state, "running") || agrees(state, "unclear") {
+			t.Error(state)
+		}
 	}
 }

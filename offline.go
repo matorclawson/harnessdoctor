@@ -42,6 +42,7 @@ func offlineRecord(text, name string) closure {
 func closureOf(line, name string) (closure, bool) {
 	if strings.HasPrefix(line, "{") {
 		var r struct {
+			Schema   int    `json:"schema"`
 			Seat     string `json:"seat"`
 			At       string `json:"closed_at"`
 			Kind     string `json:"kind"`
@@ -50,18 +51,16 @@ func closureOf(line, name string) (closure, bool) {
 			Closeout string `json:"closeout"`
 			Screen   string `json:"screen"`
 		}
-		if json.Unmarshal([]byte(line), &r) != nil || r.Seat != name {
+		// A line of another schema or kind is not understood, so says nothing.
+		kinds := map[string]string{"lever": "offline.closeout", "idle": "offline.idle", "ruling": "offline.shutdown"}
+		if json.Unmarshal([]byte(line), &r) != nil || r.Seat != name || r.Schema != 1 || kinds[r.Kind] == "" {
 			return closure{}, false
 		}
 		t, err := time.Parse(time.RFC3339, r.At)
 		if err != nil {
 			return closure{}, false
 		}
-		rule := map[string]string{"lever": "offline.closeout", "idle": "offline.idle"}[r.Kind]
-		if rule == "" {
-			rule = "offline.shutdown"
-		}
-		return closure{t.Unix(), rule, shortLine(r.By, 64), shortLine(r.Reason, 200), recordPath(r.Closeout), recordPath(r.Screen)}, true
+		return closure{t.Unix(), kinds[r.Kind], shortLine(r.By, 64), shortLine(r.Reason, 200), recordPath(r.Closeout), recordPath(r.Screen)}, true
 	}
 	f := strings.Fields(line)
 	if len(f) < 2 || f[0] != name {
@@ -108,18 +107,18 @@ func (c *closure) explain(table, name string) {
 }
 
 // shortLine is text fit to send: one line of printable characters, bounded.
+// Applied twice it gives what it gave once: the server checks a value by it.
 func shortLine(v string, most int) string {
-	var out []rune
-	for _, r := range strings.TrimSpace(v) {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			r = ' '
+	v = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return ' '
 		}
-		if len(out) == most {
-			break
-		}
-		out = append(out, r)
+		return r
+	}, strings.ToValidUTF8(v, "")))
+	if r := []rune(v); len(r) > most {
+		v = strings.TrimSpace(string(r[:most]))
 	}
-	return strings.ToValidUTF8(string(out), "")
+	return v
 }
 
 // recordPath is an absolute path fit to send, or nothing.
@@ -229,7 +228,7 @@ func recordTail(path string) (string, bool) {
 // busy after the record was written has run again since, so the record does not
 // say why it is gone now. With a record that can be read and says nothing, the
 // session went without one.
-func offline(path, reasons, name string, s *Seat) int64 {
+func offline(path, older, reasons, name string, s *Seat) int64 {
 	if path == "" || s.State != "no-runner" {
 		return 0
 	}
@@ -238,6 +237,9 @@ func offline(path, reasons, name string, s *Seat) int64 {
 		return 0
 	}
 	c := offlineRecord(text, name)
+	if earlier, ok := recordTail(older); ok && c.at == 0 {
+		c = offlineRecord(earlier, name)
+	}
 	if c.at == 0 || s.Activity > c.at {
 		s.State, s.Rule = "lost", "runner.unrecorded"
 		return 0

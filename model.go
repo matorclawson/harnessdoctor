@@ -44,6 +44,8 @@ type Config struct {
 	ConfigEmail                             bool          // send the login email of each Claude Code folder's settings
 	OfflineLog                              string        // the host's record of sessions it closed on purpose
 	OfflineReasons                          string        // reasons for lines of that record that give none
+	OfflineFallback                         string        // an older record, for sessions the first does not name
+	OfflineDetail                           bool          // send who closed a session, why, and two paths
 	OfflineWaits                            bool          // send what a closing note says it waits on
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
