@@ -131,11 +131,10 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  {asked<hosted.length&&<p className="repo-note" role="status">GitHub totals cover {asked} of {hosted.length} projects on GitHub.</p>}
  <div className="tablewrap repowrap"><table className="repotable">
  <thead><tr>{columns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===key?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===key?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
- <tr className="totals"><th>Total of {plural(rows.length,'project','projects')}</th>{columns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr></thead>
+ {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'project','projects')}</th>{columns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr>}</thead>
  <tbody>{!!lost.length&&<tr className="flagged"><td colSpan={columns.length+1}><strong>No repository · {plural(lost.length,'seat','seats')}</strong><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'reason not reported by its collector'}</li>)}</ul></td></tr>}{rows.map(r=><Fragment key={r.key}><tr>
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{values(r)}<td className="notes">{r.notes.join('. ')}</td></tr>
  {opened===r.key&&r.members.map(m=><Fragment key={m.key}><tr className="member"><td>{m.href?<a href={m.href}>{m.name} ↗</a>:m.name}</td>{values(m)}<td className="notes">{m.notes.join('. ')}</td></tr>{!!m.who&&<tr className="who"><td colSpan={columns.length+1}>{m.who}</td></tr>}</Fragment>)}
- </Fragment>)}</tbody></table></div>
- {!rows.length&&<p className="repo-note">No project matches.</p>}
+ </Fragment>)}{!rows.length&&<tr className="nomatch"><td colSpan={columns.length+1}><span>No project matches{wanted?' "'+filter.trim()+'"':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
  </>;
 }
