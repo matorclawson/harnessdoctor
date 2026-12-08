@@ -48,6 +48,7 @@ type PRFact struct {
 type RemoteFact struct {
 	Branches, Total, Open, Merged int
 	Latest                        *PRFact
+	OldestOpen                    *PRFact `json:",omitempty"`
 	DefaultBranch                 string
 	Commit                        CommitFact
 	BranchPR                      map[string]PRFact
@@ -68,6 +69,10 @@ type RepoFact struct {
 	Base           string       `json:",omitempty"`
 	ScannedAt      int64        `json:",omitempty"`
 	Truncated      bool         `json:",omitempty"` // lists were cut to fit
+	Summary        *RepoSummary `json:",omitempty"`
+	Failed         string       `json:",omitempty"` // why it has not been read: timeout or git-error
+	Owners         []string     `json:",omitempty"` // seats whose session or chart folder is here
+	Hosts          []string     `json:",omitempty"` // machines that reported it. The server fills it in.
 }
 type RepoChange struct {
 	At           int64
@@ -79,6 +84,8 @@ type RepoBoard struct {
 	At       int64
 	Repos    []RepoFact
 	Unmapped []string
+	Why      map[string]string `json:",omitempty"` // why a seat in Unmapped has no repository
+	Pending  int               `json:",omitempty"` // repositories found and not read yet
 	History  []RepoChange
 	// Off names the hosts whose repository scanning is off. Filled when read.
 	Off []string `json:",omitempty"`
@@ -286,7 +293,7 @@ func changeCategories(status string) map[string]int {
 const remoteQuery = `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){
  refs(refPrefix:"refs/heads/",first:1){totalCount}
  all:pullRequests(first:1,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{number state createdAt updatedAt}}
- open:pullRequests(first:1,states:OPEN){totalCount}
+ open:pullRequests(first:1,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number state createdAt updatedAt}}
  merged:pullRequests(first:50,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{createdAt mergedAt}}
  defaultBranchRef{name target{... on Commit{oid committedDate}}}
  BRANCH_FIELDS
@@ -379,6 +386,9 @@ func decodeRemote(raw []byte, branches []string, slug string) (*RemoteFact, stri
 		}
 	}
 	f := &RemoteFact{At: now(), Branches: g.Refs.TotalCount, Total: g.All.TotalCount, Open: g.Open.TotalCount, Merged: g.Merged.TotalCount, DefaultBranch: g.DefaultBranchRef.Name, BranchPR: map[string]PRFact{}}
+	if len(g.Open.Nodes) > 0 {
+		f.OldestOpen = &g.Open.Nodes[0]
+	}
 	if len(g.All.Nodes) > 0 {
 		f.Latest = &g.All.Nodes[0]
 	}
@@ -611,7 +621,7 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 				}
 			}
 		}
-		b := RepoBoard{At: now(), Repos: repos, Unmapped: missing}
+		b := RepoBoard{At: now(), Repos: repos, Unmapped: missing, Why: local.why, Pending: local.pending}
 		b.History = repoChanges(previous, b, "")
 		if ctx.Err() != nil {
 			return

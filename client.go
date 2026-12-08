@@ -204,15 +204,30 @@ func collectorCommand(args []string) error {
 	var watched struct {
 		sync.Mutex
 		targets []Target
+		chart   string
+		roots   []string
+		authors []string
 	}
 	scope := &followScope{}
 	scanned := make(chan struct{})
 	go func() {
 		defer close(scanned)
+		var chart chartReader
+		var below rootFinder
 		reportRepositories(ctx, q, dir, scanning, func() []Target {
 			watched.Lock()
-			defer watched.Unlock()
-			return watched.targets
+			targets, path := slices.Clone(watched.targets), watched.chart
+			roots, authors := watched.roots, watched.authors
+			watched.Unlock()
+			// Read here, so that a slow chart or folder delays repository facts
+			// alone. Until the machine has been looked at once, nothing is read.
+			if targets == nil {
+				return nil
+			}
+			if path != "" {
+				targets = withChart(targets, chart.read(path))
+			}
+			return append(targets, below.targets(ctx, roots, authors)...)
 		}, scope)
 	}()
 	defer func() { cancel(); <-scanned }()
@@ -376,7 +391,8 @@ func collectorCommand(args []string) error {
 			}
 		}
 		watched.Lock()
-		watched.targets = targets
+		watched.targets, watched.chart = targets, c.Chart
+		watched.roots, watched.authors = c.RepositoryRoots, c.SeatedAuthors
 		watched.Unlock()
 		loaded = true
 		meter.sample(scanning(), r.Version)
@@ -462,11 +478,11 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 			continue
 		}
 		// Dated from the sweep's start, so a later opt-out always covers it.
-		report := localReport{At: started, Unmapped: missing}
+		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
 		for _, r := range repos {
-			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated})
+			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed})
 		}
-		facts, err := json.Marshal([]any{report.Repos, report.Unmapped})
+		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending})
 		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {
 			continue
 		}

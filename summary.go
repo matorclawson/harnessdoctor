@@ -1,0 +1,140 @@
+package main
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// RepoSummary counts a repository before any list is cut to fit, so that a
+// short list never lowers a total.
+type RepoSummary struct {
+	Worktrees int
+	Branches  int
+	Merged    int // contained in the base branch and still there; the base's own branch is not counted
+	Pushed    int // not merged, and every commit is on a remote branch
+	Unpushed  int // not merged, with commits on no remote branch
+	Uncounted int // not merged, and Git could not be asked
+	// LastCommit is the newest commit time of any local branch or worktree.
+	LastCommit int64 `json:",omitempty"`
+	// Partial says that more branches exist than were read.
+	Partial bool `json:",omitempty"`
+	// Shallow says that a clone lacks history, so unpushed counts can be low.
+	Shallow bool `json:",omitempty"`
+}
+
+// summarize counts branches. base is the remote branch they are compared with,
+// such as origin/main.
+func summarize(branches []BranchFact, base string) RepoSummary {
+	_, own, _ := strings.Cut(base, "/")
+	var s RepoSummary
+	for _, b := range branches {
+		s.Branches++
+		switch {
+		case b.Merged != nil && *b.Merged:
+			if b.Name != own {
+				s.Merged++
+			}
+		case b.Unpushed == nil:
+			s.Uncounted++
+		case *b.Unpushed > 0:
+			s.Unpushed++
+		default:
+			s.Pushed++
+		}
+	}
+	return s
+}
+
+// remoteSlug names a repository by its upstream on GitHub, else by its origin.
+// It reads `git config --get-regexp` lines: a key and a URL.
+func remoteSlug(config string) string {
+	slugs := map[string]string{}
+	for _, line := range strings.Split(config, "\n") {
+		if key, url, ok := strings.Cut(line, " "); ok {
+			slugs[key] = githubSlug(url)
+		}
+	}
+	if s := slugs["remote.upstream.url"]; s != "" {
+		return s
+	}
+	return slugs["remote.origin.url"]
+}
+
+// graphLimit is the most unpushed commits counted from one listing. A longer
+// history is counted one branch at a time.
+const graphLimit = 20000
+
+// countReachable counts, for each head, the commits of the set it reaches. The
+// listing is `git rev-list --parents`: a commit and its parents on each line.
+func countReachable(listing string, heads []string) (map[string]int, bool) {
+	parents := map[string][]string{}
+	for _, line := range strings.Split(listing, "\n") {
+		if f := strings.Fields(line); len(f) > 0 {
+			if len(parents) == graphLimit {
+				return nil, false
+			}
+			parents[f[0]] = f[1:]
+		}
+	}
+	out := make(map[string]int, len(heads))
+	for _, head := range heads {
+		if _, done := out[head]; done {
+			continue
+		}
+		seen := map[string]bool{}
+		for queue := []string{head}; len(queue) > 0; {
+			sha := queue[len(queue)-1]
+			queue = queue[:len(queue)-1]
+			above, inSet := parents[sha]
+			if !inSet || seen[sha] {
+				continue
+			}
+			seen[sha] = true
+			queue = append(queue, above...)
+		}
+		out[head] = len(seen)
+	}
+	return out, true
+}
+
+// unpushedByHead asks Git once for every commit of a local branch that is on no
+// remote branch.
+func unpushedByHead(ctx context.Context, path string, heads []string) (map[string]int, bool, error) {
+	out, err := gitRead(ctx, path, "rev-list", "--parents", "--max-count="+strconv.Itoa(graphLimit+1), "--branches", "--not", "--remotes", "--")
+	if err != nil {
+		return nil, false, err
+	}
+	counts, ok := countReachable(out, heads)
+	return counts, ok, nil
+}
+
+// addSummary joins what two machines hold of one repository. Each has its own
+// clones, so every count adds up.
+func addSummary(a, b *RepoSummary) *RepoSummary {
+	if b == nil {
+		return a
+	}
+	if a == nil {
+		v := *b
+		return &v
+	}
+	return &RepoSummary{a.Worktrees + b.Worktrees, a.Branches + b.Branches, a.Merged + b.Merged, a.Pushed + b.Pushed, a.Unpushed + b.Unpushed, a.Uncounted + b.Uncounted, max(a.LastCommit, b.LastCommit), a.Partial || b.Partial, a.Shallow || b.Shallow}
+}
+
+// unmappedReason lists why a seat has no repository.
+var unmappedReason = map[string]bool{
+	"no-folder":      true, // no session is running and the chart names no folder
+	"not-a-checkout": true, // the folder is not inside a Git checkout, or is not there
+	"unreadable":     true, // reading the folder, or its repository, did not finish
+}
+
+// addOwner keeps a sorted list of names without repeats.
+func addOwner(list []string, name string) []string {
+	at, found := slices.BinarySearch(list, name)
+	if found {
+		return list
+	}
+	return slices.Insert(list, at, name)
+}

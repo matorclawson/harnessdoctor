@@ -20,11 +20,16 @@ type localRepo struct {
 	Base      string       `json:",omitempty"`
 	ScannedAt int64        `json:",omitempty"`
 	Truncated bool         `json:",omitempty"`
+	Summary   *RepoSummary `json:",omitempty"`
+	Owners    []string     `json:",omitempty"`
+	Failed    string       `json:",omitempty"`
 }
 type localReport struct {
 	At       int64
 	Repos    []localRepo
 	Unmapped []string
+	Why      map[string]string `json:",omitempty"`
+	Pending  int               `json:",omitempty"`
 }
 type observation struct {
 	Session    *Seat        `json:",omitempty"`
@@ -104,7 +109,26 @@ func validateEvent(e observation) bool {
 			return false
 		}
 	}
+	for id, why := range e.Repository.Why {
+		if !validID(id) || !unmappedReason[why] {
+			return false
+		}
+	}
+	if e.Repository.Pending < 0 {
+		return false
+	}
 	for _, r := range e.Repository.Repos {
+		if r.Failed != "" && r.Failed != "timeout" && r.Failed != "git-error" {
+			return false
+		}
+		if s := r.Summary; s != nil && min(s.Worktrees, s.Branches, s.Merged, s.Pushed, s.Unpushed, s.Uncounted) < 0 || s != nil && s.LastCommit < 0 {
+			return false
+		}
+		for _, id := range r.Owners {
+			if !validID(id) {
+				return false
+			}
+		}
 		if !(slugRE.MatchString(r.ID) || strings.HasPrefix(r.ID, "local-") && hashID(strings.TrimPrefix(r.ID, "local-"), 20)) || !hashID(r.Head.SHA, 0, 40, 64) {
 			return false
 		}
@@ -167,8 +191,12 @@ func (b *envelope) withoutDetail() bool {
 		}
 		if r := e.Repository; r != nil {
 			c := *r
+			found = found || len(c.Why) > 0
+			c.Why, c.Pending = nil, 0
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {
+				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != ""
+				c.Repos[j].Summary, c.Repos[j].Owners, c.Repos[j].Failed = nil, nil, ""
 				trees := append([]TreeFact(nil), c.Repos[j].Trees...)
 				for k := range trees {
 					found = found || trees[k].Path != ""
@@ -201,6 +229,13 @@ func (f *fleet) merged(at int64) RepoBoard {
 	for _, k := range keys {
 		report := reports[k]
 		b.Unmapped = append(b.Unmapped, report.Unmapped...)
+		b.Pending += report.Pending
+		for id, why := range report.Why {
+			if b.Why == nil {
+				b.Why = map[string]string{}
+			}
+			b.Why[id] = why
+		}
 		for _, r := range report.Repos {
 			v := by[r.ID]
 			if v == nil {
@@ -228,6 +263,16 @@ func (f *fleet) merged(at int64) RepoBoard {
 				v.ScannedAt = max(v.ScannedAt, r.ScannedAt)
 			}
 			v.Truncated = v.Truncated || r.Truncated
+			if host := f.state.Devices[k].Host; host != "" {
+				v.Hosts = addOwner(v.Hosts, host)
+			}
+			for _, name := range r.Owners {
+				v.Owners = addOwner(v.Owners, name)
+			}
+			v.Summary = addSummary(v.Summary, r.Summary)
+			if r.Failed != "" {
+				v.Failed = r.Failed
+			}
 			if r.Head.At > v.LocalHead.At {
 				v.LocalHead = r.Head
 			}
