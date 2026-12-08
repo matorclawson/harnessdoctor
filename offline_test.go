@@ -11,6 +11,7 @@ func TestContractOffline(t *testing.T) {
 	var cases []struct {
 		Name, Seat, State, Rule string
 		Log                     []string
+		Activity                int64
 		Want                    struct {
 			State, Rule string
 			Since       int64
@@ -20,7 +21,7 @@ func TestContractOffline(t *testing.T) {
 	for _, c := range cases {
 		path := filepath.Join(t.TempDir(), "closed.txt")
 		write(t, path, strings.Join(c.Log, "\n")+"\n")
-		s := Seat{State: c.State, Rule: c.Rule}
+		s := Seat{State: c.State, Rule: c.Rule, Activity: c.Activity}
 		since := offline(path, c.Seat, &s)
 		if s.State != c.Want.State || s.Rule != c.Want.Rule || since != c.Want.Since {
 			t.Errorf("%s: %q %q %d", c.Name, s.State, s.Rule, since)
@@ -73,6 +74,9 @@ func TestALongRecordIsReadFromAWholeLine(t *testing.T) {
 	}{
 		{"old-", "alpha 2027-01-02T03:04:05Z", false},
 		{"other 2027-01-01T00:00:00Z\n", "alpha 2027-01-02T03:04:05Z", true},
+		// One byte over the bound: a whole line, then a cut one.
+		{"\n", "alpha 2027-01-02T03:04:05Z", true},
+		{"x", "alpha 2027-01-02T03:04:05Z", false},
 	} {
 		tail := c.head + "\n" + strings.Repeat("x", offlineTail-len(c.head)-2) + "\n"
 		write(t, path, c.before+tail)
@@ -81,4 +85,37 @@ func TestALongRecordIsReadFromAWholeLine(t *testing.T) {
 			t.Errorf("after %q: found %v", c.before, got)
 		}
 	}
+}
+
+// A seat that ran again after it was closed, and then stopped by other means,
+// has no runner. It stays so on later sweeps, until a newer record.
+func TestAnOlderRecordDoesNotCloseALaterRun(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	closed := int64(1767323045) // 2026-01-02T03:04:05Z
+	log := filepath.Join(t.TempDir(), "closed.txt")
+	write(t, log, "alpha 2026-01-02T03:04:05Z lever: x\n")
+	if err := e.put(context.Background(), Seat{ID: "alpha", CLI: "Codex", State: "working", At: closed + 90, Activity: closed + 60}); err != nil {
+		t.Fatal(err)
+	}
+	row := Target{ID: "alpha", CLI: "Codex", Host: "h", Pane: "%2", Session: "alpha", Server: "now"}
+	look := func(want string) {
+		t.Helper()
+		sample := paneSample{available: true, server: "now", panes: map[string]*sampledPane{}}
+		sample.places = locate([]Target{row}, "now", sample.panes)
+		sample.judge([]Target{row}, []censusProcess{{10, 1, "openagentinbox-client", []string{"openagentinbox-client", "--seat", "alpha", "notify", "listen"}, false}})
+		if err := collect(context.WithValue(context.Background(), paneKey{}, sample), row, Config{LoopSamples: 3, OfflineLog: log}, Rules{}, e); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.prior("alpha"); got.State != want {
+			t.Fatalf("%q %q, want %q", got.State, got.Rule, want)
+		}
+	}
+	look("no-runner")
+	look("no-runner")
+	write(t, log, "alpha 2026-01-02T03:04:05Z lever: x\nalpha 2026-01-02T03:06:00Z auto: idle\n")
+	look("offline")
 }

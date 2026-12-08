@@ -52,7 +52,7 @@ With an OpenAgentInbox server that offers mail counts, create a mailbox for the 
 
 ## Show seats that were closed on purpose
 
-If something on the machine closes idle sessions while their mail listeners keep waiting, have it append one line per closed session to a file: `NAME RFC3339-TIME [reason]`. A reason starting `lever:` means the session asked to close, `auto:` that it was closed for being idle. Add `"offlineLog": "/absolute/path"` to the top level of `sessions.json`. A row whose session is gone and whose listener waits then reads **Offline** since the latest line for its name, instead of **No runner on this host**. The collector sends the kind of reason and the time, never the text of the line. A session that ran again and then closed without a new line still shows the older time.
+If something on the machine closes idle sessions while their mail listeners keep waiting, have it append one line per closed session to a file: `NAME RFC3339-TIME [reason]`. A reason starting `lever:` means the session asked to close, `auto:` that it was closed for being idle. Add `"offlineLog": "/absolute/path"` to the top level of `sessions.json`. A row whose session is gone and whose listener waits then reads **Offline** since the latest line for its name, instead of **No runner on this host**. The collector sends the kind of reason and the time, never the text of the line. A line older than the last activity the collector saw is ignored, so a session that ran again and stopped without a new line reads **No runner on this host**. A run the collector never saw cannot be told apart.
 
 ## Register and run
 

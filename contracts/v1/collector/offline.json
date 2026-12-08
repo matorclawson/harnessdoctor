@@ -6,5 +6,8 @@
  {"name":"offline.another-seats-record-says-nothing","log":["alpha-2 2027-01-02T03:04:05Z"],"seat":"alpha","state":"no-runner","rule":"runner.absent","want":{"state":"no-runner","rule":"runner.absent","since":0}},
  {"name":"offline.a-line-without-a-readable-time-is-ignored","log":["alpha yesterday lever: x",""],"seat":"alpha","state":"no-runner","rule":"runner.absent","want":{"state":"no-runner","rule":"runner.absent","since":0}},
  {"name":"offline.a-running-seat-is-not-offline","log":["alpha 2027-01-02T03:04:05Z"],"seat":"alpha","state":"working","rule":"activity.changed","want":{"state":"working","rule":"activity.changed","since":0}},
- {"name":"offline.a-stopped-process-is-not-offline","log":["alpha 2027-01-02T03:04:05Z"],"seat":"alpha","state":"gone","rule":"harness.exited","want":{"state":"gone","rule":"harness.exited","since":0}}
+ {"name":"offline.a-stopped-process-is-not-offline","log":["alpha 2027-01-02T03:04:05Z"],"seat":"alpha","state":"gone","rule":"harness.exited","want":{"state":"gone","rule":"harness.exited","since":0}},
+ {"name":"offline.a-session-busy-after-the-record-has-run-again","log":["alpha 2027-01-02T03:04:05Z lever: x"],"seat":"alpha","state":"no-runner","rule":"runner.absent","activity":1798859046,"want":{"state":"no-runner","rule":"runner.absent","since":0}},
+ {"name":"offline.activity-up-to-the-record-is-the-run-it-closed","log":["alpha 2027-01-02T03:04:05Z lever: x"],"seat":"alpha","state":"no-runner","rule":"runner.absent","activity":1798859045,"want":{"state":"offline","rule":"offline.closeout","since":1798859045}},
+ {"name":"offline.a-reason-is-read-by-how-it-starts","log":["alpha 2027-01-02T03:04:05Z lever:x"],"seat":"alpha","state":"no-runner","rule":"runner.absent","activity":0,"want":{"state":"offline","rule":"offline.closeout","since":1798859045}}
 ]

@@ -72,7 +72,7 @@ A Codex or Claude Code row whose pane is alive but holds only shells is `gone` w
 
 ## `collector/offline.json`: a seat closed on purpose
 
-Input: the host's record of closed sessions as `log` lines (`NAME RFC3339-TIME [reason] [screen=PATH]`), the `seat`, and the row's `state` and `rule`. Expected: `state`, `rule` and `since`, zero where the row is left alone. Only a `no-runner` row becomes `offline`. The latest line wins; a reason starting `lever:` is `offline.closeout`, `auto:` is `offline.idle`, anything else or none is `offline.shutdown`. No text of the line is sent.
+Input: the host's record of closed sessions as `log` lines (`NAME RFC3339-TIME [reason] [screen=PATH]`), the `seat`, the row's `state` and `rule`, and its last seen `activity`. Expected: `state`, `rule` and `since`, zero where the row is left alone. Only a `no-runner` row becomes `offline`, and not by a record older than its last activity: that session has run again. The latest line wins; a reason starting `lever:` is `offline.closeout`, `auto:` is `offline.idle`, anything else or none is `offline.shutdown`. No text of the line is sent.
 
 ## `server/retention.json`: when the journal is cut
 

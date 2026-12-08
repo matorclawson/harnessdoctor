@@ -30,10 +30,10 @@ func offlineRecord(text, name string) (int64, string) {
 		}
 		at, rule = t.Unix(), "offline.shutdown"
 		if len(f) > 2 {
-			switch f[2] {
-			case "lever:":
+			switch {
+			case strings.HasPrefix(f[2], "lever:"):
 				rule = "offline.closeout"
-			case "auto:":
+			case strings.HasPrefix(f[2], "auto:"):
 				rule = "offline.idle"
 			}
 		}
@@ -42,7 +42,9 @@ func offlineRecord(text, name string) (int64, string) {
 }
 
 // offline restates a row with only a listener from the record at path, and
-// returns since when, or 0 if the row is left as it was.
+// returns since when, or 0 if the row is left as it was. A session seen busy
+// after the record was written has run again since, so the record does not say
+// why it is gone now.
 func offline(path, name string, s *Seat) int64 {
 	if path == "" || s.State != "no-runner" {
 		return 0
@@ -73,8 +75,9 @@ func offline(path, name string, s *Seat) int64 {
 		_, text, _ = strings.Cut(text, "\n")
 	}
 	at, rule := offlineRecord(text, name)
-	if at > 0 {
-		s.State, s.Rule = "offline", rule
+	if at == 0 || s.Activity > at {
+		return 0
 	}
+	s.State, s.Rule = "offline", rule
 	return at
 }
