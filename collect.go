@@ -360,6 +360,16 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	found, _ := ctx.Value(logKey{}).(map[string]transcript)
 	log := found[t.ID]
 	s.Usage, s.Window = Usage{}, t.Window
+	if log.unknown {
+		// The lookup could not be made, so what was last read still stands, for
+		// as long as the caller passes it on.
+		// Only a lookup that is made and finds nothing shows nothing.
+		s.Usage = prev.Usage
+		if prev.Window > 0 {
+			s.Window = prev.Window
+		}
+		return
+	}
 	if log.path == "" {
 		return
 	}
@@ -415,7 +425,8 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 			s.Window = t.Window // a window set by hand outranks the model's
 		}
 	} else {
-		readFound(ctx, t, prev, &s)
+		found, _ := ctx.Value(logKey{}).(map[string]transcript)
+		readFound(ctx, t, e.held().carried(t.ID, found[t.ID].unknown, prev, s.At), &s)
 	}
 	s.Mail = mailOf(ctx, c, t)
 	paneFacts(ctx, t, r, &s)
