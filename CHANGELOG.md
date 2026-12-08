@@ -9,6 +9,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - A repository's counts are taken before any list is cut to fit. Unpushed commits are counted from one Git listing, so a repository with many branches is no longer left uncounted. A repository that cannot be read is listed with the reason.
 - With `"chart"` or `"repositoryRoots"` in `sessions.json`, repositories of seats that are not running are read too, and each seat without a repository says why. Reading one folder is given ten seconds.
 - A repository is named by its `upstream` remote on GitHub, else its `origin`. The server asks GitHub about one repository at most every five minutes. **Upgrade the server before the collectors.**
+- Branch counts are of distinct names across every clone and machine, as the copy with the most at risk; where a list was cut, machines are added and the row says so. The page also says when the folder search stopped at its limit, calls local totals complete only where they are, and drops retired marks when the list is taken out of the inventory.
 
 ## 0.5.4 · 8 December 2026
 

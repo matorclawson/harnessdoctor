@@ -92,6 +92,8 @@ type RepoBoard struct {
 	Why      map[string]string `json:",omitempty"` // why a seat in Unmapped has no repository
 	Pending  int               `json:",omitempty"` // repositories found and not read yet
 	History  []RepoChange
+	// WalkCut names the hosts whose folder search stopped at its limit.
+	WalkCut []string `json:",omitempty"`
 	// Off names the hosts whose repository scanning is off. Filled when read.
 	Off []string `json:",omitempty"`
 }

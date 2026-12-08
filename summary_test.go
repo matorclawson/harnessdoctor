@@ -172,16 +172,23 @@ func TestRootsFindSeatedRepositories(t *testing.T) {
 	}
 	ours := make("org", "ours")
 	reference := make("reference")
-	got := findRepositories(context.Background(), []string{root}, nil)
-	if !reflect.DeepEqual(got, []string{canonical(marked)}) {
+	got, cut := findRepositories(context.Background(), []string{root}, nil)
+	if cut || !reflect.DeepEqual(got, []string{canonical(marked)}) {
 		t.Fatal(got, ours, reference)
 	}
-	got = findRepositories(context.Background(), []string{root}, []string{"fixture"})
+	got, _ = findRepositories(context.Background(), []string{root}, []string{"fixture"})
 	if len(got) != 3 {
 		t.Fatal(got)
 	}
-	if got = findRepositories(context.Background(), []string{root}, []string{"someone else"}); len(got) != 1 {
+	if got, _ = findRepositories(context.Background(), []string{root}, []string{"someone else"}); len(got) != 1 {
 		t.Fatal(got)
+	}
+	most := rootFolders
+	rootFolders = 1
+	_, cut = findRepositories(context.Background(), []string{root}, nil)
+	rootFolders = most
+	if !cut {
+		t.Fatal("a walk stopped at its limit did not say so")
 	}
 	s := newScanner(t.TempDir())
 	repos, missing := s.sweep(context.Background(), []Target{{Checkout: marked, Root: true}})
@@ -237,5 +244,53 @@ func TestRetiredProjectsAreMarked(t *testing.T) {
 	defer retiredProjects.Store(map[string]string{})
 	if retiredAs("owner/widget") != "gadget" || retiredAs("owner/bolt") != "none" || retiredAs("owner/other") != "" || retiredAs("local-widget") != "" {
 		t.Fatal(list)
+	}
+}
+
+// A branch counts once wherever its copies are: in two clones on one machine,
+// or in one clone on each of two.
+func TestBranchCountsDoNotDependOnWhereCopiesAre(t *testing.T) {
+	yes, none, two := true, 0, 2
+	a := []BranchFact{{Name: "main", Merged: &yes, Unpushed: &none}, {Name: "shared", Unpushed: &two}, {Name: "unsure", Unpushed: &none}, {Name: "only-a", Unpushed: &none}}
+	b := []BranchFact{{Name: "main", Merged: &yes, Unpushed: &none}, {Name: "shared", Unpushed: &none}, {Name: "unsure"}, {Name: "only-b", Unpushed: &two}}
+	one := summarize(mergeBranches(a, b), "origin/main")
+	if want := (RepoSummary{Branches: 5, Pushed: 1, Unpushed: 2, Uncounted: 1}); one != want {
+		t.Fatalf("%+v", one)
+	}
+	if !reflect.DeepEqual(mergeBranches(a, b), mergeBranches(b, a)) {
+		t.Fatal("the order of the clones changed the result")
+	}
+	board := func(cut bool) *RepoSummary {
+		e, err := open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := openFleet(t.TempDir(), e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.state.Devices = map[string]*device{}
+		for host, list := range map[string][]BranchFact{"first": a, "second": b} {
+			s := summarize(list, "origin/main")
+			s.Copies = 1
+			r := localRepo{ID: "example/widget", Branches: list, Base: "origin/main", Summary: &s}
+			if cut && host == "second" {
+				r.Branches, r.Truncated = list[:1], true
+			}
+			f.state.Devices[host] = &device{Status: "approved", Host: host, Inventory: &localReport{Repos: []localRepo{r}, WalkCut: host == "second"}}
+		}
+		merged := f.merged(now())
+		if !reflect.DeepEqual(merged.WalkCut, []string{"second"}) {
+			t.Fatal(merged.WalkCut)
+		}
+		return merged.Repos[0].Summary
+	}
+	two2 := *board(false)
+	one.Copies = 2
+	if two2 != one {
+		t.Fatalf("%+v", two2)
+	}
+	if s := board(true); !s.Summed || s.Branches != 8 {
+		t.Fatalf("%+v", s)
 	}
 }

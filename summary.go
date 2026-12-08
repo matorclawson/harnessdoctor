@@ -27,6 +27,9 @@ type RepoSummary struct {
 	// Idle counts worktrees with no session whose checkout commit is over seven
 	// days old.
 	Idle int `json:",omitempty"`
+	// Summed says that two machines' counts were added, because a list of names
+	// was incomplete: a branch both hold is counted twice. The server fills it in.
+	Summed bool `json:",omitempty"`
 }
 
 const idleAfter = 7 * 24 * 60 * 60 // seconds
@@ -122,8 +125,9 @@ func unpushedByHead(ctx context.Context, path string, heads []string) (map[strin
 	return counts, ok, nil
 }
 
-// addSummary joins what two machines hold of one repository. Each has its own
-// clones, so every count adds up.
+// addSummary joins what two machines hold of one repository. Their clones,
+// worktrees and idle worktrees are separate things and add up. The branch
+// counts add up too until recount replaces them.
 func addSummary(a, b *RepoSummary) *RepoSummary {
 	if b == nil {
 		return a
@@ -132,7 +136,31 @@ func addSummary(a, b *RepoSummary) *RepoSummary {
 		v := *b
 		return &v
 	}
-	return &RepoSummary{a.Worktrees + b.Worktrees, a.Branches + b.Branches, a.Merged + b.Merged, a.Pushed + b.Pushed, a.Unpushed + b.Unpushed, a.Uncounted + b.Uncounted, max(a.LastCommit, b.LastCommit), a.Partial || b.Partial, a.Shallow || b.Shallow, a.Copies + b.Copies, a.Idle + b.Idle}
+	v := *a
+	v.Worktrees += b.Worktrees
+	v.Branches += b.Branches
+	v.Merged += b.Merged
+	v.Pushed += b.Pushed
+	v.Unpushed += b.Unpushed
+	v.Uncounted += b.Uncounted
+	v.LastCommit = max(a.LastCommit, b.LastCommit)
+	v.Partial = a.Partial || b.Partial
+	v.Shallow = a.Shallow || b.Shallow
+	v.Copies += b.Copies
+	v.Idle += b.Idle
+	return &v
+}
+
+// recount counts each branch name once, however its copies are spread over
+// clones and machines. It needs every name: with a list incomplete the added
+// counts stay and say so.
+func (s *RepoSummary) recount(names []BranchFact, base string, complete bool) {
+	if !complete {
+		s.Summed = true
+		return
+	}
+	v := summarize(names, base)
+	s.Branches, s.Merged, s.Pushed, s.Unpushed, s.Uncounted = v.Branches, v.Merged, v.Pushed, v.Unpushed, v.Uncounted
 }
 
 // unmappedReason lists why a seat has no repository.

@@ -31,6 +31,7 @@ type localReport struct {
 	Unmapped []string
 	Why      map[string]string `json:",omitempty"`
 	Pending  int               `json:",omitempty"`
+	WalkCut  bool              `json:",omitempty"`
 }
 type observation struct {
 	Session    *Seat        `json:",omitempty"`
@@ -192,8 +193,8 @@ func (b *envelope) withoutDetail() bool {
 		}
 		if r := e.Repository; r != nil {
 			c := *r
-			found = found || len(c.Why) > 0
-			c.Why, c.Pending = nil, 0
+			found = found || len(c.Why) > 0 || c.WalkCut
+			c.Why, c.Pending, c.WalkCut = nil, 0, false
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {
 				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != "" || c.Repos[j].Retired != ""
@@ -227,10 +228,15 @@ func (f *fleet) merged(at int64) RepoBoard {
 	sort.Strings(keys)
 	b := RepoBoard{At: now()}
 	by := map[string]*RepoFact{}
+	machines := map[string]int{} // reports that counted a repository
+	incomplete := map[string]bool{}
 	for _, k := range keys {
 		report := reports[k]
 		b.Unmapped = append(b.Unmapped, report.Unmapped...)
 		b.Pending += report.Pending
+		if host := f.state.Devices[k].Host; report.WalkCut && host != "" {
+			b.WalkCut = addOwner(b.WalkCut, host)
+		}
 		for id, why := range report.Why {
 			if b.Why == nil {
 				b.Why = map[string]string{}
@@ -271,6 +277,10 @@ func (f *fleet) merged(at int64) RepoBoard {
 				v.Owners = addOwner(v.Owners, name)
 			}
 			v.Summary = addSummary(v.Summary, r.Summary)
+			if r.Summary != nil {
+				machines[r.ID]++
+				incomplete[r.ID] = incomplete[r.ID] || r.Truncated || len(r.Branches) != r.Summary.Branches
+			}
 			if r.Failed != "" {
 				v.Failed = r.Failed
 			}
@@ -285,6 +295,9 @@ func (f *fleet) merged(at int64) RepoBoard {
 	previous := f.e.repoSnapshot()
 
 	for _, v := range by {
+		if machines[v.ID] > 1 {
+			v.Summary.recount(v.Branches, v.Base, !incomplete[v.ID])
+		}
 		v.GitHubStatus = "Awaiting GitHub scan"
 		v.PeerCoverage = "unknown"
 		for _, p := range previous.Repos {

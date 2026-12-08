@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,32 +16,42 @@ import (
 // there. Containers are walked; a checkout is not looked into.
 
 const (
-	rootDepth   = 4
-	rootFolders = 20000 // most folders looked at in one walk
-	rootEvery   = 24 * time.Hour
+	rootDepth = 4
+	rootEvery = 24 * time.Hour
 	// rootRest spaces the folders, so that a walk does not load the disk.
 	rootRest = time.Millisecond
 )
+
+// rootFolders is the most folders looked at in one walk.
+var rootFolders = 20000
+
+// walkCut says that the last walk stopped there, so that repositories may be
+// missing.
+var walkCut atomic.Bool
 
 // seatMarks are files at the top of a checkout that say a seat works there.
 var seatMarks = []string{".claude", "CLAUDE.md", "AGENTS.md"}
 
 // findRepositories returns one checkout for each repository below the roots
 // that carries a seat mark or has a recent commit by one of the authors.
-func findRepositories(ctx context.Context, roots, authors []string) []string {
+func findRepositories(ctx context.Context, roots, authors []string) ([]string, bool) {
 	checkouts := map[string][]string{} // common directory to its checkouts
-	seen := 0
+	seen, cut := 0, false
 	for _, root := range roots {
 		root = filepath.Clean(homeLong(root))
 		if !filepath.IsAbs(root) {
 			continue
 		}
 		filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-			if ctx.Err() != nil || seen >= rootFolders {
+			if ctx.Err() != nil {
 				return filepath.SkipAll
 			}
 			if err != nil || !d.IsDir() {
 				return nil
+			}
+			if seen >= rootFolders {
+				cut = true
+				return filepath.SkipAll
 			}
 			seen++
 			time.Sleep(rootRest)
@@ -67,7 +78,7 @@ func findRepositories(ctx context.Context, roots, authors []string) []string {
 		}
 	}
 	sort.Strings(out)
-	return out
+	return out, cut
 }
 
 func marked(checkouts []string) bool {
@@ -100,7 +111,12 @@ func committed(ctx context.Context, path string, authors []string) bool {
 type rootFinder struct {
 	found   []string
 	at      time.Time
-	pending chan []string
+	pending chan walked
+}
+
+type walked struct {
+	found []string
+	cut   bool
 }
 
 // targets returns the repositories of the last finished walk, and starts
@@ -108,16 +124,21 @@ type rootFinder struct {
 func (r *rootFinder) targets(ctx context.Context, roots, authors []string) []Target {
 	if len(roots) == 0 {
 		r.found = nil
+		walkCut.Store(false)
 		return nil
 	}
 	if r.pending == nil && time.Since(r.at) >= rootEvery {
-		r.pending, r.at = make(chan []string, 1), time.Now()
-		go func(done chan<- []string) { done <- findRepositories(ctx, roots, authors) }(r.pending)
+		r.pending, r.at = make(chan walked, 1), time.Now()
+		go func(done chan<- walked) {
+			found, cut := findRepositories(ctx, roots, authors)
+			done <- walked{found, cut}
+		}(r.pending)
 	}
 	if r.pending != nil {
 		select {
-		case r.found = <-r.pending:
-			r.pending = nil
+		case w := <-r.pending:
+			r.found, r.pending = w.found, nil
+			walkCut.Store(w.cut)
 		case <-time.After(checkoutPatience):
 		}
 	}

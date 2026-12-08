@@ -226,9 +226,11 @@ func collectorCommand(args []string) error {
 			if targets == nil {
 				return nil
 			}
+			var marks map[string]string
 			if list != "" {
-				retiredProjects.Store(retired.read(list))
+				marks = retired.read(list)
 			}
+			retiredProjects.Store(marks)
 			if path != "" {
 				targets = withChart(targets, chart.read(path))
 			}
@@ -491,11 +493,11 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 			continue
 		}
 		// Dated from the sweep's start, so a later opt-out always covers it.
-		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
+		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending, WalkCut: walkCut.Load()}
 		for _, r := range repos {
 			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed, retiredAs(r.ID)})
 		}
-		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending})
+		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending, report.WalkCut})
 		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {
 			continue
 		}

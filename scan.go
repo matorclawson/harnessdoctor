@@ -549,18 +549,31 @@ func homeShort(path string) string {
 }
 
 // mergeBranches combines two clones of one repository. For a branch in both,
-// the copy with more unpushed work is the one to show.
+// the copy with the most at risk is the one to show: commits on no remote, else
+// not counted, else pushed, else merged. The order of the clones does not
+// matter.
 func mergeBranches(a, b []BranchFact) []BranchFact {
-	count := func(v BranchFact) int {
-		if v.Unpushed == nil {
-			return -1
+	risk := func(v BranchFact) (int, int) {
+		switch {
+		case v.Merged != nil && *v.Merged:
+			return 0, 0
+		case v.Unpushed == nil:
+			return 2, 0
+		case *v.Unpushed > 0:
+			return 3, *v.Unpushed
 		}
-		return *v.Unpushed
+		return 1, 0
 	}
 	by := map[string]BranchFact{}
 	for _, list := range [][]BranchFact{a, b} {
 		for _, v := range list {
-			if old, found := by[v.Name]; !found || count(v) > count(old) {
+			old, found := by[v.Name]
+			if found {
+				was, wasN := risk(old)
+				is, isN := risk(v)
+				found = is < was || is == was && isN <= wasN
+			}
+			if !found {
 				by[v.Name] = v
 			}
 		}
