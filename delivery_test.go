@@ -10,6 +10,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -192,6 +195,8 @@ func TestOptOutWithholdsAndClears(t *testing.T) {
 	}
 }
 
+// Git answers at once for the first two repositories and never for the others,
+// so a budget cuts the sweep at the same place however loaded the machine is.
 func TestSweepStopsAtItsGitBudget(t *testing.T) {
 	root := t.TempDir()
 	var targets []Target
@@ -201,25 +206,41 @@ func TestSweepStopsAtItsGitBudget(t *testing.T) {
 		commit(t, dir, "one")
 		targets = append(targets, Target{ID: fmt.Sprint(i), Checkout: dir})
 	}
-	slow := slowGit(t, 300*time.Millisecond)
-	t.Setenv("PATH", slow)
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	// exec, so that what is cut off is the process that waits.
+	shim := "#!/bin/sh\ncase \"$*\" in *'/r2 '*|*'/r3 '*) exec sleep 600;; esac\nexec '" + real + "' \"$@\"\n"
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	// Git runs behind all other work, where a loaded machine can leave even a
+	// quick command unrun for seconds. This test is about the budget alone.
+	priority := lowPriority
+	defer func() { lowPriority = priority }()
+	lowPriority = func() []string { return nil }
 	budget := sweepBudget
 	defer func() { sweepBudget = budget }()
-	// What one repository costs on this machine as loaded now, so that the
-	// budget lets some of the four through and not all, on a slow one too.
-	sweepBudget = time.Minute
+	// Room for the two that answer, as this machine is loaded now: four times
+	// what they have just cost. Whatever that comes to, a hang outlasts it.
+	sweepBudget = 5 * time.Minute
 	began := time.Now()
-	newScanner("").sweep(context.Background(), targets[:1])
-	sweepBudget = max(3*time.Second, time.Since(began)*5/2)
+	if got, _ := newScanner("").sweep(context.Background(), targets[:2]); len(got) != 2 {
+		t.Fatal("the two that answer were not scanned", len(got))
+	}
+	sweepBudget = min(max(5*time.Second, 4*time.Since(began)), 5*time.Minute)
 	s := newScanner("")
 	_, before := gitUsage()
 	repos, missing := s.sweep(context.Background(), targets)
 	_, after := gitUsage()
 	// Commands are cut off at the budget, not merely counted against it.
-	if spent := after - before; spent > sweepBudget+time.Second {
+	if spent := after - before; spent > sweepBudget+5*time.Second {
 		t.Fatal("over budget", spent)
 	}
-	if len(repos) == 0 || len(repos) == 4 || len(missing) != 0 {
+	if len(repos) < 2 || len(repos) == 4 || len(missing) != 0 {
 		t.Fatal("expected a partial sweep", len(repos), missing)
 	}
 }
