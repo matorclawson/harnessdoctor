@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- A model switch in a Codex session shows at once. The model is read from the newest of the turn's own record and the thread's settings record, which is written when the settings change, so the Model column no longer waits for the next turn.
 - The Repositories table has one row for each repository, by owner and name, in place of a row per project. **Harnesses** counts the sessions that work in it or were seen on it, with the names on opening the row. A session can count in several repositories.
 - A worktree folder named for a session counts for that session. A session in the org chart whose folder is in no checkout counts for the repository its `product` names, where exactly one has that name.
 - Sessions without a repository are a closed list below the table, each with the reason. A session counted in the table through its worktree or chart project stays on it only where its folder could not be read or is no checkout.

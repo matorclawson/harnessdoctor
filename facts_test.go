@@ -153,3 +153,25 @@ func TestCensusDescribesEachHarness(t *testing.T) {
 		}
 	}
 }
+
+// A switch of model shows at once: the newest of turn_context and
+// thread_settings_applied counts, though turn_context is written only at a turn's start.
+func TestAModelSwitchShowsBeforeTheNextTurn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollout-b.jsonl")
+	turn := `{"type":"turn_context","timestamp":"2026-01-01T00:00:09Z","payload":{"model":"old-model-1","effort":"medium"}}` + "\n"
+	set := func(at, model string) string {
+		return `{"type":"event_msg","timestamp":"` + at + `","payload":{"type":"thread_settings_applied","thread_settings":{"model":"` + model + `","reasoning_effort":"medium"}}}` + "\n"
+	}
+	write(t, path, turn+set("2026-01-01T00:00:10Z", "old-model-1")+set("2026-01-01T00:05:00Z", "new-model-2"))
+	window := 0
+	u, err := tail(path, "Codex", Usage{}, &window)
+	if err != nil || u.Model != "new-model-2" || u.Effort != "medium" || u.ModelSince != 1767225900 {
+		t.Fatalf("%+v %v", u, err)
+	}
+	// A record with a model that is no identifier changes nothing.
+	write(t, path, turn+set("2026-01-01T00:05:00Z", "not a model!"))
+	u, err = tail(path, "Codex", Usage{}, &window)
+	if err != nil || u.Model != "old-model-1" {
+		t.Fatalf("%+v %v", u, err)
+	}
+}
