@@ -2,7 +2,7 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.1 · 9 December 2026
 
 - The Repositories table leaves out a column that no row has a figure for, instead of showing a column of dashes, and its totals no longer show a dash. The page lists repositories only: sessions that work outside any repository are not shown there.
 - A figure nobody has reported leaves its cell empty in the Repositories table, instead of a dash.
