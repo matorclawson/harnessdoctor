@@ -9,8 +9,12 @@
 # collector staying paired. It also installs the previous release's full "run"
 # launcher in a temporary HOME, pairs a collector with it, leaves it running,
 # installs the new CLI from the upgraded server and checks that the pairing and
-# inventory survive and, on macOS, that the profile moved. PREVIOUS.zip must be
-# a release that has that launcher (0.4.3). Real root and service managers are
+# inventory survive. On macOS, when PREVIOUS.zip keeps its profile in ~/.config
+# (0.5.x and earlier) it also checks that the profile moved, that a conflicting
+# second copy stops the install and that the old directory became a link; a
+# release that already keeps it in Library/Application Support has nothing to
+# move, and the test says so on stderr. PREVIOUS.zip must be a release that has
+# the full "run" launcher (0.4.3 or later). Real root and service managers are
 # not covered.
 set -eu
 umask 022
@@ -136,6 +140,10 @@ if [ ! -f "$old_config/collector.json" ] && [ -f "$work/home/Library/Application
  legacy=0
 fi
 [ -f "$old_config/collector.json" ] || fail 'the full launcher did not keep its profile where expected'
+if [ "$(uname -s)" = Darwin ]; then
+ if [ $legacy = 1 ]; then echo '1b. previous release keeps its profile in ~/.config: the move, the conflict and the link are checked' >&2
+ else echo '1b. previous release already keeps its profile in Library/Application Support: no move to check' >&2; fi
+fi
 printf '{"sessions":[{"id":"full-one","host":"full-host","cli":"Codex","pane":"%%999"}],"staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120}\n' >"$old_config/sessions.json"
 chmod 0600 "$old_config/sessions.json"
 full_identity=$(sum <"$old_config/collector.json")
