@@ -26,6 +26,10 @@ type Target struct {
 	Followed                                        bool   // added by following; leaves with it
 	Discovered                                      bool   `json:"-"` // added by discovery; sent only while it is on
 	Window                                          int
+	ChartFolder                                     string `json:"-"` // the folder the org chart names for it
+	ChartOnly                                       bool   `json:"-"` // a seat of the chart with no row
+	ChartProduct                                    string `json:"-"` // the project the org chart names for it
+	Root                                            bool   `json:"-"` // a repository found below a root; no seat
 }
 type Config struct {
 	Peers                                   []Peer
@@ -43,6 +47,9 @@ type Config struct {
 	FindLogs                                bool          // find transcripts from running harnesses
 	ConfigEmail                             bool          // send the login email of each Claude Code folder's settings
 	OfflineLog                              string        // the host's record of sessions it closed on purpose
+	Chart                                   string        // org chart file whose seat folders repository scanning also reads
+	RepositoryRoots, SeatedAuthors          []string      // folders to look below, and whose recent commits mark a repository
+	Retired                                 string        // list of retired projects, to mark them
 	// Rows discovery added are kept apart, so that a release without discovery
 	// never reports them.
 	Found      []Target `json:"discovered"`
@@ -278,6 +285,8 @@ type Engine struct {
 	split        bool
 	repoFrame    repoFrame
 	repository   RepoBoard
+	repoChanged  chan struct{} // closed at the next published board
+	worked       workedMemory
 	owners       ownerCatalog
 	ownerSignIn  bool // reading owners' repositories needs it
 	ghProblem    string

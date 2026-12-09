@@ -2,6 +2,32 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.6.1 · 9 December 2026
+
+- The Repositories table leaves out a column that no row has a figure for, instead of showing a column of dashes, and its totals no longer show a dash. The page lists repositories only: sessions that work outside any repository are not shown there.
+- A figure nobody has reported leaves its cell empty in the Repositories table, instead of a dash.
+- The Repositories table has one row for each repository, by owner and name, in place of a row per project. **Harnesses** counts the sessions that work in it or were seen on it, with the names on opening the row. A session can count in several repositories.
+- A worktree folder named for a session counts for that session. A session in the org chart whose folder is in no checkout counts for the repository its `product` names, where exactly one has that name.
+- The page updates as soon as the server publishes a board, and each row says when it was last read.
+- Why GitHub figures are missing is said once above the table, not in every row. **Notes** holds only what is particular to a row.
+- A repository that could not be read was also marked **No GitHub remote**. It now says its remote has not been read.
+- While repositories are unread, the next sweep starts after 10 seconds instead of a minute, so the first reading finishes sooner. A repository that could not be read is tried again after five minutes the first time.
+- The collector logs when reading repositories has not finished after three minutes, for example while the system waits for permission to read a folder.
+- A model switch in a Codex session shows at once. The model is read from the newest of the turn's own record and the thread's settings record, which is written when the settings change, so the Model column no longer waits for the next turn.
+
+## 0.6.0 · 9 December 2026
+
+- The Repositories page opens on one table, a row per project (every repository of one name, whoever owns it): seats, unpushed and local branches, merged and not deleted, branches on GitHub and on forks, open pull requests, the oldest one's age, last push, last merge, local copies, worktrees, idle worktrees, last scan and notes. Every cell holds one value and each total is the sum of its column. A row opens to its repositories by their full names. Seats with no repository are a flagged row with each reason.
+- The server reads a repository with the token file of its owner where `githubOwners` names one, and asks about the same project under the other owners every half hour.
+- A repository's counts are taken before any list is cut to fit. Unpushed commits are counted from one Git listing, so a repository with many branches is no longer left uncounted. A repository that cannot be read is listed with the reason.
+- With `"chart"` or `"repositoryRoots"` in `sessions.json`, repositories of seats that are not running are read too, and each seat without a repository says why. Reading one folder is given ten seconds.
+- A repository is named by its `upstream` remote on GitHub, else its `origin`. The server asks GitHub about one repository at most every five minutes. **Upgrade the server before the collectors.**
+- Branch counts are of distinct names across every clone and machine, as the copy with the most at risk; where a list was cut, machines are added and the row says so. The page also says when the folder search stopped at its limit, calls local totals complete only where they are, and drops retired marks when the list is taken out of the inventory.
+- **Offline** sessions are no longer listed among the others on **Session overview**. The **Offline** filter or a search shows them; a page drawn without JavaScript offers only the search.
+- Pages drawn without JavaScript listed **No runner on this host** under Attention; the live board never did.
+- The **Messages** column is hidden while no session has a message reading.
+- A row whose pane was gone started **In state** again after one moment in which the process table could not be read. Its time is now kept.
+
 ## 0.5.4 · 8 December 2026
 
 - A row lost its context use whenever the collector could not look up its transcript for a moment (the process table or a start time could not be read). It now keeps the last reading for up to two minutes, then shows **unknown**.

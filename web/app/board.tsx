@@ -221,8 +221,10 @@ export default function Board({initial}:{initial:PageData}) {
   }, [selected, current?.At, current?.State, status]);
   const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host));
   const focus = route === 'attention';
+  // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
+  const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
-  const list = subset.filter(s => (filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const list = subset.filter(s => (s.State === 'offline' ? filter === 'offline' || filter === 'all' && !!query : filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4);
     // Never seen active goes last, whichever way round.
     if (sort === 'Last active' && !a.Activity !== !b.Activity) return a.Activity ? -1 : 1;
@@ -329,13 +331,13 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
               <tr>{['Session / harness', 'State', 'Model', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => { const by = columns[k]; return by
                 ? <th key={k} aria-sort={sort === by ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}><button className="colsort" onClick={() => sortBy(by)}>{k}{sort === by ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-                : <th key={k}>{k}</th>})}</tr>
+                : <th key={k} className={k === 'Messages' ? mailCell : undefined}>{k}</th>})}</tr>
             </thead>
             <tbody>{list.map(s => <tr key={s.ID}>
               <td>
@@ -356,7 +358,7 @@ export default function Board({initial}:{initial:PageData}) {
                 <Meter s={s} />{!!s.Usage.At&&<small className="read">{age(s.Usage.At,t)} old</small>}
               </td>
               <td>{age(s.Activity, t)}</td>
-              <td title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
+              <td className={mailCell} title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
               <td>
                 <a href={sessionURL(s.ID)} aria-label={'Inspect ' + label(s)}>
                   <ArrowUpRight size={16} />
