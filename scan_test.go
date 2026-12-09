@@ -272,18 +272,23 @@ func TestPartialScanStaysDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	shim := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rev-list*) sleep 30;; esac\nexec '%s' \"$@\"\n", real)
+	shim := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *rev-list*) exec sleep 600;; esac\nexec '%s' \"$@\"\n", real)
 	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
 		t.Fatal(err)
 	}
-	budget := sweepBudget
-	defer func() { sweepBudget = budget }()
+	budget, timeout := sweepBudget, gitTimeout
+	defer func() { sweepBudget, gitTimeout = budget, timeout }()
+	// The sweep's budget must be what ends the stalled count: a command that
+	// reaches its own timeout first is a failure, not a cut.
+	gitTimeout = 10 * time.Minute
 	// What both repositories cost on this machine as loaded now, without the
-	// stall, so that the budget reaches the second and is spent in its counts.
-	sweepBudget = time.Minute
-	began := time.Now()
+	// stall, in Git time as the budget is charged, not the rests between calls.
+	// The margin is wide because load can rise between the two sweeps.
+	sweepBudget = 5 * time.Minute
+	_, before := gitUsage()
 	newScanner("").sweep(context.Background(), targets)
-	sweepBudget = max(5*time.Second, time.Since(began)*3)
+	_, after := gitUsage()
+	sweepBudget = min(max(20*time.Second, 8*(after-before)), 5*time.Minute)
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	s := newScanner("")
 	clock := time.Now()
