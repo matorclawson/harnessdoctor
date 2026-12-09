@@ -506,8 +506,13 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 				report.WalkCut = homeShort(root)
 			}
 		}
+		sendNames := pathsOn(dir)
 		for _, r := range repos {
-			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed, retiredAs(r.ID)})
+			var folder string
+			if sendNames && strings.HasPrefix(r.ID, "local-") && sendableName(r.Name) {
+				folder = r.Name
+			}
+			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed, retiredAs(r.ID), folder})
 		}
 		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending, report.WalkCut})
 		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {

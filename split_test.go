@@ -269,6 +269,9 @@ func TestWireStringAllowlist(t *testing.T) {
 	// ID; with `chart` set they include seats of the chart that have no session.
 	// Why's value is one of three codes, Repos.Failed one of two and Repos.Retired the name of a successor
 	// project, held to the form of a session ID.
+	// Repository.Repos.Name: the folder name of a repository with no GitHub
+	// remote (its ID is local-<hash>), sent only where worktree paths are sent
+	// too, and held to one short name with no separator or control character.
 	// Repository.WalkCut: the search root a folder walk stopped in, from ~ and
 	// only where worktree paths are sent too; otherwise the words "a search
 	// root". It is held to the form of a path.
@@ -278,7 +281,7 @@ func TestWireStringAllowlist(t *testing.T) {
 		t.Fatal("a batch carried session text")
 	}
 	allowed := map[string]bool{"Session.Doing": true, "Session.FlagSource": true, "Session.Config": true, "Session.ConfigEmail": true, "Session.Usage.Effort": true, "Session.Usage.Version": true}
-	for _, k := range strings.Fields("Session.Usage.Model Repository.Repos.Trees.Path Repository.Repos.Trees.Host Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base Repository.Repos.Owners Repository.Why.key Repository.Why.value Repository.Repos.Failed Repository.Repos.Retired Repository.WalkCut") {
+	for _, k := range strings.Fields("Session.Usage.Model Repository.Repos.Trees.Path Repository.Repos.Trees.Host Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base Repository.Repos.Owners Repository.Why.key Repository.Why.value Repository.Repos.Failed Repository.Repos.Retired Repository.Repos.Name Repository.WalkCut") {
 		allowed[k] = true
 	}
 	var scan func(reflect.Type, string)
@@ -415,5 +418,23 @@ func TestOutboxKeepsEverythingAndLocalUsageSurvivesRestart(t *testing.T) {
 		if e.Session.Usage.Offset != 0 || e.Session.Usage.File != 0 {
 			t.Fatal("privacy", e)
 		}
+	}
+}
+
+func TestRepositoryFolderNameIsHeld(t *testing.T) {
+	report := func(id, name string) observation {
+		return observation{Repository: &localReport{At: 1, Repos: []localRepo{{ID: id, Name: name}}}}
+	}
+	local := "local-" + strings.Repeat("a", 20)
+	if !validateEvent(report(local, "notes")) {
+		t.Fatal("a folder name was refused")
+	}
+	for _, bad := range []string{"a/b", "a\\b", "bad\nname", strings.Repeat("x", 101), "bad\xff"} {
+		if validateEvent(report(local, bad)) {
+			t.Fatalf("%q was accepted", bad)
+		}
+	}
+	if validateEvent(report("owner/repo", "notes")) {
+		t.Fatal("a name was accepted on a repository that has a remote")
 	}
 }

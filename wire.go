@@ -24,6 +24,7 @@ type localRepo struct {
 	Owners    []string     `json:",omitempty"`
 	Failed    string       `json:",omitempty"`
 	Retired   string       `json:",omitempty"`
+	Name      string       `json:",omitempty"` // of a repository with no GitHub remote: its folder, sent only where paths were agreed to
 }
 type localReport struct {
 	At       int64
@@ -46,6 +47,15 @@ var hexID = regexp.MustCompile("^[0-9a-f]+$")
 var branchID = regexp.MustCompile("^[[:alnum:]_./@+-]{1,255}$")
 
 // sendablePath reports whether the server will accept a worktree's path.
+// sendableName is a folder name that may leave the machine: short, text, with
+// no separator and no control character.
+func sendableName(n string) bool {
+	if n == "" || len(n) > 100 || !utf8.ValidString(n) || strings.ContainsAny(n, "/\\") {
+		return false
+	}
+	return strings.IndexFunc(n, func(c rune) bool { return unicode.IsControl(c) || unicode.Is(unicode.Cf, c) }) < 0
+}
+
 func sendablePath(p string) bool {
 	if len(p) > 1024 || !utf8.ValidString(p) || p != "" && p != "~" && !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "~/") {
 		return false
@@ -123,6 +133,9 @@ func validateEvent(e observation) bool {
 		if r.Failed != "" && r.Failed != "timeout" && r.Failed != "git-error" || r.Retired != "" && !validID(r.Retired) {
 			return false
 		}
+		if r.Name != "" && (!strings.HasPrefix(r.ID, "local-") || !sendableName(r.Name)) {
+			return false
+		}
 		if s := r.Summary; s != nil && min(s.Worktrees, s.Branches, s.Merged, s.Pushed, s.Unpushed, s.Uncounted, s.Copies, s.Idle) < 0 || s != nil && s.LastCommit < 0 {
 			return false
 		}
@@ -197,8 +210,8 @@ func (b *envelope) withoutDetail() bool {
 			c.Why, c.Pending, c.WalkCut = nil, 0, ""
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {
-				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != "" || c.Repos[j].Retired != ""
-				c.Repos[j].Summary, c.Repos[j].Owners, c.Repos[j].Failed, c.Repos[j].Retired = nil, nil, "", ""
+				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != "" || c.Repos[j].Retired != "" || c.Repos[j].Name != ""
+				c.Repos[j].Summary, c.Repos[j].Owners, c.Repos[j].Failed, c.Repos[j].Retired, c.Repos[j].Name = nil, nil, "", "", ""
 				trees := append([]TreeFact(nil), c.Repos[j].Trees...)
 				for k := range trees {
 					found = found || trees[k].Path != ""
@@ -249,6 +262,8 @@ func (f *fleet) merged(at int64) RepoBoard {
 				v = &RepoFact{ID: r.ID, Name: r.ID}
 				if slugRE.MatchString(r.ID) {
 					v.Slug = r.ID
+				} else if r.Name != "" {
+					v.Name = r.Name
 				}
 				by[r.ID] = v
 			}
