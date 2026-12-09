@@ -5,14 +5,14 @@ import {countTotal} from './figures';
 import type {Remote,Repo,RepositoryBoard} from './repositories';
 
 const failed:Record<string,string>={timeout:'Git did not finish in time','git-error':'Git could not read it'};
-const unresolved:Record<string,string>={'no-folder':'no working folder is known for it','not-a-checkout':'it works in a folder that is not a Git checkout','unreadable':'reading its folder or repository did not finish'};
 
 // Ages are whole minutes, hours or days at the time the board was made.
-const age=(at:number,since:number)=>{if(!since||!at)return '—';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
+const age=(at:number,since:number)=>{if(!since||!at)return '';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
 
-const scannedAgo=(at:number,since:number)=>!since||!at?'—':at-since<60?'just now':age(at,since)+' ago';
+const scannedAgo=(at:number,since:number)=>!since||!at?'':at-since<60?'just now':age(at,since)+' ago';
 
-// Every cell holds one value. A row is one repository.
+// Every cell holds one value. A row is one repository. A figure nobody has
+// reported leaves its cell empty: unknown is not zero, and not a dash.
 type Counts='unpushed'|'branches'|'merged'|'copies'|'worktrees'|'idle';
 type Remotes='onGitHub'|'open';
 type Times='oldest'|'pushed'|'mergedAt'|'scanned';
@@ -102,7 +102,7 @@ function compare(a:Row,b:Row,key:Key,down:boolean){
  if(y===null)return -1;
  return (x<y?-1:1)*(down?-1:1);
 }
-const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'—';
+const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'';
 
 export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:string)=>string}){
  const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState('');
@@ -119,7 +119,6 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  const rows=all.map(r=>({...r,notes:r.notes.filter(n=>!common.includes(n))})).filter(r=>!wanted||r.words.some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,sortKey,down));
  const local=rows.filter(r=>r.href),counted=local.filter(r=>r.branches!==null).length;
  const hosted=rows.filter(r=>r.hosted),asked=hosted.filter(r=>r.onGitHub!==null).length;
- const placed=new Set(all.flatMap(r=>[...r.now,...r.before])),lost=(board.Unmapped||[]).filter(id=>!wanted||shown(id).toLowerCase().includes(wanted));
  const choose=(k:Key)=>{if(k===sortKey)setDown(!down);else{setKey(k);setDown(k!=='name')}};
  // A total is the sum of the column; names are counted once however many rows list them.
  const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?countTotal(rows.map(r=>r[k])):'';
@@ -138,6 +137,5 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
  {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
  </Fragment>})}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
- {!!lost.length&&<details className="panel setting"><summary>{lost.length===1?'1 session works':lost.length+' sessions work'} outside a repository</summary><p className="repo-note">Reviewers, editors and others who work outside a checkout are not a fault. Their own folder is in no repository; where a session is counted in one through a worktree or the chart, the line says so.</p><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'its collector has not said why'}{placed.has(id)?'; counted in a repository from its worktree or chart project':''}</li>)}</ul></details>}
  </>;
 }
