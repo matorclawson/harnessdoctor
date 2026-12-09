@@ -120,11 +120,23 @@ type repoFrame struct {
 	Registers        map[string][]byte
 }
 
+// withoutWorked is the board as stored: the names of sessions that worked on a
+// repository are held in memory by collector and never written.
+func withoutWorked(b RepoBoard) RepoBoard {
+	b.Repos = append([]RepoFact(nil), b.Repos...)
+	for i := range b.Repos {
+		b.Repos[i].Worked = nil
+	}
+	return b
+}
+
 func (e *Engine) restoreFrame(data []byte) error {
 	var f repoFrame
 	if err := json.Unmarshal(data, &f); err != nil {
 		return err
 	}
+	// A frame written by an earlier release may carry them.
+	f.Board = withoutWorked(f.Board)
 	e.repository = f.Board
 	e.repoFrame = f
 	return nil
@@ -365,7 +377,7 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 		r.ObservedTips = int64(math.Round(h.Estimate()))
 		regs[r.ID], _ = h.MarshalBinary()
 	}
-	frame := repoFrame{Board: b, Day: day, Registers: regs, CollectorOffsets: offsets}
+	frame := repoFrame{Board: withoutWorked(b), Day: day, Registers: regs, CollectorOffsets: offsets}
 	data, err := json.Marshal(frame)
 	if err != nil {
 		return err

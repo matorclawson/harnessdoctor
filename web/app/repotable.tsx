@@ -113,7 +113,7 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  const rows=all.map(r=>({...r,notes:r.notes.filter(n=>!common.includes(n))})).filter(r=>!wanted||r.words.some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,key,down));
  const local=rows.filter(r=>r.href),counted=local.filter(r=>r.branches!==null).length;
  const hosted=rows.filter(r=>r.hosted),asked=hosted.filter(r=>r.onGitHub!==null).length;
- const lost=(board.Unmapped||[]).filter(id=>!wanted||shown(id).toLowerCase().includes(wanted));
+ const placed=new Set(all.flatMap(r=>[...r.now,...r.before])),lost=(board.Unmapped||[]).filter(id=>!wanted||shown(id).toLowerCase().includes(wanted));
  const choose=(k:Key)=>{if(k===key)setDown(!down);else{setKey(k);setDown(k!=='name')}};
  // A total is the sum of the column; names are counted once however many rows list them.
  const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?(rows.some(r=>r[k]!==null)?rows.reduce((n,r)=>n+(r[k]||0),0):'—'):'';
@@ -132,6 +132,6 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{columns.slice(1).map(([k])=><td key={k}>{cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
  {opened===r.key&&<tr className="who"><td colSpan={columns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
  </Fragment>})}{!rows.length&&<tr className="nomatch"><td colSpan={columns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
- {!!lost.length&&<details className="panel setting"><summary>{lost.length} without a repository</summary><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'its collector has sent no reason'}</li>)}</ul></details>}
+ {!!lost.length&&<details className="panel setting"><summary>{plural(lost.length,'session','sessions')} whose own folder is in no repository</summary><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'its collector has sent no reason'}{placed.has(id)?'; counted in a repository from its worktree or chart project':''}</li>)}</ul></details>}
  </>;
 }

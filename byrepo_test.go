@@ -2,10 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -145,7 +150,7 @@ func TestRepositoryWaitEndsOnANewBoard(t *testing.T) {
 }
 
 // A session whose folder is in no checkout counts for the repository the chart
-// names, and is not listed as lacking one.
+// names, and keeps its reason where there is something to look into.
 func TestChartProjectResolvesASession(t *testing.T) {
 	repo := newRepo(t)
 	setupGit(t, repo, "remote", "add", "origin", "https://github.com/o/api.git")
@@ -155,7 +160,7 @@ func TestChartProjectResolvesASession(t *testing.T) {
 	if len(repos) != 1 || !reflect.DeepEqual(repos[0].Owners, []string{"in-it", "outside"}) {
 		t.Fatalf("%+v", repos)
 	}
-	if !reflect.DeepEqual(missing, []string{"other"}) || s.why["outside"] != "" || s.why["other"] != "no-folder" {
+	if !reflect.DeepEqual(missing, []string{"other", "outside"}) || s.why["outside"] != "not-a-checkout" || s.why["other"] != "no-folder" {
 		t.Fatal(missing, s.why)
 	}
 }
@@ -234,5 +239,80 @@ func TestAnEmptyReportClearsACollectorsNames(t *testing.T) {
 	e.noteReport("a", &localReport{})
 	if got := e.worked.apply(board)[0].Worked; !reflect.DeepEqual(got, []string{"two"}) {
 		t.Fatal(got)
+	}
+}
+
+// The board keeps every repository when only the remembered names are too many.
+func TestTheBoardTrimsNamesBeforeRepositories(t *testing.T) {
+	var b RepoBoard
+	for i := 0; i < 300; i++ {
+		r := RepoFact{ID: fmt.Sprintf("o/repo-%03d", i)}
+		for j := 0; j < workedLimit; j++ {
+			r.Worked = append(r.Worked, fmt.Sprintf("session-with-a-long-name-%03d-%03d", i, j))
+		}
+		b.Repos = append(b.Repos, r)
+	}
+	if jsonSize(b) <= boardLimit {
+		t.Fatal("the case is too small to need a cut")
+	}
+	got := fitBoard(b)
+	if len(got.Repos) != 300 || jsonSize(got) > boardLimit {
+		t.Fatalf("%d repositories, %d bytes", len(got.Repos), jsonSize(got))
+	}
+}
+
+// The stored board holds no remembered names, and a frame from an earlier
+// release loses them when read.
+func TestRememberedNamesAreNotStored(t *testing.T) {
+	b := RepoBoard{Repos: []RepoFact{{ID: "o/a", Worked: []string{"one"}}}}
+	if got := withoutWorked(b); len(got.Repos[0].Worked) != 0 || len(b.Repos[0].Worked) != 1 {
+		t.Fatalf("%v / %v", got.Repos[0].Worked, b.Repos[0].Worked)
+	}
+	data, err := json.Marshal(repoFrame{Board: b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Engine{}
+	if err := e.restoreFrame(data); err != nil || len(e.repository.Repos[0].Worked) != 0 {
+		t.Fatal(err, e.repository.Repos)
+	}
+}
+
+func (s *site) report(p profile, owners ...string) int {
+	s.t.Helper()
+	report := &localReport{At: now(), Repos: []localRepo{{ID: "o/a", Owners: owners}}}
+	body, _ := json.Marshal(envelope{Events: []observation{{Repository: report}}})
+	stamp, nonce := strconv.FormatInt(now(), 10), secret(16)
+	signature := ed25519.Sign(p.Key, signedText(p.ID, "POST", "/api/collector/batch", stamp, nonce, body))
+	headers := map[string]string{"HD-Device": p.ID, "HD-Time": stamp, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(signature)}
+	var reply struct{ Status string }
+	status, _ := handshakePost(context.Background(), s.url, "/api/collector/batch", body, headers, &reply)
+	return status
+}
+
+// Revoking a collector takes its names off the served board at once, not at the
+// next pass, and what another collector reported stays.
+func TestRevokingACollectorTakesItsNamesOffTheBoard(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	_, one := s.pair(b, true)
+	_, two := s.pair(b, true)
+	if a, c := s.report(one, "alpha"), s.report(two, "beta"); a != 200 || c != 200 {
+		t.Fatal("reports refused")
+	}
+	worked := func() []string {
+		for _, r := range s.f.e.repoSnapshot().Repos {
+			if r.ID == "o/a" {
+				return r.Worked
+			}
+		}
+		return nil
+	}
+	if got := worked(); !reflect.DeepEqual(got, []string{"alpha", "beta"}) {
+		t.Fatal(got)
+	}
+	s.revoke(b, one.ID)
+	if got := worked(); !reflect.DeepEqual(got, []string{"beta"}) {
+		t.Fatal("names of a revoked collector stayed:", got)
 	}
 }

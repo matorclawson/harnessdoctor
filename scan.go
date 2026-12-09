@@ -560,8 +560,10 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			}
 		}
 	}
-	// A session no folder places has a repository all the same if a worktree is
-	// kept for it, and otherwise counts for the one its chart names.
+	// A session no folder places counts all the same for the repository a
+	// worktree is kept in for it, or else for the one its chart names. It stays
+	// on the list of those without a folder of their own when there is
+	// something to look into: a folder that could not be read or is no checkout.
 	placed := map[string]bool{}
 	for _, r := range byID {
 		for _, name := range r.Owners {
@@ -575,6 +577,9 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 				return false
 			}
 			r.Owners = addOwner(r.Owners, id)
+		}
+		if s.why[id] != "no-folder" {
+			return false
 		}
 		delete(s.why, id)
 		return true
