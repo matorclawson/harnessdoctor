@@ -1,0 +1,170 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A log in the form agy writes (glog lines). The account line is as agy wrote
+// it, with a made-up address. The quota line is SYNTHETIC: it follows the
+// operator's description of "Individual quota reached ... Resets in Nh" with an
+// HTTP 429 RESOURCE_EXHAUSTED, because no real one was on a log to record.
+const agyLogSample = `I1209 22:36:43.404098     973 server_oauth.go:251] applyAuthResult: email=reviewer@example.test, authMethod=consumer, quotaProject=
+I1209 22:38:46.619711     376 quota_manager.go:69] doRefreshQuota: starting reload (force=false)
+E1209 22:41:02.100000     376 client.go:10] HTTP 429 RESOURCE_EXHAUSTED: Individual quota reached for gemini-4-hydrogen. Resets in 3h 20m
+`
+
+func TestAgyIsAHarness(t *testing.T) {
+	if censusCLI("agy", []string{"agy", "--model", "m"}) != "agy" {
+		t.Fatal("the process agy is not a harness")
+	}
+	if harnessOf("agy --new-project") != "agy" || !runsHarness(Target{CLI: "agy"}) {
+		t.Fatal("a pane that runs agy is not one that runs a harness")
+	}
+}
+
+func TestAgyModelComesFromItsArgumentsOnly(t *testing.T) {
+	args := []string{"agy", "--new-project", "--model", "gemini-4-hydrogen-high", "--dangerously-skip-permissions", "-i", "You are a seat. --model evil"}
+	if got := agyModel(args); got != "gemini-4-hydrogen-high" {
+		t.Fatal(got)
+	}
+	if got := agyModel([]string{"agy", "--model=gemini-4-hydrogen-low"}); got != "gemini-4-hydrogen-low" {
+		t.Fatal(got)
+	}
+	if agyModel([]string{"agy", "--model", "bad value with spaces"}) != "" || agyModel([]string{"agy"}) != "" {
+		t.Fatal("a model that is not one was taken")
+	}
+}
+
+func TestAgyLogIsTheOneItHoldsOpenAndNothingElse(t *testing.T) {
+	home := "/seats/a/home"
+	files := []string{
+		home + "/.gemini/antigravity-cli/antigravity-oauth-token",
+		home + "/.gemini/antigravity-cli/log/cli-20261209_223435.log",
+		home + "/.gemini/antigravity-cli/crashes/crash_1_x.log",
+		home + "/.gemini/antigravity-cli/log/cli-20261209_224005.log",
+		"/elsewhere/.gemini/antigravity-cli/log/notes.log",
+	}
+	h, l := agyLog(files)
+	if h != home || l != home+"/.gemini/antigravity-cli/log/cli-20261209_224005.log" {
+		t.Fatal(h, l)
+	}
+	if h, l = agyLog([]string{home + "/.gemini/antigravity-cli/antigravity-oauth-token"}); h != "" || l != "" {
+		t.Fatal("the token file was taken for a log")
+	}
+}
+
+func TestAgyLogGivesTheAccountAndWhenTheQuotaReturns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cli-20261209_223435.log")
+	write(t, path, agyLogSample)
+	at := time.Date(2026, 12, 9, 22, 45, 0, 0, time.Local)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+	email, resets := agyRead(path, at)
+	if email != "reviewer@example.test" {
+		t.Fatal(email)
+	}
+	want := time.Date(2026, 12, 9, 22, 41, 2, 0, time.Local).Add(3*time.Hour + 20*time.Minute).Unix()
+	if resets != want {
+		t.Fatal(resets, want)
+	}
+	// Once the time has passed, the quota is back.
+	if _, resets = agyRead(path, time.Unix(want+1, 0)); resets != 0 {
+		t.Fatal("a quota that returned is still used up")
+	}
+	// A log with no quota line says nothing of one.
+	write(t, path, strings.SplitAfter(agyLogSample, "\n")[0])
+	if _, resets = agyRead(path, at); resets != 0 {
+		t.Fatal(resets)
+	}
+}
+
+// A row that runs agy shows its model, and, where the owner asked for accounts,
+// the account; a used-up quota is a state that needs attention until it returns.
+func TestAnAgyRowShowsModelAccountAndQuota(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	home := t.TempDir()
+	path := filepath.Join(home, ".gemini", "antigravity-cli", "log", "cli-20261209_223435.log")
+	write(t, path, agyLogSample)
+	soon := time.Now().Add(-time.Minute)
+	if err := os.Chtimes(path, soon, soon); err != nil {
+		t.Fatal(err)
+	}
+	// The quota line is dated by the log's clock; put it just before now.
+	stamp := soon.Format("0102 15:04:05")
+	write(t, path, strings.ReplaceAll(agyLogSample, "1209 22:41:02", stamp))
+	if err := os.Chtimes(path, soon, soon); err != nil {
+		t.Fatal(err)
+	}
+	row := Target{ID: "agy-seat", CLI: "agy", Host: "h"}
+	found := map[string]transcript{"agy-seat": {cli: "agy", path: path, home: home, model: "gemini-4-hydrogen-high", started: 1}}
+	ctx := context.WithValue(context.Background(), logKey{}, found)
+	ctx = context.WithValue(ctx, emailKey{}, true)
+	if err := collect(ctx, row, Config{LoopSamples: 3}, Rules{}, e); err != nil {
+		t.Fatal(err)
+	}
+	got := e.prior("agy-seat")
+	if got.CLI != "agy" || got.Usage.Model != "gemini-4-hydrogen-high" || got.ConfigEmail != "reviewer@example.test" {
+		t.Fatalf("%+v", got)
+	}
+	if got.State != "quota-exhausted" || got.Rule != "quota.agy" || got.Resets <= time.Now().Unix() {
+		t.Fatalf("%q %q %d", got.State, got.Rule, got.Resets)
+	}
+}
+
+func TestContractAgy(t *testing.T) {
+	var cases []struct {
+		Name, Kind       string
+		Args, Files      []string
+		Log, Want        string
+		WantHome         string
+		WantLog          string
+		Stamp            string
+		WantAfterSeconds int64
+	}
+	contractCases(t, "collector/agy.json", &cases)
+	for _, c := range cases {
+		switch c.Kind {
+		case "model":
+			if got := agyModel(c.Args); got != c.Want {
+				t.Errorf("%s: %q", c.Name, got)
+			}
+		case "log":
+			if home, log := agyLog(c.Files); home != c.WantHome || log != c.WantLog {
+				t.Errorf("%s: %q %q", c.Name, home, log)
+			}
+		case "account", "quota":
+			path := filepath.Join(t.TempDir(), "cli-20261209_223435.log")
+			write(t, path, c.Log)
+			at := time.Date(2026, 12, 9, 23, 0, 0, 0, time.Local)
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+			email, resets := agyRead(path, time.Date(2026, 12, 9, 12, 0, 0, 0, time.Local))
+			if c.Kind == "account" && email != c.Want {
+				t.Errorf("%s: %q", c.Name, email)
+			}
+			if c.Kind == "quota" {
+				var after int64
+				if resets != 0 {
+					stamp, _ := time.ParseInLocation("2006-01-02T15:04:05", c.Stamp, time.Local)
+					after = resets - stamp.Unix()
+				}
+				if after != c.WantAfterSeconds {
+					t.Errorf("%s: %d", c.Name, after)
+				}
+			}
+		default:
+			t.Errorf("%s: kind %q", c.Name, c.Kind)
+		}
+	}
+}

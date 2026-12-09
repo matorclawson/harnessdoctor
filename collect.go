@@ -384,6 +384,10 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	if log.path == "" {
 		return
 	}
+	if log.cli == "agy" {
+		readAgy(ctx, log, prev, s)
+		return
+	}
 	usage, window := Usage{}, t.Window
 	if info, err := os.Lstat(log.path); err == nil {
 		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Ino == prev.Usage.File {
@@ -416,7 +420,7 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	// What runs now; with nothing seen running, what was last seen.
 	if sample.running[t.ID] != "" {
 		t = sample.live(t)
-	} else if runsHarness(t) && (prev.CLI == "Codex" || prev.CLI == "Claude Code") {
+	} else if runsHarness(t) && (prev.CLI == "Codex" || prev.CLI == "Claude Code" || prev.CLI == "agy") {
 		t = t.as(prev.CLI)
 	}
 	s := Seat{ID: t.ID, Name: t.Name, CLI: t.CLI, Host: hostOf(ctx, t), At: now(), Window: t.Window, Usage: prev.Usage}
@@ -450,6 +454,11 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 
 	s = derive(prev, s, c)
+	// A quota that agy's log says is used up, until the time it gives, needs
+	// attention whatever its screen shows.
+	if s.CLI == "agy" && s.Resets > now() {
+		s.State, s.Rule = "quota-exhausted", "quota.agy"
+	}
 	// The overview tells a job by the name it shows, so that name must say the
 	// same as the session's.
 	if name := sessionName(t); validID(name) && isJob(name) != isJob(s.Label()) {

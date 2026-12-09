@@ -1,0 +1,115 @@
+package main
+
+// Google agy keeps its log open in a home of its own. What the page shows of an
+// agy seat is read from there and from the process, never from its token file:
+// the model from the process arguments, the account and the quota from the log
+// the process holds open.
+
+import (
+	"context"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var agyLogPath = regexp.MustCompile(`^(/.+)/\.gemini/antigravity-cli/log/cli-[0-9_]+\.log$`)
+
+// agyLog is the log a process holds open, and the home it lies in. Of several
+// the latest by name wins; no other file the process holds is looked at.
+func agyLog(files []string) (home, log string) {
+	for _, f := range files {
+		if m := agyLogPath.FindStringSubmatch(f); m != nil && f > log {
+			home, log = m[1], f
+		}
+	}
+	return home, log
+}
+
+// agyModel is the value of --model in a process's arguments. The rest of them
+// carry the seat's prompt and are not read.
+func agyModel(args []string) string {
+	for i, a := range args {
+		if v, ok := strings.CutPrefix(a, "--model="); ok {
+			return modelName(v)
+		}
+		if a == "--model" && i+1 < len(args) {
+			return modelName(args[i+1])
+		}
+	}
+	return ""
+}
+
+var (
+	agyAccount = regexp.MustCompile(`applyAuthResult: email=([^\s,]+)`)
+	agyStamp   = regexp.MustCompile(`^[IWEF](\d\d)(\d\d) (\d\d):(\d\d):(\d\d)`)
+	agyQuota   = regexp.MustCompile(`(?i)individual quota reached.*?resets? in (?:(\d+)\s*h(?:ours?)?)?\s*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?`)
+	agyEmail   = regexp.MustCompile(`^[^@\s]{1,64}@[^@\s]{1,255}$`)
+)
+
+// agyRead reads an agy log: the account it signed in with and, if its latest
+// quota line says when the quota returns, that time as Unix seconds. A log is
+// read from its start and its end; a long one is not read between.
+func agyRead(path string, now time.Time) (email string, resets int64) {
+	f := openOwn(path)
+	if f == nil {
+		return "", 0
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return "", 0
+	}
+	const part = 256 << 10
+	var text []byte
+	if info.Size() <= 2*part {
+		text, _ = io.ReadAll(io.LimitReader(f, 2*part))
+	} else {
+		head := make([]byte, part)
+		n, _ := io.ReadFull(f, head)
+		tail := make([]byte, part)
+		m, _ := f.ReadAt(tail, info.Size()-part)
+		text = append(head[:n], tail[:m]...)
+	}
+	for _, line := range strings.Split(string(text), "\n") {
+		if m := agyAccount.FindStringSubmatch(line); m != nil && agyEmail.MatchString(m[1]) {
+			email = m[1]
+		}
+		q := agyQuota.FindStringSubmatch(line)
+		s := agyStamp.FindStringSubmatch(line)
+		if q == nil || s == nil || q[1] == "" && q[2] == "" {
+			continue
+		}
+		num := func(v string) int { n, _ := strconv.Atoi(v); return n }
+		at := time.Date(info.ModTime().Year(), time.Month(num(s[1])), num(s[2]), num(s[3]), num(s[4]), num(s[5]), 0, info.ModTime().Location())
+		if at.After(info.ModTime().Add(24 * time.Hour)) {
+			at = at.AddDate(-1, 0, 0) // a log written across New Year
+		}
+		resets = at.Add(time.Duration(num(q[1]))*time.Hour + time.Duration(num(q[2]))*time.Minute).Unix()
+	}
+	if resets <= now.Unix() {
+		resets = 0
+	}
+	return email, resets
+}
+
+// agyTranscript is what a row learns of the agy process it runs: where its log
+// is, and its model from the arguments. The log's contents are read per sweep.
+func agyTranscript(h censusHarness, args []string, files []string) transcript {
+	home, log := agyLog(files)
+	return transcript{cli: "agy", path: log, home: home, model: agyModel(args)}
+}
+
+// readAgy fills a row from the agy process it runs: its model, and from its log
+// the account (where the owner asked for accounts) and a used-up quota with when
+// it returns. What an earlier sweep showed stands where the log cannot be read.
+func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
+	s.Usage.Model = log.model
+	s.Started = log.started
+	email, resets := agyRead(log.path, time.Now())
+	if asked, _ := ctx.Value(emailKey{}).(bool); asked {
+		s.ConfigEmail = email
+	}
+	s.Resets = resets
+}

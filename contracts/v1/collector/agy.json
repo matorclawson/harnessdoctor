@@ -1,0 +1,17 @@
+[
+ {"name": "agy.model-is-the-value-after-model", "kind": "model", "args": ["agy", "--new-project", "--model", "gemini-4-hydrogen-high", "-i", "You are a seat. --model evil"], "want": "gemini-4-hydrogen-high"},
+ {"name": "agy.model-may-be-joined-with-equals", "kind": "model", "args": ["agy", "--model=gemini-4-hydrogen-low"], "want": "gemini-4-hydrogen-low"},
+ {"name": "agy.model-that-is-not-a-name-is-left-out", "kind": "model", "args": ["agy", "--model", "bad value with spaces"], "want": ""},
+ {"name": "agy.no-model-argument-says-none", "kind": "model", "args": ["agy", "--dangerously-skip-permissions"], "want": ""},
+ {"name": "agy.log-is-the-cli-log-the-process-holds-open", "kind": "log", "files": ["/h/.gemini/antigravity-cli/antigravity-oauth-token", "/h/.gemini/antigravity-cli/log/cli-20261209_223435.log", "/h/.gemini/antigravity-cli/crashes/crash_1_x.log"], "wantHome": "/h", "wantLog": "/h/.gemini/antigravity-cli/log/cli-20261209_223435.log"},
+ {"name": "agy.the-latest-of-several-logs-wins", "kind": "log", "files": ["/h/.gemini/antigravity-cli/log/cli-20261209_214942.log", "/h/.gemini/antigravity-cli/log/cli-20261209_224005.log"], "wantHome": "/h", "wantLog": "/h/.gemini/antigravity-cli/log/cli-20261209_224005.log"},
+ {"name": "agy.the-token-file-is-never-a-log", "kind": "log", "files": ["/h/.gemini/antigravity-cli/antigravity-oauth-token"], "wantHome": "", "wantLog": ""},
+ {"name": "agy.a-file-outside-the-cli-log-folder-is-not-a-log", "kind": "log", "files": ["/h/notes/cli-20261209_223435.log"], "wantHome": "", "wantLog": ""},
+ {"name": "agy.account-is-the-latest-sign-in-line", "kind": "account", "log": "I1209 22:36:43.404098 973 server_oauth.go:251] applyAuthResult: email=a@example.test, authMethod=consumer, quotaProject=\nI1209 22:40:05.127712 1 server_oauth.go:251] applyAuthResult: email=b@example.test, authMethod=consumer, quotaProject=\n", "want": "b@example.test"},
+ {"name": "agy.a-sign-in-line-with-no-address-gives-none", "kind": "account", "log": "I1209 22:36:43.404098 973 server_oauth.go:251] applyAuthResult: email=not-an-address, authMethod=consumer\n", "want": ""},
+ {"name": "agy.quota-returns-after-hours-and-minutes", "kind": "quota", "log": "E1209 22:41:02.100000 376 client.go:10] HTTP 429 RESOURCE_EXHAUSTED: Individual quota reached for gemini-4-hydrogen. Resets in 3h 20m\n", "stamp": "2026-12-09T22:41:02", "wantAfterSeconds": 12000, "synthetic": true},
+ {"name": "agy.quota-returns-after-hours", "kind": "quota", "log": "E1209 22:41:02.100000 376 client.go:10] HTTP 429 RESOURCE_EXHAUSTED: Individual quota reached. Resets in 5h\n", "stamp": "2026-12-09T22:41:02", "wantAfterSeconds": 18000, "synthetic": true},
+ {"name": "agy.quota-returns-after-minutes", "kind": "quota", "log": "E1209 22:41:02.100000 376 client.go:10] HTTP 429 RESOURCE_EXHAUSTED: Individual quota reached. Resets in 45m\n", "stamp": "2026-12-09T22:41:02", "wantAfterSeconds": 2700, "synthetic": true},
+ {"name": "agy.a-quota-line-with-no-time-says-nothing", "kind": "quota", "log": "E1209 22:41:02.100000 376 client.go:10] Individual quota reached.\n", "stamp": "2026-12-09T22:41:02", "wantAfterSeconds": 0, "synthetic": true},
+ {"name": "agy.the-latest-quota-line-counts", "kind": "quota", "log": "E1209 20:00:00.100000 376 c.go:1] Individual quota reached. Resets in 1h\nE1209 22:41:02.100000 376 c.go:1] Individual quota reached. Resets in 2h\n", "stamp": "2026-12-09T22:41:02", "wantAfterSeconds": 7200, "synthetic": true}
+]

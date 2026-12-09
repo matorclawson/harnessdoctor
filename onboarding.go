@@ -247,7 +247,7 @@ func onboardingCommand(command string, args []string) (any, error) {
 			return nil, errors.New("unexpected registration arguments")
 		}
 		*harness = strings.ToLower(*harness)
-		cli := map[string]string{"codex": "Codex", "claude-code": "Claude Code"}[*harness]
+		cli := map[string]string{"codex": "Codex", "claude-code": "Claude Code", "agy": "agy"}[*harness]
 		if cli == "" {
 			if !validID(*harness) {
 				return nil, errors.New("use --harness with letters, digits, dots, hyphens or underscores, or none")
