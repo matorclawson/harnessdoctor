@@ -53,7 +53,7 @@ func tmuxDetail(err error) string {
 // unreadable reports a rule under which nothing was learned about a session.
 func unreadable(rule string) bool {
 	switch rule {
-	case "pane.unavailable", "capture.unavailable", "pane.ambiguous":
+	case "pane.unavailable", "capture.unavailable", "pane.ambiguous", "processes.unavailable":
 		return true
 	}
 	return strings.HasPrefix(rule, "tmux.")
@@ -222,6 +222,14 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 			claimed[t.Pane] = true
 		}
 	}
+	// A row follows what runs: its seat may have been restarted in another harness.
+	targets = slices.Clone(targets)
+	s.running = map[string]string{}
+	for i, t := range targets {
+		if cli := s.runningFor(tree, t); cli != "" {
+			s.running[t.ID], targets[i].CLI = cli, cli
+		}
+	}
 	for _, t := range targets {
 		place, placed := s.places[t.ID]
 		if runsHarness(t) && place.rule == "pane.ambiguous" {
@@ -262,6 +270,53 @@ func (s *paneSample) judge(targets []Target, table []censusProcess) {
 			s.exited[pane] = true
 		}
 	}
+}
+
+// runningFor is the harness that runs in a harness row's own pane. Another pane
+// of the session is not taken for the row on the strength of another harness.
+func (s paneSample) runningFor(tree processTree, t Target) string {
+	place := s.places[t.ID]
+	if !runsHarness(t) || place.rule != "" {
+		return ""
+	}
+	if p := s.panes[s.pane(t)]; p != nil && !p.dead {
+		return tree.harness(p.pid, namesOf(p, t))
+	}
+	return ""
+}
+
+// live is a row as it runs now.
+func (s paneSample) live(t Target) Target {
+	if cli := s.running[t.ID]; cli != "" {
+		return t.as(cli)
+	}
+	return t
+}
+
+// as is the row running cli. A transcript, process name and context window set
+// by hand belong to the harness the row was written for.
+func (t Target) as(cli string) Target {
+	if cli != t.CLI {
+		t.CLI, t.Log, t.ProcessName, t.Window = cli, "", "", 0
+	}
+	return t
+}
+
+// closed reports that a row's tmux session is gone: the server it was recorded
+// on answered and has no session of that name, and nothing waits or runs for
+// the seat outside it. A restarted server proves nothing about the row.
+func (s paneSample) closed(t Target) bool {
+	name := sessionName(t)
+	if !s.available || s.blind || t.Followed || t.Pane == "" || t.Server == "" || t.Server != s.server ||
+		s.places[t.ID].rule != "pane.missing" || s.listening[name] || s.headless[name] {
+		return false
+	}
+	for _, p := range s.panes {
+		if slices.Contains(p.sessions, name) {
+			return false
+		}
+	}
+	return true
 }
 
 // settle decides a session with several panes and none recorded: the one that

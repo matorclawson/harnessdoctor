@@ -28,4 +28,5 @@ verify:
 	go test -race ./...
 	$(MAKE) build
 	node scripts/web-dependencies.mjs check
+	node --test web/app/*.test.ts
 	$(MAKE) web
