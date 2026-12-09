@@ -348,3 +348,19 @@ func TestFailedScanIsNamedFromConfig(t *testing.T) {
 		t.Fatalf("%+v", repos)
 	}
 }
+
+func TestGitLineNamesRepositoryCommandAndBudget(t *testing.T) {
+	args := []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-C", "/Volumes/x/org/main", "for-each-ref", "--format=%(refname)", "refs/heads"}
+	if gitLine(args, 100*time.Millisecond, nil, nil) != "" {
+		t.Fatal("a quick command that worked was logged")
+	}
+	got := gitLine(args, 2300*time.Millisecond, &allowance{left: 4 * time.Second}, nil)
+	want := "collector: git for-each-ref in org/main took 2300ms, 4000ms of the sweep budget left"
+	if got != want {
+		t.Fatalf("%q", got)
+	}
+	got = gitLine(args, time.Second, &allowance{left: -time.Second}, errGitBudget)
+	if !strings.Contains(got, "0ms of the sweep budget left") || !strings.HasSuffix(got, errGitBudget.Error()) {
+		t.Fatalf("%q", got)
+	}
+}

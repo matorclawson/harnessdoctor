@@ -5,6 +5,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 ## Unreleased
 
 - A repository whose scan ran out of Git time is named by its owner and repository, read from its configuration file with no Git process, instead of by a hash.
+- The log says which Git command of which repository ran slowly or failed, how long it took and how much of the sweep's Git time was left, so that a sweep that ran out of time can be read.
 
 ## 0.6.1 · 9 December 2026
 
