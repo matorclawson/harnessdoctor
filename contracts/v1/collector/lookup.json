@@ -1,0 +1,16 @@
+[
+ {"name":"lookup.a-lookup-that-finds-no-transcript-shows-nothing-of-the-old-one",
+  "prev":{"tokens":900,"at":50,"window":1000},"lookup":"none","want":{"tokens":0,"at":0,"window":0}},
+ {"name":"lookup.a-lookup-that-could-not-be-made-keeps-the-last-reading",
+  "prev":{"tokens":900,"at":50,"window":1000},"lookup":"unknown","want":{"tokens":900,"at":50,"window":1000}},
+ {"name":"lookup.an-unreadable-process-table-keeps-every-row-s-last-reading",
+  "prev":{"tokens":900,"at":50,"window":1000},"lookup":"no-table","want":{"tokens":900,"at":50,"window":1000}},
+ {"name":"lookup.a-reading-is-still-kept-just-short-of-the-bound",
+  "prev":{"tokens":900,"at":50,"window":1000},"lookup":"unknown","unreadableFor":119,"want":{"tokens":900,"at":50,"window":1000}},
+ {"name":"lookup.a-reading-is-dropped-once-the-lookup-has-failed-for-the-bound",
+  "prev":{"tokens":900,"at":50,"window":1000},"lookup":"unknown","unreadableFor":120,"want":{"tokens":0,"at":0,"window":0}},
+ {"name":"lookup.an-unreadable-process-table-drops-readings-at-the-same-bound",
+  "prev":{"tokens":900,"at":50,"window":1000},"lookup":"no-table","unreadableFor":120,"want":{"tokens":0,"at":0,"window":0}},
+ {"name":"lookup.a-first-look-that-could-not-be-made-shows-nothing",
+  "prev":{},"lookup":"unknown","want":{"tokens":0,"at":0,"window":0}}
+]

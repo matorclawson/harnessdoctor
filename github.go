@@ -344,6 +344,24 @@ func ghEnv(base []string, token string) []string {
 	return env
 }
 
+// ownerTokens holds the token file of each owner named in the inventory, by
+// lower-case name. It is set once, before anything runs gh.
+var ownerTokens = map[string]string{}
+
+// repoEnv gives gh the token of the repository's owner where one is configured,
+// and otherwise leaves the environment as it was.
+func repoEnv(owner string) ([]string, error) {
+	file := ownerTokens[strings.ToLower(owner)]
+	if file == "" {
+		return append(os.Environ(), "GH_PROMPT_DISABLED=1"), nil
+	}
+	token, err := ownerToken(file)
+	if err != nil {
+		return nil, err
+	}
+	return ghEnv(os.Environ(), token), nil
+}
+
 type ownerFetch func(ctx context.Context, o GitHubOwner, cursor string) ([]byte, error)
 
 func ghOwnerPage(ctx context.Context, o GitHubOwner, cursor string) ([]byte, error) {

@@ -9,8 +9,12 @@
 # collector staying paired. It also installs the previous release's full "run"
 # launcher in a temporary HOME, pairs a collector with it, leaves it running,
 # installs the new CLI from the upgraded server and checks that the pairing and
-# inventory survive and, on macOS, that the profile moved. PREVIOUS.zip must be
-# a release that has that launcher (0.4.3). Real root and service managers are
+# inventory survive. On macOS, when PREVIOUS.zip keeps its profile in ~/.config
+# (0.5.x and earlier) it also checks that the profile moved, that a conflicting
+# second copy stops the install and that the old directory became a link; a
+# release that already keeps it in Library/Application Support has nothing to
+# move, and the test says so on stderr. PREVIOUS.zip must be a release that has
+# the full "run" launcher (0.4.3 or later). Real root and service managers are
 # not covered.
 set -eu
 umask 022
@@ -96,12 +100,29 @@ handshake() {
  [ -n "$b" ] || fail 'no browser code'
  echo "$b" >&3
  exec 3>&-
- wait $cli || fail "CLI failed: $*"
- curl -s -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm"
+ # A CLI that finishes the collector waits for the browser page, so the page
+ # is fetched while it runs, not after it has ended.
+ i=0
+ while kill -0 "$cli" 2>/dev/null; do
+  i=$((i+1))
+  [ $i -le 300 ] || { kill "$cli" 2>/dev/null || true; wait "$cli" 2>/dev/null || true; fail "CLI did not finish: $*"; }
+  curl -s --max-time 5 -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm" || true
+  sleep 0.3
+ done
+ # Finishing the collector also starts a background service, which a job with
+ # no login session cannot do. The handshake is done; service managers are not
+ # covered here, and the test runs its own collector below.
+ if ! wait $cli; then
+  case "$*" in
+   *"collector pair"*) grep -q 'could not start the background service' "$log" || fail "CLI failed: $*";;
+   *) fail "CLI failed: $*";;
+  esac
+ fi
+ curl -s --max-time 5 -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm" || true
 }
 echo '1. claim, then pair a collector' >&2
 handshake "$work/claim.log" "$work/base/current/run" login --recovery-key-file "$work/config/owner.key" "$url"
-handshake "$work/pair.log" env HARNESSDOCTOR_CONFIG_DIR="$work/collector" "$work/base/current/run" collector pair "$url"
+handshake "$work/pair.log" "$work/full" env HARNESSDOCTOR_CONFIG_DIR="$work/collector" "$work/base/current/run" collector pair "$url"
 [ -f "$work/collector/collector.json" ] || fail 'collector not paired'
 identity=$(sum "$work/collector/collector.json")
 
@@ -111,7 +132,18 @@ launcher=$work/home/.local/bin/harnessdoctor
 old_run=$(readlink "$launcher")
 old_config=$work/home/.config/harnessdoctor
 handshake "$work/full.log" "$work/full" "$launcher" collector pair "$url"
+# Releases before the one that moved profiles keep them in ~/.config on macOS and
+# are moved by the install below; later ones already use the user config directory.
+legacy=1
+if [ ! -f "$old_config/collector.json" ] && [ -f "$work/home/Library/Application Support/harnessdoctor/collector.json" ]; then
+ old_config="$work/home/Library/Application Support/harnessdoctor"
+ legacy=0
+fi
 [ -f "$old_config/collector.json" ] || fail 'the full launcher did not keep its profile where expected'
+if [ "$(uname -s)" = Darwin ]; then
+ if [ $legacy = 1 ]; then echo '1b. previous release keeps its profile in ~/.config: the move, the conflict and the link are checked' >&2
+ else echo '1b. previous release already keeps its profile in Library/Application Support: no move to check' >&2; fi
+fi
 printf '{"sessions":[{"id":"full-one","host":"full-host","cli":"Codex","pane":"%%999"}],"staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120}\n' >"$old_config/sessions.json"
 chmod 0600 "$old_config/sessions.json"
 full_identity=$(sum <"$old_config/collector.json")
@@ -273,7 +305,7 @@ wait_for serving
 sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'did not repair once serving'
 
 echo '4b. install the new CLI over the full launcher, with its collector running' >&2
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" = Darwin ] && [ $legacy = 1 ]; then
  # Two copies of the inventory block the install before the launcher changes.
  conflict="$work/home/Library/Application Support/harnessdoctor"
  mkdir -p "$conflict"
@@ -285,7 +317,7 @@ if [ "$(uname -s)" = Darwin ]; then
  rm -rf "$conflict"
 fi
 "$work/full" sh -c "curl -fsS '$url/install.sh' | sh -s -- '$url'" >"$work/cli.log" 2>&1 || fail 'install from the server failed'
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" = Darwin ] && [ $legacy = 1 ]; then
  new_config="$work/home/Library/Application Support/harnessdoctor"
  [ -L "$old_config" ] || fail 'the profile was not moved'
 else
@@ -293,7 +325,7 @@ else
 fi
 [ -f "$new_config/collector.json" ] && [ "$(sum <"$new_config/collector.json")" = "$full_identity" ] || fail 'full-launcher pairing lost'
 [ -f "$new_config/sessions.json" ] && [ "$(sum <"$new_config/sessions.json")" = "$full_inventory" ] || fail 'full-launcher inventory lost'
-[ "$(uname -s)" != Darwin ] || [ -L "$old_config" ] || fail 'the old config directory is not a link'
+[ "$(uname -s)" != Darwin ] || [ $legacy = 0 ] || [ -L "$old_config" ] || fail 'the old config directory is not a link'
 case "$(readlink "$launcher")" in */collector) ;; *) fail 'the launcher was not replaced';; esac
 kill -0 "$running" 2>/dev/null || fail 'the running collector stopped during the move'
 live() { "$work/full" "$launcher" collector status | grep -qx live; }
