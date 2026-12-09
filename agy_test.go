@@ -9,10 +9,27 @@ import (
 	"time"
 )
 
+// agyRecordedQuota is the line agy wrote on 9 December 2026 at 22:02:28 when its
+// quota was used up, copied from a real log (it holds no account and no token).
+const agyRecordedQuota = "E1209 22:02:28.664850   16292 errorreport.go:282] agent executor error: generating and executing: transport error (ResourceExhausted, HTTP 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 167h47m16s.: RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 167h47m16s.\n"
+
+func TestAgyRecordedQuotaLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cli-20261209_214942.log")
+	write(t, path, agyRecordedQuota)
+	at := time.Date(2026, 12, 9, 22, 34, 0, 0, time.Local)
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+	_, resets := agyRead(path, at)
+	want := time.Date(2026, 12, 9, 22, 2, 28, 0, time.Local).Add(167*time.Hour + 47*time.Minute).Unix()
+	if resets != want {
+		t.Fatal(resets, want)
+	}
+}
+
 // A log in the form agy writes (glog lines). The account line is as agy wrote
-// it, with a made-up address. The quota line is SYNTHETIC: it follows the
-// operator's description of "Individual quota reached ... Resets in Nh" with an
-// HTTP 429 RESOURCE_EXHAUSTED, because no real one was on a log to record.
+// it, with a made-up address. The quota line here is SYNTHETIC, to try hours and
+// minutes; the line copied from a real log is agyRecordedQuota.
 const agyLogSample = `I1209 22:36:43.404098     973 server_oauth.go:251] applyAuthResult: email=reviewer@example.test, authMethod=consumer, quotaProject=
 I1209 22:38:46.619711     376 quota_manager.go:69] doRefreshQuota: starting reload (force=false)
 E1209 22:41:02.100000     376 client.go:10] HTTP 429 RESOURCE_EXHAUSTED: Individual quota reached for gemini-4-hydrogen. Resets in 3h 20m
