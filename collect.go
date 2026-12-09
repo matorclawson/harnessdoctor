@@ -453,12 +453,13 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		s.Rule = "process.missing"
 	}
 
-	s = derive(prev, s, c)
 	// A quota that agy's log says is used up, until the time it gives, needs
-	// attention whatever its screen shows.
+	// attention whatever its screen shows. It is set before the state is derived,
+	// so that the time in the state runs from the first sweep and not from each.
 	if s.CLI == "agy" && s.Resets > now() {
 		s.State, s.Rule = "quota-exhausted", "quota.agy"
 	}
+	s = derive(prev, s, c)
 	// The overview tells a job by the name it shows, so that name must say the
 	// same as the session's.
 	if name := sessionName(t); validID(name) && isJob(name) != isJob(s.Label()) {

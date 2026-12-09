@@ -51,15 +51,15 @@ var (
 // agyRead reads an agy log: the account it signed in with and, if its latest
 // quota line says when the quota returns, that time as Unix seconds. A log is
 // read from its start and its end; a long one is not read between.
-func agyRead(path string, now time.Time) (email string, resets int64) {
+func agyRead(path string, now time.Time) (email string, resets int64, ok bool) {
 	f := openOwn(path)
 	if f == nil {
-		return "", 0
+		return "", 0, false
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return "", 0
+		return "", 0, false
 	}
 	const part = 256 << 10
 	var text []byte
@@ -91,7 +91,7 @@ func agyRead(path string, now time.Time) (email string, resets int64) {
 	if resets <= now.Unix() {
 		resets = 0
 	}
-	return email, resets
+	return email, resets, true
 }
 
 // agyTranscript is what a row learns of the agy process it runs: where its log
@@ -107,7 +107,15 @@ func agyTranscript(h censusHarness, args []string, files []string) transcript {
 func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
 	s.Usage.Model = log.model
 	s.Started = log.started
-	email, resets := agyRead(log.path, time.Now())
+	email, resets, ok := agyRead(log.path, time.Now())
+	if !ok {
+		// A log that cannot be read says nothing: what was shown stands, as
+		// long as its quota time has not passed.
+		email, resets = prev.ConfigEmail, prev.Resets
+		if resets <= time.Now().Unix() {
+			resets = 0
+		}
+	}
 	if asked, _ := ctx.Value(emailKey{}).(bool); asked {
 		s.ConfigEmail = email
 	}

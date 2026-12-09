@@ -20,7 +20,7 @@ func TestAgyRecordedQuotaLine(t *testing.T) {
 	if err := os.Chtimes(path, at, at); err != nil {
 		t.Fatal(err)
 	}
-	_, resets := agyRead(path, at)
+	_, resets, _ := agyRead(path, at)
 	want := time.Date(2026, 12, 9, 22, 2, 28, 0, time.Local).Add(167*time.Hour + 47*time.Minute).Unix()
 	if resets != want {
 		t.Fatal(resets, want)
@@ -39,7 +39,7 @@ func TestAgyIsAHarness(t *testing.T) {
 	if censusCLI("agy", []string{"agy", "--model", "m"}) != "agy" {
 		t.Fatal("the process agy is not a harness")
 	}
-	if harnessOf("agy --new-project") != "agy" || !runsHarness(Target{CLI: "agy"}) {
+	if harnessOf("agy") != "agy" || !runsHarness(Target{CLI: "agy"}) {
 		t.Fatal("a pane that runs agy is not one that runs a harness")
 	}
 }
@@ -82,7 +82,7 @@ func TestAgyLogGivesTheAccountAndWhenTheQuotaReturns(t *testing.T) {
 	if err := os.Chtimes(path, at, at); err != nil {
 		t.Fatal(err)
 	}
-	email, resets := agyRead(path, at)
+	email, resets, _ := agyRead(path, at)
 	if email != "reviewer@example.test" {
 		t.Fatal(email)
 	}
@@ -91,12 +91,12 @@ func TestAgyLogGivesTheAccountAndWhenTheQuotaReturns(t *testing.T) {
 		t.Fatal(resets, want)
 	}
 	// Once the time has passed, the quota is back.
-	if _, resets = agyRead(path, time.Unix(want+1, 0)); resets != 0 {
+	if _, resets, _ = agyRead(path, time.Unix(want+1, 0)); resets != 0 {
 		t.Fatal("a quota that returned is still used up")
 	}
 	// A log with no quota line says nothing of one.
 	write(t, path, strings.SplitAfter(agyLogSample, "\n")[0])
-	if _, resets = agyRead(path, at); resets != 0 {
+	if _, resets, _ = agyRead(path, at); resets != 0 {
 		t.Fatal(resets)
 	}
 }
@@ -166,7 +166,7 @@ func TestContractAgy(t *testing.T) {
 			if err := os.Chtimes(path, at, at); err != nil {
 				t.Fatal(err)
 			}
-			email, resets := agyRead(path, time.Date(2026, 12, 9, 12, 0, 0, 0, time.Local))
+			email, resets, _ := agyRead(path, time.Date(2026, 12, 9, 12, 0, 0, 0, time.Local))
 			if c.Kind == "account" && email != c.Want {
 				t.Errorf("%s: %q", c.Name, email)
 			}
@@ -183,5 +183,64 @@ func TestContractAgy(t *testing.T) {
 		default:
 			t.Errorf("%s: kind %q", c.Name, c.Kind)
 		}
+	}
+}
+
+// The time in the state of a used-up quota runs from the first sweep that saw
+// it, not from each one: a later sweep leaves Since alone.
+func TestAnAgyQuotaKeepsItsSinceAcrossSweeps(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	home := t.TempDir()
+	path := filepath.Join(home, ".gemini", "antigravity-cli", "log", "cli-20261209_223435.log")
+	soon := time.Now().Add(-time.Minute)
+	write(t, path, strings.ReplaceAll(agyLogSample, "1209 22:41:02", soon.Format("0102 15:04:05")))
+	if err := os.Chtimes(path, soon, soon); err != nil {
+		t.Fatal(err)
+	}
+	row := Target{ID: "agy-seat", CLI: "agy", Host: "h"}
+	ctx := context.WithValue(context.Background(), logKey{}, map[string]transcript{"agy-seat": {cli: "agy", path: path, home: home, model: "m"}})
+	if err := collect(ctx, row, Config{LoopSamples: 3}, Rules{}, e); err != nil {
+		t.Fatal(err)
+	}
+	first := e.prior("agy-seat")
+	if first.State != "quota-exhausted" || first.Since == 0 {
+		t.Fatalf("%+v", first)
+	}
+	// Pretend the first sweep was long ago, then sweep again.
+	first.Since -= 1000
+	first.At -= 1000
+	if err := e.put(context.Background(), first); err != nil {
+		t.Fatal(err)
+	}
+	if err := collect(ctx, row, Config{LoopSamples: 3}, Rules{}, e); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.prior("agy-seat"); got.State != "quota-exhausted" || got.Since != first.Since {
+		t.Fatalf("since moved: %d, want %d (%q)", got.Since, first.Since, got.State)
+	}
+}
+
+// A log that cannot be read says nothing: the quota and account shown before
+// stand while the quota is in force.
+func TestAnUnreadableAgyLogKeepsWhatWasShown(t *testing.T) {
+	prev := Seat{ConfigEmail: "a@example.test", Resets: time.Now().Add(time.Hour).Unix()}
+	var s Seat
+	ctx := context.WithValue(context.Background(), emailKey{}, true)
+	readAgy(ctx, transcript{cli: "agy", path: filepath.Join(t.TempDir(), "gone.log")}, prev, &s)
+	if s.ConfigEmail != "a@example.test" || s.Resets != prev.Resets {
+		t.Fatalf("%+v", s)
+	}
+	prev.Resets = time.Now().Add(-time.Hour).Unix()
+	s = Seat{}
+	readAgy(ctx, transcript{cli: "agy", path: filepath.Join(t.TempDir(), "gone.log")}, prev, &s)
+	if s.Resets != 0 {
+		t.Fatal("a quota time that passed was kept")
+	}
+	if harnessOf("agyfoo") == "agy" || harnessOf("agy") != "agy" {
+		t.Fatal("agy was told from a prefix")
 	}
 }
