@@ -4,7 +4,7 @@ import {repositoryURL} from './urls';
 import type {Remote,Repo,RepositoryBoard} from './repositories';
 
 const failed:Record<string,string>={timeout:'Git did not finish in time','git-error':'Git could not read it'};
-const unresolved:Record<string,string>={'no-folder':'no session is running and no chart folder is known','not-a-checkout':'its folder is not inside a Git checkout','unreadable':'reading its folder or repository did not finish'};
+const unresolved:Record<string,string>={'no-folder':'no working folder is known for it','not-a-checkout':'it works in a folder that is not a Git checkout','unreadable':'reading its folder or repository did not finish'};
 
 // Ages are whole minutes, hours or days at the time the board was made.
 const age=(at:number,since:number)=>{if(!since||!at)return '—';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
@@ -116,7 +116,10 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  const placed=new Set(all.flatMap(r=>[...r.now,...r.before])),lost=(board.Unmapped||[]).filter(id=>!wanted||shown(id).toLowerCase().includes(wanted));
  const choose=(k:Key)=>{if(k===key)setDown(!down);else{setKey(k);setDown(k!=='name')}};
  // A total is the sum of the column; names are counted once however many rows list them.
- const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?(rows.some(r=>r[k]!==null)?rows.reduce((n,r)=>n+(r[k]||0),0):'—'):'';
+ // A column no row has a figure for is left out, not shown as a column of dashes.
+ const known=(r:Row,k:Key)=>k==='name'||k==='harnesses'||(isTime(k)?r[k]>0:r[k]!==null);
+ const shownColumns=columns.filter(([k])=>all.some(r=>known(r,k))||!all.length);
+ const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?rows.reduce((n,r)=>n+(r[k]||0),0):'';
  const named=(label:string,list:string[])=>list.length?label+': '+list.map(shown).join(', '):'';
  return <>
  <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label></div>
@@ -126,12 +129,12 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  {asked<hosted.length&&<p className="repo-note" role="status">{asked?'GitHub figures cover '+asked+' of '+hosted.length+' repositories on GitHub':'No GitHub figures yet'}{why.length?': '+why.join(', '):''}.</p>}
  {!!common.length&&<p className="repo-note" role="status">Every repository: {common.join('. ')}.</p>}
  <div className="tablewrap repowrap"><table className="repotable">
- <thead><tr>{columns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===key?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===key?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
- {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{columns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr>}</thead>
+ <thead><tr>{shownColumns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===key?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===key?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
+ {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{shownColumns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr>}</thead>
  <tbody>{rows.map(r=>{const who=[named('Works here',r.now),named('Seen before',r.before),r.hosts.length?'On '+r.hosts.join(', '):''].filter(Boolean).join('. ');return <Fragment key={r.key}><tr>
- <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{columns.slice(1).map(([k])=><td key={k}>{cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
- {opened===r.key&&<tr className="who"><td colSpan={columns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
- </Fragment>})}{!rows.length&&<tr className="nomatch"><td colSpan={columns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
- {!!lost.length&&<details className="panel setting"><summary>{plural(lost.length,'session','sessions')} whose own folder is in no repository</summary><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'its collector has sent no reason'}{placed.has(id)?'; counted in a repository from its worktree or chart project':''}</li>)}</ul></details>}
+ <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
+ {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
+ </Fragment>})}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
+ {!!lost.length&&<details className="panel setting"><summary>{plural(lost.length,'session','sessions')} work outside a repository</summary><p className="repo-note">Reviewers, editors and others who work outside a checkout are not a fault; they have no row because there is no repository to count them in.</p><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'its collector has not said why'}{placed.has(id)?'; counted in a repository from its worktree or chart project':''}</li>)}</ul></details>}
  </>;
 }
