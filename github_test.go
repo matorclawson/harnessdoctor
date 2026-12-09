@@ -144,6 +144,9 @@ func TestGHConfigDirFromInventory(t *testing.T) {
 	if got := values(ghEnv([]string{"GH_CONFIG_DIR=/other", "PATH=/bin"}, "")); !reflect.DeepEqual(got, want) {
 		t.Fatalf("ghEnv: values %q", got)
 	}
+	if got := values(ghEnv([]string{"PATH=/bin"}, "a-token")); len(got) != 0 {
+		t.Fatalf("the folder was passed with a token: %q", got)
+	}
 	setGHConfigDir("relative/dir")
 	if got := values(ghEnv([]string{"PATH=/bin"}, "")); len(got) != 0 {
 		t.Fatalf("a relative path was used: %q", got)

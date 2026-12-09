@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -340,10 +341,14 @@ func ghEnv(base []string, token string) []string {
 		}
 	}
 	env = append(env, "GH_PROMPT_DISABLED=1")
-	if dir := ghConfigDir.Load(); dir != nil && *dir != "" {
-		// A service starts with almost no environment, so gh would read the
-		// sign-in of the default folder, which may be another account's.
-		env = withGHConfigDir(env, *dir)
+	if token == "" {
+		if dir := ghConfigDir.Load(); dir != nil && *dir != "" {
+			// A service starts with almost no environment, so gh would read the
+			// sign-in of the default folder, which may be another account's. With
+			// a token file's token the folder is not used: gh would also read its
+			// settings, which are not checked here.
+			env = withGHConfigDir(env, *dir)
+		}
 	}
 	if token != "" {
 		env = append(env, "GH_TOKEN="+token)
@@ -509,10 +514,17 @@ var ghConfigDir atomic.Pointer[string]
 // setGHConfigDir takes the folder only when it is an absolute path.
 func setGHConfigDir(dir string) {
 	if dir != "" && !filepath.IsAbs(dir) {
+		// Said once for each value, not each time the collector reads its inventory.
+		if said := ghConfigDirSaid.Load(); said == nil || *said != dir {
+			log.Print("ghConfigDir must be an absolute path; it is ignored")
+			ghConfigDirSaid.Store(&dir)
+		}
 		dir = ""
 	}
 	ghConfigDir.Store(&dir)
 }
+
+var ghConfigDirSaid atomic.Pointer[string]
 
 // withGHConfigDir sets GH_CONFIG_DIR, replacing any the environment carried.
 func withGHConfigDir(env []string, dir string) []string {
