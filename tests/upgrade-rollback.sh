@@ -102,10 +102,11 @@ handshake() {
  while kill -0 "$cli" 2>/dev/null; do
   i=$((i+1))
   [ $i -le 300 ] || { kill "$cli" 2>/dev/null || true; wait "$cli" 2>/dev/null || true; fail "CLI did not finish: $*"; }
-  curl -s --max-time 5 -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm"; sleep 0.3
+  curl -s --max-time 5 -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm" || true
+  sleep 0.3
  done
  wait $cli || fail "CLI failed: $*"
- curl -s -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm"
+ curl -s --max-time 5 -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm" || true
 }
 echo '1. claim, then pair a collector' >&2
 handshake "$work/claim.log" "$work/base/current/run" login --recovery-key-file "$work/config/owner.key" "$url"
