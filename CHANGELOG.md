@@ -5,7 +5,6 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 ## Unreleased
 
 - A repository whose scan ran out of Git time is named by its owner and repository, read from its configuration file with no Git process, instead of by a hash.
-- A repository with no GitHub remote is named by its folder, not by `local-` and a hash, where the owner has agreed to send worktree paths. The collector sends the folder name only then, and the server refuses one that is long, holds a separator or a control character, or belongs to a repository that has a remote.
 
 ## 0.6.1 · 9 December 2026
 
