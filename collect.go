@@ -468,6 +468,17 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	// A job that has ended leaves the board: nothing is wrong with it. So does a
 	// row whose tmux session was closed.
 	if sample.closed(t) || isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
+		// A session the host closed on purpose stays on the board as offline,
+		// with what it last showed, and since when the host closed it.
+		if at, rule := offlineRecord(readOfflineText(c.OfflineLog), sessionName(t)); at > 0 && prev.At > 0 && prev.State != "retired" && prev.Activity <= at && !isJob(sessionName(t)) {
+			if prev.State == "offline" && prev.Rule == rule && prev.Since == at && now()-prev.At < 15 {
+				return nil
+			}
+			closed := prev
+			closed.State, closed.Rule, closed.Since, closed.At = "offline", rule, at, now()
+			closed.ProcessCount, closed.CPUTimeMS, closed.PID, closed.Repeats = 0, 0, 0, 0
+			return e.put(ctx, closed)
+		}
 		if prev.At > 0 && prev.State != "retired" {
 			return e.put(ctx, Seat{ID: t.ID, State: "retired", At: s.At})
 		}
