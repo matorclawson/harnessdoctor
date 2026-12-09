@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 )
 
@@ -29,6 +30,16 @@ type paneSample struct {
 	captureDetail string
 	panes         map[string]*sampledPane
 	places        map[string]placement
+}
+
+// hasSession says whether a tmux session of that name was listed.
+func (s paneSample) hasSession(name string) bool {
+	for _, p := range s.panes {
+		if slices.Contains(p.sessions, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // pane is where a row's session was found, or "" if nowhere.

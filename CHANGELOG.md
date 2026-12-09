@@ -2,6 +2,10 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- The Sessions page lists every seat the host closed on purpose as offline, from the host's record of closed sessions (`offlineLog`): a seat that never had a row gets one, and a row whose tmux session was closed stays as offline instead of leaving the board. Each says since when the host closed it and whether a closeout or the idle rule did, and a row that was seen keeps the model and context it last showed.
+
 ## 0.6.1 · 9 December 2026
 
 - The Repositories table leaves out a column that no row has a figure for, instead of showing a column of dashes, and its totals no longer show a dash. The page lists repositories only: sessions that work outside any repository are not shown there.
