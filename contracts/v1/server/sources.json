@@ -16,5 +16,8 @@
  {"rule": "runner.headless", "source": "process table", "time": "at"},
  {"rule": "collector.heartbeat", "source": "server's record of the collector", "time": "since"},
  {"rule": "collector.revoked", "source": "server's record of the collector", "time": "since"},
- {"rule": "", "source": "", "time": ""}
+ {"rule": "", "source": "", "time": ""},
+ {"rule": "offline.closeout", "source": "host's record of closed sessions", "time": "since"},
+ {"rule": "offline.idle", "source": "host's record of closed sessions", "time": "since"},
+ {"rule": "offline.shutdown", "source": "host's record of closed sessions", "time": "since"}
 ]
