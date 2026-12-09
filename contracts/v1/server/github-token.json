@@ -1,0 +1,746 @@
+[
+ {
+  "name": "both sources named is refused at start",
+  "owner": {
+   "name": "rodriveracom",
+   "tokenFile": "/c/github/rodriveracom.token",
+   "openpassword": true
+  },
+  "expect": {
+   "state": "config-both-sources",
+   "asked": false
+  }
+ },
+ {
+  "name": "token file only is unchanged",
+  "owner": {
+   "name": "rodriveracom",
+   "tokenFile": "/c/github/rodriveracom.token"
+  },
+  "expect": {
+   "state": "token-file",
+   "asked": false
+  }
+ },
+ {
+  "name": "a good answer is used for gh and only for gh",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "ok",
+   "asked": true,
+   "token_to": "gh-environment-only",
+   "expires_at": "2026-12-09T20:00:00Z"
+  }
+ },
+ {
+  "name": "the token is kept in memory until five minutes before expiry",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "cached": {
+   "token": "EXAMPLE-TOKEN-ONE",
+   "expires_at": "2026-12-09T20:00:00Z"
+  },
+  "now": "2026-12-09T19:54:59Z",
+  "expect": {
+   "state": "ok",
+   "asked": false
+  }
+ },
+ {
+  "name": "under five minutes left asks again",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "cached": {
+   "token": "EXAMPLE-TOKEN-ONE",
+   "expires_at": "2026-12-09T20:00:00Z"
+  },
+  "now": "2026-12-09T19:55:01Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-TWO\",\"expires_at\":\"2026-12-09T21:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "ok",
+   "asked": true,
+   "expires_at": "2026-12-09T21:00:00Z"
+  }
+ },
+ {
+  "name": "exit 10: not granted yet, approval pending",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 10,
+   "stdout": "",
+   "stderr": "a line"
+  },
+  "expect": {
+   "state": "not-granted",
+   "asked": true,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 11: revoked or not permitted",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 11,
+   "stdout": "",
+   "stderr": "a line"
+  },
+  "expect": {
+   "state": "revoked",
+   "asked": true,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 12: installation missing for that owner",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 12,
+   "stdout": "",
+   "stderr": "a line"
+  },
+  "expect": {
+   "state": "installation-missing",
+   "asked": true,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 14: broker unreachable",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 14,
+   "stdout": "",
+   "stderr": "a line"
+  },
+  "expect": {
+   "state": "broker-unreachable",
+   "asked": true,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 15: answer malformed",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 15,
+   "stdout": "",
+   "stderr": "a line"
+  },
+  "expect": {
+   "state": "malformed",
+   "asked": true,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 1: any other failure",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 1,
+   "stdout": "",
+   "stderr": "a line"
+  },
+  "expect": {
+   "state": "command-failed",
+   "asked": true,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 2: usage error is our own fault, not the grant's",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 2,
+   "stdout": "",
+   "stderr": "a line"
+  },
+  "expect": {
+   "state": "command-failed",
+   "asked": true,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 13 broker updating says how long to wait",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 13,
+   "stdout": "",
+   "stderr": "retry-after 30"
+  },
+  "expect": {
+   "state": "broker-updating",
+   "wait_seconds": 30,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 13 with no number waits the default",
+  "owner": {
+   "name": "matorclawson",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 13,
+   "stdout": "",
+   "stderr": "retry-after soon"
+  },
+  "expect": {
+   "state": "broker-updating",
+   "wait_seconds": 60,
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but empty output is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but not json is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "EXAMPLE-PLAIN\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but two lines is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but extra field is fine but extra text is not is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\nnote\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but token with whitespace is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE a b\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but token empty is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but no expiry is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\": \"EXAMPLE-TOKEN-ONE\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but expiry not a time is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"tomorrow\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but already expired is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T18:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "exit 0 but token longer than 4096 bytes is malformed",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "malformed",
+   "gh_run": false
+  }
+ },
+ {
+  "name": "the command does not finish in its time limit",
+  "owner": {
+   "name": "zeroemployeeorg",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "hang": true
+  },
+  "expect": {
+   "state": "timeout",
+   "gh_run": false,
+   "command_stopped": true
+  }
+ },
+ {
+  "name": "GitHub refuses the token",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "github": {
+   "status": 401
+  },
+  "expect": {
+   "state": "github-refused",
+   "cached": false
+  }
+ },
+ {
+  "name": "GitHub says a read scope is missing",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "github": {
+   "status": 403,
+   "missing": "pull_requests"
+  },
+  "expect": {
+   "state": "scope-missing",
+   "scope": "pull_requests",
+   "cached": false
+  }
+ },
+ {
+  "name": "no fallback to gh's own sign-in or the environment",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "environment": {
+   "GH_TOKEN": "EXAMPLE-INHERITED-ONE",
+   "GITHUB_TOKEN": "EXAMPLE-INHERITED-TWO"
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 10,
+   "stdout": "",
+   "stderr": "pending"
+  },
+  "expect": {
+   "state": "not-granted",
+   "gh_run": false,
+   "gh_environment_tokens": [],
+   "gh_own_signin_used": false
+  }
+ },
+ {
+  "name": "gh is given only the minted token, never one from the environment",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "environment": {
+   "GH_TOKEN": "EXAMPLE-INHERITED-ONE"
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "ok",
+   "gh_environment_tokens": [
+    "GH_TOKEN"
+   ],
+   "gh_token_is": "minted"
+  }
+ },
+ {
+  "name": "the command runs from / with a clean environment and no shell",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "environment": {
+   "HOME": "/home/example",
+   "GH_TOKEN": "EXAMPLE-INHERITED-ONE"
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": ""
+  },
+  "expect": {
+   "state": "ok",
+   "command_cwd": "/",
+   "command_shell": false,
+   "command_environment_has": [
+    "HOME",
+    "PATH",
+    "OPENPASSWORD_BROKER",
+    "OPENPASSWORD_HOST_SOCKET",
+    "OPENPASSWORD_AGENT"
+   ],
+   "command_environment_lacks": [
+    "GH_TOKEN",
+    "GITHUB_TOKEN"
+   ],
+   "command_args": [
+    "github",
+    "token",
+    "--owner",
+    "rodriveracom"
+   ]
+  }
+ },
+ {
+  "name": "the token reaches nothing but gh's environment",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 0,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": "stderr text must not carry the token either"
+  },
+  "expect": {
+   "state": "ok",
+   "token_absent_from": [
+    "log",
+    "page",
+    "api",
+    "inventory",
+    "command-line",
+    "disk"
+   ]
+  }
+ },
+ {
+  "name": "a failure line never repeats the command's output",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 11,
+   "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+   "stderr": "the token EXAMPLE-TOKEN-ONE was revoked"
+  },
+  "expect": {
+   "state": "revoked",
+   "token_absent_from": [
+    "log",
+    "page",
+    "api"
+   ],
+   "stderr_shown": false
+  }
+ },
+ {
+  "name": "failure keeps the last good figures with their age",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 14,
+   "stdout": "",
+   "stderr": "unreachable"
+  },
+  "last_good": {
+   "at": "2026-12-09T18:00:00Z"
+  },
+  "expect": {
+   "state": "broker-unreachable",
+   "figures": "kept",
+   "figures_age_seconds": 3600,
+   "shown_as_current": false,
+   "dash": false
+  }
+ },
+ {
+  "name": "failure with no earlier figures leaves the GitHub columns out",
+  "owner": {
+   "name": "rodriveracom",
+   "openpassword": {
+    "agent": "harnessdoctor"
+   }
+  },
+  "now": "2026-12-09T19:00:00Z",
+  "command": {
+   "exit": 10,
+   "stdout": "",
+   "stderr": "pending"
+  },
+  "expect": {
+   "state": "not-granted",
+   "figures": "none",
+   "github_columns": "left-out",
+   "dash": false
+  }
+ },
+ {
+  "name": "each owner has its own state",
+  "owners": [
+   {
+    "name": "rodriveracom",
+    "command": {
+     "exit": 0,
+     "stdout": "{\"token\":\"EXAMPLE-TOKEN-ONE\",\"expires_at\":\"2026-12-09T20:00:00Z\"}\n",
+     "stderr": ""
+    }
+   },
+   {
+    "name": "matorclawson",
+    "command": {
+     "exit": 12,
+     "stdout": "",
+     "stderr": "none"
+    }
+   },
+   {
+    "name": "zeroemployeeorg",
+    "command": {
+     "exit": 11,
+     "stdout": "",
+     "stderr": "gone"
+    }
+   }
+  ],
+  "now": "2026-12-09T19:00:00Z",
+  "expect": {
+   "states": {
+    "rodriveracom": "ok",
+    "matorclawson": "installation-missing",
+    "zeroemployeeorg": "revoked"
+   }
+  }
+ }
+]
