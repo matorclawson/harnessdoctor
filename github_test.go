@@ -138,7 +138,9 @@ func TestReadRemoteGivesGHTheOwnersToken(t *testing.T) {
 	defer func() { ghBinary, ownerTokens = oldBinary, oldTokens }()
 	ghBinary, ownerTokens = fake, map[string]string{"acme": token}
 	t.Setenv("GH_TOKEN", "inherited")
-	for slug, own := range map[string]bool{"Acme/widget": true, "other/widget": false} {
+	// An owner with no token file leaves the environment as it was (repoEnv), so
+	// gh gets whatever the server inherited; a configured owner gets its own.
+	for slug, want := range map[string]string{"Acme/widget": "acme-token", "other/widget": "inherited"} {
 		os.Remove(seen)
 		readRemote(context.Background(), RepoFact{Slug: slug})
 		got, err := os.ReadFile(seen)
@@ -146,8 +148,8 @@ func TestReadRemoteGivesGHTheOwnersToken(t *testing.T) {
 			t.Fatalf("%s: gh was not run: %v", slug, err)
 		}
 		// Names the case, never a token.
-		if (string(got) == "acme-token") != own {
-			t.Fatalf("%s: gh got acme's token: %t, want %t", slug, string(got) == "acme-token", own)
+		if string(got) != want {
+			t.Fatalf("%s: gh got the wrong token (acme's: %t, inherited: %t)", slug, string(got) == "acme-token", string(got) == "inherited")
 		}
 	}
 }
