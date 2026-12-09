@@ -119,3 +119,37 @@ func TestGHEnvDropsInheritedTokens(t *testing.T) {
 		t.Fatal("token file not used")
 	}
 }
+
+// readRemote hands gh the token of the repository's owner, however the owner is
+// written, and not another owner's. The server has no sign-in of its own, so
+// without it every row would read "GitHub sign-in required".
+func TestReadRemoteGivesGHTheOwnersToken(t *testing.T) {
+	dir := t.TempDir()
+	token := filepath.Join(dir, "acme.token")
+	if err := os.WriteFile(token, []byte("acme-token\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	seen := filepath.Join(dir, "seen")
+	fake := filepath.Join(dir, "gh")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s' \"$GH_TOKEN\" > '"+seen+"'\nprintf '{\"data\":{}}'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	oldBinary, oldTokens := ghBinary, ownerTokens
+	defer func() { ghBinary, ownerTokens = oldBinary, oldTokens }()
+	ghBinary, ownerTokens = fake, map[string]string{"acme": token}
+	t.Setenv("GH_TOKEN", "inherited")
+	// An owner with no token file leaves the environment as it was (repoEnv), so
+	// gh gets whatever the server inherited; a configured owner gets its own.
+	for slug, want := range map[string]string{"Acme/widget": "acme-token", "other/widget": "inherited"} {
+		os.Remove(seen)
+		readRemote(context.Background(), RepoFact{Slug: slug})
+		got, err := os.ReadFile(seen)
+		if err != nil {
+			t.Fatalf("%s: gh was not run: %v", slug, err)
+		}
+		// Names the case, never a token.
+		if string(got) != want {
+			t.Fatalf("%s: gh got the wrong token (acme's: %t, inherited: %t)", slug, string(got) == "acme-token", string(got) == "inherited")
+		}
+	}
+}
