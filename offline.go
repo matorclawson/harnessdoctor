@@ -49,35 +49,67 @@ func offline(path, name string, s *Seat) int64 {
 	if path == "" || s.State != "no-runner" {
 		return 0
 	}
+	at, rule := offlineRecord(readOfflineText(path), name)
+	if at == 0 || s.Activity > at {
+		return 0
+	}
+	s.State, s.Rule = "offline", rule
+	return at
+}
+
+// readOfflineText is the end of the record at path, from a whole line, or ""
+// where it cannot be read.
+func readOfflineText(path string) string {
+	if path == "" {
+		return ""
+	}
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return 0
+		return ""
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return 0
+		return ""
 	}
 	defer f.Close()
 	// One byte more than the tail says whether the tail starts a line.
 	cut := info.Size() > offlineTail
 	if cut {
 		if _, err = f.Seek(-offlineTail-1, io.SeekEnd); err != nil {
-			return 0
+			return ""
 		}
 	}
 	b, err := io.ReadAll(io.LimitReader(f, offlineTail+1))
 	if err != nil {
-		return 0
+		return ""
 	}
 	text := string(b)
 	if cut {
 		// What is left of a line cut in two could read as another session's.
 		_, text, _ = strings.Cut(text, "\n")
 	}
-	at, rule := offlineRecord(text, name)
-	if at == 0 || s.Activity > at {
-		return 0
+	return text
+}
+
+// offlineClosed is each seat of the record with the time of its latest line and
+// the rule that names the kind of reason.
+func offlineClosed(text string) map[string]struct {
+	At   int64
+	Rule string
+} {
+	out := map[string]struct {
+		At   int64
+		Rule string
+	}{}
+	for _, line := range strings.Split(text, "\n") {
+		if f := strings.Fields(line); len(f) > 1 && validID(f[0]) {
+			if at, rule := offlineRecord(line, f[0]); at > 0 {
+				out[f[0]] = struct {
+					At   int64
+					Rule string
+				}{at, rule}
+			}
+		}
 	}
-	s.State, s.Rule = "offline", rule
-	return at
+	return out
 }

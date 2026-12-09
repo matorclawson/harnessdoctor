@@ -150,3 +150,108 @@ func TestATimeInStateOutlastsASweepWithoutProcesses(t *testing.T) {
 		t.Fatalf("%q since %d, was %q since %d", got.State, got.Since, first.State, first.Since)
 	}
 }
+
+// A seat the host closed on purpose has no tmux session. If it never had a row
+// it is listed as offline anyway, once, with the host's time and the kind of reason.
+func TestASeatWithNoRowIsListedOffline(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	log := filepath.Join(t.TempDir(), "closed.txt")
+	write(t, log, "alpha 2027-01-02T03:04:05Z lever: /x/closeout.md screen=/x\nbeta 2027-01-02T04:00:00Z auto: no work since 05:39Z\ngamma 2027-01-02T05:00:00Z lever: y\nbad/name 2027-01-02T05:00:00Z lever: z\n")
+	sample := paneSample{available: true, server: "now", panes: map[string]*sampledPane{"%1": {sessions: []string{"gamma"}}}}
+	active := map[string]bool{"beta": true}
+	for range 2 {
+		if err := listOffline(context.Background(), Config{OfflineLog: log}, sample, active, "h", e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.prior("alpha"); got.State != "offline" || got.Rule != "offline.closeout" || got.Since != 1798859045 || got.Host != "h" || got.CLI != "none" {
+		t.Fatalf("%+v", got)
+	}
+	if e.prior("beta").At != 0 {
+		t.Fatal("a seat with a row was made a second row")
+	}
+	if e.prior("gamma").At != 0 {
+		t.Fatal("a seat whose tmux session exists was listed offline")
+	}
+	if !active["alpha"] {
+		t.Fatal("the listed seat was left to be retired")
+	}
+	if listOffline(context.Background(), Config{OfflineLog: log}, paneSample{}, map[string]bool{}, "h", e); e.prior("delta").At != 0 {
+		t.Fatal("unreadable tmux listed seats")
+	}
+}
+
+// A row whose tmux session the host closed on purpose stays as offline, with the
+// figures it last showed, instead of leaving the board.
+func TestAClosedRowStaysOfflineWithItsLastFigures(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	log := filepath.Join(t.TempDir(), "closed.txt")
+	write(t, log, "alpha 2027-01-02T03:04:05Z lever: x\n")
+	row := Target{ID: "alpha", CLI: "Claude Code", Host: "h", Pane: "%2", Session: "alpha", Server: "now"}
+	if err := e.put(context.Background(), Seat{ID: "alpha", CLI: "Claude Code", Host: "h", State: "idle-ok", Rule: "idle", Window: 200000, Usage: Usage{Model: "opus", Tokens: 1234}, At: now() - 60, Activity: 1798800000}); err != nil {
+		t.Fatal(err)
+	}
+	sample := paneSample{available: true, server: "now", panes: map[string]*sampledPane{}}
+	sample.places = map[string]placement{"alpha": {rule: "pane.missing"}}
+	if !sample.closed(row) {
+		t.Fatal("the fixture session is not closed")
+	}
+	for range 2 {
+		if err := collect(context.WithValue(context.Background(), paneKey{}, sample), row, Config{LoopSamples: 3, OfflineLog: log}, Rules{}, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := e.prior("alpha")
+	if got.State != "offline" || got.Rule != "offline.closeout" || got.Since != 1798859045 || got.Usage.Model != "opus" || got.Usage.Tokens != 1234 || got.Window != 200000 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A row is known by its ID, a record by the session's name: a row whose ID
+// differs from its session is not listed a second time, a seat seen working
+// after the host closed it is not offline, and what the row last showed is kept.
+// (A retired row leaves the store, so a retirement cannot be told from a seat
+// never seen.)
+func TestListOfflineHonoursNamesActivityAndRetirement(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	ctx := context.Background()
+	log := filepath.Join(t.TempDir(), "closed.txt")
+	write(t, log, "alpha 2027-01-02T03:04:05Z lever: x\nbeta 2027-01-02T03:04:05Z lever: x\ngamma 2027-01-02T03:04:05Z lever: x\ndelta 2027-01-02T03:04:05Z lever: x\n")
+	const at = 1798859045
+	for _, s := range []Seat{
+		{ID: "beta", CLI: "Codex", Host: "h", State: "idle-ok", Rule: "r", At: at + 100, Activity: at + 50},
+		{ID: "delta", CLI: "Codex", Host: "h", State: "offline", Rule: "offline.idle", Since: at - 100, At: at - 10, Activity: at - 20, Window: 1000, Usage: Usage{Model: "m", Tokens: 7}},
+	} {
+		if err := e.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sample := paneSample{available: true, server: "now", panes: map[string]*sampledPane{}}
+	// "row-alpha" is a row whose session is "alpha".
+	active := map[string]bool{"row-alpha": true, "alpha": true}
+	if err := listOffline(ctx, Config{OfflineLog: log}, sample, active, "h", e); err != nil {
+		t.Fatal(err)
+	}
+	if e.prior("alpha").At != 0 {
+		t.Fatal("a row's session was listed a second time")
+	}
+	if got := e.prior("beta"); got.State != "idle-ok" {
+		t.Fatalf("a seat seen working after the host closed it: %q", got.State)
+	}
+	got := e.prior("delta")
+	if got.State != "offline" || got.Since != at || got.Rule != "offline.closeout" || got.Activity != at-20 || got.Window != 1000 || got.Usage.Model != "m" || got.Usage.Tokens != 7 {
+		t.Fatalf("%+v", got)
+	}
+}

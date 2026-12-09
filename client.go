@@ -354,6 +354,7 @@ func collectorCommand(args []string) error {
 		saved := true
 		for _, t := range c.Seats {
 			active[t.ID] = true
+			active[sessionName(t)] = true
 			if err = collect(sweep, t, c, r, q); err != nil {
 				if ctx.Err() != nil {
 					return err
@@ -363,6 +364,11 @@ func collectorCommand(args []string) error {
 				note("collector: observations not saved:", err)
 				saved = false
 				break
+			}
+		}
+		if saved {
+			if err = listOffline(ctx, c, sample, active, host, q); err != nil {
+				note("collector: observations not saved:", err)
 			}
 		}
 		var removed []string
@@ -636,4 +642,38 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 		case <-time.After(wait):
 		}
 	}
+}
+
+// listOffline lists a seat the host closed on purpose as offline even when it
+// never had a row, with when the host closed it and what kind of reason it gave.
+// A seat with a row, or whose tmux session is there, is left to collect. Each
+// seat is marked active, so that the sweep does not retire the row it made.
+func listOffline(ctx context.Context, c Config, sample paneSample, active map[string]bool, host string, e observer) error {
+	if !sample.available || sample.blind {
+		return nil
+	}
+	for name, closed := range offlineClosed(readOfflineText(c.OfflineLog)) {
+		if active[name] || sample.hasSession(name) {
+			continue
+		}
+		prev := e.prior(name)
+		active[name] = true
+		// A seat seen working after the host closed it has run again. A retired
+		// row is no longer stored, so a retirement cannot be told from a seat
+		// never seen, and such a seat is listed.
+		if prev.Activity > closed.At {
+			continue
+		}
+		if prev.State == "offline" && prev.Rule == closed.Rule && prev.Since == closed.At && now()-prev.At < 15 {
+			continue
+		}
+		row := Seat{ID: name, Name: prev.Name, CLI: prev.CLI, Host: host, State: "offline", Rule: closed.Rule, Since: closed.At, At: now(), Activity: prev.Activity, Window: prev.Window, Usage: prev.Usage, Config: prev.Config, ConfigEmail: prev.ConfigEmail}
+		if row.CLI == "" {
+			row.CLI = "none"
+		}
+		if err := e.put(ctx, row); err != nil {
+			return err
+		}
+	}
+	return nil
 }
