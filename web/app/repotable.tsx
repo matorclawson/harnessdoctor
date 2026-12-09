@@ -1,6 +1,7 @@
 'use client';
 import {Fragment,useState} from 'react';
 import {repositoryURL} from './urls';
+import {countTotal} from './figures';
 import type {Remote,Repo,RepositoryBoard} from './repositories';
 
 const failed:Record<string,string>={timeout:'Git did not finish in time','git-error':'Git could not read it'};
@@ -119,7 +120,7 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  // A column no row has a figure for is left out, not shown as a column of dashes.
  const known=(r:Row,k:Key)=>k==='name'||k==='harnesses'||(isTime(k)?r[k]>0:r[k]!==null);
  const shownColumns=columns.filter(([k])=>all.some(r=>known(r,k))||!all.length);
- const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?rows.reduce((n,r)=>n+(r[k]||0),0):'';
+ const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?countTotal(rows.map(r=>r[k])):'';
  const named=(label:string,list:string[])=>list.length?label+': '+list.map(shown).join(', '):'';
  return <>
  <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label></div>
@@ -135,6 +136,6 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
  {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
  </Fragment>})}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
- {!!lost.length&&<details className="panel setting"><summary>{plural(lost.length,'session','sessions')} work outside a repository</summary><p className="repo-note">Reviewers, editors and others who work outside a checkout are not a fault; they have no row because there is no repository to count them in.</p><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'its collector has not said why'}{placed.has(id)?'; counted in a repository from its worktree or chart project':''}</li>)}</ul></details>}
+ {!!lost.length&&<details className="panel setting"><summary>{plural(lost.length,'session','sessions')} work outside a repository</summary><p className="repo-note">Reviewers, editors and others who work outside a checkout are not a fault. Their own folder is in no repository; where a session is counted in one through a worktree or the chart, the line says so.</p><ul>{lost.map(id=><li key={id}>{shown(id)}: {unresolved[board.Why?.[id]||'']||'its collector has not said why'}{placed.has(id)?'; counted in a repository from its worktree or chart project':''}</li>)}</ul></details>}
  </>;
 }
