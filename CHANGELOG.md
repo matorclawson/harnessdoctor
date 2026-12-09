@@ -4,11 +4,10 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## 0.6.1 · 9 December 2026
 
-- The Repositories table leaves out a column that no row has a figure for, instead of showing a column of dashes, and its totals no longer show a dash. Sessions that work outside any repository are listed below the table under that plain heading, with a line saying that is not a fault.
+- The Repositories table leaves out a column that no row has a figure for, instead of showing a column of dashes, and its totals no longer show a dash. The page lists repositories only: sessions that work outside any repository are not shown there.
 - A figure nobody has reported leaves its cell empty in the Repositories table, instead of a dash.
 - The Repositories table has one row for each repository, by owner and name, in place of a row per project. **Harnesses** counts the sessions that work in it or were seen on it, with the names on opening the row. A session can count in several repositories.
 - A worktree folder named for a session counts for that session. A session in the org chart whose folder is in no checkout counts for the repository its `product` names, where exactly one has that name.
-- Sessions without a repository are a closed list below the table, each with the reason. A session counted in the table through its worktree or chart project stays on it only where its folder could not be read or is no checkout.
 - The page updates as soon as the server publishes a board, and each row says when it was last read.
 - Why GitHub figures are missing is said once above the table, not in every row. **Notes** holds only what is particular to a row.
 - A repository that could not be read was also marked **No GitHub remote**. It now says its remote has not been read.
