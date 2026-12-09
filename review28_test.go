@@ -136,6 +136,46 @@ func TestPlacesAreRecordedForFoundRows(t *testing.T) {
 	}
 }
 
+// The sweep reads the inventory, and a person may edit it before the places
+// are written back. A row changed since keeps the place its owner gave it.
+func TestPlacesLeaveARowEditedSinceTheSweep(t *testing.T) {
+	read := func(path string) Target {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := parseInventory(b)
+		if err != nil || len(c.Seats) != 1 {
+			t.Fatalf("%s %v", b, err)
+		}
+		return c.Seats[0]
+	}
+	swept, err := parseInventory([]byte(discovering))
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved := map[string]placement{"old": {pane: "%7", session: "old", server: "after"}}
+	for name, current := range map[string]string{
+		"unchanged": discovering,
+		"edited":    strings.Replace(discovering, `"cli":"Codex"`, `"cli":"none"`, 1),
+	} {
+		path := filepath.Join(t.TempDir(), "sessions.json")
+		if err = os.WriteFile(path, []byte(current), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err = rememberPlaces(path, swept.Seats, moved); err != nil {
+			t.Fatal(name, err)
+		}
+		got, wantPane := read(path), "%7"
+		if name == "edited" {
+			wantPane = "%1"
+		}
+		if got.Pane != wantPane {
+			t.Errorf("%s: pane %s, want %s", name, got.Pane, wantPane)
+		}
+	}
+}
+
 func TestEitherWithdrawalFencesEarlierWork(t *testing.T) {
 	for _, off := range [][2]bool{{false, true}, {true, false}} {
 		s := &followScope{}
@@ -220,5 +260,36 @@ func TestArgumentsOfAReusedProcessNumberAreNotRead(t *testing.T) {
 		if (p.PID == 1) != (len(p.Args) > 0) || p.Foreign {
 			t.Fatalf("%+v", p)
 		}
+	}
+}
+
+// A monitor that runs its collector itself reconciles the board when the
+// inventory file changes: a row it no longer lists is retired, the rest stay.
+func TestTheServerLocalCollectorRetiresRowsTheInventoryDropped(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, id := range []string{"kept", "dropped"} {
+		if err = e.put(ctx, Seat{ID: id, Host: "h", CLI: "Codex", State: "idle-ok", Rule: "prompt.ready", At: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = retireMissing(ctx, e, Config{Seats: []Target{{ID: "kept"}}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.board()
+	if len(rows) != 1 || rows[0].ID != "kept" {
+		t.Fatalf("%+v", rows)
+	}
+	// Nothing listed retires everything, and a second pass has nothing left to do.
+	for i := 0; i < 2; i++ {
+		if err = retireMissing(ctx, e, Config{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rows, _ = e.board(); len(rows) != 0 {
+		t.Fatalf("%+v", rows)
 	}
 }
