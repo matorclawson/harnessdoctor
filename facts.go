@@ -180,10 +180,19 @@ func censusFacts(ctx context.Context, home string, r *censusReport, emails bool)
 		all = append(all, &r.Headless[i])
 	}
 	var pids, codex []int
+	var agyArgs map[int][]string // the arguments of agy processes, read once
 	for _, h := range all {
 		pids = append(pids, h.PID)
-		if h.CLI == "Codex" {
+		if h.CLI == "Codex" || h.CLI == "agy" {
 			codex = append(codex, h.PID)
+		}
+		if h.CLI == "agy" && agyArgs == nil {
+			agyArgs = map[int][]string{}
+			if table, err := processTable(ctx); err == nil {
+				for _, p := range table {
+					agyArgs[p.PID] = p.Args
+				}
+			}
 		}
 	}
 	if len(pids) == 0 {
@@ -214,6 +223,10 @@ func censusFacts(ctx context.Context, home string, r *censusReport, emails bool)
 		t := logs[h.PID]
 		f := &harnessFacts{Source: factUnknown, Version: factUnknown, Model: factUnknown, Effort: factUnknown, Config: factUnknown, ConfigEmail: factUnknown, Started: t.started}
 		h.Facts = f
+		if h.CLI == "agy" {
+			agyHarnessFacts(f, h.PID, agyArgs[h.PID], open[h.PID], emails)
+			continue
+		}
 		if v := fromHome(home, t.config); v != "" {
 			f.Config = v
 		}
