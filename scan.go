@@ -500,6 +500,11 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			// named by its owner and repository, never by a hash.
 			id, name, slug := "local-"+shortID(common), filepath.Base(filepath.Dir(common)), ""
 			if known := configSlug(common); known != "" {
+				// A fork's copy goes under the repository it is a copy of, as a
+				// read copy does.
+				if up := upstream[strings.ToLower(known)]; up != "" {
+					known = up
+				}
 				id, name, slug = known, known, known
 			}
 			r := byID[id]
@@ -710,9 +715,10 @@ func (r RepoFact) Totals() string {
 }
 
 // configSlug reads the GitHub owner and repository of a repository from the
-// origin URL in its configuration file. It starts no Git process, so it works
-// when Git cannot be run in time. It returns "" for a file it cannot read, one
-// that is large, or an origin that is not on GitHub.
+// remotes in its configuration file, the upstream where there is one, else the
+// origin, as a scan does. It starts no Git process, so it works when Git cannot
+// be run in time. It returns "" for a file it cannot read, one that is large, or
+// a remote that is not on GitHub.
 func configSlug(common string) string {
 	f, err := os.Open(filepath.Join(common, "config"))
 	if err != nil {
@@ -723,20 +729,43 @@ func configSlug(common string) string {
 	if err != nil || len(b) == 1<<20 {
 		return ""
 	}
-	inOrigin := false
+	remote := ""
+	var lines []string
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[") {
-			section := strings.Join(strings.Fields(strings.ToLower(strings.Trim(line, "[]"))), " ")
-			inOrigin = section == `remote "origin"`
+			// The section name is not case-sensitive; the remote's name is.
+			remote = ""
+			if head, rest, ok := strings.Cut(strings.Trim(line, "[]"), " "); ok && strings.EqualFold(head, "remote") {
+				if name, quoted := strings.CutPrefix(strings.TrimSpace(rest), `"`); quoted {
+					remote, _ = strings.CutSuffix(name, `"`)
+				}
+			}
 			continue
 		}
-		if !inOrigin {
+		if remote != "origin" && remote != "upstream" {
 			continue
 		}
 		if key, value, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(key), "url") {
-			return githubSlug(strings.Trim(strings.TrimSpace(value), `"`))
+			lines = append(lines, "remote."+remote+".url "+configValue(value))
 		}
 	}
-	return ""
+	slug, _ := remoteSlug(strings.Join(lines, "\n"))
+	return slug
+}
+
+// configValue is the value of a configuration line without its quotes or a
+// comment after it.
+func configValue(v string) string {
+	v = strings.TrimSpace(v)
+	if rest, ok := strings.CutPrefix(v, `"`); ok {
+		v, _, _ = strings.Cut(rest, `"`)
+		return v
+	}
+	for i := 1; i < len(v); i++ {
+		if (v[i] == '#' || v[i] == ';') && (v[i-1] == ' ' || v[i-1] == '\t') {
+			return strings.TrimSpace(v[:i])
+		}
+	}
+	return v
 }

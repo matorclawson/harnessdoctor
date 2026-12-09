@@ -303,10 +303,16 @@ func TestPartialScanStaysDue(t *testing.T) {
 func TestConfigSlug(t *testing.T) {
 	cases := map[string]string{
 		"[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:Owner/Repo.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n": "owner/repo",
-		"[remote \"upstream\"]\n\turl = git@github.com:other/thing.git\n[remote \"origin\"]\n\turl = https://github.com/owner/repo\n":         "owner/repo",
+		"[remote \"upstream\"]\n\turl = git@github.com:other/thing.git\n[remote \"origin\"]\n\turl = https://github.com/owner/repo\n":         "other/thing",
 		"[remote \"origin\"]\n\turl = https://example.com/owner/repo.git\n":                                                                   "",
-		"[remote \"upstream\"]\n\turl = git@github.com:other/thing.git\n":                                                                     "",
+		"[remote \"upstream\"]\n\turl = git@github.com:other/thing.git\n":                                                                     "other/thing",
 		"[core]\n\tbare = false\n": "",
+		// The upstream wins over the origin, as in a scan.
+		"[remote \"origin\"]\n\turl = git@github.com:me/fork.git\n[remote \"upstream\"]\n\turl = git@github.com:Owner/Repo.git\n": "owner/repo",
+		// The remote's name is case-sensitive; a comment after the URL is not part of it.
+		"[remote \"Origin\"]\n\turl = git@github.com:owner/repo.git\n":                "",
+		"[remote \"origin\"]\n\turl = git@github.com:owner/repo.git # the fork\n":     "owner/repo",
+		"[remote \"origin\"]\n\turl = \"https://github.com/owner/repo.git\" ; note\n": "owner/repo",
 	}
 	for text, want := range cases {
 		dir := t.TempDir()
