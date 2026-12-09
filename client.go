@@ -483,7 +483,11 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		}
 		swept = time.Now()
 		started := now()
+		slow := time.AfterFunc(sweepPatience, func() {
+			note("collector: reading repositories has not finished; the system may be waiting for permission to read a folder")
+		})
 		repos, missing, stopped := sweepWhile(ctx, local, current, scanning)
+		slow.Stop()
 		if ctx.Err() != nil {
 			return
 		}
@@ -492,6 +496,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 			wait = time.Second
 			continue
 		}
+		wait = sooner(wait, local.pending)
 		// Dated from the sweep's start, so a later opt-out always covers it.
 		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
 		if root := cutRoot(); root != "" {
@@ -546,6 +551,9 @@ func sweepWhile(ctx context.Context, local *scanner, targets []Target, scanning 
 	<-watched
 	return repos, missing, !scanning()
 }
+
+// sweepPatience is how long a repository sweep runs before the log says so.
+const sweepPatience = 3 * time.Minute
 
 // plainFor is how long the newer fields are left out after a refusal.
 const plainFor = 10 * time.Minute

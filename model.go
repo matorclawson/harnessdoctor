@@ -28,6 +28,7 @@ type Target struct {
 	Window                                          int
 	ChartFolder                                     string `json:"-"` // the folder the org chart names for it
 	ChartOnly                                       bool   `json:"-"` // a seat of the chart with no row
+	ChartProduct                                    string `json:"-"` // the project the org chart names for it
 	Root                                            bool   `json:"-"` // a repository found below a root; no seat
 }
 type Config struct {
@@ -284,6 +285,8 @@ type Engine struct {
 	split        bool
 	repoFrame    repoFrame
 	repository   RepoBoard
+	repoChanged  chan struct{} // closed at the next published board
+	worked       workedMemory
 	owners       ownerCatalog
 	ownerSignIn  bool // reading owners' repositories needs it
 	ghProblem    string

@@ -10,8 +10,8 @@ type Tree={Path?:string;Host?:string;CheckedAt?:number;Changes:Record<string,num
 type PR={Number:number;State:string;CreatedAt:string;UpdatedAt:string};
 type Summary={Copies?:number;Idle?:number;Worktrees:number;Branches:number;Merged:number;Pushed:number;Unpushed:number;Uncounted:number;LastCommit?:number;Partial?:boolean;Shallow?:boolean;Summed?:boolean};
 export type Remote={PushedAt?:number;LastMerge?:number;OldestOpen?:PR;Branches:number;Total:number;Open:number;Merged:number;Latest:PR|null;DefaultBranch:string;Commit:Commit;BranchPR:Record<string,PR>;Sample:number;MedianHours:number;P90Hours:number;At:number};
-export type Repo={Retired?:string;Forks?:Record<string,Remote>;Summary?:Summary;Owners?:string[];Hosts?:string[];Failed?:string;ObservedTips:number;ID:string;Name:string;Slug:string;Trees:Tree[]|null;LocalHead:Commit;Remote:Remote|null;GitHubStatus:string;PeerWorktrees:number|null;PeerCoverage:string;Branches?:Branch[]|null;Base?:string;ScannedAt?:number;Truncated?:boolean};
-export type RepositoryBoard={Why?:Record<string,string>;Pending?:number;WalkCut?:string[]|null;Off?:string[]|null;At:number;Repos:Repo[]|null;Unmapped:string[]|null;History:{RepoID:string;Repo:string;Detail:string;At:number}[]|null};
+export type Repo={Retired?:string;Forks?:Record<string,Remote>;Summary?:Summary;Owners?:string[];Worked?:string[];Hosts?:string[];Failed?:string;ObservedTips:number;ID:string;Name:string;Slug:string;Trees:Tree[]|null;LocalHead:Commit;Remote:Remote|null;GitHubStatus:string;PeerWorktrees:number|null;PeerCoverage:string;Branches?:Branch[]|null;Base?:string;ScannedAt?:number;Truncated?:boolean};
+export type RepositoryBoard={Why?:Record<string,string>;Pending?:number;WalkCut?:string[]|null;Off?:string[]|null;At:number;Version?:number;Repos:Repo[]|null;Unmapped:string[]|null;History:{RepoID:string;Repo:string;Detail:string;At:number}[]|null};
 const when=(t:number)=>t?new Date(t*1000).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'—';
 const date=(s:string)=>when(Date.parse(s)/1000);
 const short=(sha:string)=>sha.slice(0,8);
@@ -29,8 +29,9 @@ const prUrl=(slug:string,n:number)=>'https://github.com/'+slug+'/pull/'+n;
 
 export function useRepositories(initial:RepositoryBoard){
  const [board,setBoard]=useState<RepositoryBoard|null>(initial),[offline,setOffline]=useState(false);
- useEffect(()=>{const c=new AbortController();let timer:ReturnType<typeof setTimeout>;
- async function refresh(){try{const r=await fetch('/api/repositories',{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error();const data:RepositoryBoard=await r.json();if(!c.signal.aborted){setBoard(data);setOffline(false)}}catch{if(!c.signal.aborted)setOffline(true)}finally{if(!c.signal.aborted)timer=setTimeout(refresh,10000)}}
+ // The request for a newer board waits at the server, so a change shows as it arrives.
+ useEffect(()=>{const c=new AbortController();let timer:ReturnType<typeof setTimeout>,version=0;
+ async function refresh(){let pause=1000;try{const r=await fetch('/api/repositories'+(version?'?after='+version:''),{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error();const data:RepositoryBoard=await r.json();version=data.Version||0;if(!version)pause=10000;if(!c.signal.aborted){setBoard(data);setOffline(false)}}catch{pause=5000;version=0;if(!c.signal.aborted)setOffline(true)}finally{if(!c.signal.aborted)timer=setTimeout(refresh,pause)}}
  void refresh();return()=>{c.abort();clearTimeout(timer)}},[]);
  return {board,offline};
 }

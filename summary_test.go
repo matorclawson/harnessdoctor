@@ -91,7 +91,7 @@ func TestChartFolderResolvesASeat(t *testing.T) {
 	empty := t.TempDir()
 	s := newScanner(t.TempDir())
 	targets := withChart([]Target{{ID: "stopped", Checkout: "unknown"}, {ID: "elsewhere", Checkout: empty}, {ID: "lost", Checkout: "unknown"}},
-		[]chartSeat{{[]string{"stopped"}, repo}, {[]string{"never-ran"}, repo}})
+		[]chartSeat{{names: []string{"stopped"}, folder: repo}, {names: []string{"never-ran"}, folder: repo}})
 	repos, missing := s.sweep(context.Background(), targets)
 	if len(repos) != 1 {
 		t.Fatal(repos)

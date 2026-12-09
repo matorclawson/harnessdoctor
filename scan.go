@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,6 +50,42 @@ type cachedRepo struct {
 	remotes    string // digest of the remote refs the counts were made against
 	counted    map[string]int
 	latest     int64 // newest commit of any local branch
+}
+
+// namedWorktree is the session a worktree is kept for, read from its path: the
+// folder after "work" or "worktrees" is the session's name, with or without a
+// suffix after a hyphen. The longest matching name wins.
+func namedWorktree(path string, targets []Target) string {
+	parts := strings.Split(filepath.ToSlash(path), "/")
+	best, length := "", 0
+	for i := 1; i < len(parts); i++ {
+		if parts[i-1] != "work" && parts[i-1] != "worktrees" {
+			continue
+		}
+		for _, t := range targets {
+			for _, name := range []string{t.ID, t.Name} {
+				if len(name) > length && !t.Root && (parts[i] == name || strings.HasPrefix(parts[i], name+"-")) {
+					best, length = t.ID, len(name)
+				}
+			}
+		}
+	}
+	return best
+}
+
+// repositoryNamed is the one repository of the list whose name, without its
+// owner, is the project given. With none or several there is no answer.
+func repositoryNamed(repos map[string]*RepoFact, project string) *RepoFact {
+	var found *RepoFact
+	for _, r := range repos {
+		if _, name, ok := strings.Cut(r.Slug, "/"); ok && strings.EqualFold(name, project) {
+			if found != nil {
+				return nil
+			}
+			found = r
+		}
+	}
+	return found
 }
 
 // scanner keeps what it learned, so that an unchanged repository costs a few
@@ -299,6 +336,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 	groups := map[string]map[string][]string{} // common directory, worktree, sessions
 	var unmapped []string
 	s.why = map[string]string{}
+	product := map[string]string{}  // of a session no folder places
 	owners := map[string][]string{} // by common directory
 	for _, t := range targets {
 		path := t.Checkout
@@ -333,6 +371,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			}
 			unmapped = append(unmapped, t.ID)
 			s.why[t.ID] = why
+			product[t.ID] = t.ChartProduct
 			continue
 		}
 		if groups[common] == nil {
@@ -400,13 +439,19 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		// A slow repository is read less often.
 		wait := min(max(repoInterval, 30*(after-before)), repoMaxInterval)
 		if err != nil {
-			if old == nil {
+			first := old == nil
+			if first {
 				why := "git-error"
 				if errors.Is(err, errGitBudget) {
 					why = "timeout"
 				}
 				old = &cachedRepo{failed: why, at: s.now()}
 				s.cache[common] = old
+			}
+			// A first failure is tried again soon: what held the read, such
+			// as a permission not yet given, may be gone.
+			if first {
+				wait = repoInterval
 			}
 			old.next = s.now().Add(wait)
 			continue
@@ -476,6 +521,11 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		for _, name := range owners[common] {
 			r.Owners = addOwner(r.Owners, name)
 		}
+		for _, t := range c.trees {
+			if name := namedWorktree(t.path, targets); name != "" {
+				r.Owners = addOwner(r.Owners, name)
+			}
+		}
 		if r.Summary == nil {
 			r.Summary = &RepoSummary{}
 		}
@@ -510,6 +560,30 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			}
 		}
 	}
+	// A session no folder places counts all the same for the repository a
+	// worktree is kept in for it, or else for the one its chart names. It stays
+	// on the list of those without a folder of their own when there is
+	// something to look into: a folder that could not be read or is no checkout.
+	placed := map[string]bool{}
+	for _, r := range byID {
+		for _, name := range r.Owners {
+			placed[name] = true
+		}
+	}
+	unmapped = slices.DeleteFunc(unmapped, func(id string) bool {
+		if !placed[id] {
+			r := repositoryNamed(byID, product[id])
+			if r == nil {
+				return false
+			}
+			r.Owners = addOwner(r.Owners, id)
+		}
+		if s.why[id] != "no-folder" {
+			return false
+		}
+		delete(s.why, id)
+		return true
+	})
 	out := make([]RepoFact, 0, len(byID))
 	for _, r := range byID {
 		if r.Summary != nil {

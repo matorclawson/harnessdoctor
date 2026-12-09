@@ -319,7 +319,8 @@ func TestTrimAndRestore(t *testing.T) {
 	if err = seedRepositories(ctx, e); err != nil {
 		t.Fatal(err)
 	}
-	before := e.repoSnapshot()
+	// The names sessions worked under are kept in memory, so a restart starts them again.
+	before := withoutWorked(e.repoSnapshot())
 	rows, next := e.board()
 	if err = e.trim(ctx, 1, time.Nanosecond); err != nil {
 		t.Fatal(err)

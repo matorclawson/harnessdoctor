@@ -2,6 +2,17 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- The Repositories table has one row for each repository, by owner and name, in place of a row per project. **Harnesses** counts the sessions that work in it or were seen on it, with the names on opening the row. A session can count in several repositories.
+- A worktree folder named for a session counts for that session. A session in the org chart whose folder is in no checkout counts for the repository its `product` names, where exactly one has that name.
+- Sessions without a repository are a closed list below the table, each with the reason. A session counted in the table through its worktree or chart project stays on it only where its folder could not be read or is no checkout.
+- The page updates as soon as the server publishes a board, and each row says when it was last read.
+- Why GitHub figures are missing is said once above the table, not in every row. **Notes** holds only what is particular to a row.
+- A repository that could not be read was also marked **No GitHub remote**. It now says its remote has not been read.
+- While repositories are unread, the next sweep starts after 10 seconds instead of a minute, so the first reading finishes sooner. A repository that could not be read is tried again after five minutes the first time.
+- The collector logs when reading repositories has not finished after three minutes, for example while the system waits for permission to read a folder.
+
 ## 0.6.0 · 9 December 2026
 
 - The Repositories page opens on one table, a row per project (every repository of one name, whoever owns it): seats, unpushed and local branches, merged and not deleted, branches on GitHub and on forks, open pull requests, the oldest one's age, last push, last merge, local copies, worktrees, idle worktrees, last scan and notes. Every cell holds one value and each total is the sum of its column. A row opens to its repositories by their full names. Seats with no repository are a flagged row with each reason.
