@@ -105,7 +105,10 @@ handshake() {
   curl -s --max-time 5 -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm" || true
   sleep 0.3
  done
- wait $cli || fail "CLI failed: $*"
+ # Finishing the collector also starts a background service, which a job with
+ # no login session cannot do. The handshake is done; service managers are not
+ # covered here, and the test runs its own collector below.
+ wait $cli || grep -q 'could not start the background service' "$log" || fail "CLI failed: $*"
  curl -s --max-time 5 -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm" || true
 }
 echo '1. claim, then pair a collector' >&2
