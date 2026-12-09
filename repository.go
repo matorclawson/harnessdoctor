@@ -75,6 +75,7 @@ type RepoFact struct {
 	Failed         string       `json:",omitempty"` // why it has not been read: timeout or git-error
 	Retired        string       `json:",omitempty"` // what took its place, for a project no longer worked on
 	Owners         []string     `json:",omitempty"` // seats whose session or chart folder is here
+	Worked         []string     `json:",omitempty"` // every session name seen on it since it was first listed. The server fills it in.
 	Hosts          []string     `json:",omitempty"` // machines that reported it. The server fills it in.
 	// Forks holds the same project under other owners, as GitHub shows it.
 	Forks map[string]RemoteFact `json:",omitempty"`
@@ -87,6 +88,7 @@ type RepoChange struct {
 }
 type RepoBoard struct {
 	At       int64
+	Version  int64 `json:",omitempty"` // goes up each time the server publishes a board
 	Repos    []RepoFact
 	Unmapped []string
 	Why      map[string]string `json:",omitempty"` // why a seat in Unmapped has no repository
@@ -183,6 +185,59 @@ func (e *Engine) repoView() RepoBoard {
 	return b
 }
 
+// workedLimit bounds the names kept for one repository.
+const workedLimit = 100
+
+// rememberWorked returns the repositories with every session name seen on each:
+// those of the board before, its owners now and the sessions in its worktrees.
+// A repository that leaves the board is forgotten with its names.
+func rememberWorked(before, repos []RepoFact) []RepoFact {
+	known := map[string][]string{}
+	for _, r := range before {
+		known[r.ID] = r.Worked
+	}
+	out := append([]RepoFact(nil), repos...)
+	for i := range out {
+		r := &out[i]
+		var names []string
+		add := func(list []string) {
+			for _, name := range list {
+				if len(names) < workedLimit {
+					names = addOwner(names, name)
+				}
+			}
+		}
+		// Those there now come first, so the limit drops the oldest.
+		add(r.Owners)
+		for _, t := range r.Trees {
+			add(t.Sessions)
+		}
+		add(r.Worked)
+		add(known[r.ID])
+		r.Worked = names
+	}
+	return out
+}
+
+// repoWait returns once the board's version differs from after, or when the
+// context ends.
+func (e *Engine) repoWait(ctx context.Context, after int64) {
+	e.mu.Lock()
+	if e.repository.Version != after {
+		e.mu.Unlock()
+		return
+	}
+	if e.repoChanged == nil {
+		e.repoChanged = make(chan struct{})
+	}
+	changed := e.repoChanged
+	e.mu.Unlock()
+	select {
+	case <-changed:
+	case <-ctx.Done():
+	}
+}
+
 // Snapshots are immutable after publish. The checkpoint holds the next offset.
 func (e *Engine) publishRepos(ctx context.Context, b RepoBoard) error {
 	return e.publishRepoObservation(ctx, b, "", 0)
@@ -198,6 +253,8 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 		}
 		offsets[device] = offset
 	}
+	b.Version = e.repository.Version + 1
+	b.Repos = rememberWorked(e.repository.Repos, b.Repos)
 	// The whole board is one record in the store.
 	b = fitBoard(b)
 	day := time.Unix(b.At, 0).UTC().Format("2006-01-02")
@@ -235,6 +292,10 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 	e.mu.Lock()
 	e.repository = b
 	e.repoFrame = frame
+	if e.repoChanged != nil {
+		close(e.repoChanged)
+		e.repoChanged = nil
+	}
 	e.mu.Unlock()
 	position, err := e.node.Position(ctx, repoPartition, repoGroup)
 	if err != nil {

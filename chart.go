@@ -18,11 +18,12 @@ import (
 
 const chartLimit = 4 << 20
 
-// chartSeat is one seat of the chart: the names a session row may carry, and
-// its folder.
+// chartSeat is one seat of the chart: the names a session row may carry, its
+// folder and the project it names.
 type chartSeat struct {
-	names  []string
-	folder string
+	names   []string
+	folder  string
+	product string
 }
 
 // readListed reads a small regular file the inventory names.
@@ -136,7 +137,8 @@ func (r *fileReader[T]) read(path string) T {
 	return r.last
 }
 
-// parseChart reads {"seats":[{"seat_id","name","desired_tmux","desired_folder"}]},
+// parseChart reads
+// {"seats":[{"seat_id","name","desired_tmux","desired_folder","product"}]},
 // where desired_tmux is a name or {"session":"…"}.
 // A field of another type is ignored, as is a seat without a usable name.
 func parseChart(b []byte) ([]chartSeat, error) {
@@ -157,6 +159,7 @@ func parseChart(b []byte) ([]chartSeat, error) {
 			}
 		}
 		s.folder, _ = row["desired_folder"].(string)
+		s.product, _ = row["product"].(string)
 		if len(s.names) > 0 {
 			out = append(out, s)
 		}
@@ -182,11 +185,14 @@ func withChart(rows []Target, seats []chartSeat) []Target {
 				if rows[i].ChartFolder == "" {
 					rows[i].ChartFolder = s.folder
 				}
+				if rows[i].ChartProduct == "" {
+					rows[i].ChartProduct = s.product
+				}
 			}
 		}
 		if !matched {
 			byName[s.names[0]] = len(rows)
-			rows = append(rows, Target{ID: s.names[0], Checkout: "unknown", ChartFolder: s.folder, ChartOnly: true})
+			rows = append(rows, Target{ID: s.names[0], Checkout: "unknown", ChartFolder: s.folder, ChartProduct: s.product, ChartOnly: true})
 		}
 	}
 	return rows

@@ -1,0 +1,125 @@
+package main
+
+import (
+	"context"
+	"reflect"
+	"testing"
+	"time"
+)
+
+// contracts/v1/collector/repo-harnesses.json: whose a repository is.
+func TestRepositoryHarnessCases(t *testing.T) {
+	var v struct {
+		Worktree struct {
+			Rows  []Target
+			Cases []struct{ Path, Expect string }
+		}
+		Project struct {
+			Repos []string
+			Cases []struct{ Project, Expect string }
+		}
+		Worked []struct {
+			Name  string
+			Steps []struct {
+				Repos []struct {
+					ID               string
+					Owners, Sessions []string
+				}
+				Expect map[string][]string
+			}
+		}
+	}
+	contractCases(t, "collector/repo-harnesses.json", &v)
+	if len(v.Worktree.Cases) == 0 || len(v.Project.Cases) == 0 || len(v.Worked) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range v.Worktree.Cases {
+		if got := namedWorktree(c.Path, v.Worktree.Rows); got != c.Expect {
+			t.Errorf("%s: got %q, want %q", c.Path, got, c.Expect)
+		}
+	}
+	repos := map[string]*RepoFact{"local-1": {Name: "api"}}
+	for _, slug := range v.Project.Repos {
+		repos[slug] = &RepoFact{Slug: slug}
+	}
+	for _, c := range v.Project.Cases {
+		got := ""
+		if r := repositoryNamed(repos, c.Project); r != nil {
+			got = r.Slug
+		}
+		if got != c.Expect {
+			t.Errorf("%q: got %q, want %q", c.Project, got, c.Expect)
+		}
+	}
+	for _, c := range v.Worked {
+		var board []RepoFact
+		for i, step := range c.Steps {
+			var seen []RepoFact
+			for _, r := range step.Repos {
+				seen = append(seen, RepoFact{ID: r.ID, Owners: r.Owners, Trees: []TreeFact{{Sessions: r.Sessions}}})
+			}
+			board = rememberWorked(board, seen)
+			got := map[string][]string{}
+			for _, r := range board {
+				got[r.ID] = append([]string{}, r.Worked...)
+			}
+			if !reflect.DeepEqual(got, step.Expect) {
+				t.Errorf("%s, step %d: got %v, want %v", c.Name, i, got, step.Expect)
+			}
+		}
+	}
+}
+
+func TestRepositoryWaitEndsOnANewBoard(t *testing.T) {
+	e := &Engine{}
+	e.repository.Version = 3
+	done := func(after int64, limit time.Duration) <-chan struct{} {
+		out := make(chan struct{})
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), limit)
+			defer cancel()
+			e.repoWait(ctx, after)
+			close(out)
+		}()
+		return out
+	}
+	select {
+	case <-done(2, time.Minute): // already newer
+	case <-time.After(5 * time.Second):
+		t.Fatal("waited for a board that was already newer")
+	}
+	waiting := done(3, time.Minute)
+	select {
+	case <-waiting:
+		t.Fatal("returned with no newer board")
+	case <-time.After(100 * time.Millisecond):
+	}
+	e.mu.Lock()
+	e.repository.Version = 4
+	if e.repoChanged != nil {
+		close(e.repoChanged)
+		e.repoChanged = nil
+	}
+	e.mu.Unlock()
+	select {
+	case <-waiting:
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not return on the newer board")
+	}
+}
+
+// A seat whose folder is in no checkout counts for the repository the chart
+// names, and is not listed as lacking one.
+func TestChartProjectResolvesASeat(t *testing.T) {
+	repo := newRepo(t)
+	setupGit(t, repo, "remote", "add", "origin", "https://github.com/o/api.git")
+	seats := []chartSeat{{names: []string{"in-it"}, folder: repo}, {names: []string{"outside"}, folder: t.TempDir(), product: "api"}, {names: []string{"other"}, product: "unheard-of"}}
+	s := newScanner(t.TempDir())
+	repos, missing := s.sweep(context.Background(), withChart(nil, seats))
+	if len(repos) != 1 || !reflect.DeepEqual(repos[0].Owners, []string{"in-it", "outside"}) {
+		t.Fatalf("%+v", repos)
+	}
+	if !reflect.DeepEqual(missing, []string{"other"}) || s.why["outside"] != "" || s.why["other"] != "no-folder" {
+		t.Fatal(missing, s.why)
+	}
+}

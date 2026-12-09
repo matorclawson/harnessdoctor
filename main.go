@@ -32,7 +32,20 @@ func jsonOut(w http.ResponseWriter, v any) {
 func handler(e *Engine, demo bool, web string) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/discovery", func(w http.ResponseWriter, r *http.Request) { v := discovery(); v["demo"] = demo; jsonOut(w, v) })
-	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoView()) })
+	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) {
+		// With ?after=VERSION the answer waits, at most 20 s, for a newer board.
+		if text := r.URL.Query().Get("after"); text != "" {
+			after, err := strconv.ParseInt(text, 10, 64)
+			if err != nil || after < 0 {
+				http.Error(w, "invalid version", 400)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			defer cancel()
+			e.repoWait(ctx, after)
+		}
+		jsonOut(w, e.repoView())
+	})
 	m.HandleFunc("GET /api/github", func(w http.ResponseWriter, r *http.Request) {
 		if !e.ownerSignIn {
 			http.Error(w, "the GitHub listing requires owner sign-in", 403)
