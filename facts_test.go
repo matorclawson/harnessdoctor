@@ -175,3 +175,22 @@ func TestAModelSwitchShowsBeforeTheNextTurn(t *testing.T) {
 		t.Fatalf("%+v %v", u, err)
 	}
 }
+
+// Newest means later in the transcript, whichever of the two records it is: a
+// turn that starts after a settings record states the model it ran with.
+func TestTheLaterOfTheTwoRecordsWins(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollout-c.jsonl")
+	set := `{"type":"event_msg","timestamp":"2026-01-01T00:00:10Z","payload":{"type":"thread_settings_applied","thread_settings":{"model":"set-model-1","reasoning_effort":"low"}}}` + "\n"
+	turn := `{"type":"turn_context","timestamp":"2026-01-01T00:06:00Z","payload":{"model":"turn-model-2","effort":"high"}}` + "\n"
+	write(t, path, set+turn)
+	window := 0
+	u, err := tail(path, "Codex", Usage{}, &window)
+	if err != nil || u.Model != "turn-model-2" || u.Effort != "high" {
+		t.Fatalf("%+v %v", u, err)
+	}
+	write(t, path, turn+set)
+	u, err = tail(path, "Codex", Usage{}, &window)
+	if err != nil || u.Model != "set-model-1" || u.Effort != "low" {
+		t.Fatalf("%+v %v", u, err)
+	}
+}
