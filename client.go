@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -121,6 +122,8 @@ func privateProfile(path string) error {
 	return nil
 }
 func collectorCommand(args []string) error {
+	// log.Print lines carry the time already; keep them in the same zone.
+	log.SetFlags(log.LstdFlags | log.LUTC)
 	// collector pair enrolls a credential that only sends observations.
 	if len(args) == 1 && args[0] == "status" {
 		return collectorStatus()
@@ -201,15 +204,37 @@ func collectorCommand(args []string) error {
 	var watched struct {
 		sync.Mutex
 		targets []Target
+		chart   string
+		retired string
+		roots   []string
+		authors []string
 	}
 	scope := &followScope{}
 	scanned := make(chan struct{})
 	go func() {
 		defer close(scanned)
+		chart := fileReader[[]chartSeat]{what: "the org chart", load: readChart}
+		retired := fileReader[map[string]string]{what: "the retired list", load: readRetired}
+		var below rootFinder
 		reportRepositories(ctx, q, dir, scanning, func() []Target {
 			watched.Lock()
-			defer watched.Unlock()
-			return watched.targets
+			targets, path := slices.Clone(watched.targets), watched.chart
+			roots, authors, list := watched.roots, watched.authors, watched.retired
+			watched.Unlock()
+			// Read here, so that a slow chart or folder delays repository facts
+			// alone. Until the machine has been looked at once, nothing is read.
+			if targets == nil {
+				return nil
+			}
+			var marks map[string]string
+			if list != "" {
+				marks = retired.read(list)
+			}
+			retiredProjects.Store(marks)
+			if path != "" {
+				targets = withChart(targets, chart.read(path))
+			}
+			return append(targets, below.targets(ctx, roots, authors)...)
 		}, scope)
 	}()
 	defer func() { cancel(); <-scanned }()
@@ -230,7 +255,7 @@ func collectorCommand(args []string) error {
 			problem = err.Error()
 		}
 		if problem != "" && problem != followError {
-			fmt.Fprintln(os.Stderr, "could not follow tmux sessions:", problem)
+			note("could not follow tmux sessions:", problem)
 		}
 		followError = problem
 		if current, err := os.ReadFile(*conf); err == nil {
@@ -240,7 +265,7 @@ func collectorCommand(args []string) error {
 					problem = err.Error()
 				}
 				if problem != "" && problem != discoverError {
-					fmt.Fprintln(os.Stderr, "could not discover sessions:", problem)
+					note("could not discover sessions:", problem)
 				}
 				discoverError = problem
 			}
@@ -256,7 +281,7 @@ func collectorCommand(args []string) error {
 		if err == nil {
 			lastCollectorConfig = c
 		} else {
-			fmt.Fprintln(os.Stderr, "inventory rejected:", err)
+			note("inventory rejected:", err)
 			c = lastCollectorConfig
 		}
 		// Sampling, reports and repository scanning all start from this.
@@ -278,15 +303,15 @@ func collectorCommand(args []string) error {
 		// Each said once when it changes.
 		if sample.detail != tmuxError {
 			if sample.detail != "" {
-				fmt.Fprintf(os.Stderr, "degraded: tmux could not be read (%s): %s\n", sample.problem, sample.detail)
+				notef("degraded: tmux could not be read (%s): %s\n", sample.problem, sample.detail)
 			} else {
-				fmt.Fprintln(os.Stderr, "tmux is answering again")
+				note("tmux is answering again")
 			}
 			tmuxError = sample.detail
 		}
 		if sample.captureDetail != captureError {
 			if sample.captureDetail != "" {
-				fmt.Fprintln(os.Stderr, "a screen could not be captured:", sample.captureDetail)
+				note("a screen could not be captured:", sample.captureDetail)
 			}
 			captureError = sample.captureDetail
 		}
@@ -295,7 +320,7 @@ func collectorCommand(args []string) error {
 			problem = err.Error()
 		}
 		if problem != "" && problem != placeError {
-			fmt.Fprintln(os.Stderr, "could not record where sessions are:", problem)
+			note("could not record where sessions are:", problem)
 		}
 		placeError = problem
 		sweep := context.WithValue(ctx, paneKey{}, sample)
@@ -307,9 +332,9 @@ func collectorCommand(args []string) error {
 			}
 			if problem != mailError {
 				if problem != "" {
-					fmt.Fprintln(os.Stderr, "degraded:", problem)
+					note("degraded:", problem)
 				} else {
-					fmt.Fprintln(os.Stderr, "mail counts are arriving again")
+					note("mail counts are arriving again")
 				}
 				mailError = problem
 			}
@@ -335,7 +360,7 @@ func collectorCommand(args []string) error {
 				}
 				// A store that cannot take more is not the end of the collector:
 				// delivery goes on, and so frees the room.
-				fmt.Fprintln(os.Stderr, "collector: observations not saved:", err)
+				note("collector: observations not saved:", err)
 				saved = false
 				break
 			}
@@ -358,7 +383,7 @@ func collectorCommand(args []string) error {
 				if ctx.Err() != nil {
 					return err
 				}
-				fmt.Fprintln(os.Stderr, "collector: observations not saved:", err)
+				note("collector: observations not saved:", err)
 				break
 			}
 		}
@@ -373,7 +398,8 @@ func collectorCommand(args []string) error {
 			}
 		}
 		watched.Lock()
-		watched.targets = targets
+		watched.targets, watched.chart = targets, c.Chart
+		watched.roots, watched.authors, watched.retired = c.RepositoryRoots, c.SeatedAuthors, c.Retired
 		watched.Unlock()
 		loaded = true
 		meter.sample(scanning(), r.Version)
@@ -404,7 +430,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 	var sentAt time.Time
 	noted := false
 	var optedOut int64
-	var clearAt time.Time
+	var clearAt, swept time.Time
 	wait := 10 * time.Second
 	for {
 		select {
@@ -429,7 +455,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		if pendingClear(dir) && time.Since(clearAt) >= 15*time.Minute {
 			if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
 				// Nothing newer may be queued ahead of the clear.
-				fmt.Fprintln(os.Stderr, "repository clear not saved:", err)
+				note("repository clear not saved:", err)
 				wait = 10 * time.Second
 				continue
 			}
@@ -448,8 +474,20 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		if len(current) == 0 {
 			continue
 		}
+		var start bool
+		if swept.IsZero() {
+			swept = time.Now()
+		}
+		if start, wait = pace(loadPerCore(ctx), time.Since(swept)); !start {
+			continue
+		}
+		swept = time.Now()
 		started := now()
+		slow := time.AfterFunc(sweepPatience, func() {
+			note("collector: reading repositories has not finished; the system may be waiting for permission to read a folder")
+		})
 		repos, missing, stopped := sweepWhile(ctx, local, current, scanning)
+		slow.Stop()
 		if ctx.Err() != nil {
 			return
 		}
@@ -458,18 +496,26 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 			wait = time.Second
 			continue
 		}
+		wait = sooner(wait, local.pending)
 		// Dated from the sweep's start, so a later opt-out always covers it.
-		report := localReport{At: started, Unmapped: missing}
-		for _, r := range repos {
-			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated})
+		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
+		if root := cutRoot(); root != "" {
+			// A path is sent only where paths were agreed to.
+			report.WalkCut = "a search root"
+			if pathsOn(dir) && sendablePath(homeShort(root)) {
+				report.WalkCut = homeShort(root)
+			}
 		}
-		facts, err := json.Marshal([]any{report.Repos, report.Unmapped})
+		for _, r := range repos {
+			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed, retiredAs(r.ID)})
+		}
+		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending, report.WalkCut})
 		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {
 			continue
 		}
 		published, err := scope.publish(mark, func() error { return q.append(ctx, entry{Event: observation{Repository: &report}}) })
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "repository observation not saved:", err)
+			note("repository observation not saved:", err)
 			continue
 		}
 		if !published {
@@ -505,6 +551,9 @@ func sweepWhile(ctx context.Context, local *scanner, targets []Target, scanning 
 	<-watched
 	return repos, missing, !scanning()
 }
+
+// sweepPatience is how long a repository sweep runs before the log says so.
+const sweepPatience = 3 * time.Minute
 
 // plainFor is how long the newer fields are left out after a refusal.
 const plainFor = 10 * time.Minute
@@ -556,7 +605,7 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			if len(batch.Events) > 1 {
 				limit, wait = len(batch.Events)/2, 50*time.Millisecond
 			} else if err = q.discard(ctx, batch.First); err == nil {
-				fmt.Fprintf(os.Stderr, "collector: dropped one observation the server refused (HTTP %d)\n", refused.status)
+				notef("collector: dropped one observation the server refused (HTTP %d)\n", refused.status)
 				limit, wait = n, 50*time.Millisecond
 			}
 		case err != nil:
@@ -578,7 +627,7 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			limit = min(n, 2*limit)
 		}
 		if state != status {
-			fmt.Fprintln(os.Stderr, "collector:", state)
+			note("collector:", state)
 			status = state
 		}
 		select {

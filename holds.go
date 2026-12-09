@@ -16,6 +16,35 @@ type holds struct {
 	m               map[string]heldState
 	unsaved, failed bool            // the file is behind; and that was said
 	read            map[string]bool // sessions this process has read
+	// unlooked is when each session's transcript first could not be looked up,
+	// since it last could.
+	unlooked map[string]int64
+}
+
+// carrySeconds is how long a reading outlasts its transcript's lookup. A session
+// can have been restarted since, so the reading cannot stand for good.
+const carrySeconds = 120
+
+// carried is prev, without its reading once the lookup of its transcript could
+// not be made for carrySeconds.
+func (h *holds) carried(id string, unknown bool, prev Seat, at int64) Seat {
+	h.Lock()
+	defer h.Unlock()
+	if !unknown {
+		delete(h.unlooked, id)
+		return prev
+	}
+	since, kept := h.unlooked[id]
+	if !kept {
+		if h.unlooked == nil {
+			h.unlooked = map[string]int64{}
+		}
+		since, h.unlooked[id] = at, at
+	}
+	if at-since >= carrySeconds {
+		prev.Usage, prev.Window = Usage{}, 0
+	}
+	return prev
 }
 
 func (h *holds) load() {

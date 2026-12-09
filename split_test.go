@@ -265,13 +265,20 @@ func TestWireStringAllowlist(t *testing.T) {
 	// reasoning level, a harness version, a folder from ~ and an account
 	// address, each held to its own form (facts.go). Session.FlagSource is added
 	// only when a row is shown, and a batch that carries it is refused.
+	// Repository.Repos.Owners and .Why: seat names, held to the form of a session
+	// ID; with `chart` set they include seats of the chart that have no session.
+	// Why's value is one of three codes, Repos.Failed one of two and Repos.Retired the name of a successor
+	// project, held to the form of a session ID.
+	// Repository.WalkCut: the search root a folder walk stopped in, from ~ and
+	// only where worktree paths are sent too; otherwise the words "a search
+	// root". It is held to the form of a path.
 	if s := seatFixture(1); !validateEvent(observation{Session: &s}) {
 		t.Fatal("fixture refused")
 	} else if s.Doing = "text"; validateEvent(observation{Session: &s}) {
 		t.Fatal("a batch carried session text")
 	}
 	allowed := map[string]bool{"Session.Doing": true, "Session.FlagSource": true, "Session.Config": true, "Session.ConfigEmail": true, "Session.Usage.Effort": true, "Session.Usage.Version": true}
-	for _, k := range strings.Fields("Session.Usage.Model Repository.Repos.Trees.Path Repository.Repos.Trees.Host Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base") {
+	for _, k := range strings.Fields("Session.Usage.Model Repository.Repos.Trees.Path Repository.Repos.Trees.Host Session.ID Session.Name Session.CLI Session.Host Session.State Session.Rule Session.Hash Repository.Unmapped Repository.Repos.ID Repository.Repos.Head.SHA Repository.Repos.Trees.ID Repository.Repos.Trees.Branch Repository.Repos.Trees.RemoteBranch Repository.Repos.Trees.Commit.SHA Repository.Repos.Trees.Sessions Repository.Repos.Trees.Changes.key Repository.Repos.Branches.Name Repository.Repos.Base Repository.Repos.Owners Repository.Why.key Repository.Why.value Repository.Repos.Failed Repository.Repos.Retired Repository.WalkCut") {
 		allowed[k] = true
 	}
 	var scan func(reflect.Type, string)
@@ -312,7 +319,8 @@ func TestTrimAndRestore(t *testing.T) {
 	if err = seedRepositories(ctx, e); err != nil {
 		t.Fatal(err)
 	}
-	before := e.repoSnapshot()
+	// The names sessions worked under are kept in memory, so a restart starts them again.
+	before := withoutWorked(e.repoSnapshot())
 	rows, next := e.board()
 	if err = e.trim(ctx, 1, time.Nanosecond); err != nil {
 		t.Fatal(err)
