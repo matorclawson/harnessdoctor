@@ -517,7 +517,8 @@ func setGHConfigDir(dir string) {
 		// Said once for each value, not each time the collector reads its inventory.
 		if said := ghConfigDirSaid.Load(); said == nil || *said != dir {
 			log.Print("ghConfigDir must be an absolute path; it is ignored")
-			ghConfigDirSaid.Store(&dir)
+			bad := dir // a copy: dir is emptied below
+			ghConfigDirSaid.Store(&bad)
 		}
 		dir = ""
 	}

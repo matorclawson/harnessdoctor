@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -147,7 +149,19 @@ func TestGHConfigDirFromInventory(t *testing.T) {
 	if got := values(ghEnv([]string{"PATH=/bin"}, "a-token")); len(got) != 0 {
 		t.Fatalf("the folder was passed with a token: %q", got)
 	}
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
+	ghConfigDirSaid.Store(nil)
 	setGHConfigDir("relative/dir")
+	setGHConfigDir("relative/dir")
+	if strings.Count(said.String(), "ghConfigDir must be an absolute path") != 1 {
+		t.Fatalf("two reads of one bad value were said %d times", strings.Count(said.String(), "ghConfigDir must be"))
+	}
+	setGHConfigDir("other/relative")
+	if strings.Count(said.String(), "ghConfigDir must be an absolute path") != 2 {
+		t.Fatal("a different bad value was not said")
+	}
 	if got := values(ghEnv([]string{"PATH=/bin"}, "")); len(got) != 0 {
 		t.Fatalf("a relative path was used: %q", got)
 	}
