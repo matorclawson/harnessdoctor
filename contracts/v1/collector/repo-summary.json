@@ -1,0 +1,21 @@
+{
+  "counts": [
+    {"name": "merged excludes the base branch itself", "base": "origin/main",
+     "branches": [{"name": "main", "merged": true}, {"name": "done", "merged": true}, {"name": "review", "merged": false, "unpushed": 0}, {"name": "local", "merged": false, "unpushed": 3}, {"name": "unread", "merged": false}],
+     "expect": {"branches": 5, "merged": 1, "pushed": 1, "unpushed": 1, "uncounted": 1}},
+    {"name": "without a base nothing is called merged", "base": "",
+     "branches": [{"name": "a", "unpushed": 0}, {"name": "b", "unpushed": 1}],
+     "expect": {"branches": 2, "merged": 0, "pushed": 1, "unpushed": 1, "uncounted": 0}}
+  ],
+  "reachable": [
+    {"name": "one listing counts every head", "listing": "c3 c2\nc2 c1\nc1 base\nd1 c1", "heads": ["c3", "d1", "c1", "base"], "expect": {"c3": 3, "d1": 2, "c1": 1, "base": 0}},
+    {"name": "a merge counts each commit once", "listing": "m a b\na r\nb r\nr base", "heads": ["m", "a"], "expect": {"m": 4, "a": 2}},
+    {"name": "nothing unpushed", "listing": "", "heads": ["x"], "expect": {"x": 0}}
+  ],
+  "chart": [
+    {"name": "a row keeps its folder and gets the chart's; a seat with no row is added",
+     "chart": {"seats": [{"seat_id": "alpha", "desired_folder": "/srv/alpha"}, {"name": "beta", "desired_tmux": {"socket": "s", "session": "beta-tmux"}, "desired_folder": "/srv/beta"}, {"seat_id": {"not": "a name"}, "desired_folder": "/srv/none"}]},
+     "rows": ["alpha"],
+     "expect": [{"id": "alpha", "folder": "/srv/alpha", "chartOnly": false}, {"id": "beta", "folder": "/srv/beta", "chartOnly": true}]}
+  ]
+}

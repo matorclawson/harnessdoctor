@@ -30,7 +30,13 @@ type usageLine struct {
 	Payload         struct {
 		Type, Model, Effort string
 		CLIVersion          string `json:"cli_version"`
-		Info                struct {
+		// A Codex record of the thread's settings, written when they change, so
+		// that a switch shows before the next turn writes its turn_context.
+		ThreadSettings struct {
+			Model  string
+			Effort string `json:"reasoning_effort"`
+		} `json:"thread_settings"`
+		Info struct {
 			Last   *counts `json:"last_token_usage"`
 			Window int     `json:"model_context_window"`
 		}
@@ -58,6 +64,11 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 	case cli == "Codex" && v.Type == "turn_context":
 		if model := modelName(v.Payload.Model); model != "" {
 			u.ran(model, effortName(v.Payload.Effort), t.Unix())
+		}
+		return
+	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "thread_settings_applied":
+		if model := modelName(v.Payload.ThreadSettings.Model); model != "" {
+			u.ran(model, effortName(v.Payload.ThreadSettings.Effort), t.Unix())
 		}
 		return
 	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_started", cli == "Claude Code" && v.Type == "user":
@@ -360,6 +371,16 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	found, _ := ctx.Value(logKey{}).(map[string]transcript)
 	log := found[t.ID]
 	s.Usage, s.Window = Usage{}, t.Window
+	if log.unknown {
+		// The lookup could not be made, so what was last read still stands, for
+		// as long as the caller passes it on.
+		// Only a lookup that is made and finds nothing shows nothing.
+		s.Usage = prev.Usage
+		if prev.Window > 0 {
+			s.Window = prev.Window
+		}
+		return
+	}
 	if log.path == "" {
 		return
 	}
@@ -391,9 +412,19 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
 	prev := e.prior(t.ID)
+	sample, _ := ctx.Value(paneKey{}).(paneSample)
+	// What runs now; with nothing seen running, what was last seen.
+	if sample.running[t.ID] != "" {
+		t = sample.live(t)
+	} else if runsHarness(t) && (prev.CLI == "Codex" || prev.CLI == "Claude Code") {
+		t = t.as(prev.CLI)
+	}
 	s := Seat{ID: t.ID, Name: t.Name, CLI: t.CLI, Host: hostOf(ctx, t), At: now(), Window: t.Window, Usage: prev.Usage}
 	if prev.Window > 0 && t.Window == 0 {
 		s.Window = prev.Window
+	}
+	if prev.CLI != "" && prev.CLI != t.CLI {
+		s.Usage, s.Window = Usage{}, t.Window // another harness's figures
 	}
 	if t.Log != "" {
 		var err error
@@ -405,7 +436,8 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 			s.Window = t.Window // a window set by hand outranks the model's
 		}
 	} else {
-		readFound(ctx, t, prev, &s)
+		found, _ := ctx.Value(logKey{}).(map[string]transcript)
+		readFound(ctx, t, e.held().carried(t.ID, found[t.ID].unknown, prev, s.At), &s)
 	}
 	s.Mail = mailOf(ctx, c, t)
 	paneFacts(ctx, t, r, &s)
@@ -423,14 +455,19 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	if name := sessionName(t); validID(name) && isJob(name) != isJob(s.Label()) {
 		s.Name = name
 	}
-	// A job that has ended leaves the board: nothing is wrong with it.
-	if isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
+	// A job that has ended leaves the board: nothing is wrong with it. So does a
+	// row whose tmux session was closed.
+	if sample.closed(t) || isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
 		if prev.At > 0 && prev.State != "retired" {
 			return e.put(ctx, Seat{ID: t.ID, State: "retired", At: s.At})
 		}
 		return nil
 	}
 	e.held().settle(prev, &s)
+	// Offline since the host closed it, not since the collector noticed.
+	if since := offline(c.OfflineLog, sessionName(t), &s); since > 0 {
+		s.Since = since
+	}
 	// Coalesce identical facts. Keep a periodic heartbeat for the collector.
 	a, b := s, prev
 	a.At = b.At
