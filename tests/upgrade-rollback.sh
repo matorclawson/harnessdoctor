@@ -96,12 +96,20 @@ handshake() {
  [ -n "$b" ] || fail 'no browser code'
  echo "$b" >&3
  exec 3>&-
+ # A CLI that finishes the collector waits for the browser page, so the page
+ # is fetched while it runs, not after it has ended.
+ i=0
+ while kill -0 "$cli" 2>/dev/null; do
+  i=$((i+1))
+  [ $i -le 300 ] || { kill "$cli" 2>/dev/null || true; wait "$cli" 2>/dev/null || true; fail "CLI did not finish: $*"; }
+  curl -s --max-time 5 -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm"; sleep 0.3
+ done
  wait $cli || fail "CLI failed: $*"
  curl -s -c "$jar" -b "$jar" -o /dev/null "$url/login/confirm"
 }
 echo '1. claim, then pair a collector' >&2
 handshake "$work/claim.log" "$work/base/current/run" login --recovery-key-file "$work/config/owner.key" "$url"
-handshake "$work/pair.log" env HARNESSDOCTOR_CONFIG_DIR="$work/collector" "$work/base/current/run" collector pair "$url"
+handshake "$work/pair.log" "$work/full" env HARNESSDOCTOR_CONFIG_DIR="$work/collector" "$work/base/current/run" collector pair "$url"
 [ -f "$work/collector/collector.json" ] || fail 'collector not paired'
 identity=$(sum "$work/collector/collector.json")
 
