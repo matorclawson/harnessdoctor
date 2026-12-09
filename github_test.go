@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -121,19 +122,30 @@ func TestGHEnvDropsInheritedTokens(t *testing.T) {
 }
 
 // A service starts with almost no environment, so the inventory names the
-// folder of gh's sign-in; a relative path is ignored.
+// folder of gh's sign-in; a relative path is ignored. Failures name only the
+// GH_CONFIG_DIR values, never the environment, which may carry credentials.
 func TestGHConfigDirFromInventory(t *testing.T) {
 	defer setGHConfigDir("")
+	values := func(env []string) []string {
+		var got []string
+		for _, v := range env {
+			if strings.HasPrefix(v, "GH_CONFIG_DIR=") {
+				got = append(got, v)
+			}
+		}
+		return got
+	}
+	want := []string{"GH_CONFIG_DIR=/home/a/.config/gh-x"}
 	setGHConfigDir("/home/a/.config/gh-x")
 	env, err := repoEnv("nobody")
-	if err != nil || !strings.Contains(strings.Join(env, " "), "GH_CONFIG_DIR=/home/a/.config/gh-x") {
-		t.Fatal(err, env)
+	if err != nil || !reflect.DeepEqual(values(env), want) {
+		t.Fatalf("repoEnv: error %v, values %q", err, values(env))
 	}
-	if got := strings.Join(ghEnv([]string{"GH_CONFIG_DIR=/other", "PATH=/bin"}, ""), " "); strings.Contains(got, "/other") || !strings.Contains(got, "GH_CONFIG_DIR=/home/a/.config/gh-x") {
-		t.Fatal(got)
+	if got := values(ghEnv([]string{"GH_CONFIG_DIR=/other", "PATH=/bin"}, "")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ghEnv: values %q", got)
 	}
 	setGHConfigDir("relative/dir")
-	if got := strings.Join(ghEnv([]string{"PATH=/bin"}, ""), " "); strings.Contains(got, "GH_CONFIG_DIR") {
-		t.Fatal(got)
+	if got := values(ghEnv([]string{"PATH=/bin"}, "")); len(got) != 0 {
+		t.Fatalf("a relative path was used: %q", got)
 	}
 }
