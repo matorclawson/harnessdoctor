@@ -2,7 +2,7 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.1 · 9 December 2026
 
 - The Repositories table leaves out a column that no row has a figure for, instead of showing a column of dashes, and its totals no longer show a dash. Sessions that work outside any repository are listed below the table under that plain heading, with a line saying that is not a fault.
 - The Repositories table has one row for each repository, by owner and name, in place of a row per project. **Harnesses** counts the sessions that work in it or were seen on it, with the names on opening the row. A session can count in several repositories.
