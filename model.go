@@ -286,6 +286,7 @@ type Engine struct {
 	repoFrame    repoFrame
 	repository   RepoBoard
 	repoChanged  chan struct{} // closed at the next published board
+	worked       workedMemory
 	owners       ownerCatalog
 	ownerSignIn  bool // reading owners' repositories needs it
 	ghProblem    string

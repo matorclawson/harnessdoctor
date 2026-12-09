@@ -129,7 +129,7 @@ Input: the budget `limit` and kept `age` (`tiny`: less than any one observation,
 
 ## `collector/repo-harnesses.json`: whose a repository is
 
-`worktree`: input a worktree's `path` and the session `rows`; expected the row the worktree is kept for: the folder after `work` or `worktrees` is its ID or name, with or without a suffix after a hyphen, and the longest match wins. `project`: input the repositories by owner and name, and the project an org chart names for a session; expected the one repository of that name, whatever the letters' case, or none when no repository or several have it. `worked`: input successive boards, each repository with its `owners` and the `sessions` in its worktrees; expected the names remembered for each. A name stays while its repository stays on the board.
+`worktree`: input a worktree's `path` and the session `rows`; expected the row the worktree is kept for: the folder after `work` or `worktrees` is its ID or name, with or without a suffix after a hyphen, and the longest match wins. `project`: input the repositories by owner and name, and the project an org chart names for a session; expected the one repository of that name, whatever the letters' case, or none when no repository or several have it. `worked`: input successive reports, each by a collector `device` (`null` clears or revokes that collector) with its repositories' `owners` and the `sessions` in their worktrees; expected for each repository on the board the names, those on it now first, then those any collector reported before. A name stays while its repository stays on the board and the collector that reported it is not cleared or revoked.
 
 ## `collector/repo-summary.json`: counting a repository
 

@@ -14,9 +14,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	d "github.com/rodriveracom/dostoevsky"
@@ -75,7 +77,7 @@ type RepoFact struct {
 	Failed         string       `json:",omitempty"` // why it has not been read: timeout or git-error
 	Retired        string       `json:",omitempty"` // what took its place, for a project no longer worked on
 	Owners         []string     `json:",omitempty"` // seats whose session or chart folder is here
-	Worked         []string     `json:",omitempty"` // every session name seen on it since it was first listed. The server fills it in.
+	Worked         []string     `json:",omitempty"` // every session name collectors reported on it while the server ran. The server fills it in.
 	Hosts          []string     `json:",omitempty"` // machines that reported it. The server fills it in.
 	// Forks holds the same project under other owners, as GitHub shows it.
 	Forks map[string]RemoteFact `json:",omitempty"`
@@ -185,38 +187,113 @@ func (e *Engine) repoView() RepoBoard {
 	return b
 }
 
-// workedLimit bounds the names kept for one repository.
+// workedLimit bounds the names kept for one repository by one collector.
 const workedLimit = 100
 
-// rememberWorked returns the repositories with every session name seen on each:
-// those of the board before, its owners now and the sessions in its worktrees.
-// A repository that leaves the board is forgotten with its names.
-func rememberWorked(before, repos []RepoFact) []RepoFact {
-	known := map[string][]string{}
-	for _, r := range before {
-		known[r.ID] = r.Worked
+// sessionsOn lists the sessions a repository's owners and worktrees name now.
+func sessionsOn(owners []string, trees []TreeFact) []string {
+	var names []string
+	for _, name := range owners {
+		names = addOwner(names, name)
 	}
+	for _, t := range trees {
+		for _, name := range t.Sessions {
+			names = addOwner(names, name)
+		}
+	}
+	return names
+}
+
+// appendName adds a name at the end unless it is there.
+func appendName(names []string, name string) []string {
+	if slices.Contains(names, name) {
+		return names
+	}
+	return append(names, name)
+}
+
+// workedMemory is every session name each collector has reported on each
+// repository since the server started, newest first. It is kept by collector,
+// so that clearing or revoking one removes what only it reported, and it is
+// held in memory only: a restart starts it again from what is reported.
+type workedMemory struct {
+	sync.Mutex
+	by map[string]map[string][]string // collector, repository, names
+}
+
+// note records what one collector reports now, ahead of what it reported before.
+func (w *workedMemory) note(device string, now map[string][]string) {
+	w.Lock()
+	defer w.Unlock()
+	if w.by == nil {
+		w.by = map[string]map[string][]string{}
+	}
+	if w.by[device] == nil {
+		w.by[device] = map[string][]string{}
+	}
+	for id, current := range now {
+		names := append([]string(nil), current...)
+		for _, name := range w.by[device][id] {
+			names = appendName(names, name)
+		}
+		w.by[device][id] = names[:min(len(names), workedLimit)]
+	}
+}
+
+// forget drops everything one collector reported.
+func (w *workedMemory) forget(device string) {
+	w.Lock()
+	delete(w.by, device)
+	w.Unlock()
+}
+
+// apply gives each repository the names now on it, then those remembered from
+// every collector. A repository that is no longer listed is forgotten.
+func (w *workedMemory) apply(repos []RepoFact) []RepoFact {
+	w.Lock()
+	defer w.Unlock()
+	listed := map[string]bool{}
 	out := append([]RepoFact(nil), repos...)
+	devices := make([]string, 0, len(w.by))
+	for device := range w.by {
+		devices = append(devices, device)
+	}
+	sort.Strings(devices)
 	for i := range out {
 		r := &out[i]
-		var names []string
-		add := func(list []string) {
-			for _, name := range list {
-				if len(names) < workedLimit {
-					names = addOwner(names, name)
-				}
+		listed[r.ID] = true
+		names := sessionsOn(r.Owners, r.Trees)
+		for _, device := range devices {
+			for _, name := range w.by[device][r.ID] {
+				names = appendName(names, name)
 			}
 		}
-		// Those there now come first, so the limit drops the oldest.
-		add(r.Owners)
-		for _, t := range r.Trees {
-			add(t.Sessions)
+		r.Worked = nil
+		if len(names) > 0 {
+			r.Worked = names[:min(len(names), workedLimit)]
 		}
-		add(r.Worked)
-		add(known[r.ID])
-		r.Worked = names
+	}
+	for _, repos := range w.by {
+		for id := range repos {
+			if !listed[id] {
+				delete(repos, id)
+			}
+		}
 	}
 	return out
+}
+
+// noteReport records the names one collector's report puts on its repositories.
+func (e *Engine) noteReport(device string, report *localReport) {
+	if report == nil || len(report.Repos) == 0 {
+		e.worked.forget(device)
+		return
+	}
+	now := map[string][]string{}
+	for _, r := range report.Repos {
+		now[r.ID] = sessionsOn(r.Owners, r.Trees)
+	}
+	e.worked.note(device, now)
 }
 
 // repoWait returns once the board's version differs from after, or when the
@@ -254,7 +331,15 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 		offsets[device] = offset
 	}
 	b.Version = e.repository.Version + 1
-	b.Repos = rememberWorked(e.repository.Repos, b.Repos)
+	if device == "" && !e.split {
+		// A monitor on its own has no collectors: its board is its report.
+		now := map[string][]string{}
+		for _, r := range b.Repos {
+			now[r.ID] = sessionsOn(r.Owners, r.Trees)
+		}
+		e.worked.note("", now)
+	}
+	b.Repos = e.worked.apply(b.Repos)
 	// The whole board is one record in the store.
 	b = fitBoard(b)
 	day := time.Unix(b.At, 0).UTC().Format("2006-01-02")

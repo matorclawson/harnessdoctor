@@ -221,6 +221,7 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	}
 	d.Status = "revoked"
 	d.RevokedAt = now()
+	f.e.worked.forget(d.ID)
 	f.e.activity.drop(d.ID, "")
 	if f.save(w) {
 		d.record(f.feed, "Revoked")
@@ -371,6 +372,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			d.Inventory = event.Repository
+			f.e.noteReport(id, event.Repository)
 			b := f.merged(event.Repository.At)
 			b.History = repoChanges(f.e.repoSnapshot(), b, id)
 			if len(event.Repository.Repos) == 0 {

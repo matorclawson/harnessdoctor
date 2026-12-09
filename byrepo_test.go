@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 	"time"
 )
@@ -23,7 +24,8 @@ func TestRepositoryHarnessCases(t *testing.T) {
 		Worked []struct {
 			Name  string
 			Steps []struct {
-				Repos []struct {
+				Device string
+				Report []struct {
 					ID               string
 					Owners, Sessions []string
 				}
@@ -54,15 +56,47 @@ func TestRepositoryHarnessCases(t *testing.T) {
 		}
 	}
 	for _, c := range v.Worked {
-		var board []RepoFact
+		e := &Engine{}
+		reports := map[string][]localRepo{}
 		for i, step := range c.Steps {
-			var seen []RepoFact
-			for _, r := range step.Repos {
-				seen = append(seen, RepoFact{ID: r.ID, Owners: r.Owners, Trees: []TreeFact{{Sessions: r.Sessions}}})
+			if step.Report == nil {
+				e.noteReport(step.Device, nil)
+				delete(reports, step.Device)
+			} else {
+				var sent []localRepo
+				for _, r := range step.Report {
+					sent = append(sent, localRepo{ID: r.ID, Owners: r.Owners, Trees: []TreeFact{{Sessions: r.Sessions}}})
+				}
+				if len(sent) == 0 {
+					t.Fatal("an empty report clears; use null")
+				}
+				e.noteReport(step.Device, &localReport{Repos: sent})
+				reports[step.Device] = sent
 			}
-			board = rememberWorked(board, seen)
+			// The board holds what every collector reports now.
+			devices := make([]string, 0, len(reports))
+			for device := range reports {
+				devices = append(devices, device)
+			}
+			sort.Strings(devices)
+			by := map[string]*RepoFact{}
+			var board []RepoFact
+			for _, device := range devices {
+				for _, r := range reports[device] {
+					if by[r.ID] == nil {
+						board = append(board, RepoFact{ID: r.ID, Trees: []TreeFact{{}}})
+						by[r.ID] = &board[len(board)-1]
+					}
+					for _, name := range r.Owners {
+						by[r.ID].Owners = addOwner(by[r.ID].Owners, name)
+					}
+					for _, name := range r.Trees[0].Sessions {
+						by[r.ID].Trees[0].Sessions = addOwner(by[r.ID].Trees[0].Sessions, name)
+					}
+				}
+			}
 			got := map[string][]string{}
-			for _, r := range board {
+			for _, r := range e.worked.apply(board) {
 				got[r.ID] = append([]string{}, r.Worked...)
 			}
 			if !reflect.DeepEqual(got, step.Expect) {
@@ -139,6 +173,16 @@ func TestNamedWorktreeResolvesASession(t *testing.T) {
 	if len(missing) != 0 || len(s.why) != 0 {
 		t.Fatal(missing, s.why)
 	}
+	// It works there, but no session is running in it: the worktree is no
+	// session's, and a stale one counts as idle.
+	for _, tree := range repos[0].Trees {
+		if tree.Branch == "side" && len(tree.Sessions) != 0 {
+			t.Fatalf("a worktree named for a session was given as its running session: %+v", tree)
+		}
+	}
+	if repos[0].Summary == nil || repos[0].Summary.Worktrees != 2 {
+		t.Fatalf("%+v", repos[0].Summary)
+	}
 }
 
 func TestUnreadRepositoriesBringTheNextSweepSooner(t *testing.T) {
@@ -175,5 +219,20 @@ func TestAFirstFailureIsRetriedSoon(t *testing.T) {
 		if got := c.next.Sub(clock); got != repoInterval {
 			t.Fatal("first retry after", got)
 		}
+	}
+}
+
+// An empty report is a clear: what only that collector reported goes.
+func TestAnEmptyReportClearsACollectorsNames(t *testing.T) {
+	e := &Engine{}
+	e.noteReport("a", &localReport{Repos: []localRepo{{ID: "o/a", Owners: []string{"one"}}}})
+	e.noteReport("b", &localReport{Repos: []localRepo{{ID: "o/a", Owners: []string{"two"}}}})
+	board := []RepoFact{{ID: "o/a", Owners: []string{"two"}}}
+	if got := e.worked.apply(board)[0].Worked; !reflect.DeepEqual(got, []string{"two", "one"}) {
+		t.Fatal(got)
+	}
+	e.noteReport("a", &localReport{})
+	if got := e.worked.apply(board)[0].Worked; !reflect.DeepEqual(got, []string{"two"}) {
+		t.Fatal(got)
 	}
 }
