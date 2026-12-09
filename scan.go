@@ -336,7 +336,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 	groups := map[string]map[string][]string{} // common directory, worktree, sessions
 	var unmapped []string
 	s.why = map[string]string{}
-	product := map[string]string{}  // of a seat with no repository by folder
+	product := map[string]string{}  // of a session no folder places
 	owners := map[string][]string{} // by common directory
 	for _, t := range targets {
 		path := t.Checkout
@@ -554,7 +554,7 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			}
 		}
 	}
-	// A seat no folder places has a repository all the same if a worktree is
+	// A session no folder places has a repository all the same if a worktree is
 	// kept for it, and otherwise counts for the one its chart names.
 	placed := map[string]bool{}
 	for _, r := range byID {

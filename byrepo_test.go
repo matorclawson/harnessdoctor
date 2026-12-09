@@ -109,9 +109,9 @@ func TestRepositoryWaitEndsOnANewBoard(t *testing.T) {
 	}
 }
 
-// A seat whose folder is in no checkout counts for the repository the chart
+// A session whose folder is in no checkout counts for the repository the chart
 // names, and is not listed as lacking one.
-func TestChartProjectResolvesASeat(t *testing.T) {
+func TestChartProjectResolvesASession(t *testing.T) {
 	repo := newRepo(t)
 	setupGit(t, repo, "remote", "add", "origin", "https://github.com/o/api.git")
 	seats := []chartSeat{{names: []string{"in-it"}, folder: repo}, {names: []string{"outside"}, folder: t.TempDir(), product: "api"}, {names: []string{"other"}, product: "unheard-of"}}
@@ -127,7 +127,7 @@ func TestChartProjectResolvesASeat(t *testing.T) {
 
 // A session counted by its worktree's name is not also listed as having no
 // repository.
-func TestNamedWorktreeResolvesASeat(t *testing.T) {
+func TestNamedWorktreeResolvesASession(t *testing.T) {
 	repo := newRepo(t)
 	setupGit(t, repo, "worktree", "add", "-b", "side", filepath.Join(t.TempDir(), "worktrees", "away"))
 	s := newScanner(t.TempDir())
