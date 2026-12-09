@@ -43,13 +43,23 @@ function warnings(r:Repo,at:number):string[]{
  return out;
 }
 
-function repositories(repos:Repo[],at:number,shown:(id:string)=>string):Row[]{
+// These GitHub states say nothing about one repository.
+const general=['GitHub CLI unavailable','GitHub rate limit reached','Awaiting GitHub scan','not asked yet'];
+const githubStatus=(r:Repo)=>r.GitHubStatus||'not asked yet';
+// Why GitHub figures are missing, where that is not about one repository: a
+// general state, or the one state of every repository without figures.
+function missing(repos:Repo[]):string[]{
+ const without=repos.filter(r=>r.Slug&&!r.Remote),states=[...new Set(without.map(githubStatus))];
+ return without.length>1&&states.length===1?states:states.filter(s=>general.includes(s));
+}
+
+function repositories(repos:Repo[],at:number,shown:(id:string)=>string,overall:string[]):Row[]{
  const read=new Set(repos.map(r=>r.Slug.toLowerCase()).filter(Boolean));
  const rows:Row[]=repos.map(r=>{
   const here=[...new Set([...(r.Owners||[]),...(r.Trees||[]).flatMap(t=>t.Sessions||[])])];
   const before=(r.Worked||[]).filter(id=>!here.includes(id));
   const notes=warnings(r,at),hosts=r.Hosts||[],name=r.Slug||r.Name;
-  if(r.Slug&&!r.Remote)notes.push('GitHub: '+(r.GitHubStatus||'not asked yet'));
+  if(r.Slug&&!r.Remote&&!overall.includes(githubStatus(r)))notes.push('GitHub: '+githubStatus(r));
   if(!r.Slug)notes.push(r.Failed?'Its remote has not been read':'No GitHub remote');
   return {hosted:!!r.Slug,key:r.ID,name,href:repositoryURL(r.ID),harnesses:here.length+before.length,now:here,before,hosts,notes,...local(r),...github(r.Remote||undefined),scanned:r.ScannedAt||0,
    words:[name,...here,...before,...here.map(shown),...before.map(shown),...hosts]};
@@ -97,7 +107,10 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState('');
  const wanted=filter.trim().toLowerCase();
  const repos=board.Repos||[];
- const rows=repositories(repos,board.At,shown).filter(r=>!wanted||r.words.some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,key,down));
+ const why=missing(repos),all=repositories(repos,board.At,shown,why);
+ // A note on every row is said once above the table.
+ const common=all.length>1?all[0].notes.filter(n=>all.every(r=>r.notes.includes(n))):[];
+ const rows=all.map(r=>({...r,notes:r.notes.filter(n=>!common.includes(n))})).filter(r=>!wanted||r.words.some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,key,down));
  const local=rows.filter(r=>r.href),counted=local.filter(r=>r.branches!==null).length;
  const hosted=rows.filter(r=>r.hosted),asked=hosted.filter(r=>r.onGitHub!==null).length;
  const lost=(board.Unmapped||[]).filter(id=>!wanted||shown(id).toLowerCase().includes(wanted));
@@ -110,7 +123,8 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  {!!board.Pending&&<p className="repo-note" role="status">{board.Pending} repositories found and not yet read; totals do not include them.</p>}
  {counted<local.length&&<p className="repo-note" role="status">Local counts have arrived for {counted} of {local.length} repositories.</p>}
  {!!board.WalkCut?.length&&<p className="repo-note" role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}
- {asked<hosted.length&&<p className="repo-note" role="status">GitHub figures cover {asked} of {hosted.length} repositories on GitHub.</p>}
+ {asked<hosted.length&&<p className="repo-note" role="status">{asked?'GitHub figures cover '+asked+' of '+hosted.length+' repositories on GitHub':'No GitHub figures yet'}{why.length?': '+why.join(', '):''}.</p>}
+ {!!common.length&&<p className="repo-note" role="status">Every repository: {common.join('. ')}.</p>}
  <div className="tablewrap repowrap"><table className="repotable">
  <thead><tr>{columns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===key?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===key?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
  {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{columns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr>}</thead>

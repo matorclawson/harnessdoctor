@@ -8,6 +8,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - A worktree folder named for a session counts for that session. A session in the org chart whose folder is in no checkout counts for the repository its `product` names, where exactly one has that name.
 - Sessions without a repository are a closed list below the table, each with the reason. A session counted anywhere in the table is not in it.
 - The page updates as soon as the server publishes a board, and each row says when it was last read.
+- Why GitHub figures are missing is said once above the table, not in every row. **Notes** holds only what is particular to a row.
 - A repository that could not be read was also marked **No GitHub remote**. It now says its remote has not been read.
 - While repositories are unread, the next sweep starts after 10 seconds instead of a minute, so the first reading finishes sooner. A repository that could not be read is tried again after five minutes the first time.
 - The collector logs when reading repositories has not finished after three minutes, for example while the system waits for permission to read a folder.
