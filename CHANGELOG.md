@@ -2,6 +2,11 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- A repository whose scan ran out of Git time is named by its owner and repository, read from its configuration file with no Git process, instead of by a hash.
+- The log says which Git command of which repository ran slowly or failed, how long it took and how much of the sweep's Git time was left, so that a sweep that ran out of time can be read.
+
 ## 0.6.1 · 9 December 2026
 
 - The Repositories table leaves out a column that no row has a figure for, instead of showing a column of dashes, and its totals no longer show a dash. The page lists repositories only: sessions that work outside any repository are not shown there.

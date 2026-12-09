@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -494,12 +495,26 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		}
 		if c.failed != "" {
 			// Listed with the reason, never left out or shown as empty.
-			id := "local-" + shortID(common)
-			r := &RepoFact{ID: id, Name: filepath.Base(filepath.Dir(common)), Failed: c.failed, ScannedAt: c.at.Unix()}
+			// Its name is read from the configuration file, which needs no
+			// Git process, so that a repository whose scan failed is still
+			// named by its owner and repository, never by a hash.
+			id, name, slug := "local-"+shortID(common), filepath.Base(filepath.Dir(common)), ""
+			if known := configSlug(common); known != "" {
+				// A fork's copy goes under the repository it is a copy of, as a
+				// read copy does.
+				if up := upstream[strings.ToLower(known)]; up != "" {
+					known = up
+				}
+				id, name, slug = known, known, known
+			}
+			r := byID[id]
+			if r == nil {
+				r = &RepoFact{ID: id, Name: name, Slug: slug, Failed: c.failed, ScannedAt: c.at.Unix()}
+				byID[id] = r
+			}
 			for _, name := range owners[common] {
 				r.Owners = addOwner(r.Owners, name)
 			}
-			byID[id] = r
 			continue
 		}
 		slug := c.slug
@@ -512,8 +527,13 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			name = filepath.Base(filepath.Dir(common))
 		}
 		r := byID[id]
-		if r == nil {
-			r = &RepoFact{ID: id, Name: name, Slug: slug, Base: c.base, ScannedAt: c.at.Unix()}
+		if r == nil || r.Failed != "" {
+			// A copy that was read replaces the row a failed copy left.
+			var owned []string
+			if r != nil {
+				owned = r.Owners
+			}
+			r = &RepoFact{ID: id, Name: name, Slug: slug, Base: c.base, ScannedAt: c.at.Unix(), Owners: owned}
 			byID[id] = r
 		}
 		r.Branches = mergeBranches(r.Branches, c.branches)
@@ -692,4 +712,60 @@ func (r RepoFact) Totals() string {
 		noun = " branch: "
 	}
 	return strconv.Itoa(len(r.Branches)) + noun + text
+}
+
+// configSlug reads the GitHub owner and repository of a repository from the
+// remotes in its configuration file, the upstream where there is one, else the
+// origin, as a scan does. It starts no Git process, so it works when Git cannot
+// be run in time. It returns "" for a file it cannot read, one that is large, or
+// a remote that is not on GitHub.
+func configSlug(common string) string {
+	f, err := os.Open(filepath.Join(common, "config"))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	if err != nil || len(b) == 1<<20 {
+		return ""
+	}
+	remote := ""
+	var lines []string
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			// The section name is not case-sensitive; the remote's name is.
+			remote = ""
+			if head, rest, ok := strings.Cut(strings.Trim(line, "[]"), " "); ok && strings.EqualFold(head, "remote") {
+				if name, quoted := strings.CutPrefix(strings.TrimSpace(rest), `"`); quoted {
+					remote, _ = strings.CutSuffix(name, `"`)
+				}
+			}
+			continue
+		}
+		if remote != "origin" && remote != "upstream" {
+			continue
+		}
+		if key, value, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(key), "url") {
+			lines = append(lines, "remote."+remote+".url "+configValue(value))
+		}
+	}
+	slug, _ := remoteSlug(strings.Join(lines, "\n"))
+	return slug
+}
+
+// configValue is the value of a configuration line without its quotes or a
+// comment after it.
+func configValue(v string) string {
+	v = strings.TrimSpace(v)
+	if rest, ok := strings.CutPrefix(v, `"`); ok {
+		v, _, _ = strings.Cut(rest, `"`)
+		return v
+	}
+	for i := 1; i < len(v); i++ {
+		if (v[i] == '#' || v[i] == ';') && (v[i-1] == ' ' || v[i-1] == '\t') {
+			return strings.TrimSpace(v[:i])
+		}
+	}
+	return v
 }
