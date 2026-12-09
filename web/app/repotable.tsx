@@ -8,11 +8,12 @@ const failed:Record<string,string>={timeout:'Git did not finish in time','git-er
 const unresolved:Record<string,string>={'no-folder':'no working folder is known for it','not-a-checkout':'it works in a folder that is not a Git checkout','unreadable':'reading its folder or repository did not finish'};
 
 // Ages are whole minutes, hours or days at the time the board was made.
-const age=(at:number,since:number)=>{if(!since||!at)return '—';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
+const age=(at:number,since:number)=>{if(!since||!at)return '';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
 
-const scannedAgo=(at:number,since:number)=>!since||!at?'—':at-since<60?'just now':age(at,since)+' ago';
+const scannedAgo=(at:number,since:number)=>!since||!at?'':at-since<60?'just now':age(at,since)+' ago';
 
-// Every cell holds one value. A row is one repository.
+// Every cell holds one value. A row is one repository. A figure nobody has
+// reported leaves its cell empty: unknown is not zero, and not a dash.
 type Counts='unpushed'|'branches'|'merged'|'copies'|'worktrees'|'idle';
 type Remotes='onGitHub'|'open';
 type Times='oldest'|'pushed'|'mergedAt'|'scanned';
@@ -102,7 +103,7 @@ function compare(a:Row,b:Row,key:Key,down:boolean){
  if(y===null)return -1;
  return (x<y?-1:1)*(down?-1:1);
 }
-const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'—';
+const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'';
 
 export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:string)=>string}){
  const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState('');
