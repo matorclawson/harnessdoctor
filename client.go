@@ -280,6 +280,7 @@ func collectorCommand(args []string) error {
 		}
 		if err == nil {
 			lastCollectorConfig = c
+			setGHConfigDir(c.GHConfigDir)
 		} else {
 			note("inventory rejected:", err)
 			c = lastCollectorConfig

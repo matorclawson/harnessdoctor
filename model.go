@@ -42,6 +42,7 @@ type Config struct {
 	MailSeat, MailClient                    string        // read mail counts as this mailbox, through this program
 	GitHubOwners                            []GitHubOwner // list all their repositories
 	GHPath                                  string        // absolute path of gh; empty looks on PATH
+	GHConfigDir                             string        // absolute folder of gh's saved sign-in; empty leaves it to gh
 	Follow                                  bool          // keep Seats in step with tmux
 	Discover                                bool          // add Seats found on this machine
 	FindLogs                                bool          // find transcripts from running harnesses

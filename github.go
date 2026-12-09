@@ -7,10 +7,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -338,6 +340,11 @@ func ghEnv(base []string, token string) []string {
 		}
 	}
 	env = append(env, "GH_PROMPT_DISABLED=1")
+	if dir := ghConfigDir.Load(); dir != nil && *dir != "" {
+		// A service starts with almost no environment, so gh would read the
+		// sign-in of the default folder, which may be another account's.
+		env = withGHConfigDir(env, *dir)
+	}
 	if token != "" {
 		env = append(env, "GH_TOKEN="+token)
 	}
@@ -353,7 +360,11 @@ var ownerTokens = map[string]string{}
 func repoEnv(owner string) ([]string, error) {
 	file := ownerTokens[strings.ToLower(owner)]
 	if file == "" {
-		return append(os.Environ(), "GH_PROMPT_DISABLED=1"), nil
+		env := append(os.Environ(), "GH_PROMPT_DISABLED=1")
+		if dir := ghConfigDir.Load(); dir != nil && *dir != "" {
+			env = withGHConfigDir(env, *dir)
+		}
+		return env, nil
 	}
 	token, err := ownerToken(file)
 	if err != nil {
@@ -489,4 +500,27 @@ func (c *ownerCatalog) run(ctx context.Context, owners []GitHubOwner, fetch owne
 		case <-time.After(time.Until(next)):
 		}
 	}
+}
+
+// ghConfigDir is the inventory's ghConfigDir: the folder holding gh's saved
+// sign-in. The collector sets it again each time it reads its inventory.
+var ghConfigDir atomic.Pointer[string]
+
+// setGHConfigDir takes the folder only when it is an absolute path.
+func setGHConfigDir(dir string) {
+	if dir != "" && !filepath.IsAbs(dir) {
+		dir = ""
+	}
+	ghConfigDir.Store(&dir)
+}
+
+// withGHConfigDir sets GH_CONFIG_DIR, replacing any the environment carried.
+func withGHConfigDir(env []string, dir string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, v := range env {
+		if !strings.HasPrefix(v, "GH_CONFIG_DIR=") {
+			out = append(out, v)
+		}
+	}
+	return append(out, "GH_CONFIG_DIR="+dir)
 }

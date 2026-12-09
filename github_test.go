@@ -119,3 +119,21 @@ func TestGHEnvDropsInheritedTokens(t *testing.T) {
 		t.Fatal("token file not used")
 	}
 }
+
+// A service starts with almost no environment, so the inventory names the
+// folder of gh's sign-in; a relative path is ignored.
+func TestGHConfigDirFromInventory(t *testing.T) {
+	defer setGHConfigDir("")
+	setGHConfigDir("/home/a/.config/gh-x")
+	env, err := repoEnv("nobody")
+	if err != nil || !strings.Contains(strings.Join(env, " "), "GH_CONFIG_DIR=/home/a/.config/gh-x") {
+		t.Fatal(err, env)
+	}
+	if got := strings.Join(ghEnv([]string{"GH_CONFIG_DIR=/other", "PATH=/bin"}, ""), " "); strings.Contains(got, "/other") || !strings.Contains(got, "GH_CONFIG_DIR=/home/a/.config/gh-x") {
+		t.Fatal(got)
+	}
+	setGHConfigDir("relative/dir")
+	if got := strings.Join(ghEnv([]string{"PATH=/bin"}, ""), " "); strings.Contains(got, "GH_CONFIG_DIR") {
+		t.Fatal(got)
+	}
+}

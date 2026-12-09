@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- The inventory can name the folder of the GitHub CLI's sign-in (`ghConfigDir`). A launch agent starts with almost no environment, so `gh` read the default folder, where no account was signed in, and every GitHub figure was missing. The collector and the server give `gh` that folder as `GH_CONFIG_DIR`; the collector reads it again with its inventory.
 - The Repositories table has one row for each repository, by owner and name, in place of a row per project. **Harnesses** counts the sessions that work in it or were seen on it, with the names on opening the row. A session can count in several repositories.
 - A worktree folder named for a session counts for that session. A session in the org chart whose folder is in no checkout counts for the repository its `product` names, where exactly one has that name.
 - Sessions without a repository are a closed list below the table, each with the reason. A session counted in the table through its worktree or chart project stays on it only where its folder could not be read or is no checkout.

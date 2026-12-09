@@ -436,6 +436,7 @@ func main() {
 			tokens = tokens || o.TokenFile != ""
 			ownerTokens[strings.ToLower(o.Name)] = o.TokenFile
 		}
+		setGHConfigDir(c.GHConfigDir)
 		if ghBinary, e.ghProblem = settleGH(ctx, c.GHPath, tokens); e.ghProblem != "" {
 			log.Print(e.ghProblem)
 		}

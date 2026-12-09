@@ -210,6 +210,8 @@ This is the one command that reads a working tree. It runs `git status`, which, 
 
 **The GitHub CLI.** The server runs `gh` to read GitHub. A service's `PATH` often does not include it: set `"ghPath": "/absolute/path/to/gh"` in the server's inventory and restart. The path must be absolute and executable. It, every directory above it and every link on the way must belong to root or the server's account and be writable by their owner only; the same applies to a `gh` found on `PATH` when token files are used. A Homebrew `gh` usually fails this: install a copy in a root-owned directory. Access control lists are not examined. The server checks it at startup; if it cannot be used, the log and `/api/health` (`github`, signed in) say why, and no other `gh` is tried in its place.
 
+**Which sign-in `gh` uses.** A service or launch agent starts with almost no environment, so `gh` reads the sign-in in its default folder, which may belong to another account or none. Set `"ghConfigDir": "/absolute/path/to/the/gh/config/folder"` in the inventory of the server and of each collector to give `gh` that folder as `GH_CONFIG_DIR`. The collector reads it again with its inventory. A relative path is ignored.
+
 **Every repository of an owner.** To list all repositories of chosen GitHub users or organizations on **Repositories**, whether or not anything is checked out, add this to the server's inventory and restart it:
 
 ```json
