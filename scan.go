@@ -439,13 +439,19 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		// A slow repository is read less often.
 		wait := min(max(repoInterval, 30*(after-before)), repoMaxInterval)
 		if err != nil {
-			if old == nil {
+			first := old == nil
+			if first {
 				why := "git-error"
 				if errors.Is(err, errGitBudget) {
 					why = "timeout"
 				}
 				old = &cachedRepo{failed: why, at: s.now()}
 				s.cache[common] = old
+			}
+			// A first failure is tried again soon: what held the read, such
+			// as a permission not yet given, may be gone.
+			if first {
+				wait = repoInterval
 			}
 			old.next = s.now().Add(wait)
 			continue

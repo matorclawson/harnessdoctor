@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -137,5 +138,42 @@ func TestNamedWorktreeResolvesASession(t *testing.T) {
 	}
 	if len(missing) != 0 || len(s.why) != 0 {
 		t.Fatal(missing, s.why)
+	}
+}
+
+func TestUnreadRepositoriesBringTheNextSweepSooner(t *testing.T) {
+	for _, c := range []struct {
+		wait    time.Duration
+		pending int
+		want    time.Duration
+	}{{time.Minute, 3, unreadWait}, {time.Minute, 0, time.Minute}, {5 * time.Minute, 3, 5 * time.Minute}} {
+		if got := sooner(c.wait, c.pending); got != c.want {
+			t.Errorf("%v with %d unread: got %v, want %v", c.wait, c.pending, got, c.want)
+		}
+	}
+}
+
+// A repository that could not be read is tried again soon once, then less often.
+func TestAFirstFailureIsRetriedSoon(t *testing.T) {
+	broken := t.TempDir()
+	if err := os.Mkdir(filepath.Join(broken, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(broken, ".git", "HEAD"), []byte("not a head\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(broken))
+	s := newScanner(t.TempDir())
+	clock := time.Unix(1_000_000, 0)
+	s.now = func() time.Time { return clock }
+	targets := []Target{{ID: "a", Checkout: broken}}
+	repos, _ := s.sweep(context.Background(), targets)
+	if len(repos) != 1 || repos[0].Failed != "git-error" {
+		t.Fatalf("%+v", repos)
+	}
+	for _, c := range s.cache {
+		if got := c.next.Sub(clock); got != repoInterval {
+			t.Fatal("first retry after", got)
+		}
 	}
 }

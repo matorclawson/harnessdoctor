@@ -496,6 +496,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 			wait = time.Second
 			continue
 		}
+		wait = sooner(wait, local.pending)
 		// Dated from the sweep's start, so a later opt-out always covers it.
 		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
 		if root := cutRoot(); root != "" {

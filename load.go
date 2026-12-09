@@ -46,6 +46,18 @@ var loadPerCore = func(ctx context.Context) float64 {
 	return load / float64(runtime.NumCPU())
 }
 
+// unreadWait is the wait between sweeps while repositories are still unread.
+const unreadWait = 10 * time.Second
+
+// sooner shortens the wait after a sweep that left repositories unread, unless
+// the load has already put the next one off.
+func sooner(wait time.Duration, pending int) time.Duration {
+	if pending > 0 && wait == time.Minute {
+		return unreadWait
+	}
+	return wait
+}
+
 // pace says whether a sweep may start now, and how long to wait after it.
 // since is the time since the last sweep started.
 func pace(load float64, since time.Duration) (start bool, wait time.Duration) {
