@@ -13,6 +13,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - A repository that could not be read was also marked **No GitHub remote**. It now says its remote has not been read.
 - While repositories are unread, the next sweep starts after 10 seconds instead of a minute, so the first reading finishes sooner. A repository that could not be read is tried again after five minutes the first time.
 - The collector logs when reading repositories has not finished after three minutes, for example while the system waits for permission to read a folder.
+- A model switch in a Codex session shows at once. The model is read from the newest of the turn's own record and the thread's settings record, which is written when the settings change, so the Model column no longer waits for the next turn.
 
 ## 0.6.0 · 9 December 2026
 

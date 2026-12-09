@@ -30,7 +30,13 @@ type usageLine struct {
 	Payload         struct {
 		Type, Model, Effort string
 		CLIVersion          string `json:"cli_version"`
-		Info                struct {
+		// A Codex record of the thread's settings, written when they change, so
+		// that a switch shows before the next turn writes its turn_context.
+		ThreadSettings struct {
+			Model  string
+			Effort string `json:"reasoning_effort"`
+		} `json:"thread_settings"`
+		Info struct {
 			Last   *counts `json:"last_token_usage"`
 			Window int     `json:"model_context_window"`
 		}
@@ -58,6 +64,11 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 	case cli == "Codex" && v.Type == "turn_context":
 		if model := modelName(v.Payload.Model); model != "" {
 			u.ran(model, effortName(v.Payload.Effort), t.Unix())
+		}
+		return
+	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "thread_settings_applied":
+		if model := modelName(v.Payload.ThreadSettings.Model); model != "" {
+			u.ran(model, effortName(v.Payload.ThreadSettings.Effort), t.Unix())
 		}
 		return
 	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_started", cli == "Claude Code" && v.Type == "user":
