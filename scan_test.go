@@ -299,3 +299,52 @@ func TestPartialScanStaysDue(t *testing.T) {
 		t.Fatal(len(repos), due)
 	}
 }
+
+func TestConfigSlug(t *testing.T) {
+	cases := map[string]string{
+		"[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:Owner/Repo.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n": "owner/repo",
+		"[remote \"upstream\"]\n\turl = git@github.com:other/thing.git\n[remote \"origin\"]\n\turl = https://github.com/owner/repo\n":         "owner/repo",
+		"[remote \"origin\"]\n\turl = https://example.com/owner/repo.git\n":                                                                   "",
+		"[remote \"upstream\"]\n\turl = git@github.com:other/thing.git\n":                                                                     "",
+		"[core]\n\tbare = false\n": "",
+	}
+	for text, want := range cases {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := configSlug(dir); got != want {
+			t.Errorf("%q: got %q, want %q", text, got, want)
+		}
+	}
+	if configSlug(t.TempDir()) != "" {
+		t.Error("a missing file has no name")
+	}
+}
+
+// A repository whose Git run runs out of time is still named by its owner and
+// repository, which are read from its configuration file.
+func TestFailedScanIsNamedFromConfig(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "work")
+	setupGit(t, root, "init", "-b", "main", dir)
+	commit(t, dir, "one")
+	setupGit(t, dir, "remote", "add", "origin", "git@github.com:Owner/Repo.git")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	shim := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *for-each-ref*) sleep 30;; esac\nexec '%s' \"$@\"\n", real)
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	budget := sweepBudget
+	defer func() { sweepBudget = budget }()
+	sweepBudget = time.Second
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	repos, _ := newScanner("").sweep(context.Background(), []Target{{ID: "a", Checkout: dir}})
+	if len(repos) != 1 || repos[0].ID != "owner/repo" || repos[0].Slug != "owner/repo" || repos[0].Failed != "timeout" {
+		t.Fatalf("%+v", repos)
+	}
+}

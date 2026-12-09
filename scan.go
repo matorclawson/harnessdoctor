@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -494,12 +495,21 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		}
 		if c.failed != "" {
 			// Listed with the reason, never left out or shown as empty.
-			id := "local-" + shortID(common)
-			r := &RepoFact{ID: id, Name: filepath.Base(filepath.Dir(common)), Failed: c.failed, ScannedAt: c.at.Unix()}
+			// Its name is read from the configuration file, which needs no
+			// Git process, so that a repository whose scan failed is still
+			// named by its owner and repository, never by a hash.
+			id, name, slug := "local-"+shortID(common), filepath.Base(filepath.Dir(common)), ""
+			if known := configSlug(common); known != "" {
+				id, name, slug = known, known, known
+			}
+			r := byID[id]
+			if r == nil {
+				r = &RepoFact{ID: id, Name: name, Slug: slug, Failed: c.failed, ScannedAt: c.at.Unix()}
+				byID[id] = r
+			}
 			for _, name := range owners[common] {
 				r.Owners = addOwner(r.Owners, name)
 			}
-			byID[id] = r
 			continue
 		}
 		slug := c.slug
@@ -512,8 +522,13 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			name = filepath.Base(filepath.Dir(common))
 		}
 		r := byID[id]
-		if r == nil {
-			r = &RepoFact{ID: id, Name: name, Slug: slug, Base: c.base, ScannedAt: c.at.Unix()}
+		if r == nil || r.Failed != "" {
+			// A copy that was read replaces the row a failed copy left.
+			var owned []string
+			if r != nil {
+				owned = r.Owners
+			}
+			r = &RepoFact{ID: id, Name: name, Slug: slug, Base: c.base, ScannedAt: c.at.Unix(), Owners: owned}
 			byID[id] = r
 		}
 		r.Branches = mergeBranches(r.Branches, c.branches)
@@ -692,4 +707,36 @@ func (r RepoFact) Totals() string {
 		noun = " branch: "
 	}
 	return strconv.Itoa(len(r.Branches)) + noun + text
+}
+
+// configSlug reads the GitHub owner and repository of a repository from the
+// origin URL in its configuration file. It starts no Git process, so it works
+// when Git cannot be run in time. It returns "" for a file it cannot read, one
+// that is large, or an origin that is not on GitHub.
+func configSlug(common string) string {
+	f, err := os.Open(filepath.Join(common, "config"))
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	if err != nil || len(b) == 1<<20 {
+		return ""
+	}
+	inOrigin := false
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			section := strings.Join(strings.Fields(strings.ToLower(strings.Trim(line, "[]"))), " ")
+			inOrigin = section == `remote "origin"`
+			continue
+		}
+		if !inOrigin {
+			continue
+		}
+		if key, value, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(key), "url") {
+			return githubSlug(strings.Trim(strings.TrimSpace(value), `"`))
+		}
+	}
+	return ""
 }
