@@ -123,6 +123,13 @@ launcher=$work/home/.local/bin/harnessdoctor
 old_run=$(readlink "$launcher")
 old_config=$work/home/.config/harnessdoctor
 handshake "$work/full.log" "$work/full" "$launcher" collector pair "$url"
+# Releases before the one that moved profiles keep them in ~/.config on macOS and
+# are moved by the install below; later ones already use the user config directory.
+legacy=1
+if [ ! -f "$old_config/collector.json" ] && [ -f "$work/home/Library/Application Support/harnessdoctor/collector.json" ]; then
+ old_config="$work/home/Library/Application Support/harnessdoctor"
+ legacy=0
+fi
 [ -f "$old_config/collector.json" ] || fail 'the full launcher did not keep its profile where expected'
 printf '{"sessions":[{"id":"full-one","host":"full-host","cli":"Codex","pane":"%%999"}],"staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120}\n' >"$old_config/sessions.json"
 chmod 0600 "$old_config/sessions.json"
@@ -285,7 +292,7 @@ wait_for serving
 sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'did not repair once serving'
 
 echo '4b. install the new CLI over the full launcher, with its collector running' >&2
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" = Darwin ] && [ $legacy = 1 ]; then
  # Two copies of the inventory block the install before the launcher changes.
  conflict="$work/home/Library/Application Support/harnessdoctor"
  mkdir -p "$conflict"
@@ -297,7 +304,7 @@ if [ "$(uname -s)" = Darwin ]; then
  rm -rf "$conflict"
 fi
 "$work/full" sh -c "curl -fsS '$url/install.sh' | sh -s -- '$url'" >"$work/cli.log" 2>&1 || fail 'install from the server failed'
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" = Darwin ] && [ $legacy = 1 ]; then
  new_config="$work/home/Library/Application Support/harnessdoctor"
  [ -L "$old_config" ] || fail 'the profile was not moved'
 else
@@ -305,7 +312,7 @@ else
 fi
 [ -f "$new_config/collector.json" ] && [ "$(sum <"$new_config/collector.json")" = "$full_identity" ] || fail 'full-launcher pairing lost'
 [ -f "$new_config/sessions.json" ] && [ "$(sum <"$new_config/sessions.json")" = "$full_inventory" ] || fail 'full-launcher inventory lost'
-[ "$(uname -s)" != Darwin ] || [ -L "$old_config" ] || fail 'the old config directory is not a link'
+[ "$(uname -s)" != Darwin ] || [ $legacy = 0 ] || [ -L "$old_config" ] || fail 'the old config directory is not a link'
 case "$(readlink "$launcher")" in */collector) ;; *) fail 'the launcher was not replaced';; esac
 kill -0 "$running" 2>/dev/null || fail 'the running collector stopped during the move'
 live() { "$work/full" "$launcher" collector status | grep -qx live; }
