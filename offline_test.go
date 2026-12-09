@@ -214,3 +214,44 @@ func TestAClosedRowStaysOfflineWithItsLastFigures(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// A row is known by its ID, a record by the session's name: a row whose ID
+// differs from its session is not listed a second time, a seat seen working
+// after the host closed it is not offline, and what the row last showed is kept.
+// (A retired row leaves the store, so a retirement cannot be told from a seat
+// never seen.)
+func TestListOfflineHonoursNamesActivityAndRetirement(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	ctx := context.Background()
+	log := filepath.Join(t.TempDir(), "closed.txt")
+	write(t, log, "alpha 2027-01-02T03:04:05Z lever: x\nbeta 2027-01-02T03:04:05Z lever: x\ngamma 2027-01-02T03:04:05Z lever: x\ndelta 2027-01-02T03:04:05Z lever: x\n")
+	const at = 1798859045
+	for _, s := range []Seat{
+		{ID: "beta", CLI: "Codex", Host: "h", State: "idle-ok", Rule: "r", At: at + 100, Activity: at + 50},
+		{ID: "delta", CLI: "Codex", Host: "h", State: "offline", Rule: "offline.idle", Since: at - 100, At: at - 10, Activity: at - 20, Window: 1000, Usage: Usage{Model: "m", Tokens: 7}},
+	} {
+		if err := e.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sample := paneSample{available: true, server: "now", panes: map[string]*sampledPane{}}
+	// "row-alpha" is a row whose session is "alpha".
+	active := map[string]bool{"row-alpha": true, "alpha": true}
+	if err := listOffline(ctx, Config{OfflineLog: log}, sample, active, "h", e); err != nil {
+		t.Fatal(err)
+	}
+	if e.prior("alpha").At != 0 {
+		t.Fatal("a row's session was listed a second time")
+	}
+	if got := e.prior("beta"); got.State != "idle-ok" {
+		t.Fatalf("a seat seen working after the host closed it: %q", got.State)
+	}
+	got := e.prior("delta")
+	if got.State != "offline" || got.Since != at || got.Rule != "offline.closeout" || got.Activity != at-20 || got.Window != 1000 || got.Usage.Model != "m" || got.Usage.Tokens != 7 {
+		t.Fatalf("%+v", got)
+	}
+}

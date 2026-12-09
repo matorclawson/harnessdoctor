@@ -299,3 +299,74 @@ func TestPartialScanStaysDue(t *testing.T) {
 		t.Fatal(len(repos), due)
 	}
 }
+
+func TestConfigSlug(t *testing.T) {
+	cases := map[string]string{
+		"[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:Owner/Repo.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n": "owner/repo",
+		"[remote \"upstream\"]\n\turl = git@github.com:other/thing.git\n[remote \"origin\"]\n\turl = https://github.com/owner/repo\n":         "other/thing",
+		"[remote \"origin\"]\n\turl = https://example.com/owner/repo.git\n":                                                                   "",
+		"[remote \"upstream\"]\n\turl = git@github.com:other/thing.git\n":                                                                     "other/thing",
+		"[core]\n\tbare = false\n": "",
+		// The upstream wins over the origin, as in a scan.
+		"[remote \"origin\"]\n\turl = git@github.com:me/fork.git\n[remote \"upstream\"]\n\turl = git@github.com:Owner/Repo.git\n": "owner/repo",
+		// The remote's name is case-sensitive; a comment after the URL is not part of it.
+		"[remote \"Origin\"]\n\turl = git@github.com:owner/repo.git\n":                "",
+		"[remote \"origin\"]\n\turl = git@github.com:owner/repo.git # the fork\n":     "owner/repo",
+		"[remote \"origin\"]\n\turl = \"https://github.com/owner/repo.git\" ; note\n": "owner/repo",
+	}
+	for text, want := range cases {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "config"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := configSlug(dir); got != want {
+			t.Errorf("%q: got %q, want %q", text, got, want)
+		}
+	}
+	if configSlug(t.TempDir()) != "" {
+		t.Error("a missing file has no name")
+	}
+}
+
+// A repository whose Git run runs out of time is still named by its owner and
+// repository, which are read from its configuration file.
+func TestFailedScanIsNamedFromConfig(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "work")
+	setupGit(t, root, "init", "-b", "main", dir)
+	commit(t, dir, "one")
+	setupGit(t, dir, "remote", "add", "origin", "git@github.com:Owner/Repo.git")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	shim := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *for-each-ref*) sleep 30;; esac\nexec '%s' \"$@\"\n", real)
+	if err = os.WriteFile(filepath.Join(bin, "git"), []byte(shim), 0700); err != nil {
+		t.Fatal(err)
+	}
+	budget := sweepBudget
+	defer func() { sweepBudget = budget }()
+	sweepBudget = time.Second
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	repos, _ := newScanner("").sweep(context.Background(), []Target{{ID: "a", Checkout: dir}})
+	if len(repos) != 1 || repos[0].ID != "owner/repo" || repos[0].Slug != "owner/repo" || repos[0].Failed != "timeout" {
+		t.Fatalf("%+v", repos)
+	}
+}
+
+func TestGitLineNamesRepositoryCommandAndBudget(t *testing.T) {
+	args := []string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-C", "/Volumes/x/org/main", "for-each-ref", "--format=%(refname)", "refs/heads"}
+	if gitLine(args, 100*time.Millisecond, nil, nil) != "" {
+		t.Fatal("a quick command that worked was logged")
+	}
+	got := gitLine(args, 2300*time.Millisecond, &allowance{left: 4 * time.Second}, nil)
+	want := "collector: git for-each-ref in org/main took 2300ms, 4000ms of the sweep budget left"
+	if got != want {
+		t.Fatalf("%q", got)
+	}
+	got = gitLine(args, time.Second, &allowance{left: -time.Second}, errGitBudget)
+	if !strings.Contains(got, "0ms of the sweep budget left") || !strings.HasSuffix(got, errGitBudget.Error()) {
+		t.Fatalf("%q", got)
+	}
+}

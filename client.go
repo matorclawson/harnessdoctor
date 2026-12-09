@@ -354,6 +354,7 @@ func collectorCommand(args []string) error {
 		saved := true
 		for _, t := range c.Seats {
 			active[t.ID] = true
+			active[sessionName(t)] = true
 			if err = collect(sweep, t, c, r, q); err != nil {
 				if ctx.Err() != nil {
 					return err
@@ -657,10 +658,16 @@ func listOffline(ctx context.Context, c Config, sample paneSample, active map[st
 		}
 		prev := e.prior(name)
 		active[name] = true
+		// A seat seen working after the host closed it has run again. A retired
+		// row is no longer stored, so a retirement cannot be told from a seat
+		// never seen, and such a seat is listed.
+		if prev.Activity > closed.At {
+			continue
+		}
 		if prev.State == "offline" && prev.Rule == closed.Rule && prev.Since == closed.At && now()-prev.At < 15 {
 			continue
 		}
-		row := Seat{ID: name, Name: prev.Name, CLI: prev.CLI, Host: host, State: "offline", Rule: closed.Rule, Since: closed.At, At: now(), Window: prev.Window, Usage: prev.Usage, Config: prev.Config, ConfigEmail: prev.ConfigEmail}
+		row := Seat{ID: name, Name: prev.Name, CLI: prev.CLI, Host: host, State: "offline", Rule: closed.Rule, Since: closed.At, At: now(), Activity: prev.Activity, Window: prev.Window, Usage: prev.Usage, Config: prev.Config, ConfigEmail: prev.ConfigEmail}
 		if row.CLI == "" {
 			row.CLI = "none"
 		}
