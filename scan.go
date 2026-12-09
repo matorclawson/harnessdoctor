@@ -554,13 +554,22 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			}
 		}
 	}
-	// A seat no folder places counts for the repository its chart names.
-	unmapped = slices.DeleteFunc(unmapped, func(id string) bool {
-		r := repositoryNamed(byID, product[id])
-		if r == nil {
-			return false
+	// A seat no folder places has a repository all the same if a worktree is
+	// kept for it, and otherwise counts for the one its chart names.
+	placed := map[string]bool{}
+	for _, r := range byID {
+		for _, name := range r.Owners {
+			placed[name] = true
 		}
-		r.Owners = addOwner(r.Owners, id)
+	}
+	unmapped = slices.DeleteFunc(unmapped, func(id string) bool {
+		if !placed[id] {
+			r := repositoryNamed(byID, product[id])
+			if r == nil {
+				return false
+			}
+			r.Owners = addOwner(r.Owners, id)
+		}
 		delete(s.why, id)
 		return true
 	})

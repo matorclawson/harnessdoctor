@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -120,6 +121,21 @@ func TestChartProjectResolvesASeat(t *testing.T) {
 		t.Fatalf("%+v", repos)
 	}
 	if !reflect.DeepEqual(missing, []string{"other"}) || s.why["outside"] != "" || s.why["other"] != "no-folder" {
+		t.Fatal(missing, s.why)
+	}
+}
+
+// A session counted by its worktree's name is not also listed as having no
+// repository.
+func TestNamedWorktreeResolvesASeat(t *testing.T) {
+	repo := newRepo(t)
+	setupGit(t, repo, "worktree", "add", "-b", "side", filepath.Join(t.TempDir(), "worktrees", "away"))
+	s := newScanner(t.TempDir())
+	repos, missing := s.sweep(context.Background(), []Target{{ID: "here", Checkout: repo}, {ID: "away", Checkout: "unknown"}})
+	if len(repos) != 1 || !reflect.DeepEqual(repos[0].Owners, []string{"away", "here"}) {
+		t.Fatalf("%+v", repos)
+	}
+	if len(missing) != 0 || len(s.why) != 0 {
 		t.Fatal(missing, s.why)
 	}
 }
