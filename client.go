@@ -204,15 +204,37 @@ func collectorCommand(args []string) error {
 	var watched struct {
 		sync.Mutex
 		targets []Target
+		chart   string
+		retired string
+		roots   []string
+		authors []string
 	}
 	scope := &followScope{}
 	scanned := make(chan struct{})
 	go func() {
 		defer close(scanned)
+		chart := fileReader[[]chartSeat]{what: "the org chart", load: readChart}
+		retired := fileReader[map[string]string]{what: "the retired list", load: readRetired}
+		var below rootFinder
 		reportRepositories(ctx, q, dir, scanning, func() []Target {
 			watched.Lock()
-			defer watched.Unlock()
-			return watched.targets
+			targets, path := slices.Clone(watched.targets), watched.chart
+			roots, authors, list := watched.roots, watched.authors, watched.retired
+			watched.Unlock()
+			// Read here, so that a slow chart or folder delays repository facts
+			// alone. Until the machine has been looked at once, nothing is read.
+			if targets == nil {
+				return nil
+			}
+			var marks map[string]string
+			if list != "" {
+				marks = retired.read(list)
+			}
+			retiredProjects.Store(marks)
+			if path != "" {
+				targets = withChart(targets, chart.read(path))
+			}
+			return append(targets, below.targets(ctx, roots, authors)...)
 		}, scope)
 	}()
 	defer func() { cancel(); <-scanned }()
@@ -376,7 +398,8 @@ func collectorCommand(args []string) error {
 			}
 		}
 		watched.Lock()
-		watched.targets = targets
+		watched.targets, watched.chart = targets, c.Chart
+		watched.roots, watched.authors, watched.retired = c.RepositoryRoots, c.SeatedAuthors, c.Retired
 		watched.Unlock()
 		loaded = true
 		meter.sample(scanning(), r.Version)
@@ -407,7 +430,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 	var sentAt time.Time
 	noted := false
 	var optedOut int64
-	var clearAt time.Time
+	var clearAt, swept time.Time
 	wait := 10 * time.Second
 	for {
 		select {
@@ -451,6 +474,14 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		if len(current) == 0 {
 			continue
 		}
+		var start bool
+		if swept.IsZero() {
+			swept = time.Now()
+		}
+		if start, wait = pace(loadPerCore(ctx), time.Since(swept)); !start {
+			continue
+		}
+		swept = time.Now()
 		started := now()
 		repos, missing, stopped := sweepWhile(ctx, local, current, scanning)
 		if ctx.Err() != nil {
@@ -462,11 +493,18 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 			continue
 		}
 		// Dated from the sweep's start, so a later opt-out always covers it.
-		report := localReport{At: started, Unmapped: missing}
-		for _, r := range repos {
-			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated})
+		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
+		if root := cutRoot(); root != "" {
+			// A path is sent only where paths were agreed to.
+			report.WalkCut = "a search root"
+			if pathsOn(dir) && sendablePath(homeShort(root)) {
+				report.WalkCut = homeShort(root)
+			}
 		}
-		facts, err := json.Marshal([]any{report.Repos, report.Unmapped})
+		for _, r := range repos {
+			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed, retiredAs(r.ID)})
+		}
+		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending, report.WalkCut})
 		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {
 			continue
 		}

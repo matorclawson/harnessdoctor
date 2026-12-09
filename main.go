@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.5.4"
+const version = "0.6.0"
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -421,6 +421,7 @@ func main() {
 		tokens := false
 		for _, o := range c.GitHubOwners {
 			tokens = tokens || o.TokenFile != ""
+			ownerTokens[strings.ToLower(o.Name)] = o.TokenFile
 		}
 		if ghBinary, e.ghProblem = settleGH(ctx, c.GHPath, tokens); e.ghProblem != "" {
 			log.Print(e.ghProblem)

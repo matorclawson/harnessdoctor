@@ -48,6 +48,9 @@ type PRFact struct {
 type RemoteFact struct {
 	Branches, Total, Open, Merged int
 	Latest                        *PRFact
+	OldestOpen                    *PRFact `json:",omitempty"`
+	PushedAt, LastMerge           int64   `json:",omitempty"`
+	Archived, Private             bool    `json:",omitempty"`
 	DefaultBranch                 string
 	Commit                        CommitFact
 	BranchPR                      map[string]PRFact
@@ -68,6 +71,13 @@ type RepoFact struct {
 	Base           string       `json:",omitempty"`
 	ScannedAt      int64        `json:",omitempty"`
 	Truncated      bool         `json:",omitempty"` // lists were cut to fit
+	Summary        *RepoSummary `json:",omitempty"`
+	Failed         string       `json:",omitempty"` // why it has not been read: timeout or git-error
+	Retired        string       `json:",omitempty"` // what took its place, for a project no longer worked on
+	Owners         []string     `json:",omitempty"` // seats whose session or chart folder is here
+	Hosts          []string     `json:",omitempty"` // machines that reported it. The server fills it in.
+	// Forks holds the same project under other owners, as GitHub shows it.
+	Forks map[string]RemoteFact `json:",omitempty"`
 }
 type RepoChange struct {
 	At           int64
@@ -79,7 +89,11 @@ type RepoBoard struct {
 	At       int64
 	Repos    []RepoFact
 	Unmapped []string
+	Why      map[string]string `json:",omitempty"` // why a seat in Unmapped has no repository
+	Pending  int               `json:",omitempty"` // repositories found and not read yet
 	History  []RepoChange
+	// WalkCut names where a folder search stopped at its limit: root and host.
+	WalkCut []string `json:",omitempty"`
 	// Off names the hosts whose repository scanning is off. Filled when read.
 	Off []string `json:",omitempty"`
 }
@@ -284,9 +298,10 @@ func changeCategories(status string) map[string]int {
 }
 
 const remoteQuery = `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){
+ pushedAt isArchived isPrivate
  refs(refPrefix:"refs/heads/",first:1){totalCount}
  all:pullRequests(first:1,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{number state createdAt updatedAt}}
- open:pullRequests(first:1,states:OPEN){totalCount}
+ open:pullRequests(first:1,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number state createdAt updatedAt}}
  merged:pullRequests(first:50,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{createdAt mergedAt}}
  defaultBranchRef{name target{... on Commit{oid committedDate}}}
  BRANCH_FIELDS
@@ -297,6 +312,9 @@ type ghConnection struct {
 	Nodes      []PRFact
 }
 type ghRepo struct {
+	PushedAt        time.Time
+	IsArchived      bool
+	IsPrivate       bool
 	Refs, All, Open ghConnection
 	Merged          struct {
 		TotalCount int
@@ -337,7 +355,11 @@ func readRemote(ctx context.Context, r RepoFact) (*RemoteFact, string) {
 	c, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(c, ghBinary, "api", "--hostname", "github.com", "graphql", "-f", "query="+strings.Replace(remoteQuery, "BRANCH_FIELDS", fields.String(), 1), "-f", "owner="+names[0], "-f", "repo="+names[1])
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
+	env, err := repoEnv(names[0])
+	if err != nil {
+		return nil, "GitHub token file refused"
+	}
+	cmd.Env = env
 	raw, err := cmd.Output()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
@@ -379,6 +401,18 @@ func decodeRemote(raw []byte, branches []string, slug string) (*RemoteFact, stri
 		}
 	}
 	f := &RemoteFact{At: now(), Branches: g.Refs.TotalCount, Total: g.All.TotalCount, Open: g.Open.TotalCount, Merged: g.Merged.TotalCount, DefaultBranch: g.DefaultBranchRef.Name, BranchPR: map[string]PRFact{}}
+	f.Archived, f.Private = g.IsArchived, g.IsPrivate
+	if !g.PushedAt.IsZero() {
+		f.PushedAt = g.PushedAt.Unix()
+	}
+	for _, pr := range g.Merged.Nodes {
+		if !pr.MergedAt.IsZero() {
+			f.LastMerge = max(f.LastMerge, pr.MergedAt.Unix())
+		}
+	}
+	if len(g.Open.Nodes) > 0 {
+		f.OldestOpen = &g.Open.Nodes[0]
+	}
 	if len(g.All.Nodes) > 0 {
 		f.Latest = &g.All.Nodes[0]
 	}
@@ -611,7 +645,7 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 				}
 			}
 		}
-		b := RepoBoard{At: now(), Repos: repos, Unmapped: missing}
+		b := RepoBoard{At: now(), Repos: repos, Unmapped: missing, Why: local.why, Pending: local.pending}
 		b.History = repoChanges(previous, b, "")
 		if ctx.Err() != nil {
 			return
@@ -656,11 +690,24 @@ func seedRepositories(ctx context.Context, e *Engine) error {
 			}
 		}
 		r.Remote = &f
+		f.PushedAt, f.LastMerge = b.At-int64(i+1)*3600, b.At-int64(i+1)*7200
+		r.Forks = map[string]RemoteFact{"example-fork": {Branches: 2 + i, At: b.At}}
+		f.OldestOpen = &PRFact{Number: 80 + i, State: "OPEN", CreatedAt: time.Unix(b.At-int64(i+1)*90000, 0)}
+		r.Hosts = []string{"demo-host"}
+		for _, tree := range r.Trees {
+			for _, id := range tree.Sessions {
+				r.Owners = addOwner(r.Owners, id)
+			}
+		}
 		yes, no, none, ahead := true, false, 0, 2+i
 		r.Base, r.ScannedAt = "origin/main", b.At
 		r.Branches = []BranchFact{{"main", &yes, &none}, {"work/merged-change", &yes, &none}, {"work/in-review", &no, &none}, {"work/local-only", &no, &ahead}}
+		counted := summarize(r.Branches, r.Base)
+		counted.Worktrees, counted.LastCommit, counted.Copies = len(r.Trees), r.LocalHead.At, 1
+		r.Summary = &counted
 		b.Repos = append(b.Repos, r)
 	}
 	b.History = repoChanges(RepoBoard{}, b, "")
+	b.Unmapped, b.Why = []string{"release-notes"}, map[string]string{"release-notes": "not-a-checkout"}
 	return e.publishRepos(ctx, b)
 }

@@ -36,25 +36,30 @@ type cachedTree struct {
 }
 type cachedRepo struct {
 	truncated  bool
-	failed     bool
+	failed     string // why it has never been read: timeout or git-error
+	shallow    bool
 	partial    bool // the budget ran out before every count and date was read
 	at, next   time.Time
 	slug, base string
+	fork       string // the origin, where the upstream is another repository
 	trees      []cachedTree
 	branches   []BranchFact
 	upstream   map[string]string // branch to the branch name on origin
 	dates      map[string]int64
 	remotes    string // digest of the remote refs the counts were made against
 	counted    map[string]int
+	latest     int64 // newest commit of any local branch
 }
 
 // scanner keeps what it learned, so that an unchanged repository costs a few
 // ref reads every few minutes and nothing in between. It never reads a working
 // tree: whether one is clean comes from an explicit check.
 type scanner struct {
-	dir   string // profile directory holding the results of explicit checks
-	cache map[string]*cachedRepo
-	now   func() time.Time
+	dir     string // profile directory holding the results of explicit checks
+	cache   map[string]*cachedRepo
+	now     func() time.Time
+	why     map[string]string // of the last sweep: why a seat has no repository
+	pending int               // and how many repositories have not been read yet
 }
 
 func newScanner(dir string) *scanner {
@@ -172,12 +177,16 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 			remoteLines = append(remoteLines, name+" "+sha)
 		}
 	}
-	origin, err := gitRead(ctx, path, "config", "--get", "remote.origin.url")
+	remotes, err := gitRead(ctx, path, "config", "--get-regexp", `^remote\.(upstream|origin)\.url$`)
 	if errors.Is(err, errGitBudget) {
 		// An unread origin would give the repository another identity.
 		return nil, err
 	}
-	r.slug = githubSlug(origin)
+	r.slug, r.fork = remoteSlug(remotes)
+	if listing, common, ok := findCheckout(path); ok && listing != "" {
+		_, err := os.Stat(filepath.Join(common, "shallow"))
+		r.shallow = err == nil
+	}
 	var base string
 	for _, ref := range baseRefs {
 		target, found := symrefs[ref]
@@ -201,6 +210,34 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 		r.base = strings.TrimPrefix(base, "refs/remotes/")
 	}
 	r.remotes = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(remoteLines, "\n"))))
+	var unmerged []string
+	remoteTips := map[string]bool{}
+	for _, line := range remoteLines {
+		if _, sha, ok := strings.Cut(line, " "); ok {
+			remoteTips[sha] = true
+		}
+	}
+	for _, h := range heads {
+		r.latest = max(r.latest, r.dates[h.sha])
+		if merged[h.name] && base != "" || remoteTips[h.sha] {
+			continue
+		}
+		// Unchanged refs are not counted again.
+		if old != nil && old.remotes == r.remotes {
+			if _, known := old.counted[h.sha]; known {
+				continue
+			}
+		}
+		unmerged = append(unmerged, h.sha)
+	}
+	var listed map[string]int
+	if len(unmerged) > 0 {
+		counts, ok, err := unpushedByHead(ctx, path, unmerged)
+		r.partial = r.partial || errors.Is(err, errGitBudget)
+		if ok {
+			listed = counts
+		}
+	}
 	_, before := gitUsage()
 	for _, h := range heads {
 		b := BranchFact{Name: h.name}
@@ -213,8 +250,12 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 		case b.Merged != nil && *b.Merged:
 			// The base is a remote branch, so these commits are on one.
 			known = true
-		case old != nil && old.remotes == r.remotes:
-			n, known = old.counted[h.sha]
+		case remoteTips[h.sha]:
+			known = true
+		default:
+			if n, known = listed[h.sha]; !known && old != nil && old.remotes == r.remotes {
+				n, known = old.counted[h.sha]
+			}
 		}
 		if _, after := gitUsage(); !known && after-before < repoCountBudget {
 			out, err := gitRead(ctx, path, "rev-list", "--count", h.sha, "--not", "--remotes", "--")
@@ -257,6 +298,8 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []string) {
 	groups := map[string]map[string][]string{} // common directory, worktree, sessions
 	var unmapped []string
+	s.why = map[string]string{}
+	owners := map[string][]string{} // by common directory
 	for _, t := range targets {
 		path := t.Checkout
 		if path == "" {
@@ -265,19 +308,48 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 				path = strings.TrimSpace(string(p))
 			}
 		}
+		// The row's own folder first, then the one the chart names for it.
+		why := "no-folder"
 		var root, common string
-		ok := filepath.IsAbs(path)
-		if ok {
-			root, common, ok = findCheckout(path)
+		found, seated := false, false
+		for i, folder := range []string{path, homeLong(t.ChartFolder)} {
+			if !filepath.IsAbs(folder) {
+				continue
+			}
+			r, c, ok, stuck := checkoutWithin(folder)
+			if ok {
+				root, common, found, seated = r, c, true, i == 0 && !t.ChartOnly
+				break
+			}
+			if stuck {
+				why = "unreadable"
+			} else if why != "unreadable" {
+				why = "not-a-checkout"
+			}
 		}
-		if !ok {
+		if !found {
+			if t.Root {
+				continue
+			}
 			unmapped = append(unmapped, t.ID)
+			s.why[t.ID] = why
 			continue
 		}
 		if groups[common] == nil {
 			groups[common] = map[string][]string{}
 		}
-		groups[common][root] = append(groups[common][root], t.ID)
+		if !t.Root {
+			owners[common] = addOwner(owners[common], t.ID)
+		}
+		// A seat that only the chart puts here is not a session in a worktree.
+		if !seated || t.Root {
+			t.ID = ""
+		}
+		if t.ID != "" {
+			groups[common][root] = append(groups[common][root], t.ID)
+		} else if groups[common][root] == nil {
+			groups[common][root] = nil
+		}
 	}
 	order := make([]string, 0, len(groups))
 	for common := range groups {
@@ -329,7 +401,11 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		wait := min(max(repoInterval, 30*(after-before)), repoMaxInterval)
 		if err != nil {
 			if old == nil {
-				old = &cachedRepo{failed: true}
+				why := "git-error"
+				if errors.Is(err, errGitBudget) {
+					why = "timeout"
+				}
+				old = &cachedRepo{failed: why, at: s.now()}
 				s.cache[common] = old
 			}
 			old.next = s.now().Add(wait)
@@ -351,32 +427,63 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		}
 	}
 
+	s.pending = 0
+	for _, common := range order {
+		if s.cache[common] == nil {
+			s.pending++
+		}
+	}
 	checks := readChecks(s.dir)
 	paths := s.dir != "" && pathsOn(s.dir)
 	byID := map[string]*RepoFact{}
+	upstream := map[string]string{} // a fork to the repository it is a copy of
+	for _, common := range order {
+		if c := s.cache[common]; c != nil && c.fork != "" && c.slug != "" {
+			upstream[strings.ToLower(c.fork)] = c.slug
+		}
+	}
 	for _, common := range order {
 		c := s.cache[common]
 		if c == nil {
 			continue
 		}
-		if c.failed {
-			for _, sessions := range groups[common] {
-				unmapped = append(unmapped, sessions...)
+		if c.failed != "" {
+			// Listed with the reason, never left out or shown as empty.
+			id := "local-" + shortID(common)
+			r := &RepoFact{ID: id, Name: filepath.Base(filepath.Dir(common)), Failed: c.failed, ScannedAt: c.at.Unix()}
+			for _, name := range owners[common] {
+				r.Owners = addOwner(r.Owners, name)
 			}
+			byID[id] = r
 			continue
 		}
-		id, name := c.slug, c.slug
+		slug := c.slug
+		if up := upstream[strings.ToLower(slug)]; up != "" {
+			slug = up
+		}
+		id, name := slug, slug
 		if id == "" {
 			id = "local-" + shortID(common)
 			name = filepath.Base(filepath.Dir(common))
 		}
 		r := byID[id]
 		if r == nil {
-			r = &RepoFact{ID: id, Name: name, Slug: c.slug, Base: c.base, ScannedAt: c.at.Unix()}
+			r = &RepoFact{ID: id, Name: name, Slug: slug, Base: c.base, ScannedAt: c.at.Unix()}
 			byID[id] = r
 		}
 		r.Branches = mergeBranches(r.Branches, c.branches)
 		r.Truncated = r.Truncated || c.truncated
+		for _, name := range owners[common] {
+			r.Owners = addOwner(r.Owners, name)
+		}
+		if r.Summary == nil {
+			r.Summary = &RepoSummary{}
+		}
+		r.Summary.Worktrees += len(c.trees)
+		r.Summary.Copies++
+		r.Summary.LastCommit = max(r.Summary.LastCommit, c.latest)
+		r.Summary.Partial = r.Summary.Partial || c.truncated
+		r.Summary.Shallow = r.Summary.Shallow || c.shallow
 		for _, t := range c.trees {
 			tree := TreeFact{ID: shortID(t.path), Branch: t.branch, RemoteBranch: t.branch, Commit: CommitFact{t.sha, c.dates[t.sha]}}
 			if paths {
@@ -394,6 +501,10 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 				tree.Dirty, tree.Changes, tree.CheckedAt = &n, check.Changes, check.At
 			}
 			r.Trees = append(r.Trees, tree)
+			r.Summary.LastCommit = max(r.Summary.LastCommit, tree.Commit.At)
+			if len(tree.Sessions) == 0 && tree.Commit.At > 0 && now()-tree.Commit.At > idleAfter {
+				r.Summary.Idle++
+			}
 			if tree.Commit.At > r.LocalHead.At {
 				r.LocalHead = tree.Commit
 			}
@@ -401,12 +512,28 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 	}
 	out := make([]RepoFact, 0, len(byID))
 	for _, r := range byID {
+		if r.Summary != nil {
+			counted := summarize(r.Branches, r.Base)
+			counted.Worktrees, counted.LastCommit, counted.Partial, counted.Shallow = r.Summary.Worktrees, r.Summary.LastCommit, r.Summary.Partial, r.Summary.Shallow
+			counted.Copies, counted.Idle = r.Summary.Copies, r.Summary.Idle
+			r.Summary = &counted
+		}
 		sort.Slice(r.Trees, func(i, j int) bool { return r.Trees[i].ID < r.Trees[j].ID })
 		out = append(out, *r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	sort.Strings(unmapped)
 	return out, unmapped
+}
+
+// homeLong reads a path written from ~.
+func homeLong(path string) string {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, rest)
+		}
+	}
+	return path
 }
 
 // homeShort writes a path under the collecting account's home from ~.
@@ -422,18 +549,31 @@ func homeShort(path string) string {
 }
 
 // mergeBranches combines two clones of one repository. For a branch in both,
-// the copy with more unpushed work is the one to show.
+// the copy with the most at risk is the one to show: commits on no remote, else
+// not counted, else pushed, else merged. The order of the clones does not
+// matter.
 func mergeBranches(a, b []BranchFact) []BranchFact {
-	count := func(v BranchFact) int {
-		if v.Unpushed == nil {
-			return -1
+	risk := func(v BranchFact) (int, int) {
+		switch {
+		case v.Merged != nil && *v.Merged:
+			return 0, 0
+		case v.Unpushed == nil:
+			return 2, 0
+		case *v.Unpushed > 0:
+			return 3, *v.Unpushed
 		}
-		return *v.Unpushed
+		return 1, 0
 	}
 	by := map[string]BranchFact{}
 	for _, list := range [][]BranchFact{a, b} {
 		for _, v := range list {
-			if old, found := by[v.Name]; !found || count(v) > count(old) {
+			old, found := by[v.Name]
+			if found {
+				was, wasN := risk(old)
+				is, isN := risk(v)
+				found = is < was || is == was && isN <= wasN
+			}
+			if !found {
 				by[v.Name] = v
 			}
 		}
@@ -471,7 +611,7 @@ func (r RepoFact) Totals() string {
 	}
 	text := fmt.Sprintf("%d merged, %d pushed, %d unpushed", merged, pushed, unpushed)
 	if unknown > 0 {
-		text += fmt.Sprintf(", %d not counted yet", unknown)
+		text += fmt.Sprintf(", %d could not be counted", unknown)
 	}
 	noun := " branches: "
 	if len(r.Branches) == 1 {

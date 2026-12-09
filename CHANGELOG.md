@@ -2,8 +2,14 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.0 · 9 December 2026
 
+- The Repositories page opens on one table, a row per project (every repository of one name, whoever owns it): seats, unpushed and local branches, merged and not deleted, branches on GitHub and on forks, open pull requests, the oldest one's age, last push, last merge, local copies, worktrees, idle worktrees, last scan and notes. Every cell holds one value and each total is the sum of its column. A row opens to its repositories by their full names. Seats with no repository are a flagged row with each reason.
+- The server reads a repository with the token file of its owner where `githubOwners` names one, and asks about the same project under the other owners every half hour.
+- A repository's counts are taken before any list is cut to fit. Unpushed commits are counted from one Git listing, so a repository with many branches is no longer left uncounted. A repository that cannot be read is listed with the reason.
+- With `"chart"` or `"repositoryRoots"` in `sessions.json`, repositories of seats that are not running are read too, and each seat without a repository says why. Reading one folder is given ten seconds.
+- A repository is named by its `upstream` remote on GitHub, else its `origin`. The server asks GitHub about one repository at most every five minutes. **Upgrade the server before the collectors.**
+- Branch counts are of distinct names across every clone and machine, as the copy with the most at risk; where a list was cut, machines are added and the row says so. The page also says when the folder search stopped at its limit, calls local totals complete only where they are, and drops retired marks when the list is taken out of the inventory.
 - **Offline** sessions are no longer listed among the others on **Session overview**. The **Offline** filter or a search shows them; a page drawn without JavaScript offers only the search.
 - Pages drawn without JavaScript listed **No runner on this host** under Attention; the live board never did.
 - The **Messages** column is hidden while no session has a message reading.
