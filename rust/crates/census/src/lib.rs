@@ -2,6 +2,7 @@
 //! table alone. This is the port of `census.go`; `contracts/v1/collector` holds
 //! the cases both must pass.
 
+pub mod command;
 pub mod compare;
 mod go;
 mod json;

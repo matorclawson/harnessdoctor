@@ -14,9 +14,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	d "github.com/rodriveracom/dostoevsky"
@@ -48,6 +50,9 @@ type PRFact struct {
 type RemoteFact struct {
 	Branches, Total, Open, Merged int
 	Latest                        *PRFact
+	OldestOpen                    *PRFact `json:",omitempty"`
+	PushedAt, LastMerge           int64   `json:",omitempty"`
+	Archived, Private             bool    `json:",omitempty"`
 	DefaultBranch                 string
 	Commit                        CommitFact
 	BranchPR                      map[string]PRFact
@@ -68,6 +73,14 @@ type RepoFact struct {
 	Base           string       `json:",omitempty"`
 	ScannedAt      int64        `json:",omitempty"`
 	Truncated      bool         `json:",omitempty"` // lists were cut to fit
+	Summary        *RepoSummary `json:",omitempty"`
+	Failed         string       `json:",omitempty"` // why it has not been read: timeout or git-error
+	Retired        string       `json:",omitempty"` // what took its place, for a project no longer worked on
+	Owners         []string     `json:",omitempty"` // seats whose session or chart folder is here
+	Worked         []string     `json:",omitempty"` // every session name collectors reported on it while the server ran. The server fills it in.
+	Hosts          []string     `json:",omitempty"` // machines that reported it. The server fills it in.
+	// Forks holds the same project under other owners, as GitHub shows it.
+	Forks map[string]RemoteFact `json:",omitempty"`
 }
 type RepoChange struct {
 	At           int64
@@ -77,9 +90,14 @@ type RepoChange struct {
 }
 type RepoBoard struct {
 	At       int64
+	Version  int64 `json:",omitempty"` // goes up each time the server publishes a board
 	Repos    []RepoFact
 	Unmapped []string
+	Why      map[string]string `json:",omitempty"` // why a seat in Unmapped has no repository
+	Pending  int               `json:",omitempty"` // repositories found and not read yet
 	History  []RepoChange
+	// WalkCut names where a folder search stopped at its limit: root and host.
+	WalkCut []string `json:",omitempty"`
 	// Off names the hosts whose repository scanning is off. Filled when read.
 	Off []string `json:",omitempty"`
 }
@@ -102,11 +120,23 @@ type repoFrame struct {
 	Registers        map[string][]byte
 }
 
+// withoutWorked is the board as stored: the names of sessions that worked on a
+// repository are held in memory by collector and never written.
+func withoutWorked(b RepoBoard) RepoBoard {
+	b.Repos = append([]RepoFact(nil), b.Repos...)
+	for i := range b.Repos {
+		b.Repos[i].Worked = nil
+	}
+	return b
+}
+
 func (e *Engine) restoreFrame(data []byte) error {
 	var f repoFrame
 	if err := json.Unmarshal(data, &f); err != nil {
 		return err
 	}
+	// A frame written by an earlier release may carry them.
+	f.Board = withoutWorked(f.Board)
 	e.repository = f.Board
 	e.repoFrame = f
 	return nil
@@ -169,6 +199,134 @@ func (e *Engine) repoView() RepoBoard {
 	return b
 }
 
+// workedLimit bounds the names kept for one repository by one collector.
+const workedLimit = 100
+
+// sessionsOn lists the sessions a repository's owners and worktrees name now.
+func sessionsOn(owners []string, trees []TreeFact) []string {
+	var names []string
+	for _, name := range owners {
+		names = addOwner(names, name)
+	}
+	for _, t := range trees {
+		for _, name := range t.Sessions {
+			names = addOwner(names, name)
+		}
+	}
+	return names
+}
+
+// appendName adds a name at the end unless it is there.
+func appendName(names []string, name string) []string {
+	if slices.Contains(names, name) {
+		return names
+	}
+	return append(names, name)
+}
+
+// workedMemory is every session name each collector has reported on each
+// repository since the server started, newest first. It is kept by collector,
+// so that clearing or revoking one removes what only it reported, and it is
+// held in memory only: a restart starts it again from what is reported.
+type workedMemory struct {
+	sync.Mutex
+	by map[string]map[string][]string // collector, repository, names
+}
+
+// note records what one collector reports now, ahead of what it reported before.
+func (w *workedMemory) note(device string, now map[string][]string) {
+	w.Lock()
+	defer w.Unlock()
+	if w.by == nil {
+		w.by = map[string]map[string][]string{}
+	}
+	if w.by[device] == nil {
+		w.by[device] = map[string][]string{}
+	}
+	for id, current := range now {
+		names := append([]string(nil), current...)
+		for _, name := range w.by[device][id] {
+			names = appendName(names, name)
+		}
+		w.by[device][id] = names[:min(len(names), workedLimit)]
+	}
+}
+
+// forget drops everything one collector reported.
+func (w *workedMemory) forget(device string) {
+	w.Lock()
+	delete(w.by, device)
+	w.Unlock()
+}
+
+// apply gives each repository the names now on it, then those remembered from
+// every collector. A repository that is no longer listed is forgotten.
+func (w *workedMemory) apply(repos []RepoFact) []RepoFact {
+	w.Lock()
+	defer w.Unlock()
+	listed := map[string]bool{}
+	out := append([]RepoFact(nil), repos...)
+	devices := make([]string, 0, len(w.by))
+	for device := range w.by {
+		devices = append(devices, device)
+	}
+	sort.Strings(devices)
+	for i := range out {
+		r := &out[i]
+		listed[r.ID] = true
+		names := sessionsOn(r.Owners, r.Trees)
+		for _, device := range devices {
+			for _, name := range w.by[device][r.ID] {
+				names = appendName(names, name)
+			}
+		}
+		r.Worked = nil
+		if len(names) > 0 {
+			r.Worked = names[:min(len(names), workedLimit)]
+		}
+	}
+	for _, repos := range w.by {
+		for id := range repos {
+			if !listed[id] {
+				delete(repos, id)
+			}
+		}
+	}
+	return out
+}
+
+// noteReport records the names one collector's report puts on its repositories.
+func (e *Engine) noteReport(device string, report *localReport) {
+	if report == nil || len(report.Repos) == 0 {
+		e.worked.forget(device)
+		return
+	}
+	now := map[string][]string{}
+	for _, r := range report.Repos {
+		now[r.ID] = sessionsOn(r.Owners, r.Trees)
+	}
+	e.worked.note(device, now)
+}
+
+// repoWait returns once the board's version differs from after, or when the
+// context ends.
+func (e *Engine) repoWait(ctx context.Context, after int64) {
+	e.mu.Lock()
+	if e.repository.Version != after {
+		e.mu.Unlock()
+		return
+	}
+	if e.repoChanged == nil {
+		e.repoChanged = make(chan struct{})
+	}
+	changed := e.repoChanged
+	e.mu.Unlock()
+	select {
+	case <-changed:
+	case <-ctx.Done():
+	}
+}
+
 // Snapshots are immutable after publish. The checkpoint holds the next offset.
 func (e *Engine) publishRepos(ctx context.Context, b RepoBoard) error {
 	return e.publishRepoObservation(ctx, b, "", 0)
@@ -184,6 +342,16 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 		}
 		offsets[device] = offset
 	}
+	b.Version = e.repository.Version + 1
+	if device == "" && !e.split {
+		// A monitor on its own has no collectors: its board is its report.
+		now := map[string][]string{}
+		for _, r := range b.Repos {
+			now[r.ID] = sessionsOn(r.Owners, r.Trees)
+		}
+		e.worked.note("", now)
+	}
+	b.Repos = e.worked.apply(b.Repos)
 	// The whole board is one record in the store.
 	b = fitBoard(b)
 	day := time.Unix(b.At, 0).UTC().Format("2006-01-02")
@@ -209,7 +377,7 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 		r.ObservedTips = int64(math.Round(h.Estimate()))
 		regs[r.ID], _ = h.MarshalBinary()
 	}
-	frame := repoFrame{Board: b, Day: day, Registers: regs, CollectorOffsets: offsets}
+	frame := repoFrame{Board: withoutWorked(b), Day: day, Registers: regs, CollectorOffsets: offsets}
 	data, err := json.Marshal(frame)
 	if err != nil {
 		return err
@@ -221,6 +389,10 @@ func (e *Engine) publishRepoObservation(ctx context.Context, b RepoBoard, device
 	e.mu.Lock()
 	e.repository = b
 	e.repoFrame = frame
+	if e.repoChanged != nil {
+		close(e.repoChanged)
+		e.repoChanged = nil
+	}
 	e.mu.Unlock()
 	position, err := e.node.Position(ctx, repoPartition, repoGroup)
 	if err != nil {
@@ -284,9 +456,10 @@ func changeCategories(status string) map[string]int {
 }
 
 const remoteQuery = `query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){
+ pushedAt isArchived isPrivate
  refs(refPrefix:"refs/heads/",first:1){totalCount}
  all:pullRequests(first:1,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{number state createdAt updatedAt}}
- open:pullRequests(first:1,states:OPEN){totalCount}
+ open:pullRequests(first:1,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number state createdAt updatedAt}}
  merged:pullRequests(first:50,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{createdAt mergedAt}}
  defaultBranchRef{name target{... on Commit{oid committedDate}}}
  BRANCH_FIELDS
@@ -297,6 +470,9 @@ type ghConnection struct {
 	Nodes      []PRFact
 }
 type ghRepo struct {
+	PushedAt        time.Time
+	IsArchived      bool
+	IsPrivate       bool
 	Refs, All, Open ghConnection
 	Merged          struct {
 		TotalCount int
@@ -337,7 +513,11 @@ func readRemote(ctx context.Context, r RepoFact) (*RemoteFact, string) {
 	c, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(c, ghBinary, "api", "--hostname", "github.com", "graphql", "-f", "query="+strings.Replace(remoteQuery, "BRANCH_FIELDS", fields.String(), 1), "-f", "owner="+names[0], "-f", "repo="+names[1])
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
+	env, err := repoEnv(names[0])
+	if err != nil {
+		return nil, "GitHub token file refused"
+	}
+	cmd.Env = env
 	raw, err := cmd.Output()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
@@ -379,6 +559,18 @@ func decodeRemote(raw []byte, branches []string, slug string) (*RemoteFact, stri
 		}
 	}
 	f := &RemoteFact{At: now(), Branches: g.Refs.TotalCount, Total: g.All.TotalCount, Open: g.Open.TotalCount, Merged: g.Merged.TotalCount, DefaultBranch: g.DefaultBranchRef.Name, BranchPR: map[string]PRFact{}}
+	f.Archived, f.Private = g.IsArchived, g.IsPrivate
+	if !g.PushedAt.IsZero() {
+		f.PushedAt = g.PushedAt.Unix()
+	}
+	for _, pr := range g.Merged.Nodes {
+		if !pr.MergedAt.IsZero() {
+			f.LastMerge = max(f.LastMerge, pr.MergedAt.Unix())
+		}
+	}
+	if len(g.Open.Nodes) > 0 {
+		f.OldestOpen = &g.Open.Nodes[0]
+	}
 	if len(g.All.Nodes) > 0 {
 		f.Latest = &g.All.Nodes[0]
 	}
@@ -611,7 +803,7 @@ func pollRepos(ctx context.Context, e *Engine, c Config) {
 				}
 			}
 		}
-		b := RepoBoard{At: now(), Repos: repos, Unmapped: missing}
+		b := RepoBoard{At: now(), Repos: repos, Unmapped: missing, Why: local.why, Pending: local.pending}
 		b.History = repoChanges(previous, b, "")
 		if ctx.Err() != nil {
 			return
@@ -656,11 +848,24 @@ func seedRepositories(ctx context.Context, e *Engine) error {
 			}
 		}
 		r.Remote = &f
+		f.PushedAt, f.LastMerge = b.At-int64(i+1)*3600, b.At-int64(i+1)*7200
+		r.Forks = map[string]RemoteFact{"example-fork": {Branches: 2 + i, At: b.At}}
+		f.OldestOpen = &PRFact{Number: 80 + i, State: "OPEN", CreatedAt: time.Unix(b.At-int64(i+1)*90000, 0)}
+		r.Hosts = []string{"demo-host"}
+		for _, tree := range r.Trees {
+			for _, id := range tree.Sessions {
+				r.Owners = addOwner(r.Owners, id)
+			}
+		}
 		yes, no, none, ahead := true, false, 0, 2+i
 		r.Base, r.ScannedAt = "origin/main", b.At
 		r.Branches = []BranchFact{{"main", &yes, &none}, {"work/merged-change", &yes, &none}, {"work/in-review", &no, &none}, {"work/local-only", &no, &ahead}}
+		counted := summarize(r.Branches, r.Base)
+		counted.Worktrees, counted.LastCommit, counted.Copies = len(r.Trees), r.LocalHead.At, 1
+		r.Summary = &counted
 		b.Repos = append(b.Repos, r)
 	}
 	b.History = repoChanges(RepoBoard{}, b, "")
+	b.Unmapped, b.Why = []string{"release-notes"}, map[string]string{"release-notes": "not-a-checkout"}
 	return e.publishRepos(ctx, b)
 }

@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.5.3"
+const version = "0.6.2"
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -32,7 +32,20 @@ func jsonOut(w http.ResponseWriter, v any) {
 func handler(e *Engine, demo bool, web string) http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/discovery", func(w http.ResponseWriter, r *http.Request) { v := discovery(); v["demo"] = demo; jsonOut(w, v) })
-	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, e.repoView()) })
+	m.HandleFunc("GET /api/repositories", func(w http.ResponseWriter, r *http.Request) {
+		// With ?after=VERSION the answer waits, at most 20 s, for a newer board.
+		if text := r.URL.Query().Get("after"); text != "" {
+			after, err := strconv.ParseInt(text, 10, 64)
+			if err != nil || after < 0 {
+				http.Error(w, "invalid version", 400)
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			defer cancel()
+			e.repoWait(ctx, after)
+		}
+		jsonOut(w, e.repoView())
+	})
 	m.HandleFunc("GET /api/github", func(w http.ResponseWriter, r *http.Request) {
 		if !e.ownerSignIn {
 			http.Error(w, "the GitHub listing requires owner sign-in", 403)
@@ -249,7 +262,13 @@ func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "collector":
-			must(collectorCommand(os.Args[2:]))
+			err := collectorCommand(os.Args[2:])
+			// The running collector's last words go to its log, with the time.
+			if err != nil && (len(os.Args) == 2 || strings.HasPrefix(os.Args[2], "-")) {
+				note(err)
+				os.Exit(1)
+			}
+			must(err)
 			return
 		case "repositories":
 			must(repositoriesCommand(os.Args[2:], os.Stdout))
@@ -415,6 +434,7 @@ func main() {
 		tokens := false
 		for _, o := range c.GitHubOwners {
 			tokens = tokens || o.TokenFile != ""
+			ownerTokens[strings.ToLower(o.Name)] = o.TokenFile
 		}
 		if ghBinary, e.ghProblem = settleGH(ctx, c.GHPath, tokens); e.ghProblem != "" {
 			log.Print(e.ghProblem)
