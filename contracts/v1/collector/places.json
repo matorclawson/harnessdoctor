@@ -70,5 +70,9 @@
  {"name":"collector.a-dead-sibling-does-not-make-two-live-panes-one","server":"10.1",
   "rows":[{"id":"a","pane":"%9","session":"a","tmux":"10.1"}],
   "panes":[{"id":"%5","sessions":["a"]},{"id":"%6","sessions":["a"]},{"id":"%7","sessions":["a"],"dead":true}],
-  "expect":{"a":{"pane":"","rule":"pane.ambiguous","session":"a","server":"10.1"}}}
+  "expect":{"a":{"pane":"","rule":"pane.ambiguous","session":"a","server":"10.1"}}},
+ {"name":"collector.registered-row-is-not-taken-by-a-session-named-like-it","server":"10.1",
+  "rows":[{"id":"api","pane":"%3","session":"work","tmux":"10.1"}],
+  "panes":[{"id":"%3","sessions":["work"]},{"id":"%9","sessions":["api"]}],
+  "expect":{"api":{"pane":"%3","rule":""}}}
 ]

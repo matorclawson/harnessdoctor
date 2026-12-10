@@ -20,11 +20,18 @@ type localRepo struct {
 	Base      string       `json:",omitempty"`
 	ScannedAt int64        `json:",omitempty"`
 	Truncated bool         `json:",omitempty"`
+	Summary   *RepoSummary `json:",omitempty"`
+	Owners    []string     `json:",omitempty"`
+	Failed    string       `json:",omitempty"`
+	Retired   string       `json:",omitempty"`
 }
 type localReport struct {
 	At       int64
 	Repos    []localRepo
 	Unmapped []string
+	Why      map[string]string `json:",omitempty"`
+	Pending  int               `json:",omitempty"`
+	WalkCut  string            `json:",omitempty"` // the root the folder search stopped in
 }
 type observation struct {
 	Session    *Seat        `json:",omitempty"`
@@ -104,7 +111,26 @@ func validateEvent(e observation) bool {
 			return false
 		}
 	}
+	for id, why := range e.Repository.Why {
+		if !validID(id) || !unmappedReason[why] {
+			return false
+		}
+	}
+	if e.Repository.Pending < 0 || !sendablePath(e.Repository.WalkCut) {
+		return false
+	}
 	for _, r := range e.Repository.Repos {
+		if r.Failed != "" && r.Failed != "timeout" && r.Failed != "git-error" || r.Retired != "" && !validID(r.Retired) {
+			return false
+		}
+		if s := r.Summary; s != nil && min(s.Worktrees, s.Branches, s.Merged, s.Pushed, s.Unpushed, s.Uncounted, s.Copies, s.Idle) < 0 || s != nil && s.LastCommit < 0 {
+			return false
+		}
+		for _, id := range r.Owners {
+			if !validID(id) {
+				return false
+			}
+		}
 		if !(slugRE.MatchString(r.ID) || strings.HasPrefix(r.ID, "local-") && hashID(strings.TrimPrefix(r.ID, "local-"), 20)) || !hashID(r.Head.SHA, 0, 40, 64) {
 			return false
 		}
@@ -160,15 +186,19 @@ func (b *envelope) withoutDetail() bool {
 			c := *s
 			c.Usage.Model, c.Usage.Effort, c.Usage.Version = "", "", ""
 			c.Usage.ModelAt, c.Usage.ModelSince, c.Usage.ModelOpen = 0, 0, false
-			c.Config, c.ConfigEmail, c.Started = "", "", 0
+			c.Config, c.ConfigEmail, c.Started, c.Resets = "", "", 0, 0
 			if c != *s {
 				events[i].Session, found = &c, true
 			}
 		}
 		if r := e.Repository; r != nil {
 			c := *r
+			found = found || len(c.Why) > 0 || c.WalkCut != ""
+			c.Why, c.Pending, c.WalkCut = nil, 0, ""
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {
+				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != "" || c.Repos[j].Retired != ""
+				c.Repos[j].Summary, c.Repos[j].Owners, c.Repos[j].Failed, c.Repos[j].Retired = nil, nil, "", ""
 				trees := append([]TreeFact(nil), c.Repos[j].Trees...)
 				for k := range trees {
 					found = found || trees[k].Path != ""
@@ -198,9 +228,21 @@ func (f *fleet) merged(at int64) RepoBoard {
 	sort.Strings(keys)
 	b := RepoBoard{At: now()}
 	by := map[string]*RepoFact{}
+	machines := map[string]int{} // reports that counted a repository
+	incomplete := map[string]bool{}
 	for _, k := range keys {
 		report := reports[k]
 		b.Unmapped = append(b.Unmapped, report.Unmapped...)
+		b.Pending += report.Pending
+		if host := f.state.Devices[k].Host; report.WalkCut != "" && host != "" {
+			b.WalkCut = addOwner(b.WalkCut, report.WalkCut+" on "+host)
+		}
+		for id, why := range report.Why {
+			if b.Why == nil {
+				b.Why = map[string]string{}
+			}
+			b.Why[id] = why
+		}
 		for _, r := range report.Repos {
 			v := by[r.ID]
 			if v == nil {
@@ -228,6 +270,23 @@ func (f *fleet) merged(at int64) RepoBoard {
 				v.ScannedAt = max(v.ScannedAt, r.ScannedAt)
 			}
 			v.Truncated = v.Truncated || r.Truncated
+			if host := f.state.Devices[k].Host; host != "" {
+				v.Hosts = addOwner(v.Hosts, host)
+			}
+			for _, name := range r.Owners {
+				v.Owners = addOwner(v.Owners, name)
+			}
+			v.Summary = addSummary(v.Summary, r.Summary)
+			if r.Summary != nil {
+				machines[r.ID]++
+				incomplete[r.ID] = incomplete[r.ID] || r.Truncated || len(r.Branches) != r.Summary.Branches
+			}
+			if r.Failed != "" {
+				v.Failed = r.Failed
+			}
+			if r.Retired != "" {
+				v.Retired = r.Retired
+			}
 			if r.Head.At > v.LocalHead.At {
 				v.LocalHead = r.Head
 			}
@@ -236,6 +295,9 @@ func (f *fleet) merged(at int64) RepoBoard {
 	previous := f.e.repoSnapshot()
 
 	for _, v := range by {
+		if machines[v.ID] > 1 {
+			v.Summary.recount(v.Branches, v.Base, !incomplete[v.ID])
+		}
 		v.GitHubStatus = "Awaiting GitHub scan"
 		v.PeerCoverage = "unknown"
 		for _, p := range previous.Repos {
@@ -243,6 +305,7 @@ func (f *fleet) merged(at int64) RepoBoard {
 				v.PeerWorktrees = p.PeerWorktrees
 				v.PeerCoverage = p.PeerCoverage
 				v.Remote = p.Remote
+				v.Forks = p.Forks
 				v.GitHubStatus = p.GitHubStatus
 				break
 			}
@@ -253,17 +316,75 @@ func (f *fleet) merged(at int64) RepoBoard {
 	b.At = at
 	return b
 }
+
+// remoteEvery spaces the questions about one repository, so that a hundred of
+// them stay within GitHub's hourly allowance.
+const remoteEvery = 5 * time.Minute
+
+// forkEvery spaces the questions about the same project under another owner.
+const forkEvery = 30 * time.Minute
+
+// forkRound bounds those questions in one pass, so that the first of them do
+// not hold back the figures of the repositories themselves.
+const forkRound = 40
+
+// otherOwners lists, for each repository, the other owners its project may be
+// under: those named in the inventory and those seen in any report.
+func otherOwners(repos []RepoFact, named []GitHubOwner) map[string][]string {
+	owners := map[string]string{} // lower case to the name as written
+	for _, o := range named {
+		owners[strings.ToLower(o.Name)] = o.Name
+	}
+	held := map[string]bool{}
+	for _, r := range repos {
+		if owner, _, ok := strings.Cut(r.Slug, "/"); ok {
+			owners[strings.ToLower(owner)] = owner
+			held[strings.ToLower(r.Slug)] = true
+		}
+	}
+	names := make([]string, 0, len(owners))
+	for _, name := range owners {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out, done := map[string][]string{}, map[string]bool{}
+	for _, r := range repos {
+		_, project, ok := strings.Cut(r.Slug, "/")
+		// One repository of a project asks for the others, so none is asked twice.
+		if !ok || done[strings.ToLower(project)] {
+			continue
+		}
+		done[strings.ToLower(project)] = true
+		for _, owner := range names {
+			if slug := owner + "/" + project; !held[strings.ToLower(slug)] {
+				out[r.ID] = append(out[r.ID], slug)
+			}
+		}
+	}
+	return out
+}
+
+type forkAnswer struct {
+	at   time.Time
+	fact *RemoteFact
+}
+
 func (f *fleet) repositories(ctx context.Context, c Config) {
+	asked := map[string]time.Time{}
+	forks := map[string]forkAnswer{}
 	for ctx.Err() == nil {
 		previous := f.e.repoSnapshot()
 		facts := map[string]RepoFact{}
 		counts, coverage := peerCounts(ctx, c.Peers)
 		for _, r := range previous.Repos {
-			remote, status := readRemote(ctx, r)
-			if remote != nil {
-				r.Remote = remote
+			if time.Since(asked[r.ID]) >= remoteEvery {
+				asked[r.ID] = time.Now()
+				remote, status := readRemote(ctx, r)
+				if remote != nil {
+					r.Remote = remote
+				}
+				r.GitHubStatus = status
 			}
-			r.GitHubStatus = status
 			r.PeerCoverage = coverage
 			r.PeerWorktrees = nil
 			if counts != nil && r.Slug != "" {
@@ -271,6 +392,38 @@ func (f *fleet) repositories(ctx context.Context, c Config) {
 				r.PeerWorktrees = &n
 			}
 			facts[r.ID] = r
+		}
+		// A repository that does not exist under an owner is remembered as such.
+		round := forkRound
+		others := otherOwners(previous.Repos, c.GitHubOwners)
+		ids := make([]string, 0, len(others))
+		for id := range others {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			r, slugs := facts[id], others[id]
+			found := map[string]RemoteFact{}
+			for _, slug := range slugs {
+				answer := forks[slug]
+				if time.Since(answer.at) >= forkEvery && ctx.Err() == nil && round > 0 {
+					round--
+					remote, status := readRemote(ctx, RepoFact{Slug: slug})
+					if remote == nil && status != "Repository inaccessible" {
+						remote = answer.fact
+					}
+					answer = forkAnswer{time.Now(), remote}
+					forks[slug] = answer
+				}
+				if answer.fact != nil {
+					owner, _, _ := strings.Cut(slug, "/")
+					v := *answer.fact
+					v.BranchPR, v.Latest = nil, nil
+					found[owner] = v
+				}
+			}
+			r.Forks = found
+			facts[id] = r
 		}
 		f.Lock()
 		b := f.merged(now())
@@ -280,6 +433,7 @@ func (f *fleet) repositories(ctx context.Context, c Config) {
 				b.Repos[i].GitHubStatus = v.GitHubStatus
 				b.Repos[i].PeerCoverage = v.PeerCoverage
 				b.Repos[i].PeerWorktrees = v.PeerWorktrees
+				b.Repos[i].Forks = v.Forks
 			}
 		}
 		b.History = repoChanges(f.e.repoSnapshot(), b, changedByServer)

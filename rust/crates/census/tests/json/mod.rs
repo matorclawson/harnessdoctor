@@ -1,6 +1,9 @@
 //! Enough of a JSON reader for the contract cases, so that the port needs no
 //! outside crate. It stops the test on anything it does not understand.
 
+// Each test program uses some of this reader and not the rest.
+#![allow(dead_code)]
+
 use std::collections::BTreeMap;
 use std::ops::Index;
 

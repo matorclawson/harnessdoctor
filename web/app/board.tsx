@@ -22,6 +22,7 @@ type Session = {
   Config?: string;
   ConfigEmail?: string;
   Started?: number;
+  Resets?: number;
   FlagSource?: string;
   FlagAt?: number;
   ProcessCount?: number;
@@ -51,12 +52,14 @@ type Detail = {
     Tokens: number;
   }[] | null;
 };
-const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context heavy', 'idle-owing': 'Idle with open work', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
+const names: Record<string, string> = { 'collector-stale':'Collector stale', 'collector-revoked':'Collector revoked', 'offline':'Offline', 'auth-required': 'Sign-in required', 'quota-exhausted': 'Usage limit reached', 'waiting-for-approval': 'Awaiting approval', 'context-heavy': 'Context heavy', 'idle-owing': 'Idle with open work', 'idle-ok': 'Idle', 'working': 'Working', 'gone': 'Process stopped', 'no-runner': 'No runner on this host', 'stale': 'Messages waiting', 'looping': 'Possible loop', 'unknown': 'Unknown' };
 const reasons: Record<string, string> = {
   'context.tokens': 'The session holds more context than the configured limit.', 'idle.open-work': 'Idle past the configured limit while messages wait for it.',
   "permission.dialog": "The terminal is waiting for an approval decision.",
+  "question.dialog": "The harness asked a question and waits for an answer.",
   "auth.prompt": "The harness is asking someone to sign in.",
   "quota.banner": "The harness reported that its usage limit was reached.",
+  "quota.agy": "Google agy reported in its log that its quota is used up.",
   "mail.unanswered": "This session is idle with messages waiting beyond the configured time limit.",
   "progress.unchanged": "The progress screen repeated without a new usage observation.",
   "context.threshold": "The most recent input crossed the context threshold for this session.",
@@ -65,6 +68,9 @@ const reasons: Record<string, string> = {
   "pane.missing": "tmux no longer has this session or its pane.",
   "harness.exited": "The pane is still open, but only a shell runs in it.",
   "runner.absent": "Only this seat's mail listener runs on this machine.",
+  "offline.closeout": "The seat closed out its work and was taken offline.",
+  "offline.idle": "The seat was idle and was taken offline.",
+  "offline.shutdown": "The seat was shut down.",
   "runner.headless": "A harness started by this seat's mail listener is running.",
   "processes.unavailable": "The collector could not read the process list, so it cannot say whether the session runs.",
   "pane.ambiguous": "The session has several panes and none is the recorded one.",
@@ -98,7 +104,7 @@ const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:num
 ];};
 const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
 const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
-const band = (s: string) => s === 'no-runner' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
+const band = (s: string) => s === 'no-runner' || s === 'offline' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
 const age = (ts: number, t: number) => {
   if (!ts)
     return '—'; const n = Math.max(0, t - ts); return n < 60 ? n + 's' : n < 3600 ? Math.floor(n / 60) + 'm' : n < 86400 ? Math.floor(n / 3600) + 'h' : Math.floor(n / 86400) + 'd';
@@ -119,7 +125,7 @@ function Meter({ s }: {
   s: Session;
 }) {
   return <span className="meter">
-    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'}</span>
+    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : '—'}</span>
     <b>
       <i style={{ width: (s.Window ? Math.min(100, 100 * s.Usage.Tokens / s.Window) : 0) + '%', background: s.State === 'context-heavy' ? 'var(--orange)' : undefined }} />
     </b>
@@ -215,10 +221,12 @@ export default function Board({initial}:{initial:PageData}) {
           setDetailError(true);
       }); return () => c.abort();
   }, [selected, current?.At, current?.State, status]);
-  const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host));
+  const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host)), stuck = sessions.filter(s => s.State === 'unknown' && s.Rule === 'screen.unrecognized' && t - s.Since > 180);
   const focus = route === 'attention';
+  // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
+  const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
-  const list = subset.filter(s => (filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const list = subset.filter(s => (s.State === 'offline' ? filter === 'offline' || filter === 'all' && !!query : filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4);
     // Never seen active goes last, whichever way round.
     if (sort === 'Last active' && !a.Activity !== !b.Activity) return a.Activity ? -1 : 1;
@@ -303,7 +311,7 @@ export default function Board({initial}:{initial:PageData}) {
             <div className="legend">{[['attention','Attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
           </section>
           <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open attention queue" href="/attention"><ArrowUpRight size={18}/></a></div>
-          {attention.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/attention?q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
+          {attention.length||stuck.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/attention?q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}{stuck.length>0&&<a href={stuck.length===1?sessionURL(stuck[0].ID):'/?status=unknown'}><CirclePause size={16}/><span>Screen not recognized for 3 minutes or more</span><b>{stuck.length}</b></a>}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
           </section>
         </div>}
         <div className="tabletitle">
@@ -325,13 +333,13 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{v==='offline'?sessions.filter(s=>s.State==='offline').length:v==='all'?sessions.filter(s=>s.State!=='offline').length:sessions.filter(s=>s.State!=='offline'&&band(s.State)===v).length}</small></button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
               <tr>{['Session / harness', 'State', 'Model', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => { const by = columns[k]; return by
                 ? <th key={k} aria-sort={sort === by ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}><button className="colsort" onClick={() => sortBy(by)}>{k}{sort === by ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
-                : <th key={k}>{k}</th>})}</tr>
+                : <th key={k} className={k === 'Messages' ? mailCell : undefined}>{k}</th>})}</tr>
             </thead>
             <tbody>{list.map(s => <tr key={s.ID}>
               <td>
@@ -345,14 +353,14 @@ export default function Board({initial}:{initial:PageData}) {
                 <Badge s={s.State} />{why(s)&&<small className="why" title={why(s)![1]}>{why(s)![0]}</small>}<small className="read">{read(s,t)}</small>
               </td>
               <td title={runs(s,t).map(([k,v,from])=>k+': '+v+(from?' ('+from+')':'')).join('\n')}>
-                {s.Usage.Model||'unknown'}<small className="read">{s.Usage.Effort?'reasoning '+s.Usage.Effort:'reasoning unknown'}{s.Usage.ModelAt?' · '+age(s.Usage.ModelAt,t)+' old':''}</small>
+                {s.Usage.Model||'—'}{(s.Usage.Model||s.Usage.Effort)&&<small className="read">{s.Usage.Effort?'reasoning '+s.Usage.Effort:'reasoning unknown'}{s.Usage.ModelAt?' · '+age(s.Usage.ModelAt,t)+' old':''}</small>}
               </td>
               <td>{age(s.Since, t)}</td>
               <td>
                 <Meter s={s} />{!!s.Usage.At&&<small className="read">{age(s.Usage.At,t)} old</small>}
               </td>
               <td>{age(s.Activity, t)}</td>
-              <td title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
+              <td className={mailCell} title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
               <td>
                 <a href={sessionURL(s.ID)} aria-label={'Inspect ' + label(s)}>
                   <ArrowUpRight size={16} />
@@ -375,7 +383,7 @@ function SessionView({ d, doing, t, checkout }: {
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
-    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
+    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : s.Rule==='quota.agy' && s.Resets ? 'Quota used up; it returns '+new Date(s.Resets*1000).toLocaleString()+'.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
     <section className="panel setting"><h2>What it runs</h2>{runs(s,t).map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}</section>
     {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].map(([k, v]) => <section key={k}>
