@@ -43,4 +43,5 @@ td:first-child .doing{display:block;max-width:260px;overflow:hidden;text-overflo
 @media(max-width:580px){table.repotable{display:table}.repotable thead{display:table-header-group}.repotable tbody{display:table-row-group}.repotable tr{display:table-row;padding:0;border:0}.repotable td{display:table-cell!important;grid-column:auto;text-align:left;border-top:1px solid var(--line);padding:9px}.repotable td:before{content:none!important}}
 th.nomail,td.nomail{display:none!important}
 
+.repotable .unused td{background:var(--paper)}.repotable .unused button{color:var(--muted);font-size:12px;padding:4px 0}
 .tabs button small{color:var(--muted);font:10px var(--font-mono);margin-left:4px}
