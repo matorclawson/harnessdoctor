@@ -333,7 +333,7 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{v==='all'?sessions.length:v==='attention'?attention.length:v==='working'?active.length:v==='idle-ok'?idle.length:sessions.filter(s=>s.State===v).length}</small></button>)}</div>}
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{v==='offline'?sessions.filter(s=>s.State==='offline').length:v==='all'?sessions.filter(s=>s.State!=='offline').length:sessions.filter(s=>s.State!=='offline'&&band(s.State)===v).length}</small></button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
