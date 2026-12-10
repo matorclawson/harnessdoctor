@@ -1,8 +1,10 @@
-{"version":2,"revision":"2026-12-09","rules":[
+{"version":2,"revision":"2026-12-10","rules":[
 {"id": "quota.banner", "state": "quota-exhausted", "lines": 15, "pattern": "(?im)^[\\t\\p{Zs}]*(?:[!⚠•■⎿└│●⏺❯›>]+[\\t\\p{Zs}]*)?(?:you.ve hit your (?:(?:usage|session|weekly|5-hour) )?limit|(?:claude )?(?:ai )?usage limit reached|quota exhausted|(?:you.re )?out of extra usage)\\b"},
 {"id": "auth.prompt", "state": "auth-required", "lines": 15, "pattern": "(?im)^[\\t\\p{Zs}]*(?:[!⚠•■⎿└│●⏺❯›>]+[\\t\\p{Zs}]*)?(?:\\d\\.[\\t\\p{Zs}]+)?(?:please sign in|login required|authentication required|select (?:a )?login method|please run /login|sign in with chatgpt|api error: 401\\b[^\\n]*/login|invalid api key[^\\n]*/login|oauth token[^\\n]*/login)"},
 {"id": "permission.dialog", "state": "waiting-for-approval", "lines": 15, "pattern": "(?im)^[\\t\\p{Zs}│]*(?:would you like to (?:run|allow|proceed|make)|do you want to (?:allow|proceed|make|create|run)|approve this command|allow command\\?)"},
 {"id": "permission.dialog", "state": "waiting-for-approval", "lines": 15, "pattern": "(?m)^[\\t\\p{Zs}│]*[❯›][\\t\\p{Zs}]*1\\.[\\t\\p{Zs}]+(?:Yes|Allow|Approve)\\b"},
+{"id": "trust.prompt", "state": "waiting-for-approval", "lines": 15, "pattern": "(?im)^[\\t\\p{Zs}]*(?:this session hasn.t worked here before|do you trust the files in this folder|do you trust this folder)"},
+{"id": "auth.prompt", "state": "auth-required", "lines": 25, "pattern": "(?ims)^[\\t\\p{Zs}]*open the url below in your browser.*?authorization code"},
 {"id": "question.dialog", "state": "waiting-for-approval", "lines": 2, "pattern": "(?m)^[\\t\\p{Zs}]*Enter to select · [^\\n]*to navigate · Esc to cancel[\\t\\p{Zs}]*$"},
 {"id": "turn.progress", "state": "working", "lines": 20, "pattern": "(?m)^[·✢✳✶✻✽∗*][\\t\\p{Zs}]+[^\\n]{0,100}?…(?:[\\t\\p{Zs}]*\\([^\\n]*)?[\\t\\p{Zs}]*$"},
 {"id": "turn.progress", "state": "working", "lines": 12, "pattern": "(?im)\\([^()\\n]*esc to interrupt[^()\\n]*\\)|^[^⏵\\n]*(?:esc to interrupt|ctrl.c to interrupt)[)· ]*$|(?:thinking…|working…)[)· ]*$"},
