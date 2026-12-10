@@ -34,5 +34,9 @@
  {"name":"collector.no-two-rows-take-one-pane","server":"10.1",
   "rows":[{"id":"one","pane":"%1","session":"s","tmux":"10.1"},{"id":"two","pane":"%2","session":"s","tmux":"10.1"}],
   "panes":[{"id":"%2","sessions":["s"]}],
-  "expect":{"one":{"pane":"","rule":"pane.missing"},"two":{"pane":"%2","rule":""}}}
+  "expect":{"one":{"pane":"","rule":"pane.missing"},"two":{"pane":"%2","rule":""}}},
+ {"name":"collector.registered-row-is-not-taken-by-a-session-named-like-it","server":"10.1",
+  "rows":[{"id":"api","pane":"%3","session":"work","tmux":"10.1"}],
+  "panes":[{"id":"%3","sessions":["work"]},{"id":"%9","sessions":["api"]}],
+  "expect":{"api":{"pane":"%3","rule":""}}}
 ]
