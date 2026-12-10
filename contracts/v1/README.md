@@ -138,3 +138,7 @@ Input: the budget `limit` and kept `age` (`tiny`: less than any one observation,
 ## `collector/repo-summary.json`: counting a repository
 
 `counts`: input the local `branches` and the `base` they are compared with. Expected: the number of branches, those `merged` into the base and still there (the base's own branch not among them), `pushed`, `unpushed` and `uncounted`. `reachable`: input a `git rev-list --parents` listing of the commits on no remote branch, and `heads`; expected for each head how many listed commits it reaches. `chart`: input an org chart and the session `rows`; expected the rows with the folder the chart names, and a row marked `chartOnly` for each seat that has none.
+
+## `server/sign-out-record.json`: "Sign out everywhere" as stored
+
+Input: the owner `record` as `collectors.json` holds it, and a leftover `password` file as `owner-password.json` holds it. Expected: whether that password is `usable`, and the `PasswordEpoch` in the record after it is read and saved (`saved`, 0 when absent). The answer is the same after the record is read again. A release keeps both fields, `PasswordEpoch` and the file's `Epoch`, and their names, so that a rollback to it keeps the sign-out. A record that has lost the field, as a save by a release before 0.5.0 leaves it, takes the old password again.
