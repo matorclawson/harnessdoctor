@@ -4,7 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
-- A Google agy session whose process holds no log open still shows its model and when it started, instead of nothing. The census command no longer carries an unused argument for it.
+- A Google agy session whose process holds no log open still shows its model and when it started, instead of nothing. The census command gives no account for an agy log that two processes hold, and no longer carries an unused argument.
 
 ## 0.6.2 · 10 December 2026
 

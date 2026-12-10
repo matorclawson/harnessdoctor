@@ -287,3 +287,26 @@ func TestAnAgyRowWithNoLogOpenStillShowsItsModel(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// Two agy processes that hold one log are not both given its account.
+func TestTwoAgyProcessesHoldingOneLogAreNotGivenItsAccount(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".gemini", "antigravity-cli", "log", "cli-20261209_223435.log")
+	write(t, path, agyLogSample)
+	other := filepath.Join(home, ".gemini", "antigravity-cli", "log", "cli-20261209_223500.log")
+	write(t, other, agyLogSample)
+	heldStarts, heldOpen := processStarts, openFiles
+	t.Cleanup(func() { processStarts, openFiles = heldStarts, heldOpen })
+	processStarts = func(context.Context, []int) map[int]time.Time { return nil }
+	openFiles = func(context.Context, []int) map[int][]string {
+		return map[int][]string{21: {path}, 22: {path}, 23: {other}}
+	}
+	r := censusReport{Headless: []censusHarness{{CLI: "agy", PID: 21}, {CLI: "agy", PID: 22}, {CLI: "agy", PID: 23}}}
+	censusFacts(context.Background(), home, &r, true)
+	if r.Headless[0].Facts.ConfigEmail != factUnknown || r.Headless[1].Facts.ConfigEmail != factUnknown {
+		t.Fatalf("a shared log gave its account: %+v %+v", r.Headless[0].Facts, r.Headless[1].Facts)
+	}
+	if r.Headless[2].Facts.ConfigEmail != "reviewer@example.test" {
+		t.Fatalf("a log held by one process gave no account: %+v", r.Headless[2].Facts)
+	}
+}
