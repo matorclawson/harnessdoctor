@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -280,11 +279,11 @@ func (a *activitySharer) step(ctx context.Context, p profile, targets []Target, 
 		on := err == nil && answer.On
 		if on != a.on && ctx.Err() == nil {
 			if on {
-				fmt.Fprintln(os.Stderr, "activity lines: the owner has turned them on")
+				note("activity lines: the owner has turned them on")
 			} else if err == nil {
-				fmt.Fprintln(os.Stderr, "activity lines: turned off")
+				note("activity lines: turned off")
 			} else {
-				fmt.Fprintln(os.Stderr, "activity lines: stopped:", err)
+				note("activity lines: stopped:", err)
 			}
 		}
 		if on {

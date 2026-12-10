@@ -116,6 +116,13 @@ func fitBoard(b RepoBoard) RepoBoard {
 	size := func() int { return jsonSize(b) }
 	shorten(boardLimit, size, branches, cut)
 	shorten(boardLimit, size, trees, cut)
+	// The names of sessions that worked on a repository go before the repository.
+	var worked []*[]string
+	var cutWorked []*bool
+	for i := range b.Repos {
+		worked, cutWorked = append(worked, &b.Repos[i].Worked), append(cutWorked, new(bool))
+	}
+	shorten(boardLimit, size, worked, cutWorked)
 	for size() > boardLimit && len(b.Repos) > 0 {
 		b.Repos = b.Repos[:len(b.Repos)-1]
 	}
