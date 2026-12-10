@@ -85,14 +85,14 @@ func branchState(b BranchFact) string {
 	case b.Merged != nil && *b.Merged:
 		return "merged"
 	case b.Unpushed == nil:
-		return "not counted yet"
+		return "could not be counted"
 	case *b.Unpushed == 0:
 		return "pushed, not merged"
 	}
 	return plural(*b.Unpushed, "unpushed commit")
 }
 
-var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context heavy", "idle-owing": "Idle with open work", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "no-runner": "No runner on this host", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
+var statusNames = map[string]string{"collector-stale": "Collector stale", "collector-revoked": "Collector revoked", "auth-required": "Sign-in required", "quota-exhausted": "Usage limit reached", "waiting-for-approval": "Awaiting approval", "context-heavy": "Context heavy", "idle-owing": "Idle with open work", "idle-ok": "Idle", "working": "Working", "gone": "Process stopped", "no-runner": "No runner on this host", "offline": "Offline", "stale": "Messages waiting", "looping": "Possible loop", "unknown": "Unknown"}
 
 func statusName(k string) string {
 	if v := statusNames[k]; v != "" {
@@ -104,6 +104,8 @@ func band(k string) string {
 	switch k {
 	case "working", "idle-ok", "unknown":
 		return k
+	case "offline", "no-runner":
+		return "unknown"
 	}
 	return "attention"
 }
@@ -122,6 +124,14 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 	var out []Seat
 	for _, s := range rows {
 		state := band(s.State)
+		// A session closed on purpose is listed when it is asked for: by its
+		// own filter or by a search.
+		if s.State == "offline" {
+			if x := q.Get("status"); x != "offline" && !((x == "" || x == "all") && q.Get("q") != "") {
+				continue
+			}
+			state = "offline"
+		}
 		if focus && state != "attention" {
 			continue
 		}

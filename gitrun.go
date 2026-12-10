@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -95,6 +97,7 @@ func gitRun(ctx context.Context, args ...string) (string, error) {
 			budget.left, err = 0, errGitBudget
 		}
 	}
+	logGit(args, took, budget, err)
 	select {
 	case <-time.After(min(time.Duration(float64(took)*gitRest), gitMaxRest)):
 	case <-ctx.Done():
@@ -105,4 +108,43 @@ func gitRun(ctx context.Context, args ...string) (string, error) {
 // gitRead runs a command that reads refs and configuration only.
 func gitRead(ctx context.Context, path string, args ...string) (string, error) {
 	return gitRun(ctx, append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-C", path}, args...)...)
+}
+
+// logGitAfter is how long a Git command runs before the log says so. A command that
+// fails is always logged, so that a sweep that ran out of time can be read:
+// which repository, which command, how long it took and what was left.
+const logGitAfter = 500 * time.Millisecond
+
+func logGit(args []string, took time.Duration, budget *allowance, err error) {
+	if line := gitLine(args, took, budget, err); line != "" {
+		note(line)
+	}
+}
+
+func gitLine(args []string, took time.Duration, budget *allowance, err error) string {
+	if took < logGitAfter && err == nil {
+		return ""
+	}
+	var repo, command string
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-C" && i+1 < len(args):
+			repo = filepath.Join(filepath.Base(filepath.Dir(args[i+1])), filepath.Base(args[i+1]))
+			i++
+		case args[i] == "-c":
+			i++
+		case strings.HasPrefix(args[i], "-"):
+		case command == "":
+			command = args[i]
+		}
+	}
+	left := "no sweep budget"
+	if budget != nil {
+		left = fmt.Sprintf("%dms of the sweep budget left", max(budget.left, 0).Milliseconds())
+	}
+	status := ""
+	if err != nil {
+		status = ": " + err.Error()
+	}
+	return fmt.Sprintf("collector: git %s in %s took %dms, %s%s", command, repo, took.Milliseconds(), left, status)
 }

@@ -1,0 +1,218 @@
+{
+ "worktree": {
+  "rows": [
+   {
+    "id": "api"
+   },
+   {
+    "id": "api-tests"
+   },
+   {
+    "id": "row-7",
+    "name": "search"
+   }
+  ],
+  "cases": [
+   {
+    "path": "/code/o/repo/worktrees/api",
+    "expect": "api"
+   },
+   {
+    "path": "/code/o/repo/worktrees/api-a1",
+    "expect": "api"
+   },
+   {
+    "path": "/code/o/repo/worktrees/api-tests-a1",
+    "expect": "api-tests"
+   },
+   {
+    "path": "/srv/work/search/repo",
+    "expect": "row-7"
+   },
+   {
+    "path": "/code/o/api/main",
+    "expect": ""
+   },
+   {
+    "path": "/code/o/repo/worktrees/apiary",
+    "expect": ""
+   },
+   {
+    "path": "/code/o/repo",
+    "expect": ""
+   }
+  ]
+ },
+ "project": {
+  "repos": [
+   "o/api",
+   "o/Web",
+   "o/docs",
+   "p/docs"
+  ],
+  "cases": [
+   {
+    "project": "api",
+    "expect": "o/api"
+   },
+   {
+    "project": "web",
+    "expect": "o/Web"
+   },
+   {
+    "project": "docs",
+    "expect": ""
+   },
+   {
+    "project": "ap",
+    "expect": ""
+   },
+   {
+    "project": "",
+    "expect": ""
+   }
+  ]
+ },
+ "worked": [
+  {
+   "name": "a name stays after its session has left, and a repository that leaves the board takes its names",
+   "steps": [
+    {
+     "device": "a",
+     "report": [
+      {
+       "id": "o/a",
+       "owners": [
+        "one"
+       ],
+       "sessions": [
+        "two"
+       ]
+      }
+     ],
+     "expect": {
+      "o/a": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "device": "a",
+     "report": [
+      {
+       "id": "o/a",
+       "owners": [
+        "three",
+        "one"
+       ]
+      },
+      {
+       "id": "o/b"
+      }
+     ],
+     "expect": {
+      "o/a": [
+       "one",
+       "three",
+       "two"
+      ],
+      "o/b": []
+     }
+    },
+    {
+     "device": "a",
+     "report": [
+      {
+       "id": "o/b"
+      }
+     ],
+     "expect": {
+      "o/b": []
+     }
+    },
+    {
+     "device": "a",
+     "report": [
+      {
+       "id": "o/a"
+      }
+     ],
+     "expect": {
+      "o/a": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "clearing or revoking a collector removes the names only it reported",
+   "steps": [
+    {
+     "device": "a",
+     "report": [
+      {
+       "id": "o/a",
+       "owners": [
+        "one"
+       ]
+      }
+     ],
+     "expect": {
+      "o/a": [
+       "one"
+      ]
+     }
+    },
+    {
+     "device": "b",
+     "report": [
+      {
+       "id": "o/a",
+       "owners": [
+        "two"
+       ]
+      }
+     ],
+     "expect": {
+      "o/a": [
+       "one",
+       "two"
+      ]
+     }
+    },
+    {
+     "device": "a",
+     "report": [
+      {
+       "id": "o/a",
+       "owners": [
+        "three"
+       ]
+      }
+     ],
+     "expect": {
+      "o/a": [
+       "three",
+       "two",
+       "one"
+      ]
+     }
+    },
+    {
+     "device": "a",
+     "report": null,
+     "expect": {
+      "o/a": [
+       "two"
+      ]
+     }
+    },
+    {
+     "device": "b",
+     "report": null,
+     "expect": {}
+    }
+   ]
+  }
+ ]
+}

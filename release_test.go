@@ -49,7 +49,7 @@ func TestUpgradeRecordAndMinimumVersion(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "upgrade.json"), []byte(`{"from":"0.4.3","to":"0.4.4","sha256":"ab","at":1,"rolledBack":false}`), 0600)
 	u, ok := readUpgrade(dir)
-	if !ok || u.sentence() != "Upgraded 0.4.3 → 0.4.4." {
+	if !ok || u.sentence() != "Server upgraded 0.4.3 → 0.4.4." {
 		t.Fatal(u.sentence())
 	}
 	u.RolledBack = true
