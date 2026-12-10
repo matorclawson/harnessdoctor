@@ -80,6 +80,10 @@ func TestBatchCaptureThroughRealTmux(t *testing.T) {
 	t.Setenv("TMUX", "")
 	tmuxSocket = filepath.Join(dir, "s")
 	defer func() { tmuxSocket = "" }()
+	// What is tested is how the capture reads a real tmux, not how fast tmux
+	// answers: on a busy machine one second is not always enough to start a window.
+	tmuxTimeout = 20 * time.Second
+	defer func() { tmuxTimeout = time.Second }()
 	ctx := context.Background()
 	run := func(args ...string) string {
 		t.Helper()

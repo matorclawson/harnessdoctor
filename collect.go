@@ -252,11 +252,15 @@ func mailFor(ctx context.Context, base, id string) *Mail {
 // tmuxSocket is set once at start, for a collector running under its own account.
 var tmuxSocket string
 
+// tmuxTimeout is how long one tmux command may take. A test on a busy machine
+// raises it; nothing else changes it.
+var tmuxTimeout = time.Second
+
 func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	if tmuxSocket != "" {
 		args = append([]string{"-S", tmuxSocket}, args...)
 	}
-	c, cancel := context.WithTimeout(ctx, time.Second)
+	c, cancel := context.WithTimeout(ctx, tmuxTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(c, "tmux", args...)
 	// Without a UTF-8 locale, as under launchd, tmux replaces the tabs and
