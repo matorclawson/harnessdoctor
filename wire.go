@@ -186,7 +186,7 @@ func (b *envelope) withoutDetail() bool {
 			c := *s
 			c.Usage.Model, c.Usage.Effort, c.Usage.Version = "", "", ""
 			c.Usage.ModelAt, c.Usage.ModelSince, c.Usage.ModelOpen = 0, 0, false
-			c.Config, c.ConfigEmail, c.Started = "", "", 0
+			c.Config, c.ConfigEmail, c.Started, c.Resets = "", "", 0, 0
 			if c != *s {
 				events[i].Session, found = &c, true
 			}

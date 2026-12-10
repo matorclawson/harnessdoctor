@@ -122,6 +122,8 @@ func storesOf(cli, home string) []string {
 		return claudeStores(home)
 	case "Codex":
 		return codexStores(home)
+	case "agy":
+		return []string{filepath.Join(home, ".gemini", "antigravity-cli", "log")}
 	}
 	return nil
 }
@@ -268,6 +270,7 @@ type transcript struct {
 	file            fileID // the file that was found; none until it has been told
 	config          string // the folder its harness is configured from, if told
 	started         int64  // when the process asked about it began
+	model           string // of an agy process, from its arguments
 	// unknown: the lookup could not be made (the process table or a process's
 	// start time was unreadable), as against made and finding no transcript.
 	unknown bool
@@ -351,7 +354,7 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 			continue
 		}
 		pids = append(pids, h.PID)
-		if h.CLI == "Codex" {
+		if h.CLI == "Codex" || h.CLI == "agy" {
 			codex = append(codex, h.PID)
 		}
 	}
@@ -365,7 +368,13 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	}
 	found, unknown := map[string]transcript{}, []string{}
 	for id, h := range rows {
-		if t := logOf(home, h, began, open); t.path != "" {
+		if h.CLI == "agy" {
+			t := agyTranscript(h, tree.byPID[h.PID].Args, open[h.PID])
+			t.started = began[h.PID].Unix()
+			if t.path != "" {
+				found[id] = t
+			}
+		} else if t := logOf(home, h, began, open); t.path != "" {
 			found[id] = t
 		} else if t.unknown {
 			unknown = append(unknown, id)
