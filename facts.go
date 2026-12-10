@@ -219,12 +219,31 @@ func censusFacts(ctx context.Context, home string, r *censusReport, emails bool)
 			}
 		}
 	}
+	// Two agy processes that hold one log would both be given its account: say nothing of it for either.
+	agyFile, agyHeld := map[int]fileID{}, map[fileID]int{}
+	for _, h := range all {
+		if h.CLI != "agy" {
+			continue
+		}
+		if _, log := agyLog(open[h.PID]); log != "" {
+			if info, err := os.Stat(log); err == nil {
+				if id, ok := identity(info); ok {
+					agyFile[h.PID] = id
+					agyHeld[id]++
+				}
+			}
+		}
+	}
 	for _, h := range all {
 		t := logs[h.PID]
 		f := &harnessFacts{Source: factUnknown, Version: factUnknown, Model: factUnknown, Effort: factUnknown, Config: factUnknown, ConfigEmail: factUnknown, Started: t.started}
 		h.Facts = f
 		if h.CLI == "agy" {
-			agyHarnessFacts(f, h.PID, agyArgs[h.PID], open[h.PID], emails)
+			agyOpen := open[h.PID]
+			if id, ok := agyFile[h.PID]; ok && agyHeld[id] > 1 {
+				agyOpen = nil
+			}
+			agyHarnessFacts(f, agyArgs[h.PID], agyOpen, emails)
 			continue
 		}
 		if v := fromHome(home, t.config); v != "" {

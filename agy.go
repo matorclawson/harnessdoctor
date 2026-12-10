@@ -111,7 +111,11 @@ func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
 	if !ok {
 		// A log that cannot be read says nothing: what was shown stands, as
 		// long as its quota time has not passed.
-		email, resets = prev.ConfigEmail, prev.Resets
+		// Only for the process that showed it: a restarted agy does not inherit
+		// the old process's account or quota.
+		if prev.Started == log.started {
+			email, resets = prev.ConfigEmail, prev.Resets
+		}
 		if resets <= time.Now().Unix() {
 			resets = 0
 		}
@@ -124,7 +128,7 @@ func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
 
 // agyHarnessFacts fills the facts of an agy process: its model from the process
 // arguments and, where accounts are asked for, the account its log names.
-func agyHarnessFacts(f *harnessFacts, pid int, args, files []string, emails bool) {
+func agyHarnessFacts(f *harnessFacts, args, files []string, emails bool) {
 	if m := agyModel(args); m != "" {
 		f.Source, f.Model = "the process arguments", m
 	}
