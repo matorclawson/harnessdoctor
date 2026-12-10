@@ -180,10 +180,19 @@ func censusFacts(ctx context.Context, home string, r *censusReport, emails bool)
 		all = append(all, &r.Headless[i])
 	}
 	var pids, codex []int
+	var agyArgs map[int][]string // the arguments of agy processes, read once
 	for _, h := range all {
 		pids = append(pids, h.PID)
-		if h.CLI == "Codex" {
+		if h.CLI == "Codex" || h.CLI == "agy" {
 			codex = append(codex, h.PID)
+		}
+		if h.CLI == "agy" && agyArgs == nil {
+			agyArgs = map[int][]string{}
+			if table, err := processTable(ctx); err == nil {
+				for _, p := range table {
+					agyArgs[p.PID] = p.Args
+				}
+			}
 		}
 	}
 	if len(pids) == 0 {
@@ -210,10 +219,33 @@ func censusFacts(ctx context.Context, home string, r *censusReport, emails bool)
 			}
 		}
 	}
+	// Two agy processes that hold one log would both be given its account: say nothing of it for either.
+	agyFile, agyHeld := map[int]fileID{}, map[fileID]int{}
+	for _, h := range all {
+		if h.CLI != "agy" {
+			continue
+		}
+		if _, log := agyLog(open[h.PID]); log != "" {
+			if info, err := os.Stat(log); err == nil {
+				if id, ok := identity(info); ok {
+					agyFile[h.PID] = id
+					agyHeld[id]++
+				}
+			}
+		}
+	}
 	for _, h := range all {
 		t := logs[h.PID]
 		f := &harnessFacts{Source: factUnknown, Version: factUnknown, Model: factUnknown, Effort: factUnknown, Config: factUnknown, ConfigEmail: factUnknown, Started: t.started}
 		h.Facts = f
+		if h.CLI == "agy" {
+			agyOpen := open[h.PID]
+			if id, ok := agyFile[h.PID]; ok && agyHeld[id] > 1 {
+				agyOpen = nil
+			}
+			agyHarnessFacts(f, agyArgs[h.PID], agyOpen, emails)
+			continue
+		}
 		if v := fromHome(home, t.config); v != "" {
 			f.Config = v
 		}
@@ -253,6 +285,8 @@ func flagSource(s Seat) (string, int64) {
 		return "tmux", s.At
 	case strings.HasPrefix(rule, "process") || strings.HasPrefix(rule, "runner."):
 		return "process table", s.At
+	case strings.HasPrefix(rule, "offline."):
+		return "host's record of closed sessions", s.Since
 	case strings.HasPrefix(rule, "collector."):
 		return "server's record of the collector", s.Since
 	}

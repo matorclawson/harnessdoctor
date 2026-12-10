@@ -29,6 +29,8 @@ func harnessOf(command string) string {
 		return "Codex"
 	case strings.HasPrefix(c, "claude"):
 		return "Claude Code"
+	case c == "agy":
+		return "agy"
 	}
 	return "none"
 }
