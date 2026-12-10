@@ -34,3 +34,38 @@ func TestSortByLastActive(t *testing.T) {
 		}
 	}
 }
+
+// A session closed on purpose is left out until its filter or a search asks.
+func TestOfflineRowsAreListedWhenAskedFor(t *testing.T) {
+	rows := []Seat{
+		{ID: "closed", CLI: "Codex", State: "offline"},
+		{ID: "lost", CLI: "Codex", State: "no-runner"},
+		{ID: "busy", CLI: "Codex", State: "working"},
+	}
+	for _, c := range []struct {
+		query string
+		focus bool
+		want  string
+	}{
+		{"", false, "lost busy"},
+		{"status=all", false, "lost busy"},
+		{"status=unknown", false, "lost"},
+		{"status=offline", false, "closed"},
+		{"q=closed", false, "closed"},
+		{"status=unknown&q=closed", false, ""},
+		{"", true, ""},
+		{"q=closed", true, ""},
+	} {
+		q, err := url.ParseQuery(c.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range visibleRows(rows, RepoBoard{}, c.focus, q) {
+			got = append(got, s.ID)
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%q focus %v: got %q, want %q", c.query, c.focus, strings.Join(got, " "), c.want)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 )
 
@@ -16,11 +17,12 @@ type sampledPane struct {
 	activity                int64 // tmux's own time of the last output, or zero
 }
 type paneSample struct {
-	listening map[string]bool // seats with a mail listener
-	exited    map[string]bool // panes of harness rows that hold only shells
-	headless  map[string]bool // seats whose mail listener has a harness running
-	blind     bool            // the process table was needed and could not be read
-	server    string          // which tmux server was listed
+	listening map[string]bool   // seats with a mail listener
+	running   map[string]string // by row ID, the harness now running for a harness row
+	exited    map[string]bool   // panes of harness rows that hold only shells
+	headless  map[string]bool   // seats whose mail listener has a harness running
+	blind     bool              // the process table was needed and could not be read
+	server    string            // which tmux server was listed
 	available bool
 	problem   string // why not, as a rule
 	detail    string // and as tmux said it, for this machine's log
@@ -28,6 +30,16 @@ type paneSample struct {
 	captureDetail string
 	panes         map[string]*sampledPane
 	places        map[string]placement
+}
+
+// hasSession says whether a tmux session of that name was listed.
+func (s paneSample) hasSession(name string) bool {
+	for _, p := range s.panes {
+		if slices.Contains(p.sessions, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // pane is where a row's session was found, or "" if nowhere.
