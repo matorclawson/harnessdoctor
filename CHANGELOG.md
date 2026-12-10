@@ -8,6 +8,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Session overview: a session whose screen has not been recognized for three minutes or more is listed under **Needs attention** instead of the card saying nothing needs attention; the Model and Context columns show a dash, not "unknown" and an empty second line, where nothing was read; the filter tabs show how many sessions each holds.
 - A Claude Code session waiting on its folder-trust question ("Is this a directory you created or one you trust?") shows **Waiting for approval**, not Idle, and a Google agy session on its sign-in screen (the URL to open and the code to paste) shows **Sign-in required**, not "Screen not recognized". Both are rules (revision 2026-12-10).
 - A Google agy session whose process holds no log open still shows its model and when it started, instead of nothing. The census command gives no account for an agy log that two processes hold, and no longer carries an unused argument. A restarted agy process does not inherit the account or quota time its predecessor showed.
+- The Rust port's second row: the `census` command (arguments, tmux sockets, running `ps` and tmux, exit status) is a `harnessdoctor-census` program held to the same cases as the Go command; Go still ships it.
 
 ## 0.6.2 · 10 December 2026
 
