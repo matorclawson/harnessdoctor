@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- Google agy is a harness the collector knows. A row that runs `agy` shows its model (the `--model` of the process), and where `"configEmail": true` is set, the account its log says it signed in with. A quota that its log says is used up shows the row as needing attention until the time the log gives, and the row's page says when it returns. The collector reads only the log the process holds open, never its token file.
 - The Sessions page lists every seat the host closed on purpose as offline, from the host's record of closed sessions (`offlineLog`): a seat that never had a row gets one, and a row whose tmux session was closed stays as offline instead of leaving the board. Each says since when the host closed it and whether a closeout or the idle rule did, and a row that was seen keeps the model and context it last showed. A seat stays listed until every line for its name is removed from the record.
 - A repository whose scan ran out of Git time is named by its owner and repository, read from its configuration file with no Git process, instead of by a hash.
 - The log says which Git command of which repository ran slowly or failed, how long it took and how much of the sweep's Git time was left, so that a sweep that ran out of time can be read.

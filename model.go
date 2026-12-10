@@ -167,6 +167,9 @@ type Seat struct {
 	Config      string `json:",omitempty"`
 	ConfigEmail string `json:",omitempty"`
 	Started     int64  `json:",omitempty"`
+	// Resets is when a quota that is used up returns, as Unix seconds, for a
+	// harness that says so in its log; zero where nothing says.
+	Resets int64 `json:",omitempty"`
 	// Doing, FlagSource and FlagAt are added when a row is shown; they are
 	// never stored. FlagSource says what the state was read from.
 	Doing      string `json:",omitempty"`

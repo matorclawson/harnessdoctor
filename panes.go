@@ -190,7 +190,7 @@ var readProcesses = func(ctx context.Context) []censusProcess {
 }
 
 // runsHarness reports whether a row says a harness runs it.
-func runsHarness(t Target) bool { return t.CLI == "Codex" || t.CLI == "Claude Code" }
+func runsHarness(t Target) bool { return t.CLI == "Codex" || t.CLI == "Claude Code" || t.CLI == "agy" }
 
 // judge adds what the process table says about a sweep: which missing sessions
 // still have a mail listener or a harness it started, and which harness rows
