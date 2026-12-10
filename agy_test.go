@@ -244,3 +244,27 @@ func TestAnUnreadableAgyLogKeepsWhatWasShown(t *testing.T) {
 		t.Fatal("agy was told from a prefix")
 	}
 }
+
+// The census says what is known of an agy process: its model from the arguments
+// and, where accounts are asked for, the account from its log.
+func TestAgyCensusFacts(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, ".gemini", "antigravity-cli", "log", "cli-20261209_223435.log")
+	write(t, path, agyLogSample)
+	args := []string{"agy", "--model", "gemini-4-hydrogen-high", "-i", "a prompt"}
+	f := &harnessFacts{Source: factUnknown, Model: factUnknown, ConfigEmail: factUnknown}
+	agyHarnessFacts(f, 1, args, []string{path}, true)
+	if f.Model != "gemini-4-hydrogen-high" || f.Source != "the process arguments" || f.ConfigEmail != "reviewer@example.test" {
+		t.Fatalf("%+v", f)
+	}
+	f = &harnessFacts{Source: factUnknown, Model: factUnknown, ConfigEmail: factUnknown}
+	agyHarnessFacts(f, 1, args, []string{path}, false)
+	if f.ConfigEmail != "not asked" {
+		t.Fatalf("%+v", f)
+	}
+	f = &harnessFacts{Source: factUnknown, Model: factUnknown, ConfigEmail: factUnknown}
+	agyHarnessFacts(f, 1, nil, nil, true)
+	if f.Model != factUnknown || f.ConfigEmail != factUnknown {
+		t.Fatalf("what is not known was said: %+v", f)
+	}
+}
