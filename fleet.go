@@ -293,7 +293,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := label(r.Header.Get("HD-Version")); v != "" && v != d.Version {
 		if d.Version != "" {
-			d.record(f.feed, "Upgraded "+d.Version+" → "+v)
+			d.record(f.feed, "Collector upgraded "+d.Version+" → "+v)
 		}
 		d.Version, d.Warned = v, false
 	}
