@@ -44,3 +44,4 @@ td:first-child .doing{display:block;max-width:260px;overflow:hidden;text-overflo
 th.nomail,td.nomail{display:none!important}
 
 .repotable .unused td{background:var(--paper)}.repotable .unused button{color:var(--muted);font-size:12px;padding:4px 0}
+.tabs button small{color:var(--muted);font:10px var(--font-mono);margin-left:4px}

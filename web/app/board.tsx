@@ -125,7 +125,7 @@ function Meter({ s }: {
   s: Session;
 }) {
   return <span className="meter">
-    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'}</span>
+    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : '—'}</span>
     <b>
       <i style={{ width: (s.Window ? Math.min(100, 100 * s.Usage.Tokens / s.Window) : 0) + '%', background: s.State === 'context-heavy' ? 'var(--orange)' : undefined }} />
     </b>
@@ -221,7 +221,7 @@ export default function Board({initial}:{initial:PageData}) {
           setDetailError(true);
       }); return () => c.abort();
   }, [selected, current?.At, current?.State, status]);
-  const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host));
+  const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host)), stuck = sessions.filter(s => s.State === 'unknown' && s.Rule === 'screen.unrecognized' && t - s.Since > 180);
   const focus = route === 'attention';
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
   const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
@@ -311,7 +311,7 @@ export default function Board({initial}:{initial:PageData}) {
             <div className="legend">{[['attention','Attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
           </section>
           <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open attention queue" href="/attention"><ArrowUpRight size={18}/></a></div>
-          {attention.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/attention?q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
+          {attention.length||stuck.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/attention?q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}{stuck.length>0&&<a href={stuck.length===1?sessionURL(stuck[0].ID):'/?status=unknown'}><CirclePause size={16}/><span>Screen not recognized for 3 minutes or more</span><b>{stuck.length}</b></a>}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
           </section>
         </div>}
         <div className="tabletitle">
@@ -333,7 +333,7 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l}</button>)}</div>}
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{v==='all'?sessions.length:v==='attention'?attention.length:v==='working'?active.length:v==='idle-ok'?idle.length:sessions.filter(s=>s.State===v).length}</small></button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
@@ -353,7 +353,7 @@ export default function Board({initial}:{initial:PageData}) {
                 <Badge s={s.State} />{why(s)&&<small className="why" title={why(s)![1]}>{why(s)![0]}</small>}<small className="read">{read(s,t)}</small>
               </td>
               <td title={runs(s,t).map(([k,v,from])=>k+': '+v+(from?' ('+from+')':'')).join('\n')}>
-                {s.Usage.Model||'unknown'}<small className="read">{s.Usage.Effort?'reasoning '+s.Usage.Effort:'reasoning unknown'}{s.Usage.ModelAt?' · '+age(s.Usage.ModelAt,t)+' old':''}</small>
+                {s.Usage.Model||'—'}{(s.Usage.Model||s.Usage.Effort)&&<small className="read">{s.Usage.Effort?'reasoning '+s.Usage.Effort:'reasoning unknown'}{s.Usage.ModelAt?' · '+age(s.Usage.ModelAt,t)+' old':''}</small>}
               </td>
               <td>{age(s.Since, t)}</td>
               <td>
