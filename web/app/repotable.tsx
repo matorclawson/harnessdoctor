@@ -105,7 +105,7 @@ function compare(a:Row,b:Row,key:Key,down:boolean){
 const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'';
 
 export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:string)=>string}){
- const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState('');
+ const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState(''),[showUnused,setShowUnused]=useState(false);
  const wanted=filter.trim().toLowerCase();
  const repos=board.Repos||[];
  const why=missing(repos),all=repositories(repos,board.At,shown,why);
@@ -117,6 +117,8 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  // A note on every row is said once above the table.
  const common=all.length>1?all[0].notes.filter(n=>all.every(r=>r.notes.includes(n))):[];
  const rows=all.map(r=>({...r,notes:r.notes.filter(n=>!common.includes(n))})).filter(r=>!wanted||r.words.some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,sortKey,down));
+ // Repositories no session works in or was seen on are folded away until asked for, unless a filter is typed.
+ const unused=rows.filter(r=>r.harnesses===0),fold=!wanted&&!showUnused&&unused.length>0&&unused.length<rows.length,visible=fold?rows.filter(r=>r.harnesses>0):rows;
  const local=rows.filter(r=>r.href),counted=local.filter(r=>r.branches!==null).length;
  const hosted=rows.filter(r=>r.hosted),asked=hosted.filter(r=>r.onGitHub!==null).length;
  const choose=(k:Key)=>{if(k===sortKey)setDown(!down);else{setKey(k);setDown(k!=='name')}};
@@ -133,9 +135,9 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  <div className="tablewrap repowrap"><table className="repotable">
  <thead><tr>{shownColumns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===sortKey?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===sortKey?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
  {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{shownColumns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr>}</thead>
- <tbody>{rows.map(r=>{const who=[named('Works here',r.now),named('Seen before',r.before),r.hosts.length?'On '+r.hosts.join(', '):''].filter(Boolean).join('. ');return <Fragment key={r.key}><tr>
+ <tbody>{visible.map(r=>{const who=[named('Works here',r.now),named('Seen before',r.before),r.hosts.length?'On '+r.hosts.join(', '):''].filter(Boolean).join('. ');return <Fragment key={r.key}><tr>
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
  {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
- </Fragment>})}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
+ </Fragment>})}{!wanted&&unused.length>0&&unused.length<rows.length&&<tr className="unused"><td colSpan={shownColumns.length+1}><button onClick={()=>setShowUnused(!showUnused)} aria-expanded={showUnused}>{showUnused?'Hide':'Show'} the {plural(unused.length,'repository','repositories')} no session works in</button></td></tr>}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
  </>;
 }

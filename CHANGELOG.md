@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- Repositories: repositories that no session works in or was seen on are folded behind one line ("Show the 50 repositories no session works in") until asked for or a filter is typed; the totals still count them. Devices: a **Version** column says which version each collector reports, so an upgrade can be followed.
 - A Claude Code session waiting on its folder-trust question ("Is this a directory you created or one you trust?") shows **Waiting for approval**, not Idle, and a Google agy session on its sign-in screen (the URL to open and the code to paste) shows **Sign-in required**, not "Screen not recognized". Both are rules (revision 2026-12-10).
 - A Google agy session whose process holds no log open still shows its model and when it started, instead of nothing. The census command gives no account for an agy log that two processes hold, and no longer carries an unused argument. A restarted agy process does not inherit the account or quota time its predecessor showed.
 
