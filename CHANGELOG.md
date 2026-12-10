@@ -2,7 +2,7 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.2 · 10 December 2026
 
 - `register` records the tmux session of the pane. A row registered with an `--id` that another session was named could be moved to that session at the first check.
 - Google agy is a harness the collector knows. A row that runs `agy` shows its model (the `--model` of the process), and where `"configEmail": true` is set, the account its log says it signed in with. A quota that its log says is used up shows the row as needing attention until the time the log gives, and the row's page says when it returns. The collector reads only the log the process holds open, never its token file.
