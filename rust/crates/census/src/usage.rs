@@ -63,6 +63,13 @@ pub fn parse_usage(line: &[u8], cli: &str, u: &mut Usage, window: &mut i64) {
         }
         return;
     }
+    if codex && kind == "event_msg" && payload == "thread_settings_applied" {
+        let model = matching(&v.settings_model, model_ok);
+        if !model.is_empty() {
+            u.ran(model, matching(&v.settings_effort, effort_ok), sec);
+        }
+        return;
+    }
     if codex && kind == "event_msg" && payload == "task_started" || claude && kind == "user" {
         u.turn_start = milli;
         return;
@@ -201,6 +208,8 @@ struct Line {
     payload_kind: String,
     payload_model: String,
     payload_effort: String,
+    settings_model: String,
+    settings_effort: String,
     cli_version: String,
     last: Option<Counts>,
     window: i64,
@@ -232,6 +241,11 @@ fn decode(line: &[u8]) -> Option<Line> {
             k if named(k, "model") => set_text(r, &mut v.payload_model),
             k if named(k, "effort") => set_text(r, &mut v.payload_effort),
             k if named(k, "cli_version") => set_text(r, &mut v.cli_version),
+            k if named(k, "thread_settings") => r.record(&mut |r, key| match key {
+                k if named(k, "model") => set_text(r, &mut v.settings_model),
+                k if named(k, "reasoning_effort") => set_text(r, &mut v.settings_effort),
+                _ => r.skip(),
+            }),
             k if named(k, "info") => r.record(&mut |r, key| match key {
                 k if named(k, "last_token_usage") => counts(r, &mut v.last),
                 k if named(k, "model_context_window") => set_number(r, &mut v.window),
