@@ -85,6 +85,8 @@ func censusCLI(name string, args []string) string {
 		return "Codex"
 	case name == "claude":
 		return "Claude Code"
+	case name == "agy":
+		return "agy"
 	case versionCommand.MatchString(name) && len(args) > 0 && strings.Contains(args[0], "claude"):
 		return "Claude Code"
 	}

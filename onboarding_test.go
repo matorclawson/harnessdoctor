@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -45,5 +48,53 @@ func TestRegisterConcurrentAndLegacy(t *testing.T) {
 	unchanged, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(unchanged, saved) {
 		t.Fatal("conflict changed file", err)
+	}
+}
+
+// A row registered under a name that another tmux session bears stays with the
+// pane it was registered in. Against a real tmux, on a private server.
+func TestRegisterRecordsThePanesSession(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux is not installed")
+	}
+	dir, err := os.MkdirTemp("", "hd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	t.Setenv("TMUX", "")
+	tmuxSocket = filepath.Join(dir, "s")
+	defer func() { tmuxSocket = "" }()
+	ctx := context.Background()
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := tmux(ctx, args...)
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run("-f", "/dev/null", "new-session", "-d", "-s", "work", "sleep 60")
+	defer tmux(ctx, "kill-server")
+	run("new-session", "-d", "-s", "api", "sleep 60")
+	pane := run("list-panes", "-t", "=work", "-F", "#{pane_id}")
+	path := filepath.Join(dir, "sessions.json")
+	if err = os.WriteFile(path, emptyInventory, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = onboardingCommand("register", []string{"--config", path, "--pane", pane, "--id", "api", "--host", "h"}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := parseInventory(b)
+	if err != nil || len(c.Seats) != 1 || c.Seats[0].Session != "work" || c.Seats[0].Server == "" {
+		t.Fatalf("%s %v", b, err)
+	}
+	server, panes := parseSweep([]byte(run("list-panes", "-a", "-F", sweepFormat)))
+	if got := locate(c.Seats, server, panes)["api"]; got.pane != pane || got.session != "work" {
+		t.Fatalf("moved: %+v, registered in %s", got, pane)
 	}
 }

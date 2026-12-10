@@ -106,7 +106,7 @@ func pendingClear(dir string) bool {
 func noteCleared(dir string) func(int64) {
 	return func(at int64) {
 		if err := os.WriteFile(filepath.Join(dir, clearedMark), []byte(strconv.FormatInt(at, 10)+"\n"), 0600); err != nil {
-			fmt.Fprintln(os.Stderr, "collector: repository clear not recorded:", err)
+			note("collector: repository clear not recorded:", err)
 		}
 	}
 }
@@ -190,7 +190,7 @@ func repositoriesCommand(args []string, out io.Writer) error {
 		}
 		fmt.Fprintf(out, "Repository scanning is %s. A running collector picks this up within a minute.\n", args[0])
 		if args[0] == "on" {
-			fmt.Fprintln(out, "It sends your server the names of local branches in every repository your sessions use, including branches that are not checked out, with their commit counts, and the path of every worktree of those repositories, home shortened to ~ and others in full. Large lists are cut to fit.")
+			fmt.Fprintln(out, "It sends your server the names of local branches in every repository your sessions use, including branches that are not checked out, with their commit counts, and the path of every worktree of those repositories, home shortened to ~ and others in full. With chart or repositoryRoots in the session inventory, the collector sends the same for those repositories, with the chart's seat names. Large lists are cut to fit.")
 		} else {
 			fmt.Fprintln(out, "Reports not yet sent lose their content, even if you turn scanning on again, and the server's view of this machine is cleared when the collector next connects. Records already in the server's journal stay until retention removes them.")
 		}

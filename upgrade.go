@@ -36,9 +36,9 @@ func readUpgrade(dir string) (upgradeRecord, bool) {
 
 func (u upgradeRecord) sentence() string {
 	if u.RolledBack {
-		return "Upgrade to " + label(u.To) + " failed; rolled back to " + label(u.From) + "."
+		return "Server upgrade to " + label(u.To) + " failed; rolled back to " + label(u.From) + "."
 	}
-	return "Upgraded " + label(u.From) + " → " + label(u.To) + "."
+	return "Server upgraded " + label(u.From) + " → " + label(u.To) + "."
 }
 
 func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
