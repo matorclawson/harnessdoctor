@@ -23,7 +23,7 @@ rust:
 .PHONY: verify
 verify:
 	$(MAKE) rust
-	@test -z "$$(gofmt -l *.go)" || { echo 'Run gofmt on Go source'; exit 1; }
+	@out=$$(gofmt -l *.go) || { echo 'gofmt did not run'; exit 1; }; test -z "$$out" || { echo 'Run gofmt on Go source'; exit 1; }
 	go vet ./...
 	go test -race ./...
 	$(MAKE) build
