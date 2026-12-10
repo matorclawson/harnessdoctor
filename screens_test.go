@@ -56,6 +56,7 @@ func TestCurrentScreens(t *testing.T) {
 		"claude folder trust, older wording":                    {" Do you trust the files in this folder?\n ❯ 1. Yes, proceed\n   2. No, exit\n", "waiting-for-approval"},
 		"agy sign-in, authorization code asked":                 {" Open the URL below in your browser:\n https://accounts.example.test/oauth\n Copy and paste the URL or click on the link below:\n → Click here to authenticate\n After authenticating, copy the code displayed in the browser and paste it below:\n authorization code...\n  shift+up/down Navigate\n", "auth-required"},
 		"claude folder trust, narrow pane wraps the question":   {" Adding a new directory:\n /work/example\n This session hasn't worked here before. Is this a\n directory you created or one you trust?\n ❯ No, exit\n   Yes, add it\n", "waiting-for-approval"},
+		"agy sign-in with a line above it":                      {" Antigravity CLI\n\n Open the URL below in your browser:\n https://accounts.example.test/oauth\n After authenticating, copy the code displayed in the browser and paste it below:\n authorization code...\n", "auth-required"},
 		"tool output naming the sign-in URL is not sign-in":     {claude("⏺ Bash(grep -r 'Open the URL below in your browser' docs)\n  ⎿  docs/x.md: Open the URL below in your browser", "auto mode on"), "idle-ok"},
 		"old news above the fold":                               {claude("Usage limit reached"+strings.Repeat("\nline", 30), "auto mode on"), "idle-ok"},
 	} {
