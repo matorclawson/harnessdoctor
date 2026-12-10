@@ -131,7 +131,7 @@ function Meter({ s }: {
     </b>
   </span>;
 }
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
@@ -255,7 +255,7 @@ export default function Board({initial}:{initial:PageData}) {
         <Radio size={17} />
         <div>
           <strong>{health.demo ? 'Demo workspace' : health.split?'Collector workspace':'Local workspace'}</strong>
-          <small>Monitor {health.version ? 'v' + health.version : 'unavailable'}</small>
+          <small>Monitor {health.version ? 'v' + health.version : 'unavailable'}{health.collectorVersion && ' · Collector v' + health.collectorVersion}</small>
         </div>
       </div>
     </aside>
@@ -279,7 +279,7 @@ export default function Board({initial}:{initial:PageData}) {
         </section>
         <section className="panel setting">
           <h2>About</h2>
-          <p>Version {health.version || '—'} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
+          <p>Version {health.version || '—'}{health.collectorVersion && <> · Newest collector {health.collectorVersion}</>} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
           <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
         </section>

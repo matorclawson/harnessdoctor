@@ -418,12 +418,16 @@ func (e *Engine) health(demo bool) map[string]any {
 	var owned bool
 	var colour string
 	var paired int
+	var newest string
 	if e.fleet != nil {
 		e.fleet.Lock()
 		owned = e.fleet.claimed()
 		colour = e.fleet.status()
 		paired = e.fleet.collectors()
 		for _, d := range e.fleet.state.Devices {
+			if d.Status == "approved" && !d.Owner && d.Version != "" && (newest == "" || before(newest, d.Version)) {
+				newest = d.Version
+			}
 			for sid := range d.Conflicts {
 				conflicts = append(conflicts, sid+" on collector "+d.ID)
 			}
@@ -446,6 +450,9 @@ func (e *Engine) health(demo bool) map[string]any {
 		report["owned"] = owned
 		report["devices"] = colour
 		report["collectors"] = paired
+		if newest != "" {
+			report["collectorVersion"] = newest
+		}
 	}
 	return report
 }
