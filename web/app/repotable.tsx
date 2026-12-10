@@ -1,0 +1,143 @@
+'use client';
+import {Fragment,useState} from 'react';
+import {repositoryURL} from './urls';
+import {countTotal} from './figures';
+import type {Remote,Repo,RepositoryBoard} from './repositories';
+
+const failed:Record<string,string>={timeout:'Git did not finish in time','git-error':'Git could not read it'};
+
+// Ages are whole minutes, hours or days at the time the board was made.
+const age=(at:number,since:number)=>{if(!since||!at)return '';const s=Math.max(0,at-since);return s<3600?Math.floor(s/60)+' min':s<172800?Math.floor(s/3600)+' h':Math.floor(s/86400)+' d'};
+
+const scannedAgo=(at:number,since:number)=>!since||!at?'':at-since<60?'just now':age(at,since)+' ago';
+
+// Every cell holds one value. A row is one repository. A figure nobody has
+// reported leaves its cell empty: unknown is not zero, and not a dash.
+type Counts='unpushed'|'branches'|'merged'|'copies'|'worktrees'|'idle';
+type Remotes='onGitHub'|'open';
+type Times='oldest'|'pushed'|'mergedAt'|'scanned';
+type Values={[k in Counts|Remotes]:number|null}&{[k in Times]:number};
+type Row=Values&{hosted:boolean;key:string;name:string;href?:string;harnesses:number;now:string[];before:string[];hosts:string[];notes:string[];words:string[]};
+const countKeys:Counts[]=['unpushed','branches','merged','copies','worktrees','idle'];
+const openSince=(m:Remote)=>m.OldestOpen?Date.parse(m.OldestOpen.CreatedAt)/1000:0;
+const plural=(n:number,one:string,many:string)=>n+' '+(n===1?one:many);
+// A scan older than this is marked, so that old figures are not read as current.
+const oldAfter=3600;
+
+function local(r:Repo|undefined):{[k in Counts]:number|null}{
+ const s=r?.Summary;
+ return {unpushed:s?s.Unpushed:null,branches:s?s.Branches:null,merged:s?s.Merged:null,copies:s?s.Copies||0:null,worktrees:s?s.Worktrees:null,idle:s?s.Idle||0:null};
+}
+function github(m:Remote|undefined):{[k in Remotes]:number|null}&{oldest:number;pushed:number;mergedAt:number}{
+ return {onGitHub:m?m.Branches:null,open:m?m.Open:null,oldest:m?openSince(m):0,pushed:m?.PushedAt||0,mergedAt:m?.LastMerge||0};
+}
+function warnings(r:Repo,at:number):string[]{
+ const s=r.Summary,out:string[]=[];
+ if(r.Retired)out.push(r.Retired==='none'?'Retired':'Retired, replaced by '+r.Retired);
+ if(r.Failed)out.push('Scan failed: '+(failed[r.Failed]||r.Failed));
+ else if(!s)out.push('Its collector has sent no counts');
+ if(r.ScannedAt&&at-r.ScannedAt>oldAfter)out.push('Not read for over an hour');
+ if(s?.Uncounted)out.push(plural(s.Uncounted,'branch','branches')+' not counted');
+ if(s?.Shallow)out.push('Shallow clone: unpushed may be low');
+ if(s?.Partial)out.push('More branches than were read');
+ if(s?.Summed)out.push('Added per machine: a branch on two may count twice');
+ return out;
+}
+
+// These GitHub states say nothing about one repository.
+const general=['GitHub CLI unavailable','GitHub rate limit reached','Awaiting GitHub scan','not asked yet'];
+const githubStatus=(r:Repo)=>r.GitHubStatus||'not asked yet';
+// Why GitHub figures are missing, where that is not about one repository: a
+// general state, or the one state of every repository without figures.
+function missing(repos:Repo[]):string[]{
+ const without=repos.filter(r=>r.Slug&&!r.Remote),states=[...new Set(without.map(githubStatus))];
+ return without.length>1&&states.length===1?states:states.filter(s=>general.includes(s));
+}
+
+function repositories(repos:Repo[],at:number,shown:(id:string)=>string,overall:string[]):Row[]{
+ const read=new Set(repos.map(r=>r.Slug.toLowerCase()).filter(Boolean));
+ const rows:Row[]=repos.map(r=>{
+  const here=[...new Set([...(r.Owners||[]),...(r.Trees||[]).flatMap(t=>t.Sessions||[])])];
+  const before=(r.Worked||[]).filter(id=>!here.includes(id));
+  const notes=warnings(r,at),hosts=r.Hosts||[],name=r.Slug||r.Name;
+  if(r.Slug&&!r.Remote&&!overall.includes(githubStatus(r)))notes.push('GitHub: '+githubStatus(r));
+  if(!r.Slug)notes.push(r.Failed?'Its remote has not been read':'No GitHub remote');
+  return {hosted:!!r.Slug,key:r.ID,name,href:repositoryURL(r.ID),harnesses:here.length+before.length,now:here,before,hosts,notes,...local(r),...github(r.Remote||undefined),scanned:r.ScannedAt||0,
+   words:[name,...here,...before,...here.map(shown),...before.map(shown),...hosts]};
+ });
+ // A repository GitHub has under another owner, with no clone here.
+ for(const r of repos)for(const [owner,remote] of Object.entries(r.Forks||{})){
+  const slug=owner+'/'+(r.Slug.split('/')[1]||r.Name),id=slug.toLowerCase();
+  if(read.has(id))continue;
+  read.add(id);
+  rows.push({hosted:true,key:id,name:slug,harnesses:0,now:[],before:[],hosts:[],notes:['On GitHub only, no local clone'],...local(undefined),...github(remote),scanned:0,words:[slug]});
+ }
+ return rows;
+}
+type Key='name'|'harnesses'|Counts|Remotes|Times;
+const columns:[Key,string,string][]=[
+ ['name','Repository','One row for each repository, by owner and name. Open a row for the names.'],
+ ['harnesses','Harnesses','Sessions that work in it or have been seen on it. One can count in several repositories.'],
+ ['unpushed','Unpushed branches','Distinct local branch names with commits on no remote branch.'],
+ ['branches','Local branches','Distinct branch names across clones and machines, each as its copy with the most at risk.'],
+ ['merged','Merged, not deleted','Local branches merged into the base branch and still there.'],
+ ['onGitHub','Branches on GitHub','Branches of the repository on GitHub.'],
+ ['open','Open PRs','Open pull requests.'],
+ ['oldest','Oldest open PR','Age of the oldest open pull request.'],
+ ['pushed','Last push','Newest push.'],
+ ['mergedAt','Last merge','Newest merged pull request.'],
+ ['copies','Local copies','Clones, on every machine.'],
+ ['worktrees','Worktrees','Worktrees of every clone, on every machine.'],
+ ['idle','Idle 7+ days','Worktrees with no session whose commit is over seven days old.'],
+ ['scanned','Last update','Age of the newest local scan of this repository.']];
+const isTime=(k:Key):k is Times=>k==='oldest'||k==='pushed'||k==='mergedAt'||k==='scanned';
+const isCount=(k:Key):k is Counts|Remotes=>countKeys.includes(k as Counts)||k==='onGitHub'||k==='open';
+// An unknown value sorts last whichever way the column runs.
+function compare(a:Row,b:Row,key:Key,down:boolean){
+ // The oldest pull request sorts by its age, the other times by their date.
+ const value=(r:Row)=>key==='name'?r.name.toLowerCase():key==='oldest'?(r.oldest?-r.oldest:null):isTime(key)?r[key]||null:r[key];
+ const x=value(a),y=value(b);
+ if(x===y)return a.name.localeCompare(b.name);
+ if(x===null)return 1;
+ if(y===null)return -1;
+ return (x<y?-1:1)*(down?-1:1);
+}
+const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'';
+
+export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:string)=>string}){
+ const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState(''),[showUnused,setShowUnused]=useState(false);
+ const wanted=filter.trim().toLowerCase();
+ const repos=board.Repos||[];
+ const why=missing(repos),all=repositories(repos,board.At,shown,why);
+ // A column no row has a figure for is left out, not shown as a column of dashes.
+ const known=(r:Row,k:Key)=>k==='name'||k==='harnesses'||(isTime(k)?r[k]>0:r[k]!==null);
+ const shownColumns=columns.filter(([k])=>all.some(r=>known(r,k))||!all.length);
+ // A sort on a column that is left out falls back to Harnesses.
+ const sortKey:Key=shownColumns.some(([k])=>k===key)?key:'harnesses';
+ // A note on every row is said once above the table.
+ const common=all.length>1?all[0].notes.filter(n=>all.every(r=>r.notes.includes(n))):[];
+ const rows=all.map(r=>({...r,notes:r.notes.filter(n=>!common.includes(n))})).filter(r=>!wanted||r.words.some(v=>v.toLowerCase().includes(wanted))).sort((a,b)=>compare(a,b,sortKey,down));
+ // Repositories no session works in or was seen on are folded away until asked for, unless a filter is typed.
+ const unused=rows.filter(r=>r.harnesses===0),fold=!wanted&&!showUnused&&unused.length>0&&unused.length<rows.length,visible=fold?rows.filter(r=>r.harnesses>0):rows;
+ const local=rows.filter(r=>r.href),counted=local.filter(r=>r.branches!==null).length;
+ const hosted=rows.filter(r=>r.hosted),asked=hosted.filter(r=>r.onGitHub!==null).length;
+ const choose=(k:Key)=>{if(k===sortKey)setDown(!down);else{setKey(k);setDown(k!=='name')}};
+ // A total is the sum of the column; names are counted once however many rows list them.
+ const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?countTotal(rows.map(r=>r[k])):'';
+ const named=(label:string,list:string[])=>list.length?label+': '+list.map(shown).join(', '):'';
+ return <>
+ <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label></div>
+ {!!board.Pending&&<p className="repo-note" role="status">{board.Pending} repositories found and not yet read; totals do not include them.</p>}
+ {counted<local.length&&<p className="repo-note" role="status">Local counts have arrived for {counted} of {local.length} repositories.</p>}
+ {!!board.WalkCut?.length&&<p className="repo-note" role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}
+ {asked<hosted.length&&<p className="repo-note" role="status">{asked?'GitHub figures cover '+asked+' of '+hosted.length+' repositories on GitHub':'No GitHub figures yet'}{why.length?': '+why.join(', '):''}.</p>}
+ {!!common.length&&<p className="repo-note" role="status">Every repository: {common.join('. ')}.</p>}
+ <div className="tablewrap repowrap"><table className="repotable">
+ <thead><tr>{shownColumns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===sortKey?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===sortKey?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
+ {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{shownColumns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr>}</thead>
+ <tbody>{visible.map(r=>{const who=[named('Works here',r.now),named('Seen before',r.before),r.hosts.length?'On '+r.hosts.join(', '):''].filter(Boolean).join('. ');return <Fragment key={r.key}><tr>
+ <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
+ {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
+ </Fragment>})}{!wanted&&unused.length>0&&unused.length<rows.length&&<tr className="unused"><td colSpan={shownColumns.length+1}><button onClick={()=>setShowUnused(!showUnused)} aria-expanded={showUnused}>{showUnused?'Hide':'Show'} the {plural(unused.length,'repository','repositories')} no session works in</button></td></tr>}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
+ </>;
+}

@@ -36,6 +36,10 @@ Input: inventory `rows`, tmux `panes` and the process table of one machine. Expe
 
 Input: inventory `rows`, tmux `panes` and the process table, in which a `foreign` process belongs to another account. Expected: the rows to `keep` (a session with a harness that no row covers) and the `passing` rows (a seat with only its mail listener), as ID, harness and pane. A restarted or renamed seat is not a second row, and the recorded number of a pane that is gone blocks nothing.
 
+## `collector/lookup.json`: a transcript lookup that could not be made
+
+Input: a row's last reading `prev` (`tokens`, `at`, `window`) and the `lookup` of its transcript in this sweep: `none` (made, and found no transcript), `unknown` (the harness's start time could not be read) or `no-table` (the process table could not be read, for a collector that finds transcripts), and `unreadableFor`, the seconds since the first sweep of an unbroken run of lookups that could not be made. Expected: the `tokens`, `at` and `window` the row shows. A lookup that was made and found nothing shows nothing, as after /clear or a restart before the first reply; one that could not be made keeps what was last read for less than 120 seconds and then shows nothing, because the session can have been restarted unseen. A lookup that is made ends the run. The run is not stored, so a restarted collector starts a new one.
+
 ## `collector/liveness.json`: a harness that is not in the recorded pane
 
 Input: inventory `rows`, tmux `panes`, whether tmux runs at all (`noTmux`), the process table, or none (`noProcesses`). Expected: each row's `state` and `rule`, and its `pane` after the sweep. A harness anywhere in the session, or started by the seat's listener, keeps the row from being stopped. Cases also cover a dead pane (gone, or working when a run its listener started exists), and a session with several panes and none recorded, which takes the one pane that runs the harness or is a harness that exited.
@@ -70,6 +74,10 @@ Input: why no pane was found (`place`) and whether the seat's mail listener is r
 
 A Codex or Claude Code row whose pane is alive but holds only shells is `gone` with rule `harness.exited`.
 
+## `collector/offline.json`: a seat closed on purpose
+
+Input: the host's record of closed sessions as `log` lines (`NAME RFC3339-TIME [reason] [screen=PATH]`), the `seat`, the row's `state` and `rule`, and its last seen `activity`. Expected: `state`, `rule` and `since`, zero where the row is left alone. Only a `no-runner` row becomes `offline`, and not by a record older than its last activity: that session has run again. The latest line wins; a reason starting `lever:` is `offline.closeout`, `auto:` is `offline.idle`, anything else or none is `offline.shutdown`. No text of the line is sent.
+
 ## `server/retention.json`: when the journal is cut
 
 Input: the journal `size` and its `limit` in bytes, the size the last rewrite left, `rewritten` (zero if none), the age of its oldest record `oldestHours` and the kept age `ageHours`. Expected: whether a trim is `due` and, if so, the `target` size it cuts to. A trim that is not due changes nothing.
@@ -102,6 +110,10 @@ Input: `steps` on one machine, in order: `on` or `off` as this release does it, 
 
 Input: the listing of process `names` and the listing of `args`, each line a process number, parent, account and text, and the collection `account`. Expected: the processes in `want`, by number. A number whose parent or account differs between the listings keeps no arguments.
 
+## `collector/agy.json`: what is read of a Google agy process
+
+Each case has a `kind`. `model`: the process `args`; expected `want`, the value after `--model` (or joined by `=`), or empty when it is missing or is not a model name; the other arguments carry the seat's prompt and are not read. `log`: the `files` a process holds open; expected `wantHome` and `wantLog`, the latest `.gemini/antigravity-cli/log/cli-*.log` and the home it lies in, and nothing for any other file, the token file included. `account`: a `log` text; expected `want`, the address of its latest `applyAuthResult` line, or empty if it is not an address. `quota`: a `log` text and the `stamp` of its latest quota line; expected `wantAfterSeconds`, how long after that stamp the quota returns (`Resets in 3h 20m`, `5h`, `45m`), or 0 where the line gives no time. Cases marked `synthetic` follow a described log line, not a recorded one; the case named `recorded` is a line from a real agy log (hours, minutes and seconds, of which the seconds are not used).
+
 ## `collector/panes.json`: one tmux socket's panes
 
 Input: the `socket` name and its pane `listing`, tab separated: pane, dead, first process, session. Expected: the panes in `want`; any other line is dropped.
@@ -109,6 +121,10 @@ Input: the `socket` name and its pane `listing`, tab separated: pane, dead, firs
 ## `collector/census-report.json`: the census as printed
 
 Input: the time `at`, the `sockets` read, each socket's pane `listings` (as text, or as `listingHex` where it is not UTF-8; each such byte prints as one U+FFFD, as Go 1.27 writes it), `tmuxProblem`, and the two process listings with the collection `account`. Expected: `want`, the whole output byte for byte. The sentences in `evidence` and `mail` are part of those bytes.
+
+## `collector/census-cli.json`: the `census` command
+
+Input: the command line `args` (`{dir}` is the test's temporary directory); the `sockets` of this account and other `files` in its tmux socket directory; for each socket what tmux does (`listing` it prints, `stderr` and `exit` status, or `hangs`); `noTmux` where there is no tmux program; the two process listings `names` and `process` (`{uid}` is the account); `psFails` where `ps` fails. Expected: `want`, with the `exit` status, the `stdout` byte for byte (the time `at` is 0) and the `stderr`, or only its `stderrPrefix` where the rest is wording of the machine's own error. A usage mistake prints the usage line and exits 1; a census with a problem or no socket prints the report and then `the census is incomplete`, exit 1.
 
 ## `server/store-recovery.json`: a store that could not write
 
@@ -118,3 +134,15 @@ Input: the collectors `devices` (approved) and `steps`, each a revocation reques
 
 Input: the budget `limit` and kept `age` (`tiny`: less than any one observation, or shorter than the time the test takes; `ample`), `puts` observations written, and `acknowledged` (the server's acknowledged offset, default none). Expected: in `want`, the `first` offset still held, the number `held` in the next batch, the `dropped` count the batch reports, and whether the collector is `over` budget (it says so loudly). An observation the server has not acknowledged is never dropped, however old or large the outbox has grown, except the one the server refuses outright (a request it will never take), which is discarded and counted; only acknowledged ones leave. The age has no effect. `pressedPuts` are observations made while the disk is nearly full: they are refused (counted as `refused`), not stored, and what is queued stays; `putsAfter` are made once the backlog has been acknowledged and are stored. The collector goes on delivering while it cannot store.
 
+
+## `collector/repo-harnesses.json`: whose a repository is
+
+`worktree`: input a worktree's `path` and the session `rows`; expected the row the worktree is kept for: the folder after `work` or `worktrees` is its ID or name, with or without a suffix after a hyphen, and the longest match wins. `project`: input the repositories by owner and name, and the project an org chart names for a session; expected the one repository of that name, whatever the letters' case, or none when no repository or several have it. `worked`: input successive reports, each by a collector `device` (`null` clears or revokes that collector) with its repositories' `owners` and the `sessions` in their worktrees; expected for each repository on the board the names, those on it now first, then those any collector reported before. A name stays while its repository stays on the board and the collector that reported it is not cleared or revoked.
+
+## `collector/repo-summary.json`: counting a repository
+
+`counts`: input the local `branches` and the `base` they are compared with. Expected: the number of branches, those `merged` into the base and still there (the base's own branch not among them), `pushed`, `unpushed` and `uncounted`. `reachable`: input a `git rev-list --parents` listing of the commits on no remote branch, and `heads`; expected for each head how many listed commits it reaches. `chart`: input an org chart and the session `rows`; expected the rows with the folder the chart names, and a row marked `chartOnly` for each seat that has none.
+
+## `server/sign-out-record.json`: "Sign out everywhere" as stored
+
+Input: the owner `record` as `collectors.json` holds it, and a leftover `password` file as `owner-password.json` holds it. Expected: whether that password is `usable`, and the `PasswordEpoch` in the record after it is read and saved (`saved`, 0 when absent). The answer is the same after the record is read again. A release keeps both fields, `PasswordEpoch` and the file's `Epoch`, and their names, so that a rollback to it keeps the sign-out. A record that has lost the field, as a save by a release before 0.5.0 leaves it, takes the old password again.

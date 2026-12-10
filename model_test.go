@@ -346,3 +346,24 @@ func TestSessionAPIAliases(t *testing.T) {
 		}
 	}
 }
+
+// A question with choices waits for a person; the same words higher up, or in a
+// sentence, do not.
+func TestAQuestionWithChoicesAwaitsAnAnswer(t *testing.T) {
+	r, err := loadRules("config/rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	footer := "Enter to select · ↑/↓ to navigate · Esc to cancel"
+	menu := "  1. First choice\n     What it does.\n  4. Type something.\n────────\n  5. Chat about this\n\n" + footer + "\n"
+	for screen, want := range map[string]string{
+		menu: "question.dialog",
+		strings.Replace(menu, "↑/↓", "Tab/Arrow keys", 1):      "question.dialog",
+		"the footer says " + footer + " when a menu is open\n": "screen.unrecognized",
+		footer + "\none\ntwo\n❯ \n":                            "prompt.ready",
+	} {
+		if _, rule, _ := r.classify([]byte(screen)); rule != want {
+			t.Errorf("%q: %q, want %q", screen, rule, want)
+		}
+	}
+}
