@@ -124,7 +124,7 @@ func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
 
 // agyHarnessFacts fills the facts of an agy process: its model from the process
 // arguments and, where accounts are asked for, the account its log names.
-func agyHarnessFacts(f *harnessFacts, pid int, args, files []string, emails bool) {
+func agyHarnessFacts(f *harnessFacts, args, files []string, emails bool) {
 	if m := agyModel(args); m != "" {
 		f.Source, f.Model = "the process arguments", m
 	}

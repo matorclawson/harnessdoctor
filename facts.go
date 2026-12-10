@@ -224,7 +224,7 @@ func censusFacts(ctx context.Context, home string, r *censusReport, emails bool)
 		f := &harnessFacts{Source: factUnknown, Version: factUnknown, Model: factUnknown, Effort: factUnknown, Config: factUnknown, ConfigEmail: factUnknown, Started: t.started}
 		h.Facts = f
 		if h.CLI == "agy" {
-			agyHarnessFacts(f, h.PID, agyArgs[h.PID], open[h.PID], emails)
+			agyHarnessFacts(f, agyArgs[h.PID], open[h.PID], emails)
 			continue
 		}
 		if v := fromHome(home, t.config); v != "" {

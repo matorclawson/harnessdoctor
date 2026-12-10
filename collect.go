@@ -381,11 +381,11 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 		}
 		return
 	}
-	if log.path == "" {
-		return
-	}
 	if log.cli == "agy" {
 		readAgy(ctx, log, prev, s)
+		return
+	}
+	if log.path == "" {
 		return
 	}
 	usage, window := Usage{}, t.Window

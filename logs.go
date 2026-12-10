@@ -367,12 +367,15 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 		open = openFiles(ctx, codex)
 	}
 	found, unknown := map[string]transcript{}, []string{}
+	pathless := map[string]transcript{} // an agy process with no log open still has its model and start
 	for id, h := range rows {
 		if h.CLI == "agy" {
 			t := agyTranscript(h, tree.byPID[h.PID].Args, open[h.PID])
 			t.started = began[h.PID].Unix()
 			if t.path != "" {
 				found[id] = t
+			} else {
+				pathless[id] = t
 			}
 		} else if t := logOf(home, h, began, open); t.path != "" {
 			found[id] = t
@@ -381,6 +384,9 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 		}
 	}
 	found = unshared(found, c)
+	for id, t := range pathless {
+		found[id] = t // no file, so nothing to share
+	}
 	for _, id := range unknown {
 		if _, ok := found[id]; !ok {
 			found[id] = transcript{unknown: true}

@@ -253,18 +253,37 @@ func TestAgyCensusFacts(t *testing.T) {
 	write(t, path, agyLogSample)
 	args := []string{"agy", "--model", "gemini-4-hydrogen-high", "-i", "a prompt"}
 	f := &harnessFacts{Source: factUnknown, Model: factUnknown, ConfigEmail: factUnknown}
-	agyHarnessFacts(f, 1, args, []string{path}, true)
+	agyHarnessFacts(f, args, []string{path}, true)
 	if f.Model != "gemini-4-hydrogen-high" || f.Source != "the process arguments" || f.ConfigEmail != "reviewer@example.test" {
 		t.Fatalf("%+v", f)
 	}
 	f = &harnessFacts{Source: factUnknown, Model: factUnknown, ConfigEmail: factUnknown}
-	agyHarnessFacts(f, 1, args, []string{path}, false)
+	agyHarnessFacts(f, args, []string{path}, false)
 	if f.ConfigEmail != "not asked" {
 		t.Fatalf("%+v", f)
 	}
 	f = &harnessFacts{Source: factUnknown, Model: factUnknown, ConfigEmail: factUnknown}
-	agyHarnessFacts(f, 1, nil, nil, true)
+	agyHarnessFacts(f, nil, nil, true)
 	if f.Model != factUnknown || f.ConfigEmail != factUnknown {
 		t.Fatalf("what is not known was said: %+v", f)
+	}
+}
+
+// An agy process with no log open still shows its model and when it started.
+func TestAnAgyRowWithNoLogOpenStillShowsItsModel(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	row := Target{ID: "agy-seat", CLI: "agy", Host: "h"}
+	found := map[string]transcript{"agy-seat": {cli: "agy", model: "gemini-4-hydrogen-high", started: 7}}
+	ctx := context.WithValue(context.Background(), logKey{}, found)
+	if err := collect(ctx, row, Config{LoopSamples: 3}, Rules{}, e); err != nil {
+		t.Fatal(err)
+	}
+	got := e.prior("agy-seat")
+	if got.Usage.Model != "gemini-4-hydrogen-high" || got.Started != 7 {
+		t.Fatalf("%+v", got)
 	}
 }

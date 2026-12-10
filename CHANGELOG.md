@@ -2,6 +2,10 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- A Google agy session whose process holds no log open still shows its model and when it started, instead of nothing. The census command no longer carries an unused argument for it.
+
 ## 0.6.2 · 10 December 2026
 
 - A Codex session whose status line is cut by the pane width, or whose end is hidden, reads as working, as `Working (1m 15s` or `Waiting for background terminal (9m 35s`, instead of "Screen not recognized". A finished turn (`Worked for 17s`) still reads as idle.
