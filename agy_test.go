@@ -240,6 +240,18 @@ func TestAnUnreadableAgyLogKeepsWhatWasShown(t *testing.T) {
 	if s.Resets != 0 {
 		t.Fatal("a quota time that passed was kept")
 	}
+	// A restarted process (another start time) does not inherit them.
+	prev.Resets, prev.Started = time.Now().Add(time.Hour).Unix(), 5
+	s = Seat{}
+	readAgy(ctx, transcript{cli: "agy", started: 9}, prev, &s)
+	if s.ConfigEmail != "" || s.Resets != 0 {
+		t.Fatalf("a restarted agy inherited the old account or quota: %+v", s)
+	}
+	s = Seat{}
+	readAgy(ctx, transcript{cli: "agy", started: 5}, prev, &s)
+	if s.ConfigEmail != "a@example.test" || s.Resets != prev.Resets {
+		t.Fatalf("the same process lost what was shown: %+v", s)
+	}
 	if harnessOf("agyfoo") == "agy" || harnessOf("agy") != "agy" {
 		t.Fatal("agy was told from a prefix")
 	}
