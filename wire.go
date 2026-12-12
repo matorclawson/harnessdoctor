@@ -184,6 +184,7 @@ func (b *envelope) withoutDetail() bool {
 	for i, e := range events {
 		if s := e.Session; s != nil {
 			c := *s
+			c.Name = ""
 			c.Usage.Model, c.Usage.Effort, c.Usage.Version = "", "", ""
 			c.Usage.ModelAt, c.Usage.ModelSince, c.Usage.ModelOpen = 0, 0, false
 			c.Config, c.ConfigEmail, c.Started, c.Resets = "", "", 0, 0
