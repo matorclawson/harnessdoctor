@@ -173,16 +173,18 @@ func TestStartupOperationsPhysicalFullDisk(t *testing.T) {
 
 func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
 	for _, tc := range []struct {
-		name                  string
-		necessary, full, open bool
+		name                          string
+		necessary, full, open, marker bool
 	}{
-		{"status-only", false, false, false}, {"retirement", true, false, false}, {"full-disk", false, true, false}, {"full-outbox-open", false, true, true},
+		{"status-only", false, false, false, false}, {"retirement", true, false, false, false}, {"full-disk", false, true, false, false}, {"full-outbox-open", false, true, true, false}, {"full-opt-out", false, true, false, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) { collectorInitialPhysicalPressureRecovery(t, tc.necessary, tc.full, tc.open) })
+		t.Run(tc.name, func(t *testing.T) {
+			collectorInitialPhysicalPressureRecovery(t, tc.necessary, tc.full, tc.open, tc.marker)
+		})
 	}
 }
 
-func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, open bool) {
+func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, open, marker bool) {
 	t.Helper()
 	volume := os.Getenv("HD_PRESSURE_VOLUME")
 	if volume == "" {
@@ -244,7 +246,22 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, ope
 	if err = os.WriteFile(filepath.Join(dir, "sessions.json"), inventory, 0600); err != nil {
 		t.Fatal(err)
 	}
-	q, err := openOutbox(context.Background(), filepath.Join(dir, "outbox-"+profile.ID), 1<<20, 3*time.Minute)
+	outboxPath := filepath.Join(dir, "outbox-"+profile.ID)
+	if marker {
+		scratch := os.Getenv("HD_PRESSURE_SCRATCH")
+		if scratch == "" {
+			t.Fatal("HD_PRESSURE_SCRATCH must name a separate writable filesystem")
+		}
+		other, err := os.MkdirTemp(scratch, "collector-outbox-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(other)
+		if err = os.Symlink(other, outboxPath); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q, err := openOutbox(context.Background(), outboxPath, 1<<20, 3*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +322,7 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, ope
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
 	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "PATH="+bin)
-	if open {
+	if open || marker {
 		cmd.Env = append(cmd.Env, "HD_INITIAL_EXPLICIT_CONFIG=1")
 	}
 	output, err := os.Create(filepath.Join(t.TempDir(), "collector.log"))
@@ -335,6 +352,9 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, ope
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	if marker && offSince(dir) != 0 && offSince(dir) != int64(^uint64(0)>>1) {
+		t.Fatal("opt-out marker was written while disk was full")
+	}
 	if necessary {
 		select {
 		case batch := <-requests:
@@ -356,6 +376,9 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, ope
 	}
 	select {
 	case batch := <-requests:
+		if marker && (offSince(dir) <= 0 || offSince(dir) == int64(^uint64(0)>>1)) {
+			t.Fatal("opt-out marker missing after retry")
+		}
 		fresh := false
 		for _, event := range batch.Events {
 			if event.Session != nil && event.Session.ID == "old" && event.Session.State != "retired" {
