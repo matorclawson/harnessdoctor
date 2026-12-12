@@ -368,6 +368,92 @@ func TestPhysicalPressureReclaimsSpace(t *testing.T) {
 	t.Logf("physical free bytes before=%d after=%d", before, after)
 }
 
+// This deliberately fills only the explicitly supplied disposable filesystem.
+func TestPhysicalFullDiskRestart(t *testing.T) {
+	volume := os.Getenv("HD_PRESSURE_VOLUME")
+	if volume == "" {
+		t.Skip("disposable pressure volume not supplied")
+	}
+	if freeBytes(volume) > 256<<20 {
+		t.Fatal("pressure volume must be at most 256 MiB free")
+	}
+	dir, err := os.MkdirTemp(volume, "outbox-full-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	ctx := context.Background()
+	path := filepath.Join(dir, "queue")
+	q, err := openOutbox(ctx, path, 256<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := session("old")
+	old.At = time.Now().Add(-2 * time.Hour).Unix()
+	for i := 0; i < 10; i++ {
+		if err = q.put(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fillerPath := filepath.Join(dir, "filler")
+	filler, err := os.Create(fillerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := make([]byte, 1<<20)
+	var full bool
+	for i := 0; i < 260; i++ {
+		_, err = filler.Write(block)
+		if err != nil {
+			full = errors.Is(err, syscall.ENOSPC)
+			break
+		}
+	}
+	if full {
+		full = false
+		for i := 0; i < 512; i++ {
+			_, err = filler.Write(block[:4096])
+			if err != nil {
+				full = errors.Is(err, syscall.ENOSPC)
+				break
+			}
+		}
+	}
+	if err := filler.Close(); err != nil && !errors.Is(err, syscall.ENOSPC) {
+		t.Fatal(err)
+	}
+	if !full {
+		t.Fatalf("did not reach ENOSPC: %v", err)
+	}
+	if err = q.put(ctx, session("fresh")); !errors.Is(err, errDiskPressure) {
+		t.Fatalf("full disk write: %v", err)
+	}
+	compactErr := q.compactInitial(ctx, time.Now())
+	closeErr := q.node.Close()
+	if err = os.Remove(fillerPath); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 256<<20, time.Hour)
+	if err != nil {
+		t.Fatalf("reopen after full disk: %v (compact=%v close=%v)", err, compactErr, closeErr)
+	}
+	defer q.node.Close()
+	b, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.First != 0 && (b.First != 10 || b.Dropped != 10 || len(b.Events) != 0) {
+		t.Fatalf("unexpected recovered checkpoint: %+v", b)
+	}
+	if b.First == 0 && (b.Dropped != 0 || len(b.Events) != 10) {
+		t.Fatalf("original queue lost: %+v", b)
+	}
+	if err = q.put(ctx, session("fresh")); err != nil {
+		t.Fatalf("write after space released: %v", err)
+	}
+	t.Logf("actual ENOSPC: compact=%v close=%v recovered floor=%d", compactErr, closeErr, b.First)
+}
+
 func TestCompactionRestartAfterPartialCopy(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir()
