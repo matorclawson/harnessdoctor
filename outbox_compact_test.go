@@ -81,6 +81,41 @@ func TestPressureCompactionShrinksJournal(t *testing.T) {
 	}
 }
 
+func TestCompactionRestartAfterPartialCopy(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := session("a"), session("b")
+	a.Usage.Offset, a.Usage.File = 42, 7
+	for _, s := range []Seat{a, b, a} {
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The final a simulates a copied record persisted before the floor commits.
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := q.batch(ctx, 64)
+	if err != nil || batch.First != 3 || batch.Dropped != 3 || len(batch.Events) != 2 || batch.Events[0].Session.ID != "a" || batch.Events[1].Session.ID != "b" {
+		t.Fatalf("after partial copy: %+v, %v", batch, err)
+	}
+	if usage := q.prior("a").Usage; usage.Offset != 42 || usage.File != 7 {
+		t.Fatalf("usage cursor: %+v", usage)
+	}
+}
+
 func TestInitialCompactionCoalescesEvenWithinBudget(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
