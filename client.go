@@ -146,8 +146,8 @@ func collectorCommand(args []string) error {
 	defer cancel()
 	fs := flag.NewFlagSet("collector", flag.ContinueOnError)
 	conf := fs.String("config", "", "local session inventory")
-	limit := fs.Int64("outbox-bytes", 256<<20, "outbox observation budget")
-	age := fs.Duration("outbox-age", 7*24*time.Hour, "ignored: observations are kept until the server acknowledges them")
+	limit := fs.Int64("outbox-bytes", 16<<20, "outbox observation budget")
+	age := fs.Duration("outbox-age", 3*time.Minute, "maximum age of queued session snapshots")
 	interval := fs.Duration("interval", 6*time.Second, "time between local observation sweeps")
 	batch := fs.Int("batch", 64, "observations per request")
 	socket := fs.String("tmux-socket", "", "socket of a tmux server shared by another account")
@@ -186,6 +186,7 @@ func collectorCommand(args []string) error {
 	}
 	defer q.node.Close()
 	done := make(chan struct{})
+	firstSweep := make(chan struct{})
 	scanning := func() bool { return *repositories == "on" || *repositories == "" && scanningOn(dir) }
 	if !scanning() {
 		// Covers the flag and a hand-edited setting, which run no command.
@@ -193,7 +194,14 @@ func collectorCommand(args []string) error {
 			return err
 		}
 	}
-	go func() { defer close(done); deliver(ctx, p, q, *batch, mayShare(dir, scanning), noteCleared(dir)) }()
+	go func() {
+		defer close(done)
+		select {
+		case <-firstSweep:
+			deliver(ctx, p, q, *batch, mayShare(dir, scanning), noteCleared(dir))
+		case <-ctx.Done():
+		}
+	}()
 	defer func() { cancel(); <-done }()
 	r, err := decodeRules(builtRules)
 	if err != nil {
@@ -407,6 +415,9 @@ func collectorCommand(args []string) error {
 		watched.targets, watched.chart = targets, c.Chart
 		watched.roots, watched.authors, watched.retired = c.RepositoryRoots, c.SeatedAuthors, c.Retired
 		watched.Unlock()
+		if !loaded {
+			close(firstSweep)
+		}
 		loaded = true
 		meter.sample(scanning(), r.Version)
 		select {
@@ -573,7 +584,11 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 	// When it refuses a request that carries them, they are left out for a while.
 	var plainUntil time.Time
 	for ctx.Err() == nil {
-		batch, err := q.batch(ctx, limit)
+		err := q.compactDue(ctx, time.Now())
+		var batch envelope
+		if err == nil {
+			batch, err = q.batch(ctx, limit)
+		}
 		// Reports queued before repository scanning was turned off keep their
 		// place in the queue and lose their content.
 		for i, event := range batch.Events {

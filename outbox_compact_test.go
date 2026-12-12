@@ -160,3 +160,22 @@ func TestCompactionBeforeInFlightBatchReachesServer(t *testing.T) {
 		t.Fatalf("reply %+v, seat %+v", reply, e.prior("one"))
 	}
 }
+
+func TestDeliverySkipsOldSnapshotsAndSendsLatest(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	q.limit = 1
+	old := session("old")
+	old.At = time.Now().Add(-time.Hour).Unix()
+	if err := q.put(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("current")); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, always)
+	if e.prior("old").ID != "" || e.prior("current").ID != "current" {
+		t.Fatalf("old=%+v current=%+v", e.prior("old"), e.prior("current"))
+	}
+}

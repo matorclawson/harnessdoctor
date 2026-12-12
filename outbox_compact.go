@@ -72,3 +72,15 @@ func (q *outbox) compactSnapshots(ctx context.Context, cutoff time.Time) error {
 	}
 	return q.move(ctx, end, false, true)
 }
+
+// compactDue runs only on the delivery goroutine before it builds a batch.
+// A fresh sweep has run before delivery starts; while offline the size and age
+// triggers coalesce pending snapshots instead of replaying the whole history.
+func (q *outbox) compactDue(ctx context.Context, now time.Time) error {
+	q.Lock()
+	defer q.Unlock()
+	if q.first == q.end || (q.bytes <= q.limit && (q.oldest.IsZero() || now.Sub(q.oldest) <= q.age)) {
+		return nil
+	}
+	return q.compactSnapshots(ctx, now.Add(-q.age))
+}
