@@ -91,6 +91,38 @@ func (q *outbox) compactInitial(ctx context.Context, now time.Time) error {
 	return q.compact(ctx, now.Add(-q.age), true)
 }
 
+// pressureBatch prepares one non-status fact before the first complete sweep.
+// It is not wired to delivery: callers must serialize it with acknowledgments.
+// Session snapshots are skipped through the ordinary durable gap checkpoint.
+func (q *outbox) pressureBatch(ctx context.Context) (envelope, error) {
+	q.Lock()
+	defer q.Unlock()
+	i := q.first
+	var next entry
+	for ; i < q.end; i++ {
+		r, err := q.node.Read(ctx, outPart, i, false)
+		if err != nil {
+			return envelope{}, err
+		}
+		if err := json.Unmarshal(r.Value, &next); err != nil {
+			return envelope{}, err
+		}
+		if next.Event.Session == nil || next.Event.Session.State == "retired" {
+			break
+		}
+	}
+	if i > q.first {
+		if err := q.move(ctx, i, false, true); err != nil {
+			return envelope{}, err
+		}
+	}
+	b := envelope{First: q.first, Floor: q.first, Dropped: q.lost}
+	if i < q.end {
+		b.Events = append(b.Events, next.Event)
+	}
+	return b, nil
+}
+
 // compactDue runs only on the delivery goroutine before it builds a batch.
 // A fresh sweep has run before delivery starts; while offline the size and age
 // triggers coalesce pending snapshots instead of replaying the whole history.

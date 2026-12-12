@@ -157,6 +157,50 @@ func TestPressureReclaimLeavesNecessaryFactsWhenNothingCanBeDropped(t *testing.T
 	}
 }
 
+func TestPressureBatchSkipsStatusAndDeliversNecessaryFacts(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, session("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		b, err := q.pressureBatch(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b.Events) != 1 || b.Events[0].Session != nil && b.Events[0].Session.State != "retired" {
+			t.Fatalf("unsafe batch: %+v", b)
+		}
+		var reply struct {
+			Status string
+			Next   int64
+		}
+		if err := send(ctx, p, "/api/collector/batch", b, &reply); err != nil {
+			t.Fatal(err)
+		}
+		q.Lock()
+		err = q.advance(ctx, reply.Next, false)
+		q.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e.prior("old").ID != "" {
+		t.Fatal("old status reached server")
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil || len(b.Events) != 0 {
+		t.Fatalf("queue not drained: %+v, %v", b, err)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
