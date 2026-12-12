@@ -1079,6 +1079,48 @@ func TestInitialPressureRecoveryAllowsFreshSweep(t *testing.T) {
 	}
 }
 
+func TestInitialPressureRecoveryRetriesServerFailure(t *testing.T) {
+	ctx := context.Background()
+	e, _, profile := collectorServer(t)
+	q := testOutbox(t)
+	old := session("old")
+	old.At = time.Now().Add(-2 * time.Hour).Unix()
+	if err := q.put(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	q.free = func() int64 { return 0 }
+	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer refuse.Close()
+	bad := profile
+	bad.Server = refuse.URL
+	if err := recoverInitialPressure(ctx, bad, q, always, func(int64) {}); err == nil {
+		t.Fatal("server refusal was ignored")
+	}
+	b, err := q.pressureBatch(ctx)
+	if err != nil || b.Dropped != 2 || len(b.Events) != 1 || b.Events[0].Session == nil || b.Events[0].Session.ID != "gone" || b.Events[0].Session.State != "retired" {
+		t.Fatalf("refused recovery lost retirement: %+v, %v", b, err)
+	}
+	if err := recoverInitialPressure(ctx, profile, q, always, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	if e.prior("old").ID != "" {
+		t.Fatal("stale status was delivered")
+	}
+	q.free = func() int64 { return q.reserve + 1 }
+	if err := q.put(ctx, session("fresh")); err != nil {
+		t.Fatalf("fresh sweep did not resume: %v", err)
+	}
+	b, err = q.batch(ctx, 64)
+	if err != nil || len(b.Events) != 1 || b.Events[0].Session == nil || b.Events[0].Session.ID != "fresh" {
+		t.Fatalf("fresh batch: %+v, %v", b, err)
+	}
+}
+
 func TestPressureReclaimLeavesNecessaryFactsWhenNothingCanBeDropped(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
