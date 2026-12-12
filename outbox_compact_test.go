@@ -423,6 +423,93 @@ func TestInvalidCheckpointIdentityDoesNotBecomeRetirement(t *testing.T) {
 	}
 }
 
+func TestInvalidIdentityCompactionFailuresRecoverAfterRestart(t *testing.T) {
+	for _, failure := range []string{"copy", "checkpoint", "retain"} {
+		t.Run(failure, func(t *testing.T) {
+			ctx := context.Background()
+			path := t.TempDir()
+			q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bad := session("invalid id!")
+			encoded, err := json.Marshal(entry{Event: observation{Session: &bad}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = q.node.Publish(ctx, outPart.Topic, d.Message{Value: encoded}); err != nil {
+				t.Fatal(err)
+			}
+			if err = q.node.Close(); err != nil {
+				t.Fatal(err)
+			}
+			q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, state := range []string{"gone", "unknown"} {
+				s := session("valid")
+				s.State = state
+				if err = q.put(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			q.Lock()
+			if failure == "retain" {
+				// The retained valid copy must exist before the floor is committed.
+				s := session("valid")
+				s.State = "unknown"
+				b, marshalErr := json.Marshal(entry{Event: observation{Session: &s}})
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				r, publishErr := q.node.Publish(ctx, outPart.Topic, d.Message{Value: b})
+				if publishErr != nil {
+					t.Fatal(publishErr)
+				}
+				q.end = r.Offset + 1
+				q.bytes += frameBytes(r)
+				err = q.moveUsing(ctx, 3, false, true, func(context.Context, map[d.Partition]int64) error { return syscall.ENOSPC })
+			} else {
+				err = q.compactUsing(ctx, time.Now().Add(-time.Hour), false, func(ctx context.Context, topic string, msg d.Message) (d.Record, error) {
+					if failure == "copy" {
+						return d.Record{}, syscall.ENOSPC
+					}
+					r, err := q.node.Publish(ctx, topic, msg)
+					if err == nil {
+						err = q.node.Close()
+					}
+					return r, err
+				})
+			}
+			q.Unlock()
+			if err == nil {
+				t.Fatal("expected failure")
+			}
+			if failure != "checkpoint" {
+				if err = q.node.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer q.node.Close()
+			if err = q.compactInitial(ctx, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			batch, err := q.batch(ctx, 64)
+			if err != nil || len(batch.Events) != 1 || batch.Events[0].Session == nil || batch.Events[0].Session.ID != "valid" || batch.Events[0].Session.State != "unknown" || batch.Dropped != batch.First {
+				t.Fatalf("recovered batch: %+v, %v", batch, err)
+			}
+			if q.prior(bad.ID).ID != "" {
+				t.Fatal("invalid identity survived")
+			}
+		})
+	}
+}
+
 func TestCompactionCopyFailureKeepsOriginalsOnRestart(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir()
