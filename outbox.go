@@ -240,6 +240,10 @@ func (q *outbox) alert(over bool) {
 }
 
 func (q *outbox) move(ctx context.Context, to int64, expire, lose bool) error {
+	return q.moveUsing(ctx, to, expire, lose, q.node.Retain)
+}
+
+func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, retain func(context.Context, map[d.Partition]int64) error) error {
 	if to > q.end {
 		return errors.New("acknowledgment past end")
 	}
@@ -295,7 +299,7 @@ func (q *outbox) move(ctx context.Context, to int64, expire, lose bool) error {
 	q.first = i
 	q.bytes = size
 	q.base = base
-	return q.node.Retain(ctx, map[d.Partition]int64{outPart: i})
+	return retain(ctx, map[d.Partition]int64{outPart: i})
 }
 func (q *outbox) batch(ctx context.Context, n int) (envelope, error) {
 	q.Lock()

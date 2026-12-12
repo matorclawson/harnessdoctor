@@ -165,6 +165,38 @@ func TestCompactionCopyFailureKeepsOriginalsOnRestart(t *testing.T) {
 	}
 }
 
+func TestRetentionFailureAfterCheckpointSurvivesRestart(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []Seat{session("a"), session("b")} {
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q.Lock()
+	err = q.moveUsing(ctx, 1, false, true, func(context.Context, map[d.Partition]int64) error { return syscall.ENOSPC })
+	q.Unlock()
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("retention error: %v", err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	b, err := q.batch(ctx, 64)
+	if err != nil || b.First != 1 || b.Dropped != 1 || len(b.Events) != 1 || b.Events[0].Session.ID != "b" {
+		t.Fatalf("after retention failure: %+v, %v", b, err)
+	}
+}
+
 func TestInitialCompactionCoalescesEvenWithinBudget(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
