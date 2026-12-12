@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +11,37 @@ import (
 	"testing"
 	"time"
 )
+
+// Invoked explicitly by testdata/legacy-collector/run.sh; ordinary test runs
+// do not write a cross-version fixture.
+func TestExportLegacyCompatibilityPayload(t *testing.T) {
+	dir := os.Getenv("HD_LEGACY_EXPORT_DIR")
+	if dir == "" {
+		t.Skip("cross-version export not requested")
+	}
+	q := testOutbox(t)
+	s := session("valid")
+	s.Name = "named-session"
+	s.Usage.Model = "example"
+	if err := q.put(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.batch(context.Background(), 64)
+	if err != nil || len(b.Events) != 1 || b.Events[0].Session.Name != s.Name || b.Events[0].Session.Usage.Model != s.Usage.Model {
+		t.Fatalf("queued: %+v, %v", b, err)
+	}
+	b.First, b.Floor, b.Dropped = 2, 2, 2
+	for _, name := range []string{"detailed.json", "fallback.json"} {
+		data, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		b.withoutDetail()
+	}
+}
 
 func TestWorktreePathsOnTheWire(t *testing.T) {
 	home := t.TempDir()

@@ -1,0 +1,29 @@
+package main
+
+import (
+ "bytes"
+ "crypto/ed25519"
+ "crypto/rand"
+ "encoding/base64"
+ "fmt"
+ "os"
+ "net/http/httptest"
+ "testing"
+)
+
+func TestCurrentWireHistoricalHandler(t *testing.T) {
+ dir:=t.TempDir(); e,err:=open(dir); if err!=nil {t.Fatal(err)}; defer e.node.Close()
+ f,err:=openFleet(dir,e); if err!=nil {t.Fatal(err)}
+ pub,key,err:=ed25519.GenerateKey(rand.Reader); if err!=nil {t.Fatal(err)}
+ f.state.Devices["collector"]=&device{ID:"collector",Status:"approved",Public:pub,Nonces:map[string]int64{}}
+ for i,name:=range []string{"detailed.json","fallback.json","fallback.json"} {
+  body,err:=os.ReadFile(name); if err!=nil {t.Fatal(err)}
+  stamp:=fmt.Sprint(now()); nonce:=fmt.Sprintf("%032x",i+1)
+  req:=httptest.NewRequest("POST","/api/collector/batch",bytes.NewReader(body))
+  req.Header.Set("HD-Device","collector"); req.Header.Set("HD-Time",stamp); req.Header.Set("HD-Nonce",nonce)
+  req.Header.Set("HD-Signature",base64.StdEncoding.EncodeToString(ed25519.Sign(key,signedText("collector","POST",req.URL.Path,stamp,nonce,body))))
+  out:=httptest.NewRecorder(); f.transport(out,req)
+  want:=200; if i==0 {want=400}; if out.Code!=want {t.Fatalf("%s: %d %s",name,out.Code,out.Body.String())}
+  d:=f.state.Devices["collector"]; if i==0 && (d.Next!=0 || d.Dropped!=0) {t.Fatal("refusal changed offsets")}; if i>0 && (d.Next!=3 || d.Dropped!=2 || e.prior("valid").ID!="valid") {t.Fatalf("retry: %+v",d)}
+ }
+}
