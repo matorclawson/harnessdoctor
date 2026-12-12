@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -630,6 +632,78 @@ func TestInvalidIdentityGapRefusalKeepsValidSnapshot(t *testing.T) {
 	after, err := q.batch(ctx, 64)
 	if err != nil || after.First != before.First || after.Dropped != before.Dropped || len(after.Events) != 1 || after.Events[0].Session.ID != "valid" {
 		t.Fatalf("refused batch lost: %+v, %v", after, err)
+	}
+}
+
+func TestDeliveryRetriesSessionNameForEarlierServer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e, fleet, profile := collectorServer(t)
+	q := testOutbox(t)
+	s := session("valid")
+	s.Name = "named-session"
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "read", 500)
+			return
+		}
+		var batch envelope
+		if err := json.Unmarshal(body, &batch); err != nil {
+			t.Error(err)
+			http.Error(w, "decode", 400)
+			return
+		}
+		if len(batch.Events) != 1 || batch.Events[0].Session == nil {
+			t.Errorf("batch: %+v", batch)
+			http.Error(w, "batch", 400)
+			return
+		}
+		name := batch.Events[0].Session.Name
+		requests <- name
+		if name != "" {
+			http.Error(w, "unknown field Name", 400)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		fleet.transport(w, r)
+	}))
+	defer server.Close()
+	profile.Server = server.URL
+	done := make(chan struct{})
+	go func() { defer close(done); deliver(ctx, profile, q, 64, always, func(int64) {}) }()
+	defer func() { cancel(); <-done }()
+	for i, want := range []string{"named-session", ""} {
+		select {
+		case got := <-requests:
+			if got != want {
+				t.Fatalf("request %d name %q, want %q", i, got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("request %d not received", i)
+		}
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		batch, err := q.batch(context.Background(), 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(batch.Events) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("delivery did not checkpoint: %+v", batch)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := e.prior("valid"); got.ID != "valid" || got.Name != "" {
+		t.Fatalf("server session: %+v", got)
 	}
 }
 
