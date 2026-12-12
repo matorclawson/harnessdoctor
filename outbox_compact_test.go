@@ -578,6 +578,61 @@ func TestInvalidIdentityLostAcknowledgmentRetriesAfterRestart(t *testing.T) {
 	}
 }
 
+func TestInvalidIdentityGapRefusalKeepsValidSnapshot(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	bad := session("invalid id!")
+	encoded, err := json.Marshal(entry{Event: observation{Session: &bad}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := q.node.Publish(ctx, outPart.Topic, d.Message{Value: encoded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.end = r.Offset + 1
+	q.bytes += frameBytes(r)
+	if err = q.put(ctx, session("valid")); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before, err := q.batch(ctx, 64)
+	if err != nil || before.First != 2 || before.Dropped != 2 || len(before.Events) != 1 {
+		t.Fatalf("batch: %+v, %v", before, err)
+	}
+	_, _, profile := collectorServer(t)
+	requests := make(chan envelope, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var batch envelope
+		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+			t.Error(err)
+		}
+		requests <- batch
+		http.Error(w, "offset gap", http.StatusConflict)
+	}))
+	defer server.Close()
+	profile.Server = server.URL
+	run, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); deliver(run, profile, q, 64, always, func(int64) {}) }()
+	select {
+	case got := <-requests:
+		if got.First != before.First || got.Dropped != before.Dropped || len(got.Events) != 1 || got.Events[0].Session.ID != "valid" {
+			t.Errorf("request: %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("delivery did not attempt batch")
+	}
+	cancel()
+	<-done
+	after, err := q.batch(ctx, 64)
+	if err != nil || after.First != before.First || after.Dropped != before.Dropped || len(after.Events) != 1 || after.Events[0].Session.ID != "valid" {
+		t.Fatalf("refused batch lost: %+v, %v", after, err)
+	}
+}
+
 func TestCompactionCopyFailureKeepsOriginalsOnRestart(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir()
