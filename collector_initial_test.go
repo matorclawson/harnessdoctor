@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -34,16 +36,17 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 }
 
 func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
-	for _, necessary := range []bool{false, true} {
-		name := "status-only"
-		if necessary {
-			name = "retirement"
-		}
-		t.Run(name, func(t *testing.T) { collectorInitialPhysicalPressureRecovery(t, necessary) })
+	for _, tc := range []struct {
+		name            string
+		necessary, full bool
+	}{
+		{"status-only", false, false}, {"retirement", true, false}, {"full-disk", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) { collectorInitialPhysicalPressureRecovery(t, tc.necessary, tc.full) })
 	}
 }
 
-func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary bool) {
+func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full bool) {
 	t.Helper()
 	volume := os.Getenv("HD_PRESSURE_VOLUME")
 	if volume == "" {
@@ -144,8 +147,38 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary bool) {
 			t.Fatal(err)
 		}
 	}
+	if full {
+		for {
+			if _, err = filler.Write(block[:4096]); err != nil {
+				break
+			}
+		}
+		if !errors.Is(err, syscall.ENOSPC) {
+			filler.Close()
+			t.Fatalf("filling disk: %v", err)
+		}
+	}
 	if err = filler.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if full {
+		attemptCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		attempt := exec.CommandContext(attemptCtx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
+		attempt.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "PATH="+bin)
+		out, startErr := attempt.CombinedOutput()
+		stop()
+		if startErr == nil || !strings.Contains(string(out), "no space left on device") {
+			t.Fatalf("full-disk startup: %v %s", startErr, out)
+		}
+		t.Logf("full-disk startup refused: %s", out)
+		select {
+		case batch := <-requests:
+			t.Fatalf("delivery on full disk: %+v", batch)
+		default:
+		}
+		if err = os.Remove(fillerPath); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
@@ -163,7 +196,7 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary bool) {
 	}
 	defer func() { cancel(); _ = cmd.Wait() }()
 	deadline := time.Now().Add(10 * time.Second)
-	for {
+	for !full {
 		log, _ := os.ReadFile(output.Name())
 		if strings.Contains(string(log), "new observations are not stored") {
 			break
@@ -184,13 +217,15 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary bool) {
 			t.Fatalf("retirement was not delivered: %s", log)
 		}
 	}
-	select {
-	case batch := <-requests:
-		t.Fatalf("unexpected delivery before fresh sweep: %+v", batch)
-	case <-time.After(300 * time.Millisecond):
-	}
-	if err = os.Remove(fillerPath); err != nil {
-		t.Fatal(err)
+	if !full {
+		select {
+		case batch := <-requests:
+			t.Fatalf("unexpected delivery before fresh sweep: %+v", batch)
+		case <-time.After(300 * time.Millisecond):
+		}
+		if err = os.Remove(fillerPath); err != nil {
+			t.Fatal(err)
+		}
 	}
 	select {
 	case batch := <-requests:
