@@ -34,6 +34,17 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 }
 
 func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
+	for _, necessary := range []bool{false, true} {
+		name := "status-only"
+		if necessary {
+			name = "retirement"
+		}
+		t.Run(name, func(t *testing.T) { collectorInitialPhysicalPressureRecovery(t, necessary) })
+	}
+}
+
+func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary bool) {
+	t.Helper()
 	volume := os.Getenv("HD_PRESSURE_VOLUME")
 	if volume == "" {
 		t.Skip("disposable pressure volume not supplied")
@@ -103,6 +114,11 @@ func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
 	if err = q.put(context.Background(), old); err != nil {
 		t.Fatal(err)
 	}
+	if necessary {
+		if err = q.put(context.Background(), Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err = q.node.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -157,9 +173,20 @@ func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	if necessary {
+		select {
+		case batch := <-requests:
+			if len(batch.Events) != 1 || batch.Events[0].Session == nil || batch.Events[0].Session.ID != "gone" || batch.Events[0].Session.State != "retired" {
+				t.Fatalf("pressure batch: %+v", batch)
+			}
+		case <-time.After(10 * time.Second):
+			log, _ := os.ReadFile(output.Name())
+			t.Fatalf("retirement was not delivered: %s", log)
+		}
+	}
 	select {
 	case batch := <-requests:
-		t.Fatalf("delivery before fresh sweep: %+v", batch)
+		t.Fatalf("unexpected delivery before fresh sweep: %+v", batch)
 	case <-time.After(300 * time.Millisecond):
 	}
 	if err = os.Remove(fillerPath); err != nil {
