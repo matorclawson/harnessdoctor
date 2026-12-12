@@ -51,6 +51,37 @@ func TestOversizedCurrentQueueIsNotRepeatedlyRewritten(t *testing.T) {
 	}
 }
 
+func TestPressureReclaimKeepsRetirementAndAllowsRetry(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	old := session("old")
+	old.At = time.Now().Add(-2 * time.Hour).Unix()
+	if err := q.put(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	q.free = func() int64 { return 0 }
+	if err := q.put(ctx, session("new")); err != errDiskPressure {
+		t.Fatalf("expected pressure, got %v", err)
+	}
+	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Events) != 1 || b.Events[0].Session.State != "retired" || b.Dropped != 2 {
+		t.Fatalf("reclaimed batch: %+v", b)
+	}
+	q.free = func() int64 { return q.reserve + 1 }
+	if err := q.put(ctx, session("new")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)

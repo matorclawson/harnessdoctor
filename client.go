@@ -361,6 +361,7 @@ func collectorCommand(args []string) error {
 		sharer.step(ctx, p, c.Seats, logs, time.Now())
 		active := map[string]bool{}
 		saved := true
+		pressure := false
 		for _, t := range c.Seats {
 			active[t.ID] = true
 			active[sessionName(t)] = true
@@ -371,6 +372,7 @@ func collectorCommand(args []string) error {
 				// A store that cannot take more is not the end of the collector:
 				// delivery goes on, and so frees the room.
 				note("collector: observations not saved:", err)
+				pressure = errors.Is(err, errDiskPressure)
 				saved = false
 				break
 			}
@@ -378,6 +380,7 @@ func collectorCommand(args []string) error {
 		if saved {
 			if err = listOffline(ctx, c, sample, active, host, q); err != nil {
 				note("collector: observations not saved:", err)
+				pressure = errors.Is(err, errDiskPressure)
 				saved = false
 			}
 		}
@@ -400,8 +403,16 @@ func collectorCommand(args []string) error {
 					return err
 				}
 				note("collector: observations not saved:", err)
+				pressure = errors.Is(err, errDiskPressure)
 				saved = false
 				break
+			}
+		}
+		if pressure && !deliveryStarted {
+			// Reclaim obsolete snapshots without sending an incomplete sweep.
+			// Copies precede the checkpoint, so failure retains the old queue.
+			if err := q.compactInitial(ctx, time.Now()); err != nil {
+				note("collector: could not reclaim queued observations:", err)
 			}
 		}
 		targets := append([]Target(nil), c.Seats...)
