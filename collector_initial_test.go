@@ -1,0 +1,130 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestCollectorInitialFollowFailureAndRetry(t *testing.T) {
+	if os.Getenv("HD_INITIAL_CHILD") == "1" {
+		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", os.Getenv("HD_INITIAL_DIR"))
+		if err := collectorCommand([]string{"--interval", "50ms", "--repositories", "off"}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	e, _, p := collectorServer(t)
+	upstream, err := url.Parse(p.Server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan envelope, 10)
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/collector/batch" {
+			proxy.ServeHTTP(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		proxy.ServeHTTP(w, r)
+		var batch envelope
+		_ = json.Unmarshal(body, &batch)
+		select {
+		case requests <- batch:
+		default:
+		}
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	dir := t.TempDir()
+	profileBytes, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "collector.json"), profileBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inventory := filepath.Join(dir, "sessions.json")
+	withFollow := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"follow":true`), 1)
+	if err = os.WriteFile(inventory, withFollow, 0600); err != nil {
+		t.Fatal(err)
+	}
+	q, err := openOutbox(context.Background(), filepath.Join(dir, "outbox-"+p.ID), 1<<20, 3*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := session("old")
+	old.At = time.Now().Add(-time.Hour).Unix()
+	if err = q.put(context.Background(), old); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	if err = os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dir, "tmux-called")
+	if err = os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialFollowFailureAndRetry$")
+	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "HD_TMUX_MARKER="+marker, "PATH="+bin)
+	output, err := os.Create(filepath.Join(dir, "collector-test.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer output.Close()
+	cmd.Stdout, cmd.Stderr = output, output
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			log, _ := os.ReadFile(output.Name())
+			t.Fatalf("tmux not attempted: %s", log)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case <-requests:
+		t.Fatal("delivery started while follow failed")
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err = editInventory(inventory, func([]byte) ([]byte, error) { return emptyInventory, nil }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case batch := <-requests:
+		for _, event := range batch.Events {
+			if event.Session != nil && event.Session.ID == "old" && event.Session.State != "retired" {
+				t.Fatal("old status sent")
+			}
+		}
+	case <-time.After(10 * time.Second):
+		log, _ := os.ReadFile(output.Name())
+		t.Fatalf("delivery did not start after retry: %s", log)
+	}
+	if e.prior("old").ID != "" {
+		t.Fatal("old status reached server")
+	}
+}
