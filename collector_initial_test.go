@@ -30,7 +30,7 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 		}
 		return
 	}
-	for _, mode := range []string{"follow", "discover", "follow-edit", "discover-success", "discover-seat", "invalid-legacy"} {
+	for _, mode := range []string{"follow", "discover", "follow-edit", "discover-success", "discover-seat", "invalid-legacy", "invalid-inventory"} {
 		t.Run(mode, func(t *testing.T) { testCollectorInitialFailureAndRetry(t, mode) })
 	}
 }
@@ -45,6 +45,41 @@ func TestRetryFullDiskStopsOnOtherErrorAndCancellation(t *testing.T) {
 	calls = 0
 	if err := retryFullDisk(ctx, func() error { calls++; cancel(); return syscall.ENOSPC }); !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Fatalf("cancellation: %v calls=%d", err, calls)
+	}
+}
+
+func TestStartupOperationsRetryAfterFullDisk(t *testing.T) {
+	for _, stage := range []string{"outbox", "opt-out"} {
+		t.Run(stage, func(t *testing.T) {
+			dir := t.TempDir()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			calls := 0
+			var q *outbox
+			err := retryFullDisk(ctx, func() error {
+				calls++
+				if calls == 1 {
+					return &os.PathError{Op: "write", Path: dir, Err: syscall.ENOSPC}
+				}
+				if stage == "opt-out" {
+					return markOff(dir)
+				}
+				var err error
+				q, err = openOutbox(ctx, filepath.Join(dir, "outbox"), 1<<20, time.Minute)
+				return err
+			})
+			if err != nil || calls != 2 {
+				t.Fatalf("retry: calls=%d error=%v", calls, err)
+			}
+			if stage == "outbox" {
+				defer q.node.Close()
+				if err := q.put(ctx, session("fresh")); err != nil {
+					t.Fatalf("outbox after retry: %v", err)
+				}
+			} else if offSince(dir) <= 0 {
+				t.Fatal("opt-out marker missing after retry")
+			}
+		})
 	}
 }
 
@@ -287,6 +322,8 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	withMode := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"`+setting+`":true`), 1)
 	if mode == "invalid-legacy" {
 		withMode = emptyInventory
+	} else if mode == "invalid-inventory" {
+		withMode = []byte(`{"sessions":`)
 	}
 	if err = os.WriteFile(inventory, withMode, 0600); err != nil {
 		t.Fatal(err)
@@ -350,6 +387,21 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	}
 	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
 	deadline := time.Now().Add(10 * time.Second)
+	if mode == "invalid-inventory" {
+		if err := cmd.Wait(); err == nil {
+			t.Fatal("collector accepted invalid inventory")
+		}
+		log, _ := os.ReadFile(output.Name())
+		if !strings.Contains(string(log), "unexpected end of JSON input") {
+			t.Fatalf("invalid inventory error missing: %s", log)
+		}
+		select {
+		case batch := <-requests:
+			t.Fatalf("delivery started with invalid inventory: %+v", batch)
+		default:
+		}
+		return
+	}
 	if mode == "invalid-legacy" {
 		for {
 			log, _ := os.ReadFile(output.Name())
