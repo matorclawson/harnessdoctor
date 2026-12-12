@@ -34,6 +34,7 @@ func frameBytes(r d.Record) int64 {
 const diskReserve = 64 << 20
 
 var errDiskPressure = errors.New("the disk is nearly full: observation not stored")
+var errInvalidObservation = errors.New("observation contains invalid data and was not stored")
 
 func freeBytes(path string) int64 {
 	var st syscall.Statfs_t
@@ -176,8 +177,7 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 		v.Event.Repository = &copyReport
 	}
 	if !validateEvent(v.Event) {
-		log.Print("discarded observation containing an invalid identifier")
-		return nil
+		return errInvalidObservation
 	}
 	b, err := json.Marshal(v)
 	if err != nil {

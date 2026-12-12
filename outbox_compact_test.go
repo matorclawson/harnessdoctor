@@ -63,6 +63,25 @@ func TestInitialSweepStoresAnUnchangedObservation(t *testing.T) {
 	}
 }
 
+func TestRejectedObservationDoesNotCompleteInitialSweep(t *testing.T) {
+	q := testOutbox(t)
+	ctx := context.WithValue(context.Background(), freshSweepKey{}, true)
+	bad := Target{ID: "bad identifier!", CLI: "Codex", Host: "host", Pane: "%1"}
+	err := collect(ctx, bad, Config{LoopSamples: 8, ContextFraction: .85}, Rules{}, q)
+	if !errors.Is(err, errInvalidObservation) {
+		t.Fatalf("invalid observation: %v", err)
+	}
+	if initialSweepReady(err == nil, true, "", false, "", false) {
+		t.Fatal("rejected observation opened delivery")
+	}
+	if q.end != q.first || q.prior(bad.ID).ID != "" {
+		t.Fatal("rejected observation changed the outbox")
+	}
+	if err := q.put(ctx, session("valid")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPressureCompactionShrinksJournal(t *testing.T) {
 	ctx := context.Background()
 	q, err := openOutbox(ctx, t.TempDir(), 256<<20, time.Hour)
