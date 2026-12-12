@@ -75,3 +75,46 @@ func TestCompactionPersistsGapAndUsageCursorOnRestart(t *testing.T) {
 		t.Fatalf("cursor after restart: %+v", got)
 	}
 }
+
+func TestCompactionDuringInFlightAcknowledgmentKeepsGapValid(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	original, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status string
+		Next   int64
+	}
+	if err := send(ctx, p, "/api/collector/batch", original, &reply); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	if err := q.compactSnapshots(ctx, time.Now().Add(-time.Minute)); err != nil {
+		q.Unlock()
+		t.Fatal(err)
+	}
+	if err := q.advance(ctx, reply.Next, false); err != nil {
+		q.Unlock()
+		t.Fatal(err)
+	}
+	q.Unlock()
+	replacement, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replacement.First != 1 || replacement.Dropped != 1 || len(replacement.Events) != 1 {
+		t.Fatalf("replacement: %+v", replacement)
+	}
+	if err := send(ctx, p, "/api/collector/batch", replacement, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Next != 2 || e.prior("one").ID != "one" {
+		t.Fatalf("reply %+v, seat %+v", reply, e.prior("one"))
+	}
+}
