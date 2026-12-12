@@ -318,6 +318,39 @@ func TestPressureDeliveryRefusalKeepsClearForRetry(t *testing.T) {
 	}
 }
 
+func TestPressureDeliveryPreservesConcurrentAppend(t *testing.T) {
+	ctx := context.Background()
+	_, f, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	arrived := make(chan struct{})
+	resume := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(arrived)
+		<-resume
+		f.transport(w, r)
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	done := make(chan error, 1)
+	go func() { done <- deliverPressure(ctx, p, q, always, func(int64) {}) }()
+	<-arrived
+	if err := q.put(ctx, session("new")); err != nil {
+		close(resume)
+		t.Fatal(err)
+	}
+	close(resume)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil || len(b.Events) != 1 || b.Events[0].Session == nil || b.Events[0].Session.ID != "new" {
+		t.Fatalf("concurrent append: %+v, %v", b, err)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
