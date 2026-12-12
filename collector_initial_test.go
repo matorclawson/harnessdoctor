@@ -25,7 +25,11 @@ import (
 func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 	if os.Getenv("HD_INITIAL_CHILD") == "1" {
 		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", os.Getenv("HD_INITIAL_DIR"))
-		if err := collectorCommand([]string{"--interval", "50ms", "--repositories", "off"}); err != nil {
+		args := []string{"--interval", "50ms", "--repositories", "off"}
+		if os.Getenv("HD_INITIAL_EXPLICIT_CONFIG") == "1" {
+			args = append(args, "--config", filepath.Join(os.Getenv("HD_INITIAL_DIR"), "sessions.json"))
+		}
+		if err := collectorCommand(args); err != nil {
 			t.Fatal(err)
 		}
 		return
@@ -169,16 +173,16 @@ func TestStartupOperationsPhysicalFullDisk(t *testing.T) {
 
 func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		necessary, full bool
+		name                  string
+		necessary, full, open bool
 	}{
-		{"status-only", false, false}, {"retirement", true, false}, {"full-disk", false, true},
+		{"status-only", false, false, false}, {"retirement", true, false, false}, {"full-disk", false, true, false}, {"full-outbox-open", false, true, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) { collectorInitialPhysicalPressureRecovery(t, tc.necessary, tc.full) })
+		t.Run(tc.name, func(t *testing.T) { collectorInitialPhysicalPressureRecovery(t, tc.necessary, tc.full, tc.open) })
 	}
 }
 
-func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full bool) {
+func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, open bool) {
 	t.Helper()
 	volume := os.Getenv("HD_PRESSURE_VOLUME")
 	if volume == "" {
@@ -257,6 +261,11 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full bool
 	if err = q.node.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if open {
+		if err = os.RemoveAll(filepath.Join(dir, "outbox-"+profile.ID)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	bin := filepath.Join(dir, "bin")
 	if err = os.Mkdir(bin, 0700); err != nil {
 		t.Fatal(err)
@@ -296,6 +305,9 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full bool
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
 	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "PATH="+bin)
+	if open {
+		cmd.Env = append(cmd.Env, "HD_INITIAL_EXPLICIT_CONFIG=1")
+	}
 	output, err := os.Create(filepath.Join(t.TempDir(), "collector.log"))
 	if err != nil {
 		cancel()
