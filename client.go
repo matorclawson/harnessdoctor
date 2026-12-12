@@ -583,8 +583,15 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 	// A server of an earlier release refuses the model and the worktree path.
 	// When it refuses a request that carries them, they are left out for a while.
 	var plainUntil time.Time
+	initial := true
 	for ctx.Err() == nil {
-		err := q.compactDue(ctx, time.Now())
+		var err error
+		if initial {
+			err = q.compactInitial(ctx, time.Now())
+			initial = err != nil
+		} else {
+			err = q.compactDue(ctx, time.Now())
+		}
 		var batch envelope
 		if err == nil {
 			batch, err = q.batch(ctx, limit)

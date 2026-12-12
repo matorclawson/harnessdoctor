@@ -15,6 +15,10 @@ import (
 // but cannot discard the only copy. Expired session snapshots are not copied;
 // retirement and the latest repository report, including a clear, are kept.
 func (q *outbox) compactSnapshots(ctx context.Context, cutoff time.Time) error {
+	return q.compact(ctx, cutoff, false)
+}
+
+func (q *outbox) compact(ctx context.Context, cutoff time.Time, skipUnchanged bool) error {
 	end := q.end
 	if end == q.first {
 		return nil
@@ -39,9 +43,21 @@ func (q *outbox) compactSnapshots(ctx context.Context, cutoff time.Time) error {
 	}
 	ids := make([]string, 0, len(latest))
 	for id := range latest {
-		ids = append(ids, id)
+		s := latest[id].Event.Session
+		if s.State == "retired" || (s.At > 0 && !time.Unix(s.At, 0).Before(cutoff)) {
+			ids = append(ids, id)
+		}
 	}
 	sort.Strings(ids)
+	kept := len(ids)
+	if repo != nil {
+		kept++
+	}
+	// A current inventory may itself exceed the budget. Copying it again on
+	// every delivery retry consumes disk without reducing the queue.
+	if skipUnchanged && int64(kept) == end-q.first {
+		return nil
+	}
 	copyEntry := func(v entry) error {
 		b, err := json.Marshal(v)
 		if err != nil {
@@ -57,10 +73,6 @@ func (q *outbox) compactSnapshots(ctx context.Context, cutoff time.Time) error {
 	}
 	for _, id := range ids {
 		v := latest[id]
-		s := v.Event.Session
-		if s.State != "retired" && (s.At <= 0 || time.Unix(s.At, 0).Before(cutoff)) {
-			continue
-		}
 		if err := copyEntry(v); err != nil {
 			return err
 		}
@@ -73,6 +85,12 @@ func (q *outbox) compactSnapshots(ctx context.Context, cutoff time.Time) error {
 	return q.move(ctx, end, false, true)
 }
 
+func (q *outbox) compactInitial(ctx context.Context, now time.Time) error {
+	q.Lock()
+	defer q.Unlock()
+	return q.compact(ctx, now.Add(-q.age), true)
+}
+
 // compactDue runs only on the delivery goroutine before it builds a batch.
 // A fresh sweep has run before delivery starts; while offline the size and age
 // triggers coalesce pending snapshots instead of replaying the whole history.
@@ -82,5 +100,5 @@ func (q *outbox) compactDue(ctx context.Context, now time.Time) error {
 	if q.first == q.end || (q.bytes <= q.limit && (q.oldest.IsZero() || now.Sub(q.oldest) <= q.age)) {
 		return nil
 	}
-	return q.compactSnapshots(ctx, now.Add(-q.age))
+	return q.compact(ctx, now.Add(-q.age), true)
 }

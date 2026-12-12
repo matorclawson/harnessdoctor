@@ -131,7 +131,9 @@ func TestLargeBacklogStillDeliversSessions(t *testing.T) {
 	for _, b := range repo.Branches {
 		kept = kept || strings.HasPrefix(b.Name, "work/1999-")
 	}
-	if !repo.Truncated || !kept || len(repo.Branches) >= 2000 || f.state.Devices[p.ID].Dropped != 0 {
+	// The initial coalescing replaces the 13 queued entries with the latest
+	// report and session; the server records the skipped offsets as a gap.
+	if !repo.Truncated || !kept || len(repo.Branches) >= 2000 || f.state.Devices[p.ID].Dropped != 13 {
 		t.Fatal(repo.Truncated, kept, len(repo.Branches), f.state.Devices[p.ID].Dropped)
 	}
 }

@@ -6,6 +6,51 @@ import (
 	"time"
 )
 
+func TestInitialCompactionCoalescesEvenWithinBudget(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	old := session("one")
+	old.State = "gone"
+	current := session("one")
+	if err := q.put(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.First != 2 || b.Dropped != 2 || len(b.Events) != 1 || b.Events[0].Session.State != current.State {
+		t.Fatalf("initial batch: %+v", b)
+	}
+}
+
+func TestOversizedCurrentQueueIsNotRepeatedlyRewritten(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	q.limit = 1
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := q.compactDue(ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.First != 0 || b.Dropped != 0 || len(b.Events) != 1 {
+		t.Fatalf("unchanged queue was rewritten: %+v", b)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
