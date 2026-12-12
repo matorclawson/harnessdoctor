@@ -1063,6 +1063,45 @@ func TestAcknowledgedSessionsStillOccupyCheckpoint(t *testing.T) {
 	t.Logf("empty logical queue has %d checkpoint bytes for %d acknowledged sessions", len(pos.State), len(saved.Seats))
 }
 
+func TestRefusedRetirementCanBeRegeneratedAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("removed")); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, always)
+	q.free = func() int64 { return 0 }
+	if err := q.put(ctx, Seat{ID: "removed", State: "retired", At: now()}); !errors.Is(err, errDiskPressure) {
+		t.Fatalf("retirement refusal: %v", err)
+	}
+	if q.prior("removed").ID != "removed" {
+		t.Fatal("refused retirement erased local identity")
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.prior("removed").ID != "removed" {
+		t.Fatal("restart lost identity needed to regenerate retirement")
+	}
+	if err := q.put(ctx, Seat{ID: "removed", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, always)
+	if q.prior("removed").ID != "" || e.prior("removed").ID != "" {
+		t.Fatalf("retirement not delivered: local=%+v server=%+v", q.prior("removed"), e.prior("removed"))
+	}
+}
+
 func TestPressureReclaimKeepsRetirementAndAllowsRetry(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
