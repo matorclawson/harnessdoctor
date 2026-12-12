@@ -351,6 +351,43 @@ func TestPressureDeliveryPreservesConcurrentAppend(t *testing.T) {
 	}
 }
 
+func TestPressureDeliveryCheckpointFailureRetriesClear(t *testing.T) {
+	ctx := context.Background()
+	_, f, p := collectorServer(t)
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := now()
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: at}}}); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.transport(w, r)
+		q.node.Close()
+	}))
+	defer server.Close()
+	bad := p
+	bad.Server = server.URL
+	clears := 0
+	noted := func(int64) { clears++ }
+	if err := deliverPressure(ctx, bad, q, always, noted); err == nil || clears != 0 {
+		t.Fatalf("checkpoint failure: %v, clears %d", err, clears)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if err := deliverPressure(ctx, p, q, always, noted); err != nil {
+		t.Fatal(err)
+	}
+	if clears != 1 {
+		t.Fatalf("clear acknowledgments: %d", clears)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
