@@ -82,14 +82,23 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 	}
 	q.first = pos.Next
 	q.end = q.first
+	invalidIdentities := 0
 	if len(pos.State) > 0 {
 		var snapshot deliveryCheckpoint
 		if err = json.Unmarshal(pos.State, &snapshot); err != nil {
 			return fail(err)
 		}
 		q.base = snapshot.Seats
+		if q.base == nil {
+			q.base = map[string]Seat{}
+		}
 		q.lost = snapshot.Lost
 		for id, s := range q.base {
+			if !validID(id) || !validID(s.ID) || id != s.ID {
+				delete(q.base, id)
+				invalidIdentities++
+				continue
+			}
 			q.last[id] = s
 		}
 	}
@@ -105,12 +114,18 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 		if err = json.Unmarshal(r.Value, &v); err != nil {
 			return fail(err)
 		}
+		if s := v.Event.Session; s != nil && !validID(s.ID) {
+			invalidIdentities++
+		}
 		applyLocal(q.last, v)
 		if q.end == q.first {
 			q.oldest = r.Time
 		}
 		q.end++
 		q.bytes += frameBytes(r)
+	}
+	if invalidIdentities > 0 {
+		log.Printf("collector: ALERT invalid session identity in local outbox or checkpoint (%d entries); it cannot be retired on the server", invalidIdentities)
 	}
 	if q.first > 0 {
 		if err = n.Retain(ctx, map[d.Partition]int64{outPart: q.first}); err != nil {
@@ -124,6 +139,9 @@ func applyLocal(m map[string]Seat, v entry) {
 		return
 	}
 	s := *v.Event.Session
+	if !validID(s.ID) {
+		return
+	}
 	if s.State == "retired" {
 		delete(m, s.ID)
 		return

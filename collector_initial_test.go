@@ -143,7 +143,7 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	if mode == "invalid-legacy" {
 		for {
 			log, _ := os.ReadFile(output.Name())
-			if strings.Contains(string(log), "observations not saved:") {
+			if strings.Contains(string(log), "invalid session identity in local outbox") {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -152,9 +152,12 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 			time.Sleep(20 * time.Millisecond)
 		}
 		select {
-		case <-requests:
-			t.Fatal("delivery started despite invalid retirement")
-		case <-time.After(300 * time.Millisecond):
+		case batch := <-requests:
+			if batch.First != 1 || batch.Dropped != 1 || len(batch.Events) != 0 {
+				t.Fatalf("invalid record not counted as lost: %+v", batch)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("delivery did not recover from invalid local identity")
 		}
 		return
 	}

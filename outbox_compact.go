@@ -39,6 +39,9 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 			return err
 		}
 		if v.Event.Session != nil {
+			if !validID(v.Event.Session.ID) {
+				continue
+			}
 			latest[v.Event.Session.ID] = v
 		} else if v.Event.Repository != nil {
 			copy := v
@@ -112,7 +115,7 @@ func (q *outbox) pressureBatch(ctx context.Context) (envelope, error) {
 		if err := json.Unmarshal(r.Value, &next); err != nil {
 			return envelope{}, err
 		}
-		if next.Event.Session == nil || next.Event.Session.State == "retired" {
+		if next.Event.Session == nil || next.Event.Session.State == "retired" && validID(next.Event.Session.ID) {
 			break
 		}
 	}

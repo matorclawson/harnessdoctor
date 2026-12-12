@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -333,6 +334,92 @@ func TestCompactionRestartAfterPartialCopy(t *testing.T) {
 	}
 	if usage := q.prior("a").Usage; usage.Offset != 42 || usage.File != 7 {
 		t.Fatalf("usage cursor: %+v", usage)
+	}
+}
+
+func TestInvalidLocalIdentityCompactionPreservesValidFacts(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := session("invalid id!")
+	b, err := json.Marshal(entry{Event: observation{Session: &bad}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = q.node.Publish(ctx, outPart.Topic, d.Message{Value: b}); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := session("valid")
+	good.Usage.Offset, good.Usage.File = 73, 19
+	if err = q.put(ctx, good); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	batch, err := q.batch(ctx, 64)
+	if err != nil || batch.First != 3 || batch.Dropped != 3 || len(batch.Events) != 2 || batch.Events[0].Session == nil || batch.Events[0].Session.ID != "valid" || batch.Events[1].Repository == nil {
+		t.Fatalf("reopened batch: %+v, %v", batch, err)
+	}
+	if u := q.prior("valid").Usage; u.Offset != 73 || u.File != 19 {
+		t.Fatalf("usage: %+v", u)
+	}
+	if q.prior(bad.ID).ID != "" {
+		t.Fatal("invalid identity remained in local state")
+	}
+}
+
+func TestInvalidCheckpointIdentityDoesNotBecomeRetirement(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.put(ctx, session("valid")); err != nil {
+		t.Fatal(err)
+	}
+	checkpoint, err := json.Marshal(deliveryCheckpoint{Seats: map[string]Seat{"invalid id!": session("invalid id!"), "valid": session("valid")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.node.CommitBatch(ctx, outPart, outGroup, 0, 1, checkpoint); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.prior("invalid id!").ID != "" || q.prior("valid").ID != "valid" {
+		t.Fatalf("last: %+v", q.last)
+	}
+	if _, ok := q.base["invalid id!"]; ok {
+		t.Fatal("invalid checkpoint identity retained")
 	}
 }
 
