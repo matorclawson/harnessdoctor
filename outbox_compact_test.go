@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -279,6 +281,40 @@ func TestPressureDeliveryHonorsRepositoryOptOut(t *testing.T) {
 	b, err := q.batch(ctx, 64)
 	if err != nil || len(b.Events) != 0 {
 		t.Fatalf("queue: %+v, %v", b, err)
+	}
+}
+
+func TestPressureDeliveryRefusalKeepsClearForRetry(t *testing.T) {
+	ctx := context.Background()
+	_, _, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, session("old")); err != nil {
+		t.Fatal(err)
+	}
+	at := now()
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: at}}}); err != nil {
+		t.Fatal(err)
+	}
+	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer refuse.Close()
+	bad := p
+	bad.Server = refuse.URL
+	clears := 0
+	noted := func(int64) { clears++ }
+	if err := deliverPressure(ctx, bad, q, always, noted); err == nil {
+		t.Fatal("expected refusal")
+	}
+	b, err := q.pressureBatch(ctx)
+	if err != nil || len(b.Events) != 1 || b.Events[0].Repository == nil || b.Dropped != 1 || clears != 0 {
+		t.Fatalf("after refusal: %+v, %v, clears %d", b, err, clears)
+	}
+	if err := deliverPressure(ctx, p, q, always, noted); err != nil {
+		t.Fatal(err)
+	}
+	if clears != 1 {
+		t.Fatalf("clear acknowledgments: %d", clears)
 	}
 }
 
