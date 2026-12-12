@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +25,7 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 		}
 		return
 	}
-	for _, mode := range []string{"follow", "discover", "follow-edit"} {
+	for _, mode := range []string{"follow", "discover", "follow-edit", "discover-success"} {
 		t.Run(mode, func(t *testing.T) { testCollectorInitialFailureAndRetry(t, mode) })
 	}
 }
@@ -67,6 +68,8 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	setting := mode
 	if mode == "follow-edit" {
 		setting = "follow"
+	} else if mode == "discover-success" {
+		setting = "discover"
 	}
 	withMode := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"`+setting+`":true`), 1)
 	if err = os.WriteFile(inventory, withMode, 0600); err != nil {
@@ -93,13 +96,18 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	script := "#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\nexit 1\n"
 	if mode == "follow-edit" {
 		script = "#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\nwhile [ ! -f \"$HD_TMUX_RELEASE\" ]; do /bin/sleep 0.02; done\nexit 1\n"
+	} else if mode == "discover-success" {
+		script = "#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\n[ -f \"$HD_TMUX_RELEASE\" ] && exit 0\nexit 1\n"
 	}
 	if err = os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
+	if err = os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\nprintf '1 0 %s shell\\n' \"$HD_TEST_UID\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
-	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "HD_TMUX_MARKER="+marker, "HD_TMUX_RELEASE="+release, "PATH="+bin)
+	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "HD_TMUX_MARKER="+marker, "HD_TMUX_RELEASE="+release, fmt.Sprintf("HD_TEST_UID=%d", os.Getuid()), "PATH="+bin)
 	output, err := os.Create(filepath.Join(dir, "collector-test.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -130,10 +138,12 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	if mode == "follow-edit" {
 		next = bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[{"id":"new","host":"host","cli":"none","pane":"%1"}]`), 1)
 	}
-	if err = editInventory(inventory, func([]byte) ([]byte, error) { return next, nil }); err != nil {
-		t.Fatal(err)
+	if mode != "discover-success" {
+		if err = editInventory(inventory, func([]byte) ([]byte, error) { return next, nil }); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if mode == "follow-edit" {
+	if mode == "follow-edit" || mode == "discover-success" {
 		if err = os.WriteFile(release, nil, 0600); err != nil {
 			t.Fatal(err)
 		}
