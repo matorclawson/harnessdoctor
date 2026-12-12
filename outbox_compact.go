@@ -19,6 +19,10 @@ func (q *outbox) compactSnapshots(ctx context.Context, cutoff time.Time) error {
 }
 
 func (q *outbox) compact(ctx context.Context, cutoff time.Time, skipUnchanged bool) error {
+	return q.compactUsing(ctx, cutoff, skipUnchanged, q.node.Publish)
+}
+
+func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchanged bool, publish func(context.Context, string, d.Message) (d.Record, error)) error {
 	end := q.end
 	if end == q.first {
 		return nil
@@ -63,7 +67,7 @@ func (q *outbox) compact(ctx context.Context, cutoff time.Time, skipUnchanged bo
 		if err != nil {
 			return err
 		}
-		r, err := q.node.Publish(ctx, outPart.Topic, d.Message{Value: b})
+		r, err := publish(ctx, outPart.Topic, d.Message{Value: b})
 		if err != nil {
 			return err
 		}

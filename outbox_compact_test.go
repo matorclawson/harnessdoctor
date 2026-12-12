@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -9,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	d "github.com/rodriveracom/dostoevsky"
 )
 
 func TestInitialSweepRequiresSuccessfulInventoryAndDiscovery(t *testing.T) {
@@ -113,6 +116,52 @@ func TestCompactionRestartAfterPartialCopy(t *testing.T) {
 	}
 	if usage := q.prior("a").Usage; usage.Offset != 42 || usage.File != 7 {
 		t.Fatalf("usage cursor: %+v", usage)
+	}
+}
+
+func TestCompactionCopyFailureKeepsOriginalsOnRestart(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []Seat{session("a"), session("b")} {
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writes := 0
+	q.Lock()
+	err = q.compactUsing(ctx, time.Now().Add(-time.Hour), false, func(ctx context.Context, topic string, msg d.Message) (d.Record, error) {
+		writes++
+		if writes == 2 {
+			return d.Record{}, syscall.ENOSPC
+		}
+		return q.node.Publish(ctx, topic, msg)
+	})
+	q.Unlock()
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("copy error: %v", err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	before, err := q.batch(ctx, 64)
+	if err != nil || before.First != 0 || before.Dropped != 0 || len(before.Events) != 3 {
+		t.Fatalf("originals after failure: %+v, %v", before, err)
+	}
+	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := q.batch(ctx, 64)
+	if err != nil || len(after.Events) != 2 || after.Events[0].Session.ID != "a" || after.Events[1].Session.ID != "b" {
+		t.Fatalf("after retry: %+v, %v", after, err)
 	}
 }
 
