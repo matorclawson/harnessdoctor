@@ -370,6 +370,17 @@ func TestPhysicalPressureReclaimsSpace(t *testing.T) {
 
 // This deliberately fills only the explicitly supplied disposable filesystem.
 func TestPhysicalFullDiskRestart(t *testing.T) {
+	for _, current := range []bool{false, true} {
+		name := "expired"
+		if current {
+			name = "current"
+		}
+		t.Run(name, func(t *testing.T) { physicalFullDiskRestart(t, current) })
+	}
+}
+
+func physicalFullDiskRestart(t *testing.T, current bool) {
+	t.Helper()
 	volume := os.Getenv("HD_PRESSURE_VOLUME")
 	if volume == "" {
 		t.Skip("disposable pressure volume not supplied")
@@ -389,7 +400,9 @@ func TestPhysicalFullDiskRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := session("old")
-	old.At = time.Now().Add(-2 * time.Hour).Unix()
+	if !current {
+		old.At = time.Now().Add(-2 * time.Hour).Unix()
+	}
 	for i := 0; i < 10; i++ {
 		if err = q.put(ctx, old); err != nil {
 			t.Fatal(err)
@@ -429,6 +442,9 @@ func TestPhysicalFullDiskRestart(t *testing.T) {
 		t.Fatalf("full disk write: %v", err)
 	}
 	compactErr := q.compactInitial(ctx, time.Now())
+	if current && !errors.Is(compactErr, syscall.ENOSPC) {
+		t.Errorf("current snapshot compaction should encounter ENOSPC: %v", compactErr)
+	}
 	closeErr := q.node.Close()
 	if err = os.Remove(fillerPath); err != nil {
 		t.Fatal(err)
@@ -442,11 +458,20 @@ func TestPhysicalFullDiskRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.First != 0 && (b.First != 10 || b.Dropped != 10 || len(b.Events) != 0) {
-		t.Fatalf("unexpected recovered checkpoint: %+v", b)
-	}
 	if b.First == 0 && (b.Dropped != 0 || len(b.Events) != 10) {
 		t.Fatalf("original queue lost: %+v", b)
+	}
+	if b.First != 0 {
+		want := 0
+		if current {
+			want = 1
+		}
+		if b.First != 10 || b.Dropped != 10 || len(b.Events) != want {
+			t.Fatalf("unexpected recovered checkpoint: %+v", b)
+		}
+	}
+	if current && (len(b.Events) == 0 || b.Events[0].Session == nil || b.Events[0].Session.ID != "old") {
+		t.Fatalf("current snapshot lost: %+v", b)
 	}
 	if err = q.put(ctx, session("fresh")); err != nil {
 		t.Fatalf("write after space released: %v", err)
