@@ -33,6 +33,158 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 	}
 }
 
+func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
+	volume := os.Getenv("HD_PRESSURE_VOLUME")
+	if volume == "" {
+		t.Skip("disposable pressure volume not supplied")
+	}
+	if freeBytes(volume) > 256<<20 {
+		t.Fatal("pressure volume must be at most 256 MiB free")
+	}
+	dir, err := os.MkdirTemp(volume, "collector-pressure-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	_, fleet, profile := collectorServer(t)
+	requests := make(chan envelope, 8)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/collector/batch" {
+			fleet.transport(w, r)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "read", 500)
+			return
+		}
+		var batch envelope
+		if err := json.Unmarshal(body, &batch); err != nil {
+			t.Error(err)
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		response := httptest.NewRecorder()
+		fleet.transport(response, r)
+		if response.Code != http.StatusOK {
+			t.Errorf("batch rejected: %d %s", response.Code, response.Body.String())
+		}
+		for key, values := range response.Header() {
+			for _, value := range values {
+				w.Header().Add(key, value)
+			}
+		}
+		w.WriteHeader(response.Code)
+		_, _ = w.Write(response.Body.Bytes())
+		select {
+		case requests <- batch:
+		default:
+		}
+	}))
+	defer server.Close()
+	profile.Server = server.URL
+	profileBytes, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "collector.json"), profileBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inventory := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[{"id":"fresh","host":"host","cli":"none","pane":"%1"}]`), 1)
+	if err = os.WriteFile(filepath.Join(dir, "sessions.json"), inventory, 0600); err != nil {
+		t.Fatal(err)
+	}
+	q, err := openOutbox(context.Background(), filepath.Join(dir, "outbox-"+profile.ID), 1<<20, 3*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := session("old")
+	old.At = time.Now().Add(-time.Hour).Unix()
+	if err = q.put(context.Background(), old); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	if err = os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	fillerPath := filepath.Join(dir, "filler")
+	filler, err := os.Create(fillerPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := make([]byte, 1<<20)
+	for freeBytes(dir) > 60<<20 {
+		if _, err = filler.Write(block); err != nil {
+			filler.Close()
+			t.Fatal(err)
+		}
+	}
+	if err = filler.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
+	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "PATH="+bin)
+	output, err := os.Create(filepath.Join(t.TempDir(), "collector.log"))
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	defer output.Close()
+	cmd.Stdout, cmd.Stderr = output, output
+	if err = cmd.Start(); err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		log, _ := os.ReadFile(output.Name())
+		if strings.Contains(string(log), "new observations are not stored") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pressure was not observed: %s", log)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case batch := <-requests:
+		t.Fatalf("delivery before fresh sweep: %+v", batch)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err = os.Remove(fillerPath); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case batch := <-requests:
+		fresh := false
+		for _, event := range batch.Events {
+			if event.Session != nil && event.Session.ID == "old" && event.Session.State != "retired" {
+				t.Fatal("old status was delivered")
+			}
+			if event.Session != nil && event.Session.ID == "fresh" {
+				fresh = true
+			}
+		}
+		if !fresh {
+			t.Fatalf("fresh observation missing: %+v", batch)
+		}
+	case <-time.After(10 * time.Second):
+		log, _ := os.ReadFile(output.Name())
+		t.Fatalf("delivery did not recover: %s", log)
+	}
+}
+
 func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	t.Helper()
 	e, _, p := collectorServer(t)
