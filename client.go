@@ -267,11 +267,14 @@ func collectorCommand(args []string) error {
 			note("could not follow tmux sessions:", problem)
 		}
 		followError = problem
+		discoveryFresh := false
 		if current, err := os.ReadFile(*conf); err == nil {
 			if c, err := parseInventory(current); err == nil {
 				problem = ""
 				if err = discoverSessions(ctx, *conf, c, &found); err != nil && ctx.Err() == nil {
 					problem = err.Error()
+				} else if err == nil && c.Discover && !c.Follow {
+					discoveryFresh = true
 				}
 				if problem != "" && problem != discoverError {
 					note("could not discover sessions:", problem)
@@ -287,6 +290,7 @@ func collectorCommand(args []string) error {
 		if err != nil && !loaded {
 			return err
 		}
+		inventoryOK := err == nil
 		if err == nil {
 			lastCollectorConfig = c
 		} else {
@@ -433,7 +437,7 @@ func collectorCommand(args []string) error {
 		watched.targets, watched.chart = targets, c.Chart
 		watched.roots, watched.authors, watched.retired = c.RepositoryRoots, c.SeatedAuthors, c.Retired
 		watched.Unlock()
-		if saved && !deliveryStarted {
+		if !deliveryStarted && initialSweepReady(saved, inventoryOK, followError, discover, discoverError, discoveryFresh) {
 			close(firstSweep)
 			deliveryStarted = true
 		}
@@ -445,6 +449,12 @@ func collectorCommand(args []string) error {
 		}
 	}
 	return nil
+}
+
+// An unavailable pane may be reported as unknown, but a failed inventory or
+// discovery cannot establish which sessions need a fresh observation.
+func initialSweepReady(saved, inventoryOK bool, followError string, discover bool, discoverError string, looked bool) bool {
+	return saved && inventoryOK && followError == "" && (!discover || discoverError == "" && looked)
 }
 
 // deliverPressure attempts one necessary fact while normal delivery is held

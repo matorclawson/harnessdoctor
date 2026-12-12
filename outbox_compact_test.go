@@ -11,6 +11,29 @@ import (
 	"time"
 )
 
+func TestInitialSweepRequiresSuccessfulInventoryAndDiscovery(t *testing.T) {
+	cases := []struct {
+		saved, inventory bool
+		follow           string
+		discover         bool
+		discovery        string
+		looked, want     bool
+	}{
+		{true, true, "", false, "", false, true},
+		{false, true, "", false, "", false, false},
+		{true, false, "", false, "", false, false},
+		{true, true, "follow failed", false, "", false, false},
+		{true, true, "", true, "discovery failed", true, false},
+		{true, true, "", true, "", false, false},
+		{true, true, "", true, "", true, true},
+	}
+	for _, c := range cases {
+		if got := initialSweepReady(c.saved, c.inventory, c.follow, c.discover, c.discovery, c.looked); got != c.want {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+}
+
 func TestPressureCompactionShrinksJournal(t *testing.T) {
 	ctx := context.Background()
 	q, err := openOutbox(ctx, t.TempDir(), 256<<20, time.Hour)
