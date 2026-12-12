@@ -24,7 +24,7 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 		}
 		return
 	}
-	for _, mode := range []string{"follow", "discover"} {
+	for _, mode := range []string{"follow", "discover", "follow-edit"} {
 		t.Run(mode, func(t *testing.T) { testCollectorInitialFailureAndRetry(t, mode) })
 	}
 }
@@ -64,7 +64,11 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	inventory := filepath.Join(dir, "sessions.json")
-	withMode := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"`+mode+`":true`), 1)
+	setting := mode
+	if mode == "follow-edit" {
+		setting = "follow"
+	}
+	withMode := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"`+setting+`":true`), 1)
 	if err = os.WriteFile(inventory, withMode, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -85,12 +89,17 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(dir, "tmux-called")
-	if err = os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\nexit 1\n"), 0700); err != nil {
+	release := filepath.Join(dir, "tmux-release")
+	script := "#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\nexit 1\n"
+	if mode == "follow-edit" {
+		script = "#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\nwhile [ ! -f \"$HD_TMUX_RELEASE\" ]; do /bin/sleep 0.02; done\nexit 1\n"
+	}
+	if err = os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
-	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "HD_TMUX_MARKER="+marker, "PATH="+bin)
+	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "HD_TMUX_MARKER="+marker, "HD_TMUX_RELEASE="+release, "PATH="+bin)
 	output, err := os.Create(filepath.Join(dir, "collector-test.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -117,15 +126,31 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 		t.Fatalf("delivery started while %s failed", mode)
 	case <-time.After(300 * time.Millisecond):
 	}
-	if err = editInventory(inventory, func([]byte) ([]byte, error) { return emptyInventory, nil }); err != nil {
+	next := emptyInventory
+	if mode == "follow-edit" {
+		next = bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[{"id":"new","host":"host","cli":"none","pane":"%1"}]`), 1)
+	}
+	if err = editInventory(inventory, func([]byte) ([]byte, error) { return next, nil }); err != nil {
 		t.Fatal(err)
+	}
+	if mode == "follow-edit" {
+		if err = os.WriteFile(release, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	select {
 	case batch := <-requests:
+		fresh := false
 		for _, event := range batch.Events {
 			if event.Session != nil && event.Session.ID == "old" && event.Session.State != "retired" {
 				t.Fatal("old status sent")
 			}
+			if event.Session != nil && event.Session.ID == "new" && event.Session.State != "retired" {
+				fresh = true
+			}
+		}
+		if mode == "follow-edit" && !fresh {
+			t.Fatalf("registered session missing from first batch: %+v", batch)
 		}
 	case <-time.After(10 * time.Second):
 		log, _ := os.ReadFile(output.Name())
