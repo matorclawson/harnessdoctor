@@ -93,6 +93,25 @@ func TestSplitAccessDeliveryAndRecovery(t *testing.T) {
 			t.Fatal(p, w.Code)
 		}
 	}
+	// The public route is the font and nothing around it: HEAD is answered like
+	// GET, other methods, a foreign Host and an encoded slash are not served as
+	// fonts, and no refusal is kept for a month.
+	font := fonts[0][1]
+	if w := req(api, "HEAD", font, nil, nil); w.Code != 200 || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "public, max-age=2592000" {
+		t.Fatal("HEAD", w.Code, w.Body.Len(), w.Header())
+	}
+	for _, v := range []struct{ method, path string }{{"POST", font}, {"PUT", font}, {"DELETE", font}, {"GET", strings.Replace(font, "/fonts/", "/fonts%2F", 1)}, {"GET", font + "/"}, {"GET", "/fonts/../" + strings.TrimPrefix(font, "/fonts/")}} {
+		w := req(api, v.method, v.path, nil, nil)
+		if w.Code == 200 || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Content-Type") == "font/woff2" {
+			t.Fatal(v.method, v.path, w.Code, w.Header())
+		}
+	}
+	foreign := httptest.NewRequest("GET", "http://foreign.example:8812"+font, nil)
+	fw := httptest.NewRecorder()
+	api.ServeHTTP(fw, foreign)
+	if fw.Code != 403 || fw.Header().Get("Cache-Control") == "public, max-age=2592000" || fw.Header().Get("Content-Type") == "font/woff2" {
+		t.Fatal("foreign Host", fw.Code, fw.Header())
+	}
 	if w := req(api, "GET", "/login", nil, nil); !strings.Contains(w.Body.String(), `rel="icon" type="image/svg+xml" href="data:image/svg+xml,`) {
 		t.Fatal("the sign-in page names no icon, so the browser asks for /favicon.ico")
 	}
@@ -416,4 +435,62 @@ func TestOutboxKeepsEverythingAndLocalUsageSurvivesRestart(t *testing.T) {
 			t.Fatal("privacy", e)
 		}
 	}
+}
+
+// A font that is not there is an error, and an error is never kept for a month.
+func TestOnlyAServedFontIsCached(t *testing.T) {
+	serve := func(inner http.HandlerFunc, method string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		w.Header().Set("Cache-Control", "no-store")
+		inner(&fontHeaders{ResponseWriter: w}, httptest.NewRequest(method, "/fonts/x.woff2", nil))
+		return w
+	}
+	for name, v := range map[string]struct {
+		inner  http.HandlerFunc
+		method string
+		code   int
+		cached bool
+	}{
+		"served":       {func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("font")) }, "GET", 200, true},
+		"head":         {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }, "HEAD", 200, true},
+		"not modified": {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(304) }, "GET", 304, true},
+		"missing":      {http.NotFound, "GET", 404, false},
+		"unreadable":   {func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", 500) }, "GET", 500, false},
+	} {
+		w := serve(v.inner, v.method)
+		cache, kind := w.Header().Get("Cache-Control"), w.Header().Get("Content-Type")
+		if w.Code != v.code || (cache == "public, max-age=2592000") != v.cached || (kind == "font/woff2") != v.cached || !v.cached && cache != "no-store" {
+			t.Errorf("%s: %d %q %q", name, w.Code, cache, kind)
+		}
+	}
+}
+
+// A font streamed in several writes has one header, and a status given first
+// is the one that stands.
+func TestAFontIsGivenOneHeader(t *testing.T) {
+	var headers []int
+	inner := headerCounter{ResponseWriter: httptest.NewRecorder(), seen: &headers}
+	w := &fontHeaders{ResponseWriter: inner}
+	w.Write([]byte("wO"))
+	w.Write([]byte("F2"))
+	if len(headers) != 1 || headers[0] != 200 {
+		t.Fatalf("headers written: %v", headers)
+	}
+	headers = nil
+	w = &fontHeaders{ResponseWriter: headerCounter{ResponseWriter: httptest.NewRecorder(), seen: &headers}}
+	w.WriteHeader(404)
+	w.Write([]byte("missing"))
+	if len(headers) != 1 || headers[0] != 404 || w.Header().Get("Cache-Control") == "public, max-age=2592000" {
+		t.Fatalf("headers written: %v, cache %q", headers, w.Header().Get("Cache-Control"))
+	}
+}
+
+type headerCounter struct {
+	http.ResponseWriter
+	seen *[]int
+}
+
+func (h headerCounter) WriteHeader(code int) {
+	*h.seen = append(*h.seen, code)
+	h.ResponseWriter.WriteHeader(code)
 }
