@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -226,7 +227,7 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	b := f.merged(now())
 	b.History = repoChanges(f.e.repoSnapshot(), b, changedByServer)
 	if err := f.e.publishRepos(r.Context(), b); err != nil {
-		println("repository projection write failed")
+		log.Printf("repository projection write failed: %v", err)
 	}
 	f.e.activity.drop(d.ID, "")
 	if f.save(w) {
@@ -373,6 +374,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 			}
 			f.state.Owners[sid] = id
 			if err = f.e.putID(r.Context(), *event.Session, fmt.Sprintf("%s-%d", id, off)); err != nil {
+				log.Printf("observation write failed: %v", err)
 				http.Error(w, "observation write failed", 503)
 				return
 			}
@@ -386,6 +388,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 				b.History = withoutDevice(historyOf(b), id)
 			}
 			if err = f.e.publishRepoObservation(r.Context(), b, id, off); err != nil {
+				log.Printf("repository observation write failed: %v", err)
 				http.Error(w, "repository observation write failed", 503)
 				return
 			}
@@ -481,6 +484,13 @@ func (e *Engine) showCollectorState(rows []Seat) {
 			continue
 		}
 		switch d.Health() {
+		case "live":
+			// A heartbeat may carry a backlog rather than a recent screen.
+			if s.At <= 0 || now()-s.At > 180 || s.At > now()+180 {
+				s.State = "unknown"
+				s.Rule = "observation.stale"
+				s.Since = s.At
+			}
 		case "stale":
 			s.State = "collector-stale"
 			s.Rule = "collector.heartbeat"
