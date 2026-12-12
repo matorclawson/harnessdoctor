@@ -2,9 +2,59 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
+
+func TestPressureCompactionShrinksJournal(t *testing.T) {
+	ctx := context.Background()
+	q, err := openOutbox(ctx, t.TempDir(), 256<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := session("old")
+	old.At = time.Now().Add(-2 * time.Hour).Unix()
+	for i := 0; i < 200; i++ {
+		if err := q.put(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	journal := filepath.Join(q.path, "journal.v1")
+	before, err := os.Stat(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Size() >= before.Size()/2 {
+		t.Fatalf("journal did not shrink: before %d after %d", before.Size(), after.Size())
+	}
+	beforeStat, beforeOK := before.Sys().(*syscall.Stat_t)
+	afterStat, afterOK := after.Sys().(*syscall.Stat_t)
+	if beforeOK && afterOK && beforeStat.Blocks > 0 && afterStat.Blocks >= beforeStat.Blocks {
+		t.Fatalf("journal allocation did not shrink: before %d blocks after %d", beforeStat.Blocks, afterStat.Blocks)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q2, err := openOutbox(ctx, q.path, q.limit, q.age)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q2.node.Close()
+	b, err := q2.batch(ctx, 64)
+	if err != nil || b.First != 200 || b.Dropped != 200 || len(b.Events) != 0 {
+		t.Fatalf("reopened batch: %+v, %v", b, err)
+	}
+}
 
 func TestInitialCompactionCoalescesEvenWithinBudget(t *testing.T) {
 	ctx := context.Background()
