@@ -1271,6 +1271,49 @@ func TestPressureDeliveryHonorsRepositoryOptOut(t *testing.T) {
 	}
 }
 
+func TestPressureRetryRechecksOptOutAfterRefusal(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	if err := repositoriesCommand([]string{"on"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	report := largeReport(1)
+	report.At = now() - 10
+	if err := q.append(ctx, entry{Event: observation{Repository: report}}); err != nil {
+		t.Fatal(err)
+	}
+	refuse := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	defer refuse.Close()
+	bad := p
+	bad.Server = refuse.URL
+	share := mayShare(dir, func() bool { return scanningOn(dir) })
+	if err := deliverPressure(ctx, bad, q, share, func(int64) {}); err == nil {
+		t.Fatal("expected refusal")
+	}
+	if err := repositoriesCommand([]string{"off"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := repositoriesCommand([]string{"on"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	cleared := int64(0)
+	if err := deliverPressure(ctx, p, q, share, func(at int64) { cleared = at }); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.repoSnapshot().Repos) != 0 || cleared != report.At {
+		t.Fatalf("old repository report escaped opt-out: repositories=%+v clear=%d", e.repoSnapshot(), cleared)
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil || len(b.Events) != 0 {
+		t.Fatalf("queue: %+v, %v", b, err)
+	}
+}
+
 func TestPressureDeliveryRefusalKeepsClearForRetry(t *testing.T) {
 	ctx := context.Background()
 	_, _, p := collectorServer(t)
