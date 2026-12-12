@@ -178,6 +178,36 @@ func TestInvalidSessionDetailFallsBackToUnknown(t *testing.T) {
 	}
 }
 
+func TestInvalidDetailPreservesHeldStateUntilValidReading(t *testing.T) {
+	q := testOutbox(t)
+	prior := session("one")
+	prior.Hash, prior.Since = "aaaaaaaaaaaaaaaaaaaaaaaa", 123
+	if err := q.put(context.Background(), prior); err != nil {
+		t.Fatal(err)
+	}
+	sample := paneSample{available: true, panes: map[string]*sampledPane{"%1": {state: prior.State, rule: prior.Rule, hash: prior.Hash}}}
+	ctx := context.WithValue(context.Background(), paneKey{}, sample)
+	ctx = context.WithValue(ctx, freshSweepKey{}, true)
+	target := Target{ID: "one", Name: "invalid name!", CLI: "Codex", Host: "host", Pane: "%1"}
+	c := Config{LoopSamples: 8, ContextFraction: .85}
+	if err := collect(ctx, target, c, Rules{}, q); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.prior("one"); got.State != "unknown" || got.Rule != "observation.invalid" {
+		t.Fatalf("invalid detail: %+v", got)
+	}
+	if held, ok := q.held().m["one"]; !ok || held.Since != prior.Since {
+		t.Fatalf("held state lost: %+v", q.held().m)
+	}
+	target.Name = ""
+	if err := collect(ctx, target, c, Rules{}, q); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.prior("one"); got.State != prior.State || got.Since != prior.Since {
+		t.Fatalf("recovered reading: %+v", got)
+	}
+}
+
 func TestPressureCompactionShrinksJournal(t *testing.T) {
 	ctx := context.Background()
 	q, err := openOutbox(ctx, t.TempDir(), 256<<20, time.Hour)

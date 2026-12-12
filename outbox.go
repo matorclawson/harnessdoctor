@@ -135,20 +135,25 @@ func applyLocal(m map[string]Seat, v entry) {
 func (q *outbox) processes() *census   { return &q.census }
 func (q *outbox) held() *holds         { return &q.unread }
 func (q *outbox) prior(id string) Seat { q.Lock(); defer q.Unlock(); return q.last[id] }
-func (q *outbox) put(ctx context.Context, s Seat) error {
-	v := entry{Offset: s.Usage.Offset, File: s.Usage.File}
-	s.Usage.Offset = 0
-	s.Usage.File = 0
+func (q *outbox) normalize(s Seat) Seat {
 	// An invalid optional field must not hold every other session behind the
 	// startup gate. Keep the identity and report unknown, rather than sending
 	// a state we cannot validate. An invalid identity or retirement remains an
 	// error: neither can safely be attributed to a session.
-	if s.State != "retired" && validID(s.ID) && validID(s.Host) && validHarness(s.CLI) && !validateEvent(observation{Session: &s}) {
+	wire := s
+	wire.Usage.Offset, wire.Usage.File = 0, 0
+	if s.State != "retired" && validID(s.ID) && validID(s.Host) && validHarness(s.CLI) && !validateEvent(observation{Session: &wire}) {
 		log.Print("collector: invalid session observation; reporting unknown")
 		// Re-read usage on the next sweep; the omitted usage was not reported.
-		v.Offset, v.File = 0, 0
 		s = Seat{ID: s.ID, Host: s.Host, CLI: s.CLI, State: "unknown", Rule: "observation.invalid", At: s.At}
 	}
+	return s
+}
+func (q *outbox) put(ctx context.Context, s Seat) error {
+	s = q.normalize(s)
+	v := entry{Offset: s.Usage.Offset, File: s.Usage.File}
+	s.Usage.Offset = 0
+	s.Usage.File = 0
 	v.Event.Session = &s
 	return q.append(ctx, v)
 }

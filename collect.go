@@ -487,6 +487,11 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		}
 		return nil
 	}
+	// A collector may replace an unsendable reading with unknown. Settle and
+	// commit the actual reading that will be stored, not the rejected one.
+	if n, ok := e.(interface{ normalize(Seat) Seat }); ok {
+		s = n.normalize(s)
+	}
 	e.held().settle(prev, &s)
 	// Offline since the host closed it, not since the collector noticed.
 	if since := offline(c.OfflineLog, sessionName(t), &s); since > 0 {
