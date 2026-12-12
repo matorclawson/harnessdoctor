@@ -132,6 +132,31 @@ func TestPressureReclaimKeepsRetirementAndAllowsRetry(t *testing.T) {
 	}
 }
 
+func TestPressureReclaimLeavesNecessaryFactsWhenNothingCanBeDropped(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	q.free = func() int64 { return 0 }
+	if err := q.put(ctx, session("new")); err != errDiskPressure {
+		t.Fatalf("expected pressure, got %v", err)
+	}
+	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil || b.First != 0 || b.Dropped != 0 || len(b.Events) != 2 || b.Events[0].Session == nil || b.Events[0].Session.State != "retired" || b.Events[1].Repository == nil || len(b.Events[1].Repository.Repos) != 0 {
+		t.Fatalf("necessary queue changed: %+v, %v", b, err)
+	}
+	if err := q.put(ctx, session("new")); err != errDiskPressure {
+		t.Fatalf("expected pressure to remain, got %v", err)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
