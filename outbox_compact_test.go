@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -205,6 +206,51 @@ func TestInvalidDetailPreservesHeldStateUntilValidReading(t *testing.T) {
 	}
 	if got := q.prior("one"); got.State != prior.State || got.Since != prior.Since {
 		t.Fatalf("recovered reading: %+v", got)
+	}
+}
+
+func TestInvalidDetailRereadsUsageAfterTranscriptChange(t *testing.T) {
+	line := func(tokens int) []byte {
+		return []byte(fmt.Sprintf("{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T10:00:01Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":%d}}}}\n", tokens))
+	}
+	for _, change := range []string{"unchanged", "truncated", "rotated"} {
+		t.Run(change, func(t *testing.T) {
+			q := testOutbox(t)
+			path := filepath.Join(t.TempDir(), "transcript.jsonl")
+			if err := os.WriteFile(path, line(30), 0600); err != nil {
+				t.Fatal(err)
+			}
+			sample := paneSample{available: true, panes: map[string]*sampledPane{"%1": {state: "idle-ok", rule: "prompt.ready", hash: "aaaaaaaaaaaaaaaaaaaaaaaa"}}}
+			ctx := context.WithValue(context.Background(), paneKey{}, sample)
+			ctx = context.WithValue(ctx, freshSweepKey{}, true)
+			target := Target{ID: "one", Name: "invalid name!", CLI: "Codex", Host: "host", Pane: "%1", Log: path}
+			c := Config{LoopSamples: 8, ContextFraction: .85}
+			if err := collect(ctx, target, c, Rules{}, q); err != nil {
+				t.Fatal(err)
+			}
+			if got := q.prior("one"); got.Rule != "observation.invalid" || got.Usage.Offset != 0 {
+				t.Fatalf("fallback: %+v", got)
+			}
+			want := 30
+			if change != "unchanged" {
+				want = 45
+				if change == "rotated" {
+					if err := os.Rename(path, path+".old"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(path, line(want), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			target.Name = ""
+			if err := collect(ctx, target, c, Rules{}, q); err != nil {
+				t.Fatal(err)
+			}
+			if got := q.prior("one").Usage; got.Tokens != want || got.Offset == 0 || got.File == 0 {
+				t.Fatalf("usage: %+v, want %d", got, want)
+			}
+		})
 	}
 }
 
