@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-func TestCollectorInitialFollowFailureAndRetry(t *testing.T) {
+func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 	if os.Getenv("HD_INITIAL_CHILD") == "1" {
 		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", os.Getenv("HD_INITIAL_DIR"))
 		if err := collectorCommand([]string{"--interval", "50ms", "--repositories", "off"}); err != nil {
@@ -24,6 +24,13 @@ func TestCollectorInitialFollowFailureAndRetry(t *testing.T) {
 		}
 		return
 	}
+	for _, mode := range []string{"follow", "discover"} {
+		t.Run(mode, func(t *testing.T) { testCollectorInitialFailureAndRetry(t, mode) })
+	}
+}
+
+func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
+	t.Helper()
 	e, _, p := collectorServer(t)
 	upstream, err := url.Parse(p.Server)
 	if err != nil {
@@ -57,8 +64,8 @@ func TestCollectorInitialFollowFailureAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	inventory := filepath.Join(dir, "sessions.json")
-	withFollow := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"follow":true`), 1)
-	if err = os.WriteFile(inventory, withFollow, 0600); err != nil {
+	withMode := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"`+mode+`":true`), 1)
+	if err = os.WriteFile(inventory, withMode, 0600); err != nil {
 		t.Fatal(err)
 	}
 	q, err := openOutbox(context.Background(), filepath.Join(dir, "outbox-"+p.ID), 1<<20, 3*time.Minute)
@@ -82,7 +89,7 @@ func TestCollectorInitialFollowFailureAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialFollowFailureAndRetry$")
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
 	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "HD_TMUX_MARKER="+marker, "PATH="+bin)
 	output, err := os.Create(filepath.Join(dir, "collector-test.log"))
 	if err != nil {
@@ -107,7 +114,7 @@ func TestCollectorInitialFollowFailureAndRetry(t *testing.T) {
 	}
 	select {
 	case <-requests:
-		t.Fatal("delivery started while follow failed")
+		t.Fatalf("delivery started while %s failed", mode)
 	case <-time.After(300 * time.Millisecond):
 	}
 	if err = editInventory(inventory, func([]byte) ([]byte, error) { return emptyInventory, nil }); err != nil {
