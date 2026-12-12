@@ -201,6 +201,62 @@ func TestPressureBatchSkipsStatusAndDeliversNecessaryFacts(t *testing.T) {
 	}
 }
 
+func TestPressureBatchRetryAfterLostReplyAndRestart(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.pressureBatch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status string
+		Next   int64
+	}
+	if err := send(ctx, p, "/api/collector/batch", b, &reply); err != nil {
+		t.Fatal(err)
+	}
+	// The server accepted the batch, but the collector never recorded its reply.
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	retry, err := q.pressureBatch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.First != b.First || retry.Dropped != b.Dropped || len(retry.Events) != 1 {
+		t.Fatalf("retry: %+v", retry)
+	}
+	if err := send(ctx, p, "/api/collector/batch", retry, &reply); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err = q.advance(ctx, reply.Next, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := q.batch(ctx, 64)
+	if err != nil || len(remaining.Events) != 0 || e.prior("old").ID != "" {
+		t.Fatalf("remaining: %+v, %v", remaining, err)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
