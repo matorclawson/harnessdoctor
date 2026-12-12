@@ -414,7 +414,10 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	}
 }
 
+type freshSweepKey struct{}
+
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
+	force, _ := ctx.Value(freshSweepKey{}).(bool)
 	prev := e.prior(t.ID)
 	sample, _ := ctx.Value(paneKey{}).(paneSample)
 	// What runs now; with nothing seen running, what was last seen.
@@ -471,7 +474,7 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		// A session the host closed on purpose stays on the board as offline,
 		// with what it last showed, and since when the host closed it.
 		if at, rule := offlineRecord(readOfflineText(c.OfflineLog), sessionName(t)); at > 0 && prev.At > 0 && prev.State != "retired" && prev.Activity <= at && !isJob(sessionName(t)) {
-			if prev.State == "offline" && prev.Rule == rule && prev.Since == at && now()-prev.At < 15 {
+			if !force && prev.State == "offline" && prev.Rule == rule && prev.Since == at && now()-prev.At < 15 {
 				return nil
 			}
 			closed := prev
@@ -499,7 +502,7 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		a.Repeats = s.Repeats
 	}
 	sameMail := s.Mail == nil && prev.Mail == nil || s.Mail != nil && prev.Mail != nil && *s.Mail == *prev.Mail
-	if a != b || !sameMail || s.At-prev.At >= 15 {
+	if force || a != b || !sameMail || s.At-prev.At >= 15 {
 		if err := e.put(ctx, s); err != nil {
 			return err
 		}

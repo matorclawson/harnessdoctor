@@ -37,6 +37,32 @@ func TestInitialSweepRequiresSuccessfulInventoryAndDiscovery(t *testing.T) {
 	}
 }
 
+func TestInitialSweepStoresAnUnchangedObservation(t *testing.T) {
+	q := testOutbox(t)
+	row := Target{ID: "one", CLI: "Codex", Host: "host", Pane: "%1"}
+	sample := paneSample{available: true, panes: map[string]*sampledPane{"%1": {state: "idle-ok", rule: "prompt.ready", hash: "aaaaaaaaaaaaaaaaaaaaaaaa"}}}
+	ctx := context.WithValue(context.Background(), paneKey{}, sample)
+	config := Config{LoopSamples: 8, ContextFraction: .85}
+	for i := 0; i < 3; i++ {
+		if err := collect(ctx, row, config, Rules{}, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := q.end
+	if err := collect(ctx, row, config, Rules{}, q); err != nil {
+		t.Fatal(err)
+	}
+	if q.end != before {
+		t.Fatalf("observation was not stable: before=%d after=%d", before, q.end)
+	}
+	if err := collect(context.WithValue(ctx, freshSweepKey{}, true), row, config, Rules{}, q); err != nil {
+		t.Fatal(err)
+	}
+	if q.end != before+1 {
+		t.Fatalf("initial sweep did not store observation: before=%d after=%d", before, q.end)
+	}
+}
+
 func TestPressureCompactionShrinksJournal(t *testing.T) {
 	ctx := context.Background()
 	q, err := openOutbox(ctx, t.TempDir(), 256<<20, time.Hour)

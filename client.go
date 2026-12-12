@@ -337,6 +337,9 @@ func collectorCommand(args []string) error {
 		}
 		placeError = problem
 		sweep := context.WithValue(ctx, paneKey{}, sample)
+		if !deliveryStarted {
+			sweep = context.WithValue(sweep, freshSweepKey{}, true)
+		}
 		counts, asked, mailErr := mail.read(ctx, c, time.Now())
 		if asked && ctx.Err() == nil {
 			problem = ""
@@ -382,7 +385,7 @@ func collectorCommand(args []string) error {
 			}
 		}
 		if saved {
-			if err = listOffline(ctx, c, sample, active, host, q); err != nil {
+			if err = listOffline(sweep, c, sample, active, host, q); err != nil {
 				note("collector: observations not saved:", err)
 				pressure = errors.Is(err, errDiskPressure)
 				saved = false
@@ -735,6 +738,7 @@ func listOffline(ctx context.Context, c Config, sample paneSample, active map[st
 	if !sample.available || sample.blind {
 		return nil
 	}
+	force, _ := ctx.Value(freshSweepKey{}).(bool)
 	for name, closed := range offlineClosed(readOfflineText(c.OfflineLog)) {
 		if active[name] || sample.hasSession(name) {
 			continue
@@ -747,7 +751,7 @@ func listOffline(ctx context.Context, c Config, sample paneSample, active map[st
 		if prev.Activity > closed.At {
 			continue
 		}
-		if prev.State == "offline" && prev.Rule == closed.Rule && prev.Since == closed.At && now()-prev.At < 15 {
+		if !force && prev.State == "offline" && prev.Rule == closed.Rule && prev.Since == closed.At && now()-prev.At < 15 {
 			continue
 		}
 		row := Seat{ID: name, Name: prev.Name, CLI: prev.CLI, Host: host, State: "offline", Rule: closed.Rule, Since: closed.At, At: now(), Activity: prev.Activity, Window: prev.Window, Usage: prev.Usage, Config: prev.Config, ConfigEmail: prev.ConfigEmail}
