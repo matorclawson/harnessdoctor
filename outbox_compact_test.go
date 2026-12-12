@@ -37,6 +37,31 @@ func TestInitialSweepRequiresSuccessfulInventoryAndDiscovery(t *testing.T) {
 	}
 }
 
+func TestInitialInventoryChangesRequireAnotherSweep(t *testing.T) {
+	base := Config{Seats: []Target{{ID: "one", Host: "host", CLI: "none", Pane: "%1"}}}
+	added := base
+	added.Seats = append(append([]Target(nil), base.Seats...), Target{ID: "two", Host: "host", CLI: "none", Pane: "%2"})
+	follow := base
+	follow.Follow = true
+	for _, tc := range []struct {
+		name                               string
+		before, discovery, sampled, latest Config
+		want                               bool
+	}{
+		{"stable", base, base, base, base, true},
+		{"follow enabled after follow pass", base, follow, follow, follow, false},
+		{"discovery changed inventory", base, base, added, added, false},
+		{"registration during sampling", base, base, base, added, false},
+		{"retry on stable inventory", added, added, added, added, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stableInitialInventory(tc.before, tc.discovery, tc.sampled, tc.latest); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestInitialSweepStoresAnUnchangedObservation(t *testing.T) {
 	q := testOutbox(t)
 	row := Target{ID: "one", CLI: "Codex", Host: "host", Pane: "%1"}

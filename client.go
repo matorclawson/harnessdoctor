@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -258,6 +259,7 @@ func collectorCommand(args []string) error {
 	home, _ := os.UserHomeDir()
 	var mailError, discoverError, followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
+		beforeFollow, beforeFollowErr := readCollectorInventory(*conf)
 		// Said once each time it changes, not on every sweep.
 		problem := ""
 		if err := followSessions(ctx, *conf, p.ID); err != nil && ctx.Err() == nil {
@@ -268,8 +270,11 @@ func collectorCommand(args []string) error {
 		}
 		followError = problem
 		discoveryFresh := false
+		var discoveryInput Config
+		discoveryInputOK := false
 		if current, err := os.ReadFile(*conf); err == nil {
 			if c, err := parseInventory(current); err == nil {
+				discoveryInput, discoveryInputOK = c, true
 				problem = ""
 				if err = discoverSessions(ctx, *conf, c, &found); err != nil && ctx.Err() == nil {
 					problem = err.Error()
@@ -440,6 +445,10 @@ func collectorCommand(args []string) error {
 		watched.targets, watched.chart = targets, c.Chart
 		watched.roots, watched.authors, watched.retired = c.RepositoryRoots, c.SeatedAuthors, c.Retired
 		watched.Unlock()
+		if !deliveryStarted {
+			latest, latestErr := readCollectorInventory(*conf)
+			inventoryOK = inventoryOK && beforeFollowErr == nil && discoveryInputOK && latestErr == nil && stableInitialInventory(beforeFollow, discoveryInput, lastCollectorConfig, latest)
+		}
 		if !deliveryStarted && initialSweepReady(saved, inventoryOK, followError, discover, discoverError, discoveryFresh) {
 			close(firstSweep)
 			deliveryStarted = true
@@ -452,6 +461,18 @@ func collectorCommand(args []string) error {
 		}
 	}
 	return nil
+}
+
+func readCollectorInventory(path string) (Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	return parseInventory(b)
+}
+
+func stableInitialInventory(beforeFollow, discoveryInput, sampled, latest Config) bool {
+	return beforeFollow.Follow == sampled.Follow && reflect.DeepEqual(discoveryInput, sampled) && reflect.DeepEqual(latest, sampled)
 }
 
 // An unavailable pane may be reported as unknown, but a failed inventory or
