@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -858,6 +859,49 @@ func TestPressureReclaimKeepsRetirementAndAllowsRetry(t *testing.T) {
 	q.free = func() int64 { return q.reserve + 1 }
 	if err := q.put(ctx, session("new")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInitialPressureRecoveryAllowsFreshSweep(t *testing.T) {
+	ctx := context.Background()
+	e, fleet, profile := collectorServer(t)
+	q := testOutbox(t)
+	old := session("old")
+	old.At = time.Now().Add(-2 * time.Hour).Unix()
+	if err := q.put(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	var room atomic.Bool
+	q.free = func() int64 {
+		if room.Load() {
+			return q.reserve + 1
+		}
+		return 0
+	}
+	if err := q.put(ctx, session("fresh")); !errors.Is(err, errDiskPressure) {
+		t.Fatalf("expected pressure: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fleet.transport(w, r)
+		room.Store(true) // Model space becoming available after an acknowledged fact.
+	}))
+	defer server.Close()
+	profile.Server = server.URL
+	if err := recoverInitialPressure(ctx, profile, q, always, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	if e.prior("old").ID != "" {
+		t.Fatal("stale status was delivered")
+	}
+	if err := q.put(ctx, session("fresh")); err != nil {
+		t.Fatalf("fresh sweep did not resume: %v", err)
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil || len(b.Events) != 1 || b.Events[0].Session == nil || b.Events[0].Session.ID != "fresh" {
+		t.Fatalf("fresh batch: %+v, %v", b, err)
 	}
 }
 

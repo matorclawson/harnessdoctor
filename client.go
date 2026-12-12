@@ -423,12 +423,8 @@ func collectorCommand(args []string) error {
 		if pressure && !deliveryStarted {
 			// Reclaim obsolete snapshots without sending an incomplete sweep.
 			// Copies precede the checkpoint, so failure retains the old queue.
-			if err := q.compactInitial(ctx, time.Now()); err != nil {
-				note("collector: could not reclaim queued observations:", err)
-			} else if q.free() < q.reserve {
-				if err := deliverPressure(ctx, p, q, mayShare(dir, scanning), noteCleared(dir)); err != nil {
-					note("collector: pressure delivery failed:", err)
-				}
+			if err := recoverInitialPressure(ctx, p, q, mayShare(dir, scanning), noteCleared(dir)); err != nil {
+				note("collector: pressure recovery failed:", err)
 			}
 		}
 		targets := append([]Target(nil), c.Seats...)
@@ -461,6 +457,16 @@ func collectorCommand(args []string) error {
 		case <-ctx.Done():
 		case <-time.After(*interval):
 		}
+	}
+	return nil
+}
+
+func recoverInitialPressure(ctx context.Context, p profile, q *outbox, share func(int64) bool, cleared func(int64)) error {
+	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		return err
+	}
+	if q.free() < q.reserve {
+		return deliverPressure(ctx, p, q, share, cleared)
 	}
 	return nil
 }
