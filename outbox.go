@@ -139,6 +139,16 @@ func (q *outbox) put(ctx context.Context, s Seat) error {
 	v := entry{Offset: s.Usage.Offset, File: s.Usage.File}
 	s.Usage.Offset = 0
 	s.Usage.File = 0
+	// An invalid optional field must not hold every other session behind the
+	// startup gate. Keep the identity and report unknown, rather than sending
+	// a state we cannot validate. An invalid identity or retirement remains an
+	// error: neither can safely be attributed to a session.
+	if s.State != "retired" && validID(s.ID) && validID(s.Host) && validHarness(s.CLI) && !validateEvent(observation{Session: &s}) {
+		log.Print("collector: invalid session observation; reporting unknown")
+		// Re-read usage on the next sweep; the omitted usage was not reported.
+		v.Offset, v.File = 0, 0
+		s = Seat{ID: s.ID, Host: s.Host, CLI: s.CLI, State: "unknown", Rule: "observation.invalid", At: s.At}
+	}
 	v.Event.Session = &s
 	return q.append(ctx, v)
 }

@@ -153,6 +153,31 @@ func TestRejectedObservationDoesNotCompleteInitialSweep(t *testing.T) {
 	}
 }
 
+func TestInvalidSessionDetailFallsBackToUnknown(t *testing.T) {
+	q := testOutbox(t)
+	s := session("one")
+	s.Doing = "invalid detail"
+	s.Usage.Offset, s.Usage.File = 123, 42
+	if err := q.put(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.batch(context.Background(), 1)
+	if err != nil || len(b.Events) != 1 || b.Events[0].Session == nil {
+		t.Fatalf("batch: %+v, %v", b, err)
+	}
+	got := b.Events[0].Session
+	if got.ID != s.ID || got.Host != s.Host || got.State != "unknown" || got.Rule != "observation.invalid" || !validateEvent(b.Events[0]) {
+		t.Fatalf("fallback: %+v", got)
+	}
+	if usage := q.prior(s.ID).Usage; usage.Offset != 0 || usage.File != 0 {
+		t.Fatalf("omitted usage cursor was advanced: %+v", usage)
+	}
+	bad := Seat{ID: "invalid id!", State: "retired", At: now()}
+	if err := q.put(context.Background(), bad); !errors.Is(err, errInvalidObservation) {
+		t.Fatalf("invalid retirement: %v", err)
+	}
+}
+
 func TestPressureCompactionShrinksJournal(t *testing.T) {
 	ctx := context.Background()
 	q, err := openOutbox(ctx, t.TempDir(), 256<<20, time.Hour)
