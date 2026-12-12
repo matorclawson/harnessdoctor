@@ -1367,8 +1367,45 @@ func TestPressureOptOutDuringAcceptedRequestWithLostReply(t *testing.T) {
 	if !pendingClear(dir) {
 		t.Fatal("duplicate retry incorrectly satisfied later opt-out")
 	}
-	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
-		t.Fatal(err)
+	var free atomic.Int64
+	attempted := make(chan struct{}, 1)
+	q.free = func() int64 {
+		if free.Load() == 0 {
+			select {
+			case attempted <- struct{}{}:
+			default:
+			}
+		}
+		return free.Load()
+	}
+	running, cancel := context.WithCancel(ctx)
+	reporterDone := make(chan struct{})
+	go func() {
+		defer close(reporterDone)
+		reportRepositories(running, q, dir, func() bool { return scanningOn(dir) }, func() []Target { return nil }, nil)
+	}()
+	defer func() { cancel(); <-reporterDone }()
+	select {
+	case <-attempted:
+	case <-time.After(15 * time.Second):
+		t.Fatal("automatic clear was not attempted under pressure")
+	}
+	if !pendingClear(dir) {
+		t.Fatal("clear obligation lost while disk was full")
+	}
+	free.Store(diskReserve * 2)
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		q.Lock()
+		queued := q.first < q.end
+		q.Unlock()
+		if queued {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("automatic clear not queued after pressure eased")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if err := deliverPressure(ctx, p, q, share, noteCleared(dir)); err != nil {
 		t.Fatal(err)
