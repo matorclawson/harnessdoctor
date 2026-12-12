@@ -446,12 +446,14 @@ func collectorCommand(args []string) error {
 		watched.roots, watched.authors, watched.retired = c.RepositoryRoots, c.SeatedAuthors, c.Retired
 		watched.Unlock()
 		if !deliveryStarted {
-			latest, latestErr := readCollectorInventory(*conf)
-			inventoryOK = inventoryOK && beforeFollowErr == nil && discoveryInputOK && latestErr == nil && stableInitialInventory(beforeFollow, discoveryInput, lastCollectorConfig, latest)
+			inventoryOK = inventoryOK && beforeFollowErr == nil && discoveryInputOK && stableInitialInventory(beforeFollow, discoveryInput, lastCollectorConfig, lastCollectorConfig)
 		}
 		if !deliveryStarted && initialSweepReady(saved, inventoryOK, followError, discover, discoverError, discoveryFresh) {
-			close(firstSweep)
-			deliveryStarted = true
+			started, err := startInitialDelivery(*conf, lastCollectorConfig, func() { close(firstSweep) })
+			if err != nil {
+				note("collector: cannot confirm inventory for delivery:", err)
+			}
+			deliveryStarted = started
 		}
 		loaded = true
 		meter.sample(scanning(), r.Version)
@@ -473,6 +475,27 @@ func readCollectorInventory(path string) (Config, error) {
 
 func stableInitialInventory(beforeFollow, discoveryInput, sampled, latest Config) bool {
 	return beforeFollow.Follow == sampled.Follow && reflect.DeepEqual(discoveryInput, sampled) && reflect.DeepEqual(latest, sampled)
+}
+
+// Start while holding the same lock used by registration and other inventory
+// edits, so an edit cannot slip between the final check and opening delivery.
+func startInitialDelivery(path string, expected Config, start func()) (bool, error) {
+	started := false
+	err := editInventory(path, func(b []byte) ([]byte, error) {
+		if _, err := os.Stat(path); err != nil {
+			return nil, err
+		}
+		current, err := parseInventory(b)
+		if err != nil {
+			return nil, err
+		}
+		if reflect.DeepEqual(current, expected) {
+			start()
+			started = true
+		}
+		return nil, nil
+	})
+	return started, err
 }
 
 // An unavailable pane may be reported as unknown, but a failed inventory or

@@ -62,6 +62,52 @@ func TestInitialInventoryChangesRequireAnotherSweep(t *testing.T) {
 	}
 }
 
+func TestInitialDeliveryChecksInventoryUnderEditLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	if err := os.WriteFile(path, emptyInventory, 0600); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := readCollectorInventory(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := expected
+	stale.Follow = !expected.Follow
+	called := false
+	started, err := startInitialDelivery(path, stale, func() { called = true })
+	if err != nil || started || called {
+		t.Fatalf("stale inventory: started=%v called=%v err=%v", started, called, err)
+	}
+	editDone := make(chan error, 1)
+	editFinishedEarly := false
+	started, err = startInitialDelivery(path, expected, func() {
+		called = true
+		go func() { editDone <- editInventory(path, func([]byte) ([]byte, error) { return nil, nil }) }()
+		select {
+		case err := <-editDone:
+			editFinishedEarly = true
+			t.Errorf("edit crossed the delivery check: %v", err)
+		case <-time.After(50 * time.Millisecond):
+		}
+	})
+	if err != nil || !started || !called {
+		t.Fatalf("matching inventory: started=%v called=%v err=%v", started, called, err)
+	}
+	if !editFinishedEarly {
+		if err := <-editDone; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	called = false
+	started, err = startInitialDelivery(path, expected, func() { called = true })
+	if err == nil || started || called {
+		t.Fatalf("missing inventory: started=%v called=%v err=%v", started, called, err)
+	}
+}
+
 func TestInitialSweepStoresAnUnchangedObservation(t *testing.T) {
 	q := testOutbox(t)
 	row := Target{ID: "one", CLI: "Codex", Host: "host", Pane: "%1"}
