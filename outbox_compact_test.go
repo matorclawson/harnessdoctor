@@ -510,6 +510,74 @@ func TestInvalidIdentityCompactionFailuresRecoverAfterRestart(t *testing.T) {
 	}
 }
 
+func TestInvalidIdentityLostAcknowledgmentRetriesAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	e, _, profile := collectorServer(t)
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := session("invalid id!")
+	encoded, err := json.Marshal(entry{Event: observation{Session: &bad}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = q.node.Publish(ctx, outPart.Topic, d.Message{Value: encoded}); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = q.put(ctx, session("valid")); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := q.batch(ctx, 64)
+	if err != nil || batch.First != 2 || batch.Dropped != 2 || len(batch.Events) != 1 || batch.Events[0].Session.ID != "valid" {
+		t.Fatalf("compacted batch: %+v, %v", batch, err)
+	}
+	var reply struct {
+		Status string
+		Next   int64
+	}
+	if err = send(ctx, profile, "/api/collector/batch", batch, &reply); err != nil {
+		t.Fatal(err)
+	}
+	// The server applied the batch, but its reply was lost before the local checkpoint.
+	if err = q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	retry, err := q.batch(ctx, 64)
+	if err != nil || retry.First != batch.First || retry.Dropped != batch.Dropped || len(retry.Events) != 1 || retry.Events[0].Session.ID != "valid" {
+		t.Fatalf("retry: %+v, %v", retry, err)
+	}
+	if err = send(ctx, profile, "/api/collector/batch", retry, &reply); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err = q.advance(ctx, reply.Next, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := q.batch(ctx, 64)
+	if err != nil || len(remaining.Events) != 0 || e.prior("valid").ID != "valid" || e.prior(bad.ID).ID != "" {
+		t.Fatalf("remaining: %+v, %v; valid=%+v", remaining, err, e.prior("valid"))
+	}
+}
+
 func TestCompactionCopyFailureKeepsOriginalsOnRestart(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir()
