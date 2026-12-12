@@ -305,6 +305,69 @@ func TestPressureCompactionShrinksJournal(t *testing.T) {
 	}
 }
 
+// Run only on a disposable, size-limited filesystem supplied by the caller.
+func TestPhysicalPressureReclaimsSpace(t *testing.T) {
+	volume := os.Getenv("HD_PRESSURE_VOLUME")
+	if volume == "" {
+		t.Skip("disposable pressure volume not supplied")
+	}
+	if freeBytes(volume) > 256<<20 {
+		t.Fatal("pressure volume must be at most 256 MiB free")
+	}
+	dir, err := os.MkdirTemp(volume, "outbox-pressure-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	ctx := context.Background()
+	q, err := openOutbox(ctx, filepath.Join(dir, "queue"), 256<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	old := session("old")
+	old.At = time.Now().Add(-2 * time.Hour).Unix()
+	for i := 0; i < 200; i++ {
+		if err = q.put(ctx, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	filler, err := os.Create(filepath.Join(dir, "filler"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := make([]byte, 1<<20)
+	for freeBytes(dir) > 70<<20 {
+		if _, err = filler.Write(block); err != nil {
+			filler.Close()
+			t.Fatal(err)
+		}
+	}
+	if err = filler.Sync(); err != nil {
+		filler.Close()
+		t.Fatal(err)
+	}
+	if err = filler.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := freeBytes(dir)
+	q.reserve = before + 4096
+	if err = q.put(ctx, session("fresh")); !errors.Is(err, errDiskPressure) {
+		t.Fatalf("expected pressure: %v", err)
+	}
+	if err = q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	after := freeBytes(dir)
+	if after <= before || after < q.reserve {
+		t.Fatalf("reclaim before=%d after=%d reserve=%d", before, after, q.reserve)
+	}
+	if err = q.put(ctx, session("fresh")); err != nil {
+		t.Fatalf("fresh write after reclaim: %v", err)
+	}
+	t.Logf("physical free bytes before=%d after=%d", before, after)
+}
+
 func TestCompactionRestartAfterPartialCopy(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir()
