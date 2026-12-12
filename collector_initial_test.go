@@ -13,8 +13,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	d "github.com/rodriveracom/dostoevsky"
 )
 
 func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
@@ -25,7 +28,7 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 		}
 		return
 	}
-	for _, mode := range []string{"follow", "discover", "follow-edit", "discover-success", "discover-seat"} {
+	for _, mode := range []string{"follow", "discover", "follow-edit", "discover-success", "discover-seat", "invalid-legacy"} {
 		t.Run(mode, func(t *testing.T) { testCollectorInitialFailureAndRetry(t, mode) })
 	}
 }
@@ -72,6 +75,9 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 		setting = "discover"
 	}
 	withMode := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"`+setting+`":true`), 1)
+	if mode == "invalid-legacy" {
+		withMode = emptyInventory
+	}
 	if err = os.WriteFile(inventory, withMode, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +87,16 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	}
 	old := session("old")
 	old.At = time.Now().Add(-time.Hour).Unix()
-	if err = q.put(context.Background(), old); err != nil {
+	if mode == "invalid-legacy" {
+		old.ID = "invalid id!"
+		b, err := json.Marshal(entry{Event: observation{Session: &old}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = q.node.Publish(context.Background(), outPart.Topic, d.Message{Value: b}); err != nil {
+			t.Fatal(err)
+		}
+	} else if err = q.put(context.Background(), old); err != nil {
 		t.Fatal(err)
 	}
 	if err = q.node.Close(); err != nil {
@@ -125,6 +140,24 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	}
 	t.Cleanup(func() { cancel(); _ = cmd.Wait() })
 	deadline := time.Now().Add(10 * time.Second)
+	if mode == "invalid-legacy" {
+		for {
+			log, _ := os.ReadFile(output.Name())
+			if strings.Contains(string(log), "observations not saved:") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("invalid retirement was not reported: %s", log)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		select {
+		case <-requests:
+			t.Fatal("delivery started despite invalid retirement")
+		case <-time.After(300 * time.Millisecond):
+		}
+		return
+	}
 	for {
 		if _, err := os.Stat(marker); err == nil {
 			break
