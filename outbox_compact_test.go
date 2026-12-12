@@ -1314,6 +1314,70 @@ func TestPressureRetryRechecksOptOutAfterRefusal(t *testing.T) {
 	}
 }
 
+func TestPressureOptOutDuringAcceptedRequestWithLostReply(t *testing.T) {
+	ctx := context.Background()
+	e, fleet, p := collectorServer(t)
+	q := testOutbox(t)
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	if err := repositoriesCommand([]string{"on"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	report := largeReport(1)
+	report.At = now() - 10
+	if err := q.append(ctx, entry{Event: observation{Repository: report}}); err != nil {
+		t.Fatal(err)
+	}
+	arrived, resume := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(arrived)
+		<-resume
+		reply := httptest.NewRecorder()
+		fleet.transport(reply, r)
+		if reply.Code != http.StatusOK {
+			t.Errorf("server acceptance: %d %s", reply.Code, reply.Body.String())
+		}
+		http.Error(w, "lost reply", http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	first := p
+	first.Server = server.URL
+	share := mayShare(dir, func() bool { return scanningOn(dir) })
+	done := make(chan error, 1)
+	go func() { done <- deliverPressure(ctx, first, q, share, noteCleared(dir)) }()
+	<-arrived
+	if err := repositoriesCommand([]string{"off"}, io.Discard); err != nil {
+		close(resume)
+		t.Fatal(err)
+	}
+	if err := repositoriesCommand([]string{"on"}, io.Discard); err != nil {
+		close(resume)
+		t.Fatal(err)
+	}
+	close(resume)
+	if err := <-done; err == nil {
+		t.Fatal("lost reply was not reported")
+	}
+	if len(e.repoSnapshot().Repos) != 1 || !pendingClear(dir) {
+		t.Fatal("accepted in-flight report or owed clear missing")
+	}
+	if err := deliverPressure(ctx, p, q, share, noteCleared(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if !pendingClear(dir) {
+		t.Fatal("duplicate retry incorrectly satisfied later opt-out")
+	}
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliverPressure(ctx, p, q, share, noteCleared(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.repoSnapshot().Repos) != 0 || pendingClear(dir) {
+		t.Fatalf("clear not applied: %+v", e.repoSnapshot())
+	}
+}
+
 func TestPressureDeliveryRefusalKeepsClearForRetry(t *testing.T) {
 	ctx := context.Background()
 	_, _, p := collectorServer(t)
