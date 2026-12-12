@@ -83,6 +83,90 @@ func TestStartupOperationsRetryAfterFullDisk(t *testing.T) {
 	}
 }
 
+// This test must only run on an explicitly supplied disposable filesystem.
+func TestStartupOperationsPhysicalFullDisk(t *testing.T) {
+	volume := os.Getenv("HD_PRESSURE_VOLUME")
+	if volume == "" {
+		t.Skip("disposable pressure volume not supplied")
+	}
+	if freeBytes(volume) > 256<<20 {
+		t.Fatal("pressure volume must be at most 256 MiB free")
+	}
+	for _, stage := range []string{"outbox", "opt-out"} {
+		t.Run(stage, func(t *testing.T) {
+			dir, err := os.MkdirTemp(volume, "startup-stage-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(dir)
+			fillerPath := filepath.Join(dir, "filler")
+			f, err := os.Create(fillerPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			block := make([]byte, 4096)
+			for {
+				if _, err = f.Write(block); err != nil {
+					break
+				}
+			}
+			if !errors.Is(err, syscall.ENOSPC) {
+				f.Close()
+				t.Fatalf("fill: %v", err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			failed := make(chan error, 1)
+			done := make(chan error, 1)
+			var q *outbox
+			go func() {
+				done <- retryFullDisk(ctx, func() error {
+					var err error
+					if stage == "outbox" {
+						q, err = openOutbox(ctx, filepath.Join(dir, "outbox"), 1<<20, time.Minute)
+					} else {
+						err = markOff(dir)
+					}
+					if err != nil {
+						select {
+						case failed <- err:
+						default:
+						}
+					}
+					return err
+				})
+			}()
+			select {
+			case err := <-failed:
+				if !errors.Is(err, syscall.ENOSPC) {
+					t.Fatalf("%s error: %v", stage, err)
+				}
+			case err := <-done:
+				if q != nil {
+					q.node.Close()
+				}
+				t.Fatalf("%s did not fail at full disk: %v", stage, err)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if err := os.Remove(fillerPath); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatalf("%s retry: %v", stage, err)
+			}
+			if q != nil {
+				q.node.Close()
+			} else if offSince(dir) <= 0 {
+				t.Fatal("opt-out marker missing")
+			}
+		})
+	}
+}
+
 func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
