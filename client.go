@@ -177,11 +177,16 @@ func collectorCommand(args []string) error {
 		if os.Getenv("HARNESSDOCTOR_CONFIG_DIR") == "" {
 			*conf = filepath.Join(dir, "sessions.json")
 		}
-		if err = editInventory(*conf, func([]byte) ([]byte, error) { return nil, nil }); err != nil {
+		if err = retryFullDisk(ctx, func() error { return editInventory(*conf, func([]byte) ([]byte, error) { return nil, nil }) }); err != nil {
 			return err
 		}
 	}
-	q, err := openOutbox(ctx, filepath.Join(dir, "outbox-"+p.ID), *limit, *age)
+	var q *outbox
+	err = retryFullDisk(ctx, func() error {
+		var openErr error
+		q, openErr = openOutbox(ctx, filepath.Join(dir, "outbox-"+p.ID), *limit, *age)
+		return openErr
+	})
 	if err != nil {
 		return err
 	}
@@ -191,7 +196,7 @@ func collectorCommand(args []string) error {
 	scanning := func() bool { return *repositories == "on" || *repositories == "" && scanningOn(dir) }
 	if !scanning() {
 		// Covers the flag and a hand-edited setting, which run no command.
-		if err = markOff(dir); err != nil {
+		if err = retryFullDisk(ctx, func() error { return markOff(dir) }); err != nil {
 			return err
 		}
 	}
@@ -459,6 +464,31 @@ func collectorCommand(args []string) error {
 		}
 	}
 	return nil
+}
+
+// Retry only a full filesystem; invalid inventory and other errors remain fatal.
+func retryFullDisk(ctx context.Context, operation func() error) error {
+	alerted := false
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := operation()
+		if !errors.Is(err, syscall.ENOSPC) {
+			return err
+		}
+		if !alerted {
+			note("collector: disk full during startup; retrying until space is available")
+			alerted = true
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
 }
 
 func recoverInitialPressure(ctx context.Context, p profile, q *outbox, share func(int64) bool, cleared func(int64)) error {

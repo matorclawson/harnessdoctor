@@ -35,6 +35,19 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 	}
 }
 
+func TestRetryFullDiskStopsOnOtherErrorAndCancellation(t *testing.T) {
+	invalid := errors.New("invalid inventory")
+	calls := 0
+	if err := retryFullDisk(context.Background(), func() error { calls++; return invalid }); !errors.Is(err, invalid) || calls != 1 {
+		t.Fatalf("invalid error: %v calls=%d", err, calls)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	calls = 0
+	if err := retryFullDisk(ctx, func() error { calls++; cancel(); return syscall.ENOSPC }); !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("cancellation: %v calls=%d", err, calls)
+	}
+}
+
 func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
@@ -161,25 +174,6 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full bool
 	if err = filler.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if full {
-		attemptCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
-		attempt := exec.CommandContext(attemptCtx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
-		attempt.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "PATH="+bin)
-		out, startErr := attempt.CombinedOutput()
-		stop()
-		if startErr == nil || !strings.Contains(string(out), "no space left on device") {
-			t.Fatalf("full-disk startup: %v %s", startErr, out)
-		}
-		t.Logf("full-disk startup refused: %s", out)
-		select {
-		case batch := <-requests:
-			t.Fatalf("delivery on full disk: %+v", batch)
-		default:
-		}
-		if err = os.Remove(fillerPath); err != nil {
-			t.Fatal(err)
-		}
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCollectorInitialDiscoveryAndFollowRetry$")
 	cmd.Env = append(os.Environ(), "HD_INITIAL_CHILD=1", "HD_INITIAL_DIR="+dir, "PATH="+bin)
@@ -196,9 +190,13 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full bool
 	}
 	defer func() { cancel(); _ = cmd.Wait() }()
 	deadline := time.Now().Add(10 * time.Second)
-	for !full {
+	for {
 		log, _ := os.ReadFile(output.Name())
-		if strings.Contains(string(log), "new observations are not stored") {
+		marker := "new observations are not stored"
+		if full {
+			marker = "disk full during startup; retrying"
+		}
+		if strings.Contains(string(log), marker) {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -217,15 +215,13 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full bool
 			t.Fatalf("retirement was not delivered: %s", log)
 		}
 	}
-	if !full {
-		select {
-		case batch := <-requests:
-			t.Fatalf("unexpected delivery before fresh sweep: %+v", batch)
-		case <-time.After(300 * time.Millisecond):
-		}
-		if err = os.Remove(fillerPath); err != nil {
-			t.Fatal(err)
-		}
+	select {
+	case batch := <-requests:
+		t.Fatalf("unexpected delivery before fresh sweep: %+v", batch)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err = os.Remove(fillerPath); err != nil {
+		t.Fatal(err)
 	}
 	select {
 	case batch := <-requests:
