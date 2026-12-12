@@ -248,6 +248,7 @@ func collectorCommand(args []string) error {
 	defer func() { cancel(); <-scanned }()
 	var meter usageMeter
 	loaded := false
+	deliveryStarted := false
 	var lastCollectorConfig Config
 	var found finding
 	var host string
@@ -377,6 +378,7 @@ func collectorCommand(args []string) error {
 		if saved {
 			if err = listOffline(ctx, c, sample, active, host, q); err != nil {
 				note("collector: observations not saved:", err)
+				saved = false
 			}
 		}
 		var removed []string
@@ -398,6 +400,7 @@ func collectorCommand(args []string) error {
 					return err
 				}
 				note("collector: observations not saved:", err)
+				saved = false
 				break
 			}
 		}
@@ -415,8 +418,9 @@ func collectorCommand(args []string) error {
 		watched.targets, watched.chart = targets, c.Chart
 		watched.roots, watched.authors, watched.retired = c.RepositoryRoots, c.SeatedAuthors, c.Retired
 		watched.Unlock()
-		if !loaded {
+		if saved && !deliveryStarted {
 			close(firstSweep)
+			deliveryStarted = true
 		}
 		loaded = true
 		meter.sample(scanning(), r.Version)
