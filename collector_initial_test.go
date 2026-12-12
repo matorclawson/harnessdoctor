@@ -25,7 +25,7 @@ func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 		}
 		return
 	}
-	for _, mode := range []string{"follow", "discover", "follow-edit", "discover-success"} {
+	for _, mode := range []string{"follow", "discover", "follow-edit", "discover-success", "discover-seat"} {
 		t.Run(mode, func(t *testing.T) { testCollectorInitialFailureAndRetry(t, mode) })
 	}
 }
@@ -68,7 +68,7 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	setting := mode
 	if mode == "follow-edit" {
 		setting = "follow"
-	} else if mode == "discover-success" {
+	} else if mode == "discover-success" || mode == "discover-seat" {
 		setting = "discover"
 	}
 	withMode := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"`+setting+`":true`), 1)
@@ -98,11 +98,17 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 		script = "#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\nwhile [ ! -f \"$HD_TMUX_RELEASE\" ]; do /bin/sleep 0.02; done\nexit 1\n"
 	} else if mode == "discover-success" {
 		script = "#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\n[ -f \"$HD_TMUX_RELEASE\" ] && exit 0\nexit 1\n"
+	} else if mode == "discover-seat" {
+		script = "#!/bin/sh\n: > \"$HD_TMUX_MARKER\"\n[ -f \"$HD_TMUX_RELEASE\" ] || exit 1\nprintf '%%1\\t0\\t123\\t0\\t1\\t1.1\\tfoundseat\\t/\\n'\n"
 	}
 	if err = os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(bin, "ps"), []byte("#!/bin/sh\nprintf '1 0 %s shell\\n' \"$HD_TEST_UID\"\n"), 0700); err != nil {
+	psScript := "#!/bin/sh\nprintf '1 0 %s shell\\n' \"$HD_TEST_UID\"\n"
+	if mode == "discover-seat" {
+		psScript = "#!/bin/sh\nprintf '123 0 %s codex\\n' \"$HD_TEST_UID\"\n"
+	}
+	if err = os.WriteFile(filepath.Join(bin, "ps"), []byte(psScript), 0700); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -138,12 +144,12 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 	if mode == "follow-edit" {
 		next = bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[{"id":"new","host":"host","cli":"none","pane":"%1"}]`), 1)
 	}
-	if mode != "discover-success" {
+	if mode != "discover-success" && mode != "discover-seat" {
 		if err = editInventory(inventory, func([]byte) ([]byte, error) { return next, nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if mode == "follow-edit" || mode == "discover-success" {
+	if mode == "follow-edit" || mode == "discover-success" || mode == "discover-seat" {
 		if err = os.WriteFile(release, nil, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -158,9 +164,18 @@ func testCollectorInitialFailureAndRetry(t *testing.T, mode string) {
 			if event.Session != nil && event.Session.ID == "new" && event.Session.State != "retired" {
 				fresh = true
 			}
+			if event.Session != nil && event.Session.ID == "foundseat" && event.Session.State != "retired" && mode == "discover-seat" {
+				fresh = true
+			}
 		}
-		if mode == "follow-edit" && !fresh {
+		if (mode == "follow-edit" || mode == "discover-seat") && !fresh {
 			t.Fatalf("registered session missing from first batch: %+v", batch)
+		}
+		if mode == "discover-seat" {
+			c, err := readCollectorInventory(inventory)
+			if err != nil || len(c.Found) != 1 || c.Found[0].ID != "foundseat" {
+				t.Fatalf("discovered inventory: %+v, %v", c.Found, err)
+			}
 		}
 	case <-time.After(10 * time.Second):
 		log, _ := os.ReadFile(output.Name())
