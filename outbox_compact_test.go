@@ -118,3 +118,45 @@ func TestCompactionDuringInFlightAcknowledgmentKeepsGapValid(t *testing.T) {
 		t.Fatalf("reply %+v, seat %+v", reply, e.prior("one"))
 	}
 }
+
+func TestCompactionBeforeInFlightBatchReachesServer(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	old, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err = q.compactSnapshots(ctx, time.Now().Add(-time.Minute))
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status string
+		Next   int64
+	}
+	if err = send(ctx, p, "/api/collector/batch", old, &reply); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err = q.advance(ctx, reply.Next, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = send(ctx, p, "/api/collector/batch", next, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if reply.Next != 2 || e.prior("one").ID != "one" {
+		t.Fatalf("reply %+v, seat %+v", reply, e.prior("one"))
+	}
+}
