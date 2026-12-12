@@ -1034,6 +1034,35 @@ func TestOversizedDistinctRetirementsRemainPending(t *testing.T) {
 	t.Logf("known limitation: %d distinct retirements occupy %d logical bytes with limit %d", len(b.Events), q.bytes, q.limit)
 }
 
+func TestAcknowledgedSessionsStillOccupyCheckpoint(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	for i := 0; i < 20; i++ {
+		if err := q.put(ctx, session(fmt.Sprintf("seat-%02d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q.Lock()
+	err := q.advance(ctx, q.end, false)
+	logicalBytes := q.bytes
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos, err := q.node.Position(ctx, outPart, outGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved deliveryCheckpoint
+	if err := json.Unmarshal(pos.State, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if logicalBytes != 0 || len(saved.Seats) != 20 {
+		t.Fatalf("queue bytes=%d checkpoint seats=%d", logicalBytes, len(saved.Seats))
+	}
+	t.Logf("empty logical queue has %d checkpoint bytes for %d acknowledged sessions", len(pos.State), len(saved.Seats))
+}
+
 func TestPressureReclaimKeepsRetirementAndAllowsRetry(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
