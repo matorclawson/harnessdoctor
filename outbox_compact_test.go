@@ -257,6 +257,31 @@ func TestPressureBatchRetryAfterLostReplyAndRestart(t *testing.T) {
 	}
 }
 
+func TestPressureDeliveryHonorsRepositoryOptOut(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, session("old")); err != nil {
+		t.Fatal(err)
+	}
+	report := largeReport(1)
+	report.At = now()
+	if err := q.append(ctx, entry{Event: observation{Repository: report}}); err != nil {
+		t.Fatal(err)
+	}
+	cleared := int64(0)
+	if err := deliverPressure(ctx, p, q, func(int64) bool { return false }, func(at int64) { cleared = at }); err != nil {
+		t.Fatal(err)
+	}
+	if e.prior("old").ID != "" || len(e.repoSnapshot().Repos) != 0 || cleared != report.At {
+		t.Fatalf("old=%+v repositories=%+v clear=%d want=%d", e.prior("old"), e.repoSnapshot().Repos, cleared, report.At)
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil || len(b.Events) != 0 {
+		t.Fatalf("queue: %+v, %v", b, err)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)

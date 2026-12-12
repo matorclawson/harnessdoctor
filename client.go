@@ -413,6 +413,10 @@ func collectorCommand(args []string) error {
 			// Copies precede the checkpoint, so failure retains the old queue.
 			if err := q.compactInitial(ctx, time.Now()); err != nil {
 				note("collector: could not reclaim queued observations:", err)
+			} else if q.free() < q.reserve {
+				if err := deliverPressure(ctx, p, q, mayShare(dir, scanning), noteCleared(dir)); err != nil {
+					note("collector: pressure delivery failed:", err)
+				}
 			}
 		}
 		targets := append([]Target(nil), c.Seats...)
@@ -439,6 +443,38 @@ func collectorCommand(args []string) error {
 		case <-ctx.Done():
 		case <-time.After(*interval):
 		}
+	}
+	return nil
+}
+
+// deliverPressure attempts one necessary fact while normal delivery is held
+// for the first complete sweep. It never sends an old session snapshot.
+func deliverPressure(ctx context.Context, p profile, q *outbox, share func(int64) bool, cleared func(int64)) error {
+	b, err := q.pressureBatch(ctx)
+	if err != nil || len(b.Events) == 0 {
+		return err
+	}
+	if r := b.Events[0].Repository; r != nil && !share(r.At) {
+		b.Events[0].Repository = &localReport{At: r.At}
+	}
+	var res struct {
+		Status string
+		Next   int64
+	}
+	if err := send(ctx, p, "/api/collector/batch", b, &res); err != nil {
+		return err
+	}
+	if res.Status != "live" || res.Next != b.First+1 {
+		return errors.New("pressure delivery was not acknowledged")
+	}
+	q.Lock()
+	err = q.advance(ctx, res.Next, false)
+	q.Unlock()
+	if err != nil {
+		return err
+	}
+	if r := b.Events[0].Repository; r != nil && len(r.Repos) == 0 {
+		cleared(r.At)
 	}
 	return nil
 }

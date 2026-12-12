@@ -104,6 +104,7 @@ func (q *outbox) pressureBatch(ctx context.Context) (envelope, error) {
 		if err != nil {
 			return envelope{}, err
 		}
+		next = entry{}
 		if err := json.Unmarshal(r.Value, &next); err != nil {
 			return envelope{}, err
 		}
