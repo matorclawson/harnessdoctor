@@ -1005,6 +1005,35 @@ func TestOversizedCurrentQueueIsNotRepeatedlyRewritten(t *testing.T) {
 	}
 }
 
+// Distinct retirements cannot be coalesced away. This characterizes the
+// current limitation until an admission policy can bound them without loss.
+func TestOversizedDistinctRetirementsRemainPending(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	q.limit = 1
+	for i := 0; i < 20; i++ {
+		if err := q.put(ctx, Seat{ID: fmt.Sprintf("gone-%02d", i), State: "retired", At: now()}); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.compactDue(ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := q.batch(ctx, 64)
+	if err != nil || len(b.Events) != 20 || b.Dropped != 0 {
+		t.Fatalf("retirements: %+v, %v", b, err)
+	}
+	for _, event := range b.Events {
+		if event.Session == nil || event.Session.State != "retired" {
+			t.Fatalf("unexpected event: %+v", event)
+		}
+	}
+	if q.bytes <= q.limit {
+		t.Fatalf("expected known over-budget queue: %d <= %d", q.bytes, q.limit)
+	}
+	t.Logf("known limitation: %d distinct retirements occupy %d logical bytes with limit %d", len(b.Events), q.bytes, q.limit)
+}
+
 func TestPressureReclaimKeepsRetirementAndAllowsRetry(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
