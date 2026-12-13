@@ -31,7 +31,7 @@ type agyCaptureResult struct {
 }
 
 func validAgyCaptureIdentity(identity agyCaptureIdentity) bool {
-	return identity.ExecutionVerified && validID(identity.ExecutionGeneration) && identity.GenerationObservedAt > 0 && validID(identity.Server) && exactPane.MatchString(identity.Pane) && identity.RunnerCLI == "agy" && identity.PaneProcess.PID > 0 && identity.PaneProcess.StartA != 0 && identity.PaneProcess.ExecutablePathTarget != (fileID{}) && identity.PaneProcess.Name != "" && identity.Runner.PID > 0 && identity.Runner.StartA != 0 && identity.Runner.ExecutablePathTarget != (fileID{}) && identity.Runner.Name != ""
+	return identity.ExecutionVerified && validID(identity.ExecutionGeneration) && identity.GenerationObservedAt > 0 && validAgyServerID(identity.Server) && exactPane.MatchString(identity.Pane) && identity.RunnerCLI == "agy" && identity.PaneProcess.PID > 0 && identity.PaneProcess.StartA != 0 && identity.PaneProcess.ExecutablePathTarget != (fileID{}) && identity.PaneProcess.Name != "" && identity.Runner.PID > 0 && identity.Runner.StartA != 0 && identity.Runner.ExecutablePathTarget != (fileID{}) && identity.Runner.Name != ""
 }
 
 func validatedAgyCapture(consentBefore, consentAfter string, before, after agyCaptureIdentity, joined bool, screen []byte, capturedAt, now int64) (agyCaptureResult, bool) {

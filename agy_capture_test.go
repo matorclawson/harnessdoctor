@@ -74,8 +74,8 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 		t.Fatal("capture without consent")
 	}
 	consent = "consent"
-	invalid := []agyCaptureIdentity{identity, identity, identity, identity, identity, identity, identity, identity}
-	invalid[0].Server = ""
+	invalid := []agyCaptureIdentity{identity, identity, identity, identity, identity, identity, identity, identity, identity}
+	invalid[0].Server = "123."
 	invalid[1].Pane = "%bad"
 	invalid[2].PaneProcess = processIdentity{}
 	invalid[3].Runner = processIdentity{}
@@ -83,6 +83,7 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 	invalid[5].GenerationObservedAt = 101
 	invalid[6].ExecutionGeneration = ""
 	invalid[7].RunnerCLI = "other"
+	invalid[8].Server = ""
 	validIdentity := identity
 	for _, bad := range invalid {
 		identity = bad
