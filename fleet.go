@@ -54,10 +54,11 @@ type fleet struct {
 	failed     bool
 	signInOnly bool
 	sync.Mutex
-	path  string
-	state fleetState
-	e     *Engine
-	feed  *feed
+	path       string
+	state      fleetState
+	e          *Engine
+	feed       *feed
+	taskReplay map[string]*advisoryReplay
 }
 
 func atomicJSON(path string, v any) error {
@@ -232,6 +233,7 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 	}
 	f.e.activity.drop(d.ID, "")
 	f.e.advisories.dropDevice(d.ID, time.Now())
+	delete(f.taskReplay, d.ID)
 	if f.save(w) {
 		d.record(f.feed, "Revoked")
 		http.Redirect(w, r, "/collectors", 303)
@@ -283,6 +285,20 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if !authentic || d.Status == "revoked" {
 		http.Error(w, "invalid collector credentials", 403)
+		return
+	}
+	// Advisory grants and their replay cache are memory-only. They disappear on
+	// restart, so signed advisory requests need no durable nonce or fleet write.
+	if r.URL.Path == taskAdvisoryPath {
+		if d.Status != "approved" || d.Owner || f.signInOnly {
+			http.Error(w, "advisory not authorized", 403)
+			return
+		}
+		if code := f.acceptAdvisoryNonce(id, nonce, ts, time.Now()); code != 0 {
+			http.Error(w, "advisory request refused", code)
+			return
+		}
+		f.takeTaskAdvisory(w, d, b)
 		return
 	}
 	for n, exp := range d.Nonces {
@@ -340,10 +356,6 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == activityPath {
 		f.takeActivity(w, id, b)
-		return
-	}
-	if r.URL.Path == taskAdvisoryPath {
-		f.takeTaskAdvisory(w, d, b)
 		return
 	}
 	if r.URL.Path == stopReportPath {

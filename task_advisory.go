@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -148,7 +150,7 @@ func (h *taskAdvisories) observeSession(device string, seat Seat, now time.Time)
 	if !ok {
 		return
 	}
-	live := seat.CLI == "agy" && seat.Started > 0 && seat.State != "offline" && seat.State != "gone" && seat.State != "unknown" && seat.State != "no-runner" && seat.State != "retired"
+	live := advisorySeatLive(seat)
 	if !live || grant.device != device || grant.started != seat.Started {
 		delete(h.grants, seat.ID)
 		delete(h.rows, seat.ID)
@@ -250,15 +252,83 @@ const taskAdvisoryPath = "/api/collector/task-advisory"
 // journals the advisory nor logs the request body; absent grants fail closed.
 // Runner start is only second-resolution; no production grant issuer is wired
 // until a stronger process-generation fence and owner consent are established.
+// advisorySeatLive is shared by ingestion and session-change invalidation.
+func advisorySeatLive(seat Seat) bool {
+	if seat.CLI != "agy" || seat.Started <= 0 {
+		return false
+	}
+	switch seat.State {
+	case "", "offline", "gone", "unknown", "no-runner", "retired", "collector-stale", "collector-revoked":
+		return false
+	}
+	return true
+}
+
+type advisoryReplay struct {
+	nonces map[string]int64
+	tokens float64
+	last   time.Time
+}
+
+// acceptAdvisoryNonce runs under the fleet lock; tokens and nonces are memory
+// only, bounded per approved device, and lost with all grants on restart.
+func (f *fleet) acceptAdvisoryNonce(device, nonce string, stamp int64, at time.Time) int {
+	if f.taskReplay == nil {
+		f.taskReplay = map[string]*advisoryReplay{}
+	}
+	r := f.taskReplay[device]
+	if r == nil {
+		r = &advisoryReplay{nonces: map[string]int64{}, tokens: 4, last: at}
+		f.taskReplay[device] = r
+	}
+	for n, exp := range r.nonces {
+		if exp < at.Unix() {
+			delete(r.nonces, n)
+		}
+	}
+	if _, ok := r.nonces[nonce]; ok {
+		return http.StatusConflict
+	}
+	elapsed := at.Sub(r.last).Seconds()
+	if elapsed > 0 {
+		r.tokens = min(4, r.tokens+elapsed*5)
+		r.last = at
+	}
+	if r.tokens < 1 || len(r.nonces) >= 1024 {
+		return http.StatusTooManyRequests
+	}
+	r.tokens--
+	r.nonces[nonce] = stamp + 60
+	return 0
+}
 func (f *fleet) takeTaskAdvisory(w http.ResponseWriter, d *device, body []byte) {
 	var request struct {
-		ID       string        `json:"id"`
-		Runner   string        `json:"runner"`
-		Grant    string        `json:"grant"`
-		Sequence int64         `json:"sequence"`
-		Sample   *taskAdvisory `json:"sample"`
+		ID        string          `json:"id"`
+		Runner    string          `json:"runner"`
+		Grant     string          `json:"grant"`
+		Sequence  int64           `json:"sequence"`
+		Operation string          `json:"op"`
+		Sample    json.RawMessage `json:"sample"`
 	}
-	if strict(body, &request) != nil || !validID(request.ID) || !validID(request.Runner) || len(request.Grant) > 128 {
+	if strict(body, &request) != nil || !validID(request.ID) || !validID(request.Runner) || len(request.Grant) > 128 || len(request.Sample) == 0 {
+		http.Error(w, "invalid advisory request", 400)
+		return
+	}
+	var sample *taskAdvisory
+	switch request.Operation {
+	case "clear":
+		if !bytes.Equal(bytes.TrimSpace(request.Sample), []byte("null")) {
+			http.Error(w, "invalid advisory request", 400)
+			return
+		}
+	case "sample":
+		var value taskAdvisory
+		if bytes.Equal(bytes.TrimSpace(request.Sample), []byte("null")) || strict(request.Sample, &value) != nil {
+			http.Error(w, "invalid advisory request", 400)
+			return
+		}
+		sample = &value
+	default:
 		http.Error(w, "invalid advisory request", 400)
 		return
 	}
@@ -273,11 +343,12 @@ func (f *fleet) takeTaskAdvisory(w http.ResponseWriter, d *device, body []byte) 
 		seat = current.Seat
 	}
 	f.e.mu.RUnlock()
-	if current == nil || seat.CLI != "agy" || seat.Started <= 0 || seat.State == "offline" || seat.State == "gone" || seat.State == "unknown" || seat.State == "no-runner" {
+	at := time.Now()
+	if current == nil || !advisorySeatLive(seat) || d.Health() != "live" || seat.At <= 0 || seat.At > at.Unix()+180 || at.Unix()-seat.At > 180 {
 		http.Error(w, "advisory not authorized", 403)
 		return
 	}
-	if err := f.e.advisories.put(d.ID, request.ID, request.Runner, request.Grant, seat.Started, request.Sequence, request.Sample, time.Now()); err != nil {
+	if err := f.e.advisories.put(d.ID, request.ID, request.Runner, request.Grant, seat.Started, request.Sequence, sample, at); err != nil {
 		http.Error(w, "advisory not authorized", 403)
 		return
 	}

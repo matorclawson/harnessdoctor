@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -158,18 +160,20 @@ func TestTaskAdvisoryTransportRequiresOwnerAndRunnerGrant(t *testing.T) {
 	}
 	f.Lock()
 	f.state.Owners[seat.ID] = p.ID
+	f.state.Devices[p.ID].Last = now.Unix()
 	f.Unlock()
 	grant, err := e.advisories.enable(p.ID, seat.ID, "runner", seat.Started, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := struct {
-		ID       string        `json:"id"`
-		Runner   string        `json:"runner"`
-		Grant    string        `json:"grant"`
-		Sequence int64         `json:"sequence"`
-		Sample   *taskAdvisory `json:"sample"`
-	}{ID: seat.ID, Runner: "runner", Grant: grant, Sequence: 1, Sample: &taskAdvisory{ID: seat.ID, Source: "agy-screen", Count: 2, RenderedAt: now.Unix()}}
+		ID        string        `json:"id"`
+		Runner    string        `json:"runner"`
+		Grant     string        `json:"grant"`
+		Sequence  int64         `json:"sequence"`
+		Operation string        `json:"op"`
+		Sample    *taskAdvisory `json:"sample"`
+	}{ID: seat.ID, Runner: "runner", Grant: grant, Sequence: 1, Operation: "sample", Sample: &taskAdvisory{ID: seat.ID, Source: "agy-screen", Count: 2, RenderedAt: now.Unix()}}
 	post := func() error { var out map[string]string; return send(ctx, p, taskAdvisoryPath, request, &out) }
 	if err := post(); err != nil {
 		t.Fatal(err)
@@ -232,13 +236,14 @@ func TestTaskAdvisoryTransportBoundsAndDoesNotPersistPayload(t *testing.T) {
 	}
 	f.Lock()
 	f.state.Owners[seat.ID] = p.ID
+	f.state.Devices[p.ID].Last = at.Unix()
 	f.Unlock()
 	grant, err := e.advisories.enable(p.ID, seat.ID, "runner", seat.Started, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sample := taskAdvisory{ID: seat.ID, Source: "agy-screen", Count: 7, RenderedAt: at.Unix()}
-	request := map[string]any{"id": seat.ID, "runner": "runner", "grant": grant, "sequence": 1, "sample": sample}
+	request := map[string]any{"id": seat.ID, "runner": "runner", "grant": grant, "sequence": 1, "op": "sample", "sample": sample}
 	var out map[string]string
 	before := e.next
 	if err := send(ctx, p, taskAdvisoryPath, request, &out); err != nil {
@@ -248,7 +253,7 @@ func TestTaskAdvisoryTransportBoundsAndDoesNotPersistPayload(t *testing.T) {
 		t.Fatal("advisory entered observation journal")
 	}
 	data, err := os.ReadFile(f.path)
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	if bytes.Contains(data, []byte(grant)) || bytes.Contains(data, []byte("agy-screen")) {
@@ -264,4 +269,106 @@ func TestTaskAdvisoryTransportBoundsAndDoesNotPersistPayload(t *testing.T) {
 		t.Fatal("accepted oversized request")
 	}
 	e.advisories.drop(seat.ID, grant, time.Now())
+}
+
+func TestTaskAdvisoryAdmissionRequiresFreshLiveSeatAndExplicitClear(t *testing.T) {
+	e, f, p := collectorServer(t)
+	at := time.Now()
+	seat := session("seat")
+	seat.CLI = "agy"
+	seat.Started = at.Unix() - 10
+	if err := e.put(context.Background(), seat); err != nil {
+		t.Fatal(err)
+	}
+	f.Lock()
+	d := f.state.Devices[p.ID]
+	d.Last = at.Unix()
+	f.state.Owners[seat.ID] = p.ID
+	f.Unlock()
+	grant, err := e.advisories.enable(p.ID, seat.ID, "runner", seat.Started, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := taskAdvisory{ID: seat.ID, Source: "agy-screen", Count: 2, RenderedAt: at.Unix()}
+	req := map[string]any{"id": seat.ID, "runner": "runner", "grant": grant, "sequence": 1, "op": "sample", "sample": sample}
+	call := func() int {
+		t.Helper()
+		body, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		f.Lock()
+		f.takeTaskAdvisory(w, d, body)
+		f.Unlock()
+		return w.Code
+	}
+	if code := call(); code != 200 {
+		t.Fatalf("sample=%d", code)
+	}
+	req["op"] = "clear"
+	req["sequence"] = 2
+	delete(req, "sample")
+	if code := call(); code != 400 {
+		t.Fatalf("omitted sample=%d", code)
+	}
+	allowed := map[string]taskAdvisoryScope{seat.ID: {device: p.ID, runner: "runner"}}
+	if len(e.advisories.snapshot(at, allowed)) != 1 {
+		t.Fatal("omitted field cleared value")
+	}
+	req["sample"] = nil
+	if code := call(); code != 200 {
+		t.Fatalf("clear=%d", code)
+	}
+	req["op"] = "sample"
+	req["sample"] = sample
+	req["sequence"] = 3
+	f.Lock()
+	d.Last = at.Unix() - 61
+	f.Unlock()
+	if code := call(); code != 403 {
+		t.Fatalf("stale collector=%d", code)
+	}
+	f.Lock()
+	d.Last = at.Unix()
+	f.Unlock()
+	seat.At = at.Unix() - 181
+	if err := e.put(context.Background(), seat); err != nil {
+		t.Fatal(err)
+	}
+	if code := call(); code != 403 {
+		t.Fatalf("stale seat=%d", code)
+	}
+	seat.At = at.Unix()
+	seat.State = "collector-stale"
+	if err := e.put(context.Background(), seat); err != nil {
+		t.Fatal(err)
+	}
+	if code := call(); code != 403 {
+		t.Fatalf("non-live seat=%d", code)
+	}
+	e.advisories.drop(seat.ID, grant, time.Now())
+}
+func TestTaskAdvisoryReplayCacheIsBoundedAndMemoryOnly(t *testing.T) {
+	_, f, p := collectorServer(t)
+	at := time.Now()
+	f.Lock()
+	defer f.Unlock()
+	if code := f.acceptAdvisoryNonce(p.ID, "one", at.Unix(), at); code != 0 {
+		t.Fatal(code)
+	}
+	if code := f.acceptAdvisoryNonce(p.ID, "one", at.Unix(), at); code != 409 {
+		t.Fatalf("replay=%d", code)
+	}
+	for _, nonce := range []string{"two", "three", "four"} {
+		if code := f.acceptAdvisoryNonce(p.ID, nonce, at.Unix(), at); code != 0 {
+			t.Fatal(code)
+		}
+	}
+	if code := f.acceptAdvisoryNonce(p.ID, "five", at.Unix(), at); code != 429 {
+		t.Fatalf("rate=%d", code)
+	}
+	if code := f.acceptAdvisoryNonce(p.ID, "five", at.Unix()+1, at.Add(time.Second)); code != 0 {
+		t.Fatalf("refill=%d", code)
+	}
 }
