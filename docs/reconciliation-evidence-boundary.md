@@ -1,0 +1,57 @@
+# Confirmed session reconciliation: evidence boundary
+
+Status: design for review. The helpers are unwired and no live inventory or
+server rows have been changed. This does not authorize a reconciliation.
+
+The operator-confirmed examples map two old registrations to current panes;
+that authority is limited to those exact mappings and is not a rule that names
+ending in `-new` are duplicates. Existing inventory history, a session name,
+or a matching mailbox name cannot establish a runner incarnation. A grouped
+session or two live panes can legitimately produce distinct observations.
+
+## Trust in the listing
+
+The current `tmux` helper launches an executable named `tmux` through `PATH`;
+`tmuxSocket` supplies `-S` only when configured. The `pid.start_time` tuple in
+`sweepFormat` is reported by the server in the listing itself. A canonical
+string and consistent rows are useful validation, but cannot authenticate the
+executable, socket or server. A successful subprocess exit cannot prove that a
+listing is complete if an untrusted executable or server can fabricate it.
+`reconciliationPaneSnapshot` rejects several malformed forms, and
+`matchesConfirmedPane` checks one snapshot's shape; neither establishes these
+trust properties or a stable observation.
+
+Before any mutation, a deployment-specific authority must identify the actual
+collector account, tmux executable and socket, protect their paths and parent
+directories from substitution for the entire operation, and bind the connected
+server to a verified process incarnation. The exact method and platform support
+are unresolved. Merely checking a path, PID or the self-reported tuple once is
+not a fence. The server's termination, socket replacement, failed or truncated
+listing and loss of trust must abort. Evidence must cover the real collector
+socket and account rather than a separate test server.
+
+## Direct runner and commit
+
+The two reported current pane processes are direct Codex children of tmux;
+the existing discovery candidate requires the mail listener to be an ancestor
+of the runner and thus does not cover this topology. A unique mailbox listener
+and a pane with the same text name are not by themselves proof that the two
+belong to the same runner. A reviewed, authorized source must bind the specific
+mapping and current process generation without relying on suffixes or name
+reuse. Process watches detect events; they do not prevent them.
+
+The inventory lock serializes only cooperating writers using the same lock
+inode. Holding watches and checking just before rename leaves a race before the
+rename; checking afterward can find a change after an irreversible visible
+write. A correct protocol must explain its commit point, what prevents or
+safely resolves such a race, how failed or crashed attempts recover, and how
+old binaries and path replacement are fenced. If those properties cannot be
+established, do not mutate. Retirement of the duplicate's already published
+server observation and the canonical row's subsequent fresh observation need
+separately ordered, durable handling; editing inventory alone does not verify
+the board or erase already delivered events.
+
+Review must include executable/socket/server substitution, incomplete listings,
+server restart, pane replacement and name reuse, grouped panes, same-binary
+exec, mutation concurrent with validation and rename, crash and retry, delayed
+retirement versus new observations, and readback on the signed-in live page.
