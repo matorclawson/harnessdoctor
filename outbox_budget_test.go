@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
@@ -10,6 +11,59 @@ import (
 	"testing"
 	"time"
 )
+
+func TestCheckpointAdmissionRefusesBeforeEngineLimit(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var refused string
+	for i := 0; i < 4000; i++ {
+		s := session(fmt.Sprintf("seat-%04d", i))
+		s.Config = fmt.Sprintf("~/%0300d", i)
+		s.Usage.Offset, s.Usage.File = int64(i), uint64(i)
+		err := q.put(ctx, s)
+		if errors.Is(err, errCheckpointCapacity) {
+			refused = s.ID
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if refused == "" || q.prior(refused).ID != "" {
+		t.Fatalf("refusal=%q prior=%+v", refused, q.prior(refused))
+	}
+	end := q.end
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if err := q.put(ctx, Seat{ID: "seat-0000", State: "retired", At: now()}); err != nil {
+		t.Fatalf("retirement: %v", err)
+	}
+	if q.end != end+2 {
+		t.Fatalf("end=%d want=%d", q.end, end+2)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.end != end+2 || q.prior(refused).ID != "" || q.prior("seat-0000").ID != "" {
+		t.Fatalf("reopen end=%d", q.end)
+	}
+	q.Lock()
+	err = q.advance(ctx, q.end, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatalf("admitted checkpoint: %v", err)
+	}
+}
 
 func TestCheckpointBudgetBoundsEveryPrefix(t *testing.T) {
 	budget := newCheckpointBudget()

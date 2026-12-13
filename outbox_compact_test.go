@@ -1008,6 +1008,7 @@ func TestOversizedCurrentQueueIsNotRepeatedlyRewritten(t *testing.T) {
 func TestCompactionRejectsOversizedCheckpointBeforeCopying(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
+	q.checkpointLimit = 1 << 30 // model a queue written before admission existed
 	// Model a checkpoint below the engine limit followed by new identities.
 	for i := 0; i < 1800; i++ {
 		s := session(fmt.Sprintf("seat-%04d", i))
@@ -1070,6 +1071,7 @@ func initialPressureOversizedRetirement(t *testing.T, volume string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	q.checkpointLimit = 1 << 30 // model a queue written before admission existed
 	// Populate and acknowledge a real below-limit checkpoint on the server.
 	for i := 0; i < 1800; i++ {
 		s := session(fmt.Sprintf("seat-%04d", i))
@@ -1326,6 +1328,7 @@ func TestOversizedCheckpointRejectsAcknowledgmentWithoutAdvancing(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	q.checkpointLimit = 1 << 30 // model a queue written before admission existed
 	for i := 0; i < 4000; i++ {
 		s := session(fmt.Sprintf("seat-%04d", i))
 		s.Config = fmt.Sprintf("~/%0300d", i)
@@ -1388,6 +1391,7 @@ func TestOversizedCheckpointStallsServerDeliveryBeforeClear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	q.checkpointLimit = 1 << 30 // model a queue written before admission existed
 	for i := 0; i < 3000; i++ {
 		s := session(fmt.Sprintf("seat-%04d", i))
 		s.Config = fmt.Sprintf("~/%0300d", i)
@@ -1586,6 +1590,26 @@ func TestInitialPressureRecoveryAllowsFreshSweep(t *testing.T) {
 	b, err := q.batch(ctx, 64)
 	if err != nil || len(b.Events) != 1 || b.Events[0].Session == nil || b.Events[0].Session.ID != "fresh" {
 		t.Fatalf("fresh batch: %+v, %v", b, err)
+	}
+}
+
+func TestInitialCheckpointCapacityRecoveryDoesNotRequireDiskPressure(t *testing.T) {
+	ctx := context.Background()
+	_, _, p := collectorServer(t)
+	q := testOutbox(t)
+	q.free = func() int64 { return diskReserve * 2 }
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("fresh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := recoverInitialCheckpointCapacity(ctx, p, q, always, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := q.batch(ctx, 8)
+	if err != nil || batch.First != 1 || len(batch.Events) != 1 || batch.Events[0].Session.ID != "fresh" {
+		t.Fatalf("recovery: %+v, %v", batch, err)
 	}
 }
 

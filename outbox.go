@@ -66,6 +66,7 @@ func frameBytes(r d.Record) int64 {
 const diskReserve = 64 << 20
 
 var errDiskPressure = errors.New("the disk is nearly full: observation not stored")
+var errCheckpointCapacity = errors.New("checkpoint capacity reached: observation not stored")
 var errInvalidObservation = errors.New("observation contains invalid data and was not stored")
 
 func freeBytes(path string) int64 {
@@ -94,6 +95,7 @@ type outbox struct {
 	age                      time.Duration
 	last, base               map[string]Seat
 	budget                   *checkpointBudget // under q's lock; nil means rebuild
+	checkpointLimit          int               // engine's maximum state; overridable in legacy fixtures
 	census                   census
 }
 
@@ -105,7 +107,7 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 	if err != nil {
 		return nil, err
 	}
-	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}, path: path, reserve: diskReserve}
+	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}, path: path, reserve: diskReserve, checkpointLimit: d.MaxValue}
 	q.free = func() int64 { return freeBytes(path) }
 	q.unread.path = path + "-held.json"
 	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
@@ -276,9 +278,13 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 		if !retired {
 			seat := *s
 			seat.Usage.Offset, seat.Usage.File = v.Offset, v.File
-			_, budgetSize, err = q.budget.projected(s.ID, seat)
+			var projected int
+			projected, budgetSize, err = q.budget.projected(s.ID, seat)
 			if err != nil {
 				return err
+			}
+			if projected > q.checkpointLimit {
+				return errCheckpointCapacity
 			}
 		}
 	}
