@@ -20,7 +20,7 @@ func TestReconcileConfirmed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Seats) != 1 || c.Seats[0].ID != "seat" || c.Seats[0].Pane != "%2" || c.Seats[0].Server != "s" || c.Seats[0].Log != "keep" || len(c.Found) != 0 {
+	if len(c.Seats) != 1 || c.Seats[0].ID != "seat" || c.Seats[0].Pane != "%2" || c.Seats[0].Server != "s" || c.Seats[0].CLI != "Codex" || c.Seats[0].Log != "keep" || len(c.Found) != 0 {
 		t.Fatalf("unexpected output: %+v", c)
 	}
 	var raw map[string]json.RawMessage
@@ -34,7 +34,7 @@ func TestReconcileConfirmed(t *testing.T) {
 		t.Fatal(err)
 	}
 	fc, err := parseInventory(foundOut)
-	if err != nil || len(fc.Found) != 1 || fc.Found[0].ID != "seat" || fc.Found[0].Pane != "%2" {
+	if err != nil || len(fc.Found) != 1 || fc.Found[0].ID != "seat" || fc.Found[0].Pane != "%2" || fc.Found[0].CLI != "Codex" {
 		t.Fatalf("discovered canonical: %+v %v", fc.Found, err)
 	}
 

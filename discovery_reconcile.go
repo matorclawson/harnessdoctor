@@ -9,7 +9,8 @@ import (
 
 // reconcileConfirmed is an inventory-only primitive, not an identity check.
 // Its caller must independently establish and authorize the exact mapping and
-// current tmux identity. The complete snapshot must still match under the edit
+// current tmux identity and the duplicate's current harness classification.
+// The complete snapshot must still match under the edit
 // lock. It is intentionally not wired to automatic discovery.
 func reconcileConfirmed(current, snapshot []byte, canonicalID, duplicateID, server, pane string) ([]byte, error) {
 	refuse := errors.New("confirmed reconciliation preconditions failed")
@@ -91,6 +92,7 @@ func reconcileConfirmed(current, snapshot []byte, canonicalID, duplicateID, serv
 	setField(canon, "pane", pane)
 	setField(canon, "session", canonicalID)
 	setField(canon, "tmux", server)
+	setField(canon, "cli", b.CLI)
 	found = append(found[:dupIndex], found[dupIndex+1:]...)
 	raw[foundKey], err = json.Marshal(found)
 	if err != nil {
