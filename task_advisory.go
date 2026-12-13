@@ -30,7 +30,7 @@ type taskAdvisories struct {
 	sync.Mutex
 	rows   map[string]heldTaskAdvisory
 	grants map[string]taskAdvisoryGrant
-	timer  *time.Timer
+	wake   chan struct{}
 }
 
 const taskAdvisoryLimit = 1024
@@ -97,7 +97,7 @@ func (h *taskAdvisories) put(device, id, runner, token string, sequence int64, s
 		h.rows = map[string]heldTaskAdvisory{}
 	}
 	// Derive a monotonic deadline at receipt; clock changes cannot extend it.
-	remaining := time.Duration(sample.RenderedAt-now.Unix())*time.Second + taskAdvisoryTTL
+	remaining := time.Unix(sample.RenderedAt, 0).Add(taskAdvisoryTTL).Sub(now)
 	if remaining > taskAdvisoryTTL {
 		remaining = taskAdvisoryTTL
 	}
@@ -124,28 +124,64 @@ func (h *taskAdvisories) drop(id, token string, now time.Time) bool {
 	h.scheduleLocked(now)
 	return true
 }
-func (h *taskAdvisories) scheduleLocked(now time.Time) {
-	var earliest time.Time
-	for _, row := range h.rows {
-		if earliest.IsZero() || row.deadline.Before(earliest) {
-			earliest = row.deadline
+
+// scheduleLocked starts at most one worker; its buffered wake coalesces bursts
+// of updates. The worker alone owns its timer and scans the bounded rows.
+func (h *taskAdvisories) scheduleLocked(_ time.Time) {
+	if h.wake == nil {
+		if len(h.rows) == 0 {
+			return
 		}
+		h.wake = make(chan struct{}, 1)
+		go h.runScheduler(h.wake)
 	}
-	if earliest.IsZero() {
-		if h.timer != nil {
-			h.timer.Stop()
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+func (h *taskAdvisories) runScheduler(wake chan struct{}) {
+	timer := time.NewTimer(time.Hour)
+	if !timer.Stop() {
+		<-timer.C
+	}
+	defer timer.Stop()
+	for {
+		h.Lock()
+		now := time.Now()
+		var earliest time.Time
+		for id, row := range h.rows {
+			if !now.Before(row.deadline) {
+				delete(h.rows, id)
+				continue
+			}
+			if earliest.IsZero() || row.deadline.Before(earliest) {
+				earliest = row.deadline
+			}
 		}
-		return
-	}
-	delay := earliest.Sub(now)
-	if delay < 0 {
-		delay = 0
-	}
-	if h.timer == nil {
-		h.timer = time.AfterFunc(delay, func() { h.expire(time.Now()) })
-	} else {
-		h.timer.Stop()
-		h.timer.Reset(delay)
+		if earliest.IsZero() {
+			if h.wake == wake {
+				h.wake = nil
+			}
+			h.Unlock()
+			return
+		}
+		h.Unlock()
+		delay := time.Until(earliest)
+		if delay < 0 {
+			delay = 0
+		}
+		timer.Reset(delay)
+		select {
+		case <-timer.C:
+		case <-wake:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		}
 	}
 }
 func (h *taskAdvisories) expire(now time.Time) {
