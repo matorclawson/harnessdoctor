@@ -42,7 +42,7 @@ func TestContractCensusCommand(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			// A socket's path must be short.
-			dir, err := os.MkdirTemp("/tmp", "hd")
+			dir, err := os.MkdirTemp("", "hd")
 			if err != nil {
 				t.Fatal(err)
 			}
