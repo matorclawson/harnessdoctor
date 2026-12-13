@@ -61,3 +61,25 @@ func TestStopRecordRejectsSymlinksAndUnknownKinds(t *testing.T) {
 		t.Fatal("accepted unknown kind")
 	}
 }
+
+func TestStopRecordsKeepValidEvidenceWhenAnotherIsMalformed(t *testing.T) {
+	root := t.TempDir()
+	for _, seat := range []string{"one", "two", "three"} {
+		if err := os.Mkdir(filepath.Join(root, seat), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func(seat, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, seat, "stop.json"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("one", `{"schema":1,"seat":"one","stopped_at":"2026-12-13T04:00:00Z","kind":"self_closed","reason":"held"}`)
+	put("two", `{"schema":1,"seat":"two","stopped_at":"2026-12-13T04:00:00Z","kind":"crashed"}`)
+	put("three", `{broken`)
+	records, err := readStopRecords(root, map[string]time.Time{"two": time.Date(2026, 12, 13, 4, 1, 0, 0, time.UTC)})
+	if err == nil || len(records) != 1 || records["one"].Kind != "self_closed" {
+		t.Fatalf("records=%+v err=%v", records, err)
+	}
+}

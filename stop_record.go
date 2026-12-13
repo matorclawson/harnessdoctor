@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -95,4 +96,34 @@ func readStopRecord(root, seat string, liveSince time.Time) (*stopRecord, error)
 		return nil, nil
 	}
 	return &r, nil
+}
+
+// readStopRecords lists only valid seat directories. One malformed record is
+// reported without hiding other seats; callers must treat absent evidence as
+// unknown, not as proof that a seat never stopped.
+func readStopRecords(root string, live map[string]time.Time) (map[string]stopRecord, error) {
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	records := make(map[string]stopRecord)
+	var failures []error
+	for _, entry := range entries {
+		seat := entry.Name()
+		if !validID(seat) || entry.Type().IsRegular() {
+			continue
+		}
+		record, err := readStopRecord(root, seat, live[seat])
+		if err != nil {
+			failures = append(failures, fmt.Errorf("stop record %s: %w", seat, err))
+			continue
+		}
+		if record != nil {
+			records[seat] = *record
+		}
+	}
+	return records, errors.Join(failures...)
 }
