@@ -88,8 +88,13 @@ func (f *fleet) takeStops(w http.ResponseWriter, d *device, body []byte) {
 		merged[seat] = s
 	}
 	for _, s := range report.Records {
-		if prior, ok := merged[s.Seat]; !ok || s.At > prior.At {
+		prior, ok := merged[s.Seat]
+		if !ok || s.At > prior.At {
 			merged[s.Seat] = s
+		} else if s.At == prior.At && s != prior {
+			// The wire timestamp has second precision. Distinct evidence in
+			// the same second cannot be ordered, so do not retain either reason.
+			merged[s.Seat] = stopSummary{Seat: s.Seat, Kind: "unknown", At: s.At}
 		}
 	}
 	if len(merged) > stopSummaryLimit {

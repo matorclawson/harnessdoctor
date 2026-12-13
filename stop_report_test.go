@@ -74,6 +74,41 @@ func TestStopReportsAuthenticateAndRetainEvidence(t *testing.T) {
 	}
 }
 
+func TestStopReportsSameSecondConflictStaysUnknownUntilNewer(t *testing.T) {
+	e, f, p := collectorServer(t)
+	first := stopSummary{Seat: "seat-a", Kind: "self_closed", At: now() - 10, Reason: "first"}
+	other := first
+	other.Reason = "second"
+	post := func(s stopSummary) {
+		t.Helper()
+		var response map[string]string
+		if err := send(context.Background(), p, stopReportPath, struct {
+			Records []stopSummary `json:"records"`
+		}{[]stopSummary{s}}, &response); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post(first)
+	post(other)
+	post(first) // A retry cannot restore a reason after a conflict.
+	reopened, err := openFleet(filepath.Dir(f.path), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reopened.state.Devices[p.ID].Stops[first.Seat]
+	if got != (stopSummary{Seat: first.Seat, Kind: "unknown", At: first.At}) {
+		t.Fatalf("conflict was guessed: %+v", got)
+	}
+	other.At++
+	post(other)
+	f.Lock()
+	got = f.state.Devices[p.ID].Stops[first.Seat]
+	f.Unlock()
+	if got != other {
+		t.Fatalf("newer evidence did not replace conflict: %+v", got)
+	}
+}
+
 func TestStopReportBoardPrefersNewerLiveAndRevocation(t *testing.T) {
 	e, f, p := collectorServer(t)
 	ctx := context.Background()
