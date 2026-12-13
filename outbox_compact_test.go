@@ -1093,6 +1093,31 @@ func TestOversizedCheckpointRejectsAcknowledgmentWithoutAdvancing(t *testing.T) 
 	if q.first != 0 || q.end != 4000 {
 		t.Fatalf("restart: first=%d end=%d", q.first, q.end)
 	}
+	for q.first < q.end {
+		next := min(q.first+128, q.end)
+		q.Lock()
+		err = q.advance(ctx, next, false)
+		first = q.first
+		q.Unlock()
+		if err != nil {
+			break
+		}
+	}
+	if !errors.Is(err, d.ErrLimit) || first == 0 || first >= 4000 {
+		t.Fatalf("batched acknowledgment: error=%v first=%d", err, first)
+	}
+	t.Logf("128-event checkpoints stop at offset %d", first)
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.first != first || q.end != 4000 {
+		t.Fatalf("batched restart: first=%d end=%d want first=%d", q.first, q.end, first)
+	}
 }
 
 func TestRefusedRetirementCanBeRegeneratedAfterRestart(t *testing.T) {
