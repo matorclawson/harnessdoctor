@@ -133,6 +133,35 @@ func TestInventoryLocksArePathScoped(t *testing.T) {
 	}
 }
 
+// A file symlink is not a migration fence: the lock is named after the
+// supplied path, and the atomic rename replaces the link instead of its target.
+func TestInventoryFileSymlinkDoesNotRedirectWrites(t *testing.T) {
+	dir := t.TempDir()
+	target, alias := filepath.Join(dir, "target.json"), filepath.Join(dir, "alias.json")
+	if err := os.WriteFile(target, emptyInventory, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, alias); err != nil {
+		t.Fatal(err)
+	}
+	updated := append(append([]byte(nil), emptyInventory...), '\n')
+	if err := editInventory(alias, func([]byte) ([]byte, error) { return updated, nil }); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(alias)
+	if err != nil || info.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("alias was not replaced: info=%v err=%v", info, err)
+	}
+	gotTarget, err := os.ReadFile(target)
+	if err != nil || string(gotTarget) != string(emptyInventory) {
+		t.Fatalf("target changed: %q, %v", gotTarget, err)
+	}
+	gotAlias, err := os.ReadFile(alias)
+	if err != nil || string(gotAlias) != string(updated) {
+		t.Fatalf("alias missing update: %q, %v", gotAlias, err)
+	}
+}
+
 func TestReconcileConfirmedLockedRejectsChangedAndUnverified(t *testing.T) {
 	const inventory = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[{"id":"seat","cli":"Codex","host":"h","pane":"%1","session":"seat"}],"discovered":[{"id":"other","cli":"Codex","host":"h","pane":"%2","session":"seat","tmux":"s"}]}`
 	path := filepath.Join(t.TempDir(), "sessions.json")
