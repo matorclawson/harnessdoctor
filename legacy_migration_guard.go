@@ -8,6 +8,9 @@ import (
 // refuseLegacyDirectory is an unwired preflight. It performs no migration and
 // cannot fence old binaries or a path replaced after this check.
 func refuseLegacyDirectory(path string) error {
+	if path == "" {
+		return fmt.Errorf("legacy configuration path is empty")
+	}
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil

@@ -7,7 +7,20 @@ import (
 )
 
 func TestRefuseLegacyDirectoryPreservesInputs(t *testing.T) {
+	if err := refuseLegacyDirectory(""); err == nil {
+		t.Fatal("empty path was accepted")
+	}
 	root := t.TempDir()
+	regular := filepath.Join(root, "regular")
+	if err := os.WriteFile(regular, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseLegacyDirectory(regular); err == nil {
+		t.Fatal("regular file was accepted")
+	}
+	if b, err := os.ReadFile(regular); err != nil || string(b) != "fixture" {
+		t.Fatalf("regular file changed: %q %v", b, err)
+	}
 	legacy := filepath.Join(root, "legacy")
 	if err := refuseLegacyDirectory(legacy); err != nil {
 		t.Fatalf("absent path: %v", err)
