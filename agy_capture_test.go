@@ -140,6 +140,8 @@ func TestAgyRunnerCandidateFailsClosedOnAmbiguity(t *testing.T) {
 		{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 10, Parent: 1, Name: "agy"}},
 		{{PID: 10, Parent: 11, Name: "zsh"}, {PID: 11, Parent: 10, Name: "agy"}},
 		{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 12, Parent: 10, Name: "openagentinbox-client", Args: []string{"openagentinbox-client", "--seat", "other", "listen"}}, {PID: 11, Parent: 12, Name: "agy"}},
+		{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 12, Parent: 10, Name: "openagentinbox-"}, {PID: 11, Parent: 12, Name: "agy"}},
+		{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 12, Parent: 10, Name: "other", Args: []string{"/usr/bin/openagentinbox-client"}}, {PID: 11, Parent: 12, Name: "agy"}},
 	}
 	for i, processes := range cases {
 		if pid, ok := agyRunnerCandidate(processes, 10); ok {

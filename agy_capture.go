@@ -1,5 +1,10 @@
 package main
 
+import (
+	"path/filepath"
+	"strings"
+)
+
 // agyCaptureIdentity is local-only evidence sampled before and after capture.
 // The future capture caller must obtain it from tmux and the live process tree,
 // reject ambiguous runners, and pass a joined, bounded visible frame. It must
@@ -131,7 +136,10 @@ func agyRunnerCandidate(processes []censusProcess, panePID int) (int, bool) {
 		}
 		seen[pid] = true
 		p, ok := tree.byPID[pid]
-		if !ok || p.Foreign || listenerSeat(p) != "" {
+		// The two ps samples may not join, leaving Args empty. A known mail
+		// client is ambiguous even when listenerSeat cannot classify it.
+		mailClient := strings.HasPrefix(p.Name, "openagentinbox") || (len(p.Args) > 0 && filepath.Base(p.Args[0]) == "openagentinbox-client")
+		if !ok || p.Foreign || mailClient || listenerSeat(p) != "" {
 			return 0, false
 		}
 		if cli := censusCLI(p.Name, p.Args); cli != "" {
