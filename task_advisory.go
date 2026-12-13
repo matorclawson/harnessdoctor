@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/subtle"
 	"errors"
 	"sync"
 	"time"
@@ -12,6 +13,8 @@ type taskAdvisory struct {
 	ID         string `json:"id"`
 	Count      int    `json:"count"`
 	RenderedAt int64  `json:"rendered_at"`
+	Source     string `json:"source"`
+	ExpiresAt  int64  `json:"expires_at,omitempty"`
 }
 type heldTaskAdvisory struct {
 	taskAdvisory
@@ -35,7 +38,7 @@ const taskAdvisoryTTL = 30 * time.Second
 
 // enable must be called under the caller's authorization lock after it has
 // established a collector-owned session and server-generated runner generation.
-func (h *taskAdvisories) enable(device, id, runner string) (string, error) {
+func (h *taskAdvisories) enable(device, id, runner string, now time.Time) (string, error) {
 	if !validID(device) || !validID(id) || !validID(runner) {
 		return "", errors.New("invalid advisory scope")
 	}
@@ -50,7 +53,7 @@ func (h *taskAdvisories) enable(device, id, runner string) (string, error) {
 	}
 	h.grants[id] = taskAdvisoryGrant{device: device, runner: runner, token: token}
 	delete(h.rows, id)
-	h.scheduleLocked(time.Now())
+	h.scheduleLocked(now)
 	return token, nil
 }
 
@@ -60,13 +63,13 @@ func (h *taskAdvisories) put(device, id, runner, token string, sequence int64, s
 	if sequence <= 0 {
 		return errors.New("invalid advisory sequence")
 	}
-	if sample != nil && (sample.ID != id || sample.Count < 0 || sample.Count > 10000 || sample.RenderedAt <= 0 || sample.RenderedAt > now.Unix()+5 || now.Unix()-sample.RenderedAt >= int64(taskAdvisoryTTL.Seconds())) {
+	if sample != nil && (sample.ID != id || sample.Source != "agy-screen" || sample.ExpiresAt != 0 || sample.Count < 0 || sample.Count > 10000 || sample.RenderedAt <= 0 || sample.RenderedAt > now.Unix()+5 || now.Unix()-sample.RenderedAt >= int64(taskAdvisoryTTL.Seconds())) {
 		return errors.New("invalid task advisory")
 	}
 	h.Lock()
 	defer h.Unlock()
 	grant, ok := h.grants[id]
-	if !ok || token == "" || grant.token != token || grant.device != device || grant.runner != runner {
+	if !ok || token == "" || subtle.ConstantTimeCompare([]byte(grant.token), []byte(token)) != 1 || grant.device != device || grant.runner != runner {
 		return errors.New("advisory consent withdrawn")
 	}
 	if sequence <= grant.sequence {
@@ -98,7 +101,10 @@ func (h *taskAdvisories) put(device, id, runner, token string, sequence int64, s
 	if remaining > taskAdvisoryTTL {
 		remaining = taskAdvisoryTTL
 	}
-	h.rows[id] = heldTaskAdvisory{taskAdvisory: *sample, device: device, runner: runner, deadline: now.Add(remaining)}
+	deadline := now.Add(remaining)
+	shown := *sample
+	shown.ExpiresAt = deadline.Unix()
+	h.rows[id] = heldTaskAdvisory{taskAdvisory: shown, device: device, runner: runner, deadline: deadline}
 	h.scheduleLocked(now)
 	return nil
 }
@@ -106,16 +112,16 @@ func (h *taskAdvisories) put(device, id, runner, token string, sequence int64, s
 // drop is generation-scoped: delayed cleanup must supply the old token and
 // cannot remove a replacement grant. The owner revocation path holds the
 // authorization lock and supplies the token belonging to its current grant.
-func (h *taskAdvisories) drop(id, token string) bool {
+func (h *taskAdvisories) drop(id, token string, now time.Time) bool {
 	h.Lock()
 	defer h.Unlock()
 	grant, ok := h.grants[id]
-	if !ok || token == "" || grant.token != token {
+	if !ok || token == "" || subtle.ConstantTimeCompare([]byte(grant.token), []byte(token)) != 1 {
 		return false
 	}
 	delete(h.rows, id)
 	delete(h.grants, id)
-	h.scheduleLocked(time.Now())
+	h.scheduleLocked(now)
 	return true
 }
 func (h *taskAdvisories) scheduleLocked(now time.Time) {
