@@ -323,8 +323,9 @@ export default function Board({initial}:{initial:PageData}) {
         </div>}
         {!focus && <section className="panel setting" aria-labelledby="offline-seats-heading">
           <h2 id="offline-seats-heading">Offline seats</h2>
+          {status !== 'Connected' && <p role="status">Connection interrupted. This is the last received snapshot; current seat states are unknown.</p>}
           <p>Seats with an observed offline state are listed here. This list can be incomplete: records from unconnected collectors and seats without a verified session identity are not included. Closeout paths are not available yet.</p>
-          {sessions.some(s => s.State === 'offline') ? <ul>{sessions.filter(s => s.State === 'offline').sort((a,b) => label(a).localeCompare(label(b))).map(s => <li key={s.ID}><a href={sessionURL(s.ID)}>{label(s)}</a>{' · '}{s.StopReason || 'Stop reason unknown'}{' · '}{s.RestartWhen ? 'Waits on: '+s.RestartWhen : 'What it waits on: unknown'}{' · Closeout path: unavailable'}</li>)}</ul> : <p>No offline seats are currently observed.</p>}
+          {sessions.some(s => s.State === 'offline') ? <ul>{sessions.filter(s => s.State === 'offline').sort((a,b) => label(a).localeCompare(label(b))).map(s => <li key={s.ID}><a href={sessionURL(s.ID)}>{label(s)}</a>{' · '}{s.StopReason || 'Stop reason unknown'}{' · '}{s.RestartWhen ? 'Waits on: '+s.RestartWhen : 'What it waits on: unknown'}{' · Closeout path: unavailable'}</li>)}</ul> : <p>{status === 'Connected' ? 'No offline seats are currently observed.' : 'No offline seats in the last received snapshot.'}</p>}
         </section>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
