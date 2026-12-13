@@ -52,14 +52,16 @@ if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- /bin/sh -c '
  unset GIT_INDEX_FILE
  mkdir -p "$snapshot/bin" "$snapshot/web/out" "$snapshot/web/.next" "$snapshot/web/node_modules" || exit 2
  : > "$snapshot/web/tsconfig.tsbuildinfo" || exit 2
- GIT_INDEX_FILE="$2/index" git --git-dir="$gitdir" --work-tree="$snapshot" diff-files --quiet || exit 2
  chmod -R a-w "$snapshot" || exit 2
  chmod u+w "$snapshot/bin" "$snapshot/web" "$snapshot/web/out" "$snapshot/web/.next" "$snapshot/web/node_modules" "$snapshot/web/tsconfig.tsbuildinfo" || exit 2
+ GIT_INDEX_FILE="$2/index" git --git-dir="$gitdir" --work-tree="$snapshot" update-index --refresh || exit 2
+ GIT_INDEX_FILE="$2/index" git --git-dir="$gitdir" --work-tree="$snapshot" diff-files --quiet || exit 2
  printf "snapshot_commit=%s snapshot_tree=%s\n" "$1" "$tree"
  export HD_GATE_SOURCE="$snapshot"
  export HD_GATE_SCRATCH="$2/work"
  cd "$snapshot" || exit 2
  make verify || exit $?
+ GIT_INDEX_FILE="$2/index" git --git-dir="$gitdir" --work-tree="$snapshot" update-index --refresh &&
  GIT_INDEX_FILE="$2/index" git --git-dir="$gitdir" --work-tree="$snapshot" diff-files --quiet || { echo "Snapshot changed during verify." >&2; exit 2; }
 ' gate "$expected" "$scratch" > "$job/verify.log" 2>&1 &&
    awk '/^PASS [0-9]+ guarded tests; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
