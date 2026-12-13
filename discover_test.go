@@ -77,15 +77,18 @@ func TestDiscoveredRows(t *testing.T) {
 // suppress another listener merely because its name has the same prefix.
 func TestDiscoveryKeepsDistinctListenerAfterReconciliation(t *testing.T) {
 	c := Config{Seats: []Target{{ID: "seat", Session: "seat", Host: "h", Pane: "%1", Server: "now"}}}
-	panes := map[string]*sampledPane{"%1": {pid: 10, sessions: []string{"seat"}}}
+	panes := map[string]*sampledPane{}
 	table := []censusProcess{
-		{PID: 10, Args: []string{"codex"}},
 		{PID: 11, Args: []string{"openagentinbox-client", "--seat", "seat", "notify", "listen"}},
 		{PID: 12, Args: []string{"openagentinbox-client", "--seat", "seat-new", "notify", "listen"}},
 	}
 	d := unregistered(c, "now", panes, table, "h")
 	if len(d.keep) != 0 || len(d.passing) != 1 || d.passing[0].ID != "seat-new" {
 		t.Fatalf("unexpected discovery: %+v", d)
+	}
+	withoutCanonical := unregistered(Config{}, "now", panes, table, "h")
+	if len(withoutCanonical.passing) != 2 || withoutCanonical.passing[0].ID != "seat" || withoutCanonical.passing[1].ID != "seat-new" {
+		t.Fatalf("listener control: %+v", withoutCanonical)
 	}
 }
 
