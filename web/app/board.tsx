@@ -1,6 +1,7 @@
 'use client';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
+import {sessionFolderBranch} from './session-folder';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Check, ChevronRight, House, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
@@ -353,7 +354,7 @@ export default function Board({initial}:{initial:PageData}) {
                   <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{label(s)}</strong><small>{s.CLI} · {s.Host}{label(s).includes('-gate-')?' · job':''}</small></span>
                 </a>
                 {s.StopReason&&<small className="doing">{s.StopReason}{s.RestartWhen ? ' · Restart when: '+s.RestartWhen : ''}</small>}{s.Doing&&status==='Connected'&&<small className="doing" title={s.Doing}>{s.Doing}</small>}
-                {checkoutBySession.has(s.ID)&&<a className="rowbranch" title={checkoutBySession.get(s.ID)?.repo+' · '+checkoutBySession.get(s.ID)?.branch} href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{checkoutBySession.get(s.ID)?.branch}</a>}
+                {checkoutBySession.has(s.ID)&&<a className="rowbranch" title="Branch of the registered checkout or tmux pane directory; it may be the start folder rather than the seat's current worktree." href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{sessionFolderBranch(checkoutBySession.get(s.ID)!.branch)}</a>}
               </td>
               <td>
                 <Badge s={s.State} />{why(s)&&<small className="why" title={why(s)![1]}>{why(s)![0]}</small>}<small className="read">{read(s,t)}</small>

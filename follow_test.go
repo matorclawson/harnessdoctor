@@ -99,6 +99,23 @@ func TestFollowInventory(t *testing.T) {
 	}
 }
 
+func TestFollowUpdatesHarnessInSamePane(t *testing.T) {
+	in := []byte(`{"follow":true,"tmuxServer":"1.1","staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120,"sessions":[{"id":"seat","host":"h","cli":"Claude Code","pane":"%1"}]}`)
+	panes := []livePane{{id: "%1", command: "codex", session: "seat", active: true}}
+	out, err := followInventory(in, "dev", "1.1", panes, "h")
+	if err != nil || out == nil {
+		t.Fatalf("follow: %v", err)
+	}
+	c, err := parseInventory(out)
+	if err != nil || len(c.Seats) != 1 || c.Seats[0].ID != "seat" || c.Seats[0].CLI != "Codex" {
+		t.Fatalf("wrong replacement: %+v %v", c.Seats, err)
+	}
+	panes[0].command = "bash"
+	if next, err := followInventory(out, "dev", "1.1", panes, "h"); err != nil || next != nil {
+		t.Fatalf("unrecognized command changed harness: %s %v", next, err)
+	}
+}
+
 // The name is the only thing following adds to the wire, and only when there is
 // one to send.
 func TestFollowedNameOnTheWire(t *testing.T) {
