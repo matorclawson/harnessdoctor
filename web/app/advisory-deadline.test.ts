@@ -16,4 +16,15 @@ test('network delay cannot extend validity and expiry is unknown', () => {
     assert.equal(advisoryDeadline(args[0], args[1], args[2]), null);
   }
   assert.equal(advisoryAgeUpperBound(31000, 999), null);
+  assert.equal(advisoryAgeUpperBound(100, -1), null);
+  assert.equal(advisoryAgeUpperBound(0, 0), null);
+
+  // Each displayed sample must keep its own deadline: a newer response must
+  // not reset the age or extend the lifetime of an older displayed sample.
+  const older = advisoryDeadline(1000, 2000, 20000)!;
+  const newer = advisoryDeadline(10000, 11000, 30000)!;
+  assert.equal(advisoryAgeUpperBound(older, 11000), 20);
+  assert.equal(advisoryAgeUpperBound(newer, 11000), 1);
+  assert.equal(advisoryAgeUpperBound(older, 21000), null);
+  assert.equal(advisoryAgeUpperBound(newer, 21000), 11);
 });
