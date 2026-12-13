@@ -101,3 +101,22 @@ func TestDiscoveryAdmitsHistoricalSessionDuplicates(t *testing.T) {
 		}
 	}
 }
+
+// Two panes in the same tmux session can be separate registrations. Session
+// names alone therefore cannot authorize dropping a discovered row.
+func TestDiscoveryKeepsSeparatePaneRegistrations(t *testing.T) {
+	inventory := `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,
+		"sessions":[{"id":"seat","cli":"Codex","host":"h","pane":"%1","session":"seat","tmux":"server"}],
+		"discovered":[{"id":"other","cli":"Codex","host":"h","pane":"%2","session":"seat","tmux":"server"}]}`
+	c, err := parseInventory([]byte(inventory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	panes := map[string]*sampledPane{
+		"%1": {pid: 1, sessions: []string{"seat"}},
+		"%2": {pid: 2, sessions: []string{"seat"}},
+	}
+	if len(c.Seats) != 2 || len(locate(c.Seats, "server", panes)) != 2 {
+		t.Fatalf("distinct live panes must remain separately registered: %+v", c.Seats)
+	}
+}
