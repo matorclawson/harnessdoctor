@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"sort"
 	"time"
@@ -68,6 +69,9 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 	kept := len(ids)
 	if repo != nil {
 		kept++
+	}
+	if int64(kept) > 1<<60-q.wireBase-end {
+		return errors.New("collector wire offset exhausted")
 	}
 	// A current inventory may itself exceed the budget. Copying it again on
 	// every delivery retry consumes disk without reducing the queue.
@@ -184,7 +188,11 @@ func (q *outbox) pressureBatch(ctx context.Context) (envelope, error) {
 			return envelope{}, err
 		}
 	}
-	b := envelope{First: q.first, Floor: q.first, Dropped: q.lost}
+	first, err := q.wireOffset(q.first)
+	if err != nil {
+		return envelope{}, err
+	}
+	b := envelope{First: first, Floor: first, Dropped: q.lost}
 	if i < q.end {
 		b.Events = append(b.Events, next.Event)
 	}
@@ -195,6 +203,10 @@ func (q *outbox) pressureBatch(ctx context.Context) (envelope, error) {
 // replacement obligation is durable, unless a newer fact already supersedes
 // it. The append and discard are serialized against the sampling goroutine.
 func (q *outbox) deferRefusedPressure(ctx context.Context, first int64, event observation) error {
+	first, err := q.localOffset(first)
+	if err != nil {
+		return err
+	}
 	q.Lock()
 	defer q.Unlock()
 	if q.first != first || q.first == q.end {

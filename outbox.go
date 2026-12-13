@@ -109,6 +109,7 @@ type outbox struct {
 	checkpointLimit          int               // engine's maximum state; overridable in legacy fixtures
 	capacity                 int64             // maximum retained observation frames
 	migrationCeiling         int64             // temporary bound for a preexisting oversized journal
+	wireBase                 int64             // server offset corresponding to local offset zero
 	retainPending            bool              // committed floor has not yet been retained
 	census                   census
 }
@@ -116,6 +117,10 @@ type outbox struct {
 func openOutbox(ctx context.Context, path string, limit int64, age time.Duration) (*outbox, error) {
 	if limit < 1 || age <= 0 {
 		return nil, errors.New("positive outbox bounds required")
+	}
+	wireBase, err := readWireBase(path)
+	if err != nil {
+		return nil, err
 	}
 	n, err := d.Open(path, d.Config{Node: "collector", Nodes: []string{"collector"}, Topics: map[string]int{"outbox": 1}})
 	if err != nil {
@@ -125,6 +130,7 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 	q.free = func() int64 { return freeBytes(path) }
 	q.unread.path = path + "-held.json"
 	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
+	q.wireBase = wireBase
 	if err := cleanupRetentionTemps(path); err != nil {
 		return fail(err)
 	}
@@ -318,6 +324,9 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 // appendLocked writes an already validated and encoded entry with q locked.
 func (q *outbox) appendLocked(ctx context.Context, v entry, b []byte) error {
 	var err error
+	if q.end >= 1<<60-q.wireBase {
+		return errors.New("collector wire offset exhausted")
+	}
 	if free := q.free(); free < q.reserve {
 		if !q.pressed {
 			q.pressed = true
@@ -404,6 +413,14 @@ func (q *outbox) discard(ctx context.Context, offset int64) error {
 		return nil
 	}
 	return q.move(ctx, offset+1, false, true)
+}
+
+func (q *outbox) discardWire(ctx context.Context, offset int64) error {
+	local, err := q.localOffset(offset)
+	if err != nil {
+		return err
+	}
+	return q.discard(ctx, local)
 }
 
 // alert says, once for each time the held observations pass their budget and
@@ -518,7 +535,11 @@ func (q *outbox) batch(ctx context.Context, n int) (envelope, error) {
 	if err := q.advance(ctx, q.first, true); err != nil {
 		return envelope{}, err
 	}
-	b := envelope{First: q.first, Floor: q.first, Dropped: q.lost}
+	first, err := q.wireOffset(q.first)
+	if err != nil {
+		return envelope{}, err
+	}
+	b := envelope{First: first, Floor: first, Dropped: q.lost}
 	size := 0
 	for i := q.first; i < q.end && len(b.Events) < n; i++ {
 		r, err := q.node.Read(ctx, outPart, i, false)

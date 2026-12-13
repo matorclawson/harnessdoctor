@@ -809,9 +809,13 @@ func acknowledgeDelivery(ctx context.Context, q *outbox, batch envelope, next in
 }
 
 func acknowledgeDeliveryUsing(ctx context.Context, q *outbox, batch envelope, next int64, cleared func(int64), advance func(context.Context, int64, bool) error) error {
+	local, err := q.localOffset(next)
+	if err != nil {
+		return err
+	}
 	q.Lock()
-	err := advance(ctx, next, false)
-	committed := q.first >= next
+	err = advance(ctx, local, false)
+	committed := q.first >= local
 	q.Unlock()
 	if !committed {
 		return err
@@ -891,7 +895,7 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			state = err.Error()
 			if len(batch.Events) > 1 {
 				limit, wait = len(batch.Events)/2, 50*time.Millisecond
-			} else if err = q.discard(ctx, batch.First); err == nil {
+			} else if err = q.discardWire(ctx, batch.First); err == nil {
 				notef("collector: dropped one observation the server refused (HTTP %d)\n", refused.status)
 				limit, wait = n, 50*time.Millisecond
 			}
