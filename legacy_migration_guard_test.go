@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -98,5 +100,43 @@ func TestLegacyPreflightDoesNotFenceLaterCreation(t *testing.T) {
 	}
 	if err := refuseLegacyDirectory(path); err == nil {
 		t.Fatal("later-created directory was accepted")
+	}
+}
+
+// Refusal must not touch an existing lock even while another client holds it.
+// This does not prevent old clients from migrating or replacing the directory.
+func TestConcurrentLegacyRefusalsPreserveHeldLock(t *testing.T) {
+	legacy := filepath.Join(t.TempDir(), "legacy")
+	if err := os.Mkdir(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(legacy, "sessions.json.lock")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+	before, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if refuseLegacyDirectory(legacy) == nil {
+				t.Error("directory accepted")
+			}
+		}()
+	}
+	wg.Wait()
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("held lock replaced: %v", err)
 	}
 }
