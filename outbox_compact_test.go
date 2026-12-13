@@ -1269,6 +1269,34 @@ func TestOversizedCheckpointStallsServerDeliveryBeforeClear(t *testing.T) {
 	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
 		t.Fatal(err)
 	}
+	fileBytes := func() int64 {
+		var size int64
+		if err := filepath.WalkDir(path, func(_ string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !entry.IsDir() {
+				info, err := entry.Info()
+				if err != nil {
+					return err
+				}
+				size += info.Size()
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return size
+	}
+	before := fileBytes()
+	for i := 0; i < 2; i++ {
+		q.Lock()
+		err := q.compact(ctx, time.Time{}, false)
+		q.Unlock()
+		if !errors.Is(err, d.ErrLimit) || q.first != 0 || q.end != 3001 || fileBytes() != before {
+			t.Fatalf("compaction attempt %d: error=%v first=%d end=%d file bytes=%d, before=%d", i, err, q.first, q.end, fileBytes(), before)
+		}
+	}
 	var failed envelope
 	for {
 		batch, err := q.batch(ctx, 128)
