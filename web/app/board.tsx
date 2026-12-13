@@ -335,7 +335,7 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => setQuery('')}>Clear search</button></p>}
+        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }}>Clear search</button></p>}
         {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{v==='offline'?sessions.filter(s=>s.State==='offline').length:v==='all'?sessions.filter(s=>s.State!=='offline').length:sessions.filter(s=>s.State!=='offline'&&band(s.State)===v).length}</small></button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
