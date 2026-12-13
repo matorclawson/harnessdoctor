@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // discoveryIdentityCandidate selects evidence from one complete tmux/process
@@ -29,6 +31,11 @@ func discoveryIdentityCandidate(session, pane string, panes map[string]*sampledP
 	totalListeners := 0
 	for _, q := range processes {
 		if q.PID <= 0 {
+			return false
+		}
+		// A mail client whose argument sample is missing cannot be ruled out
+		// as another listener for this seat, even outside the target pane.
+		if !q.Foreign && strings.HasPrefix(filepath.Base(q.Name), "openagentinbox") && len(q.Args) == 0 {
 			return false
 		}
 		if _, exists := byPID[q.PID]; exists {

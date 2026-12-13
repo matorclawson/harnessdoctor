@@ -46,6 +46,10 @@ func TestDiscoveryIdentityCandidate(t *testing.T) {
 	if discoveryIdentityCandidate("seat", "%1", panes, otherListener) {
 		t.Fatal("duplicate listener outside pane accepted")
 	}
+	unknownListener := append(append([]censusProcess(nil), procs...), censusProcess{PID: 21, Parent: 1, Name: "openagentinbox-client"})
+	if discoveryIdentityCandidate("seat", "%1", panes, unknownListener) {
+		t.Fatal("mail client with missing arguments accepted")
+	}
 	contradiction := append([]censusProcess(nil), procs...)
 	contradiction[1].Name = "codex"
 	if discoveryIdentityCandidate("seat", "%1", panes, contradiction) {
