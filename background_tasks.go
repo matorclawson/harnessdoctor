@@ -22,11 +22,14 @@ func claudeBackgroundCount(r io.Reader) (int, error) {
 	}
 	running := map[string]bool{}
 	finished := map[string]bool{}
+	tools := map[string]string{}
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 4096), maxTranscript)
 	for scanner.Scan() {
 		var event struct {
 			Type          string          `json:"type"`
+			Operation     string          `json:"operation"`
+			Content       json.RawMessage `json:"content"`
 			IsSidechain   bool            `json:"isSidechain"`
 			ToolUseResult json.RawMessage `json:"toolUseResult"`
 			Message       json.RawMessage `json:"message"`
@@ -34,7 +37,29 @@ func claudeBackgroundCount(r io.Reader) (int, error) {
 		if json.Unmarshal(scanner.Bytes(), &event) != nil {
 			return 0, errors.New("invalid background task transcript")
 		}
-		if event.Type != "user" || event.IsSidechain {
+		if event.IsSidechain {
+			continue
+		}
+		var message struct {
+			Content json.RawMessage `json:"content"`
+		}
+		_ = json.Unmarshal(event.Message, &message)
+		var blocks []struct {
+			Type      string `json:"type"`
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			ToolUseID string `json:"tool_use_id"`
+		}
+		_ = json.Unmarshal(message.Content, &blocks)
+		if event.Type == "assistant" {
+			for _, b := range blocks {
+				if b.Type == "tool_use" && b.ID != "" {
+					tools[b.ID] = b.Name
+				}
+			}
+			continue
+		}
+		if event.Type != "user" && !(event.Type == "queue-operation" && event.Operation == "enqueue") {
 			continue
 		}
 		var result struct {
@@ -42,6 +67,19 @@ func claudeBackgroundCount(r io.Reader) (int, error) {
 		}
 		_ = json.Unmarshal(event.ToolUseResult, &result)
 		if id := result.BackgroundTaskID; id != "" {
+			toolName := ""
+			for _, b := range blocks {
+				if b.Type == "tool_result" {
+					toolName = tools[b.ToolUseID]
+					break
+				}
+			}
+			if toolName == "" {
+				return 0, errors.New("unattributed background task")
+			}
+			if toolName != "Bash" {
+				continue
+			}
 			if !validID(id) {
 				return 0, errors.New("invalid background task identity")
 			}
@@ -49,14 +87,12 @@ func claudeBackgroundCount(r io.Reader) (int, error) {
 				running[id] = true
 			}
 		}
-		var message struct {
-			Content json.RawMessage `json:"content"`
-		}
-		if json.Unmarshal(event.Message, &message) != nil {
-			continue
+		content := event.Content
+		if event.Type == "user" {
+			content = message.Content
 		}
 		var text string
-		if json.Unmarshal(message.Content, &text) != nil {
+		if json.Unmarshal(content, &text) != nil {
 			continue
 		}
 		start := strings.Index(text, "<task-notification>")
