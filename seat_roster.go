@@ -16,9 +16,10 @@ import (
 // enrollmentRoster is a dated snapshot of inbox-enrolled seat names. The
 // timestamp describes the exported file, not the last observation of a seat.
 type enrollmentRoster struct {
-	Names      []string
-	Prior      []string
-	ExportedAt time.Time
+	Names             []string
+	Prior             []string
+	HistoryIncomplete bool
+	ExportedAt        time.Time
 }
 
 // readEnrollmentRoster reads an explicit one-name-per-line export. It rejects
@@ -153,13 +154,15 @@ type rosterCache struct {
 	path, cachePath        string
 	latest                 *enrollmentRoster
 	loaded, problem, dirty bool
+	historyLost            bool
 }
 type storedEnrollmentRoster struct {
-	Schema     int
-	Source     string
-	Names      []string
-	Prior      []string `json:",omitempty"`
-	ExportedAt time.Time
+	Schema            int
+	Source            string
+	Names             []string
+	Prior             []string `json:",omitempty"`
+	HistoryIncomplete bool     `json:",omitempty"`
+	ExportedAt        time.Time
 }
 
 func readCachedEnrollmentRoster(path, source string) *enrollmentRoster {
@@ -197,7 +200,7 @@ func readCachedEnrollmentRoster(path, source string) *enrollmentRoster {
 			return nil
 		}
 	}
-	return &enrollmentRoster{Names: stored.Names, Prior: stored.Prior, ExportedAt: stored.ExportedAt}
+	return &enrollmentRoster{Names: stored.Names, Prior: stored.Prior, HistoryIncomplete: stored.HistoryIncomplete, ExportedAt: stored.ExportedAt}
 }
 func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
 	c.Lock()
@@ -207,10 +210,21 @@ func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
 	}
 	if !c.loaded {
 		c.latest = readCachedEnrollmentRoster(c.cachePath, c.path)
+		if c.latest == nil && c.cachePath != "" {
+			if _, err := os.Lstat(c.cachePath); err == nil || !errors.Is(err, os.ErrNotExist) {
+				c.historyLost = true
+			}
+		}
 		c.loaded = true
 	}
 	current, err := readEnrollmentRoster(c.path)
 	c.problem = err != nil
+	if err == nil {
+		current.HistoryIncomplete = c.historyLost
+		if c.latest != nil && c.latest.HistoryIncomplete {
+			current.HistoryIncomplete = true
+		}
+	}
 	if err == nil && c.latest != nil {
 		all := make(map[string]bool, len(c.latest.Names)+len(c.latest.Prior))
 		for _, name := range c.latest.Names {
@@ -232,10 +246,10 @@ func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
 		}
 	}
 	if err == nil {
-		changed := c.latest == nil || !slices.Equal(c.latest.Names, current.Names) || !slices.Equal(c.latest.Prior, current.Prior) || !c.latest.ExportedAt.Equal(current.ExportedAt)
+		changed := c.latest == nil || !slices.Equal(c.latest.Names, current.Names) || !slices.Equal(c.latest.Prior, current.Prior) || c.latest.HistoryIncomplete != current.HistoryIncomplete || !c.latest.ExportedAt.Equal(current.ExportedAt)
 		if (changed || c.dirty) && c.cachePath != "" {
 			c.dirty = true
-			if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: current.Names, Prior: current.Prior, ExportedAt: current.ExportedAt}); err != nil {
+			if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: current.Names, Prior: current.Prior, HistoryIncomplete: current.HistoryIncomplete, ExportedAt: current.ExportedAt}); err != nil {
 				c.problem = true
 			} else {
 				c.dirty = false
@@ -243,7 +257,7 @@ func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
 		}
 		c.latest = current
 	} else if c.dirty && c.latest != nil && c.cachePath != "" {
-		if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: c.latest.Names, Prior: c.latest.Prior, ExportedAt: c.latest.ExportedAt}); err == nil {
+		if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: c.latest.Names, Prior: c.latest.Prior, HistoryIncomplete: c.latest.HistoryIncomplete, ExportedAt: c.latest.ExportedAt}); err == nil {
 			c.dirty = false
 		}
 	}

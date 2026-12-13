@@ -464,7 +464,7 @@ func (e *Engine) health(demo bool) map[string]any {
 			report["rosterUnavailable"] = true
 		}
 		e.mu.RLock()
-		incomplete := e.rosterHistoryIncomplete
+		incomplete := e.rosterHistoryIncomplete || roster != nil && roster.HistoryIncomplete
 		e.mu.RUnlock()
 		if incomplete {
 			report["rosterHistoryIncomplete"] = true

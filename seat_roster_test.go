@@ -458,3 +458,25 @@ func TestEnrollmentRosterPriorExportSurvivesRestartAndReenrollment(t *testing.T)
 		t.Fatalf("reenrolled=%+v bad=%v", got, bad)
 	}
 }
+
+func TestEnrollmentRosterCorruptCacheMarksHistoryIncompleteAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "roster")
+	cache := filepath.Join(dir, "cache")
+	if err := os.WriteFile(source, []byte("one\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cache, []byte("{broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := &rosterCache{path: source, cachePath: cache}
+	got, bad := c.snapshot()
+	if bad || got == nil || !got.HistoryIncomplete {
+		t.Fatalf("snapshot=%+v bad=%v", got, bad)
+	}
+	c = &rosterCache{path: source, cachePath: cache}
+	got, bad = c.snapshot()
+	if bad || got == nil || !got.HistoryIncomplete {
+		t.Fatalf("reopened=%+v bad=%v", got, bad)
+	}
+}
