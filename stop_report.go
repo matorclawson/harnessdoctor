@@ -174,7 +174,19 @@ func (e *Engine) showStops(rows []Seat) []Seat {
 			matches[row.Name] = append(matches[row.Name], i)
 		}
 	}
+
+	// A session ID and its displayed name can both match different stop records.
+	// Without an authoritative identity mapping neither record can be assigned.
+	claims := map[int]int{}
+	for name := range stops {
+		if len(matches[name]) == 1 {
+			claims[matches[name][0]]++
+		}
+	}
 	for name, stop := range stops {
+		if len(matches[name]) == 1 && claims[matches[name][0]] > 1 {
+			continue
+		}
 		if conflicts[name] || len(matches[name]) > 1 {
 			continue
 		}

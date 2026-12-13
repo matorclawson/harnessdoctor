@@ -175,3 +175,25 @@ func TestStopReportPersistsAndAmbiguityIsNotGuessed(t *testing.T) {
 		}
 	}
 }
+
+func TestStopReportDoesNotGuessBetweenIDAndName(t *testing.T) {
+	e, f, p := collectorServer(t)
+	s := session("pane-id")
+	s.Name = "seat-name"
+	s.At = now() - 20
+	if err := e.put(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	report := struct {
+		Records []stopSummary `json:"records"`
+	}{[]stopSummary{{Seat: "pane-id", Kind: "self_closed", At: now() - 10, Reason: "one"}, {Seat: "seat-name", Kind: "self_closed", At: now() - 5, Reason: "two"}}}
+	var answer map[string]string
+	if err := send(context.Background(), p, stopReportPath, report, &answer); err != nil {
+		t.Fatal(err)
+	}
+	_ = f
+	rows, _ := e.board()
+	if len(rows) != 1 || rows[0].State == "offline" || rows[0].StopReason != "" {
+		t.Fatalf("ambiguous attribution: %+v", rows)
+	}
+}
