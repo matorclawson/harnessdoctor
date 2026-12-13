@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClaudeBackgroundCountRequiresCompleteMatchedEvidence(t *testing.T) {
@@ -51,5 +54,45 @@ func TestClaudeBackgroundCountRequiresBashAttribution(t *testing.T) {
 	}
 	if _, err := claudeBackgroundCount(strings.NewReader(result)); err == nil {
 		t.Fatal("unattributed task treated as a known shell")
+	}
+}
+
+func TestClaudeTaskCacheRequiresStableCurrentTranscript(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude", "projects", "one")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "log.jsonl")
+	start := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call","name":"Bash"}]}}` + "\n" + `{"type":"user","toolUseResult":{"backgroundTaskId":"task"},"message":{"content":[{"type":"tool_result","tool_use_id":"call"}]}}` + "\n"
+	if err := os.WriteFile(path, []byte(start), 0600); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := os.Stat(path)
+	id, _ := identity(st)
+	log := transcript{path: path, home: home, cli: "Claude Code", started: 1, file: id}
+	at := time.Now()
+	var cache claudeTaskCache
+	if n, ok := cache.count(log, at); !ok || n != 1 {
+		t.Fatalf("initial %d %v", n, ok)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteString(`{"type":"queue-operation","operation":"enqueue","content":"<task-notification><task-id>task</task-id><status>completed</status></task-notification>"}` + "\n")
+	f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.count(log, at.Add(time.Second)); ok {
+		t.Fatal("returned a stale count after file changed")
+	}
+	if n, ok := cache.count(log, at.Add(16*time.Second)); !ok || n != 0 {
+		t.Fatalf("updated %d %v", n, ok)
+	}
+	log.file = fileID{device: 1, inode: 1}
+	if _, ok := cache.count(log, at.Add(time.Minute)); ok {
+		t.Fatal("accepted a different file identity")
 	}
 }

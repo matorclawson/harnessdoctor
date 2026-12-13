@@ -7,7 +7,10 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"os"
 	"strings"
+	"sync"
+	"time"
 )
 
 // claudeBackgroundCount reads a complete transcript, never sending the text.
@@ -120,4 +123,70 @@ func claudeBackgroundCount(r io.Reader) (int, error) {
 		return 0, err
 	}
 	return len(running), nil
+}
+
+// claudeTaskCache reads only a uniquely discovered transcript belonging to the
+// current runner. A changed file is unknown until a stable, complete reread;
+// unchanged files reuse their count. This first version limits each file and
+// throttles rereads; it is not yet wired into collector sweeps.
+type claudeTaskCache struct {
+	sync.Mutex
+	entries map[string]claudeTaskEntry
+}
+type claudeTaskEntry struct {
+	file     fileID
+	started  int64
+	size     int64
+	modified time.Time
+	checked  time.Time
+	count    int
+}
+
+func (c *claudeTaskCache) count(t transcript, at time.Time) (int, bool) {
+	if t.cli != "Claude Code" || t.path == "" || t.home == "" || t.started <= 0 || t.file == (fileID{}) || t.unknown {
+		return 0, false
+	}
+	f := openTranscript(t)
+	if f == nil {
+		return 0, false
+	}
+	defer f.Close()
+	before, err := f.Stat()
+	if err != nil {
+		return 0, false
+	}
+	id, ok := identity(before)
+	if !ok || id != t.file {
+		return 0, false
+	}
+	c.Lock()
+	defer c.Unlock()
+	if entry, ok := c.entries[t.path]; ok && entry.file == id && entry.started == t.started {
+		if entry.size == before.Size() && entry.modified.Equal(before.ModTime()) {
+			return entry.count, true
+		}
+		if at.Before(entry.checked.Add(15 * time.Second)) {
+			return 0, false
+		}
+	}
+	n, err := claudeBackgroundCount(f)
+	after, statErr := f.Stat()
+	pathInfo, pathErr := os.Stat(t.path)
+	if err != nil || statErr != nil || pathErr != nil || before.Size() != after.Size() || !before.ModTime().Equal(after.ModTime()) || !os.SameFile(before, pathInfo) {
+		return 0, false
+	}
+	if c.entries == nil {
+		c.entries = map[string]claudeTaskEntry{}
+	}
+	if len(c.entries) >= 256 {
+		delete(c.entries, t.path)
+		if len(c.entries) >= 256 {
+			for k := range c.entries {
+				delete(c.entries, k)
+				break
+			}
+		}
+	}
+	c.entries[t.path] = claudeTaskEntry{file: id, started: t.started, size: before.Size(), modified: before.ModTime(), checked: at, count: n}
+	return n, true
 }
