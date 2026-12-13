@@ -1,7 +1,8 @@
 #!/bin/sh
-# Run each top-level Go test in a distinct ZEO_ROOT/tmp directory with OS
-# sandbox enforcement of direct filesystem writes. A test can ignore a denial;
-# host services and network effects are outside this filesystem guard's scope.
+# Run each top-level Go test in a distinct ZEO_ROOT/tmp directory. Direct
+# filesystem writes are sandboxed except for the reported Darwin live-ps test.
+# A test can ignore a denial; host services and network effects are outside
+# this filesystem guard's scope.
 set -eu
 root=${ZEO_ROOT:-}
 host_os=$(uname -s)

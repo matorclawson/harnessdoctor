@@ -1,7 +1,8 @@
 #!/bin/sh
 # Run the exact checked-out commit on ENG-UK under dt's host lock. All work,
-# caches and receipts stay under that host's ZEO_ROOT. Go, Rust and Node test
-# direct filesystem writes are sandboxed; indirect effects are outside scope.
+# caches and receipts stay under that host's ZEO_ROOT. Tests run in direct-write
+# sandboxes except the reported Darwin real-process test; indirect effects are
+# outside sandbox scope.
 set -eu
 unset MAKEFLAGS MFLAGS MAKEOVERRIDES GNUMAKEFLAGS MAKEFILES MAKELEVEL MAKE_RESTARTS MAKE
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
@@ -31,7 +32,7 @@ export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 
  printf 'host=%s\nZEO_ROOT=%s\nsource=%s\n' "$(hostname -s)" "$ZEO_ROOT" "$source_dir"
  git rev-parse HEAD 'HEAD^{tree}'
  printf 'guards=scripts/guarded-go-tests.sh,scripts/guarded-rust-tests.sh,scripts/guarded-node-tests.sh\n'
- printf 'source_integrity=read-only snapshot, guarded commands, pre/post checks; same-account changes during verify may evade detection\n'
+ printf 'source_integrity=tracked files read-only, generated paths writable, guarded commands and pre/post checks; same-account changes during verify may evade detection\n'
  go version
  rustc --version
  node --version
