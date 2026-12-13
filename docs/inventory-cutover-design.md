@@ -22,6 +22,28 @@ through cutover, refuse migration. Direct manual writers or processes outside
 that authority make the precondition false. A future binary's cooperative
 fence cannot retroactively fence an old binary.
 
+## Writer and restart inventory at this source head
+
+This is a source checklist, not an inventory of deployed processes or proof
+about an older binary. The deployment must validate each applicable entry and
+find any additional local or external writers before it can assert a closed
+set.
+
+| Entry | Source behavior requiring coverage |
+| --- | --- |
+| `register` | `onboardingCommand` accepts `--config`; absent that, it may use the profile directory, `HARNESSDOCTOR_CONFIG_DIR`, or `inventoryPath`'s default. It calls `registerTarget` and `editInventory` independently of the collector outbox. |
+| Collector and monitor | Their config path can be selected independently; initialization, discovery, follow and remembered pane placement can edit inventory. A stopped collector alone does not stop a standalone monitor or registration. |
+| Pair/setup | `registerRunning` initializes and registers sessions via `editInventory` and `registerTarget`; pairing/setup must be inhibited too. |
+| Alternate default | `inventoryPath` may select `seats.json` when `sessions.json` is absent. Both names and any explicit paths must be accounted for, including creation during a gap. |
+| Service restart | The generated macOS agent has `RunAtLoad` and `KeepAlive`. `installService` preserves an existing service file and starts it; upgrade can restart an active service. Service inhibition must cover all applicable restart paths and persisted administrator changes. |
+| Other writers | Reconciliation, direct inventory edits, other versions, profiles and independently configured services are not excluded by the above source list. Each must be governed or make the closed-set condition fail. |
+
+`editInventory` locks the supplied path plus `.lock`, and a missing inventory
+is initialized. Thus moving a file away, without persistent path control, can
+permit a late client to create a new inventory and lock at the old name. The
+source checklist does not prove which paths are actually in use, whether an
+older release behaves identically, or whether any proposed enforcement works.
+
 This boundary must persist after maintenance ends and across reboot, not just
 while the lease is held. For every still-permitted old entry point, the
 deployment must enforce that its writes reach the one authoritative inventory
