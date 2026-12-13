@@ -145,6 +145,19 @@ func TestFollowReclaimsUnambiguousSessionFromFollowedRow(t *testing.T) {
 	if err != nil || len(c.Seats) != 3 {
 		t.Fatalf("ambiguous rows merged: %+v %v", c.Seats, err)
 	}
+	foreign := strings.Replace(followed, `"followed":true`, `"followed":true,"tmux":"other-server"`, 1)
+	in = []byte(fmt.Sprintf(base, manual+","+foreign))
+	out, err = followInventory(in, "dev", "1.1", panes, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		out = in
+	}
+	c, err = parseInventory(out)
+	if err != nil || len(c.Seats) != 2 || c.Seats[0].Pane != "%1" || c.Seats[1].ID != "generated" || c.Seats[1].Server != "other-server" {
+		t.Fatalf("another server's row removed: %+v %v", c.Seats, err)
+	}
 }
 
 // The name is the only thing following adds to the wire, and only when there is
