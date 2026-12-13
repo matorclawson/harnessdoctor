@@ -25,6 +25,32 @@ type deliveryCheckpoint struct {
 	Lost  int64
 }
 
+// Omit zero-valued top-level seat fields without changing their JSON names or
+// types, so older collectors can still read the checkpoint on rollback.
+func encodeDeliveryCheckpoint(seats map[string]Seat, lost int64) ([]byte, error) {
+	compact := make(map[string]map[string]json.RawMessage, len(seats))
+	for id, seat := range seats {
+		b, err := json.Marshal(seat)
+		if err != nil {
+			return nil, err
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(b, &fields); err != nil {
+			return nil, err
+		}
+		for name, value := range fields {
+			if string(value) == "0" || string(value) == `""` || string(value) == "null" {
+				delete(fields, name)
+			}
+		}
+		compact[id] = fields
+	}
+	return json.Marshal(struct {
+		Seats map[string]map[string]json.RawMessage
+		Lost  int64
+	}{compact, lost})
+}
+
 func frameBytes(r d.Record) int64 {
 	b, _ := json.Marshal(struct{ Record d.Record }{r})
 	return int64(len(b)) + 20
@@ -321,7 +347,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	} else {
 		lost = 0
 	}
-	b, err := json.Marshal(deliveryCheckpoint{base, lost})
+	b, err := encodeDeliveryCheckpoint(base, lost)
 	if err != nil {
 		return err
 	}

@@ -1063,6 +1063,35 @@ func TestAcknowledgedSessionsStillOccupyCheckpoint(t *testing.T) {
 	t.Logf("empty logical queue has %d checkpoint bytes for %d acknowledged sessions", len(pos.State), len(saved.Seats))
 }
 
+func TestCompactCheckpointRemainsReadableByLegacyDecoder(t *testing.T) {
+	seat := session("one")
+	seat.Usage.Offset, seat.Usage.File = 123, 42
+	seat.ConfigEmail = "agent@example.test"
+	seats := map[string]Seat{"one": seat}
+	compact, err := encodeDeliveryCheckpoint(seats, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := json.Marshal(deliveryCheckpoint{Seats: seats, Lost: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded deliveryCheckpoint
+	if err := json.Unmarshal(compact, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	roundTrip, err := json.Marshal(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(roundTrip, legacy) {
+		t.Fatalf("checkpoint changed: got %s want %s", roundTrip, legacy)
+	}
+	if len(compact) >= len(legacy) {
+		t.Fatalf("checkpoint did not shrink: %d >= %d", len(compact), len(legacy))
+	}
+}
+
 func TestOversizedCheckpointRejectsAcknowledgmentWithoutAdvancing(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir()
@@ -1071,7 +1100,9 @@ func TestOversizedCheckpointRejectsAcknowledgmentWithoutAdvancing(t *testing.T) 
 		t.Fatal(err)
 	}
 	for i := 0; i < 4000; i++ {
-		if err := q.put(ctx, session(fmt.Sprintf("seat-%04d", i))); err != nil {
+		s := session(fmt.Sprintf("seat-%04d", i))
+		s.Config = fmt.Sprintf("~/%0300d", i)
+		if err := q.put(ctx, s); err != nil {
 			t.Fatal(err)
 		}
 	}
