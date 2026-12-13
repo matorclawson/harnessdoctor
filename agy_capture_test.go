@@ -67,7 +67,7 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 			captures++
 			return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
 		},
-		now: func() int64 { return 100 },
+		now: func() int64 { return 90 },
 	}
 	consent = ""
 	if _, ok := captureAgyLocal(source); ok || captures != 0 {
@@ -91,6 +91,12 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 		}
 	}
 	identity = validIdentity
+	source.now = func() int64 {
+		if captures == 0 {
+			return 90
+		}
+		return 100
+	}
 	if got, ok := captureAgyLocal(source); !ok || got.Count != 2 || !watch.closed {
 		t.Fatal("stable capture failed", got)
 	}
@@ -109,5 +115,14 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 	}
 	if _, ok := captureAgyLocal(source); ok || !watch.closed {
 		t.Fatal("accepted withdrawal")
+	}
+	consent = "consent"
+	watch = &fakeAgyWatch{valid: true}
+	source.now = func() int64 { return 100 }
+	source.capture = func() ([]byte, bool, int64, error) {
+		return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
+	}
+	if _, ok := captureAgyLocal(source); ok || !watch.closed {
+		t.Fatal("accepted marker from before the watch boundary")
 	}
 }

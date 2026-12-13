@@ -78,6 +78,13 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	if !watch.unchanged() || source.consent() != consent {
 		return agyCaptureResult{}, false
 	}
+	// A same-binary exec before watch installation may preserve process
+	// identity. Only markers rendered after the watch was established can
+	// belong to the generation observed by this capture.
+	boundary := source.now()
+	if boundary <= 0 || boundary < before.GenerationObservedAt {
+		return agyCaptureResult{}, false
+	}
 	screen, joined, capturedAt, err := source.capture()
 	if err != nil || !watch.unchanged() {
 		return agyCaptureResult{}, false
@@ -86,5 +93,10 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	if err != nil || !watch.unchanged() {
 		return agyCaptureResult{}, false
 	}
+	if before != after {
+		return agyCaptureResult{}, false
+	}
+	before.GenerationObservedAt = boundary
+	after.GenerationObservedAt = boundary
 	return validatedAgyCapture(consent, source.consent(), before, after, joined, screen, capturedAt, source.now())
 }
