@@ -30,6 +30,7 @@ type heldTaskAdvisory struct {
 type taskAdvisoryGrant struct {
 	device, runner, token           string
 	sequence, lastRendered, started int64
+	issued, deadline                time.Time
 }
 type taskAdvisoryScope struct{ device, runner string }
 type taskAdvisories struct {
@@ -57,7 +58,7 @@ func (h *taskAdvisories) enable(device, id, runner string, started int64, now ti
 	if _, ok := h.grants[id]; !ok && len(h.grants) >= taskAdvisoryLimit {
 		return "", errors.New("too many advisory grants")
 	}
-	h.grants[id] = taskAdvisoryGrant{device: device, runner: runner, token: token, started: started}
+	h.grants[id] = taskAdvisoryGrant{device: device, runner: runner, token: token, started: started, issued: now, deadline: now.Add(taskAdvisoryTTL)}
 	delete(h.rows, id)
 	h.scheduleLocked(now)
 	return token, nil
@@ -78,6 +79,17 @@ func (h *taskAdvisories) put(device, id, runner, token string, started, sequence
 	if !ok || token == "" || subtle.ConstantTimeCompare([]byte(grant.token), []byte(token)) != 1 || grant.device != device || grant.runner != runner || grant.started != started {
 		return errors.New("advisory consent withdrawn")
 	}
+	// The server-side grant bounds delayed samples independently of the
+	// collector's clock. An expired or uncertain grant cannot be revived.
+	remainingGrant := advisoryRemaining(grant.issued, grant.deadline, now)
+	if remainingGrant <= 0 {
+		delete(h.grants, id)
+		delete(h.rows, id)
+		h.scheduleLocked(now)
+		return errors.New("advisory grant expired")
+	}
+	grant.deadline = tighterAdvisoryDeadline(grant.deadline, now, remainingGrant)
+	h.grants[id] = grant
 	if sequence <= grant.sequence {
 		return nil
 	}
@@ -107,6 +119,7 @@ func (h *taskAdvisories) put(device, id, runner, token string, started, sequence
 	if remaining > taskAdvisoryTTL {
 		remaining = taskAdvisoryTTL
 	}
+	remaining = min(remaining, remainingGrant)
 	deadline := now.Add(remaining)
 	shown := *sample
 	shown.ExpiresAt = deadline.Unix()
@@ -235,6 +248,16 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	h.Lock()
 	defer h.Unlock()
 	out := map[string]taskAdvisory{}
+	for id, grant := range h.grants {
+		remaining := advisoryRemaining(grant.issued, grant.deadline, now)
+		if remaining <= 0 {
+			delete(h.grants, id)
+			delete(h.rows, id)
+			continue
+		}
+		grant.deadline = tighterAdvisoryDeadline(grant.deadline, now, remaining)
+		h.grants[id] = grant
+	}
 	for id, row := range h.rows {
 		remaining := advisoryRowRemaining(row, now)
 		if remaining <= 0 {

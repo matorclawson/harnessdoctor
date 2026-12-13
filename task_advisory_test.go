@@ -35,30 +35,27 @@ func TestTaskAdvisoryExpiryAndGenerations(t *testing.T) {
 	if err := put(2, &sample, at.Add(10*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.snapshot(at.Add(30*time.Second), may); len(got) != 0 {
-		t.Fatal("duplicate extended expiry")
-	}
-	sample.RenderedAt = base + 31
-	if err := put(3, &sample, at.Add(31*time.Second)); err != nil {
+	sample.RenderedAt = base + 11
+	if err := put(3, &sample, at.Add(11*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := put(4, nil, at.Add(32*time.Second)); err != nil {
+	if err := put(4, nil, at.Add(12*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if err := put(3, &sample, at.Add(32*time.Second)); err != nil {
+	if err := put(3, &sample, at.Add(12*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.snapshot(at.Add(32*time.Second), may); len(got) != 0 {
+	if got := h.snapshot(at.Add(12*time.Second), may); len(got) != 0 {
 		t.Fatal("stale update reversed clear")
 	}
-	if err := put(5, &sample, at.Add(32*time.Second)); err != nil {
+	if err := put(5, &sample, at.Add(12*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.snapshot(at.Add(32*time.Second), may); len(got) != 0 {
+	if got := h.snapshot(at.Add(12*time.Second), may); len(got) != 0 {
 		t.Fatal("same render resurrected after clear")
 	}
 
-	if !h.drop("seat", grant, at.Add(32*time.Second)) {
+	if !h.drop("seat", grant, at.Add(12*time.Second)) {
 		t.Fatal("current grant not removed")
 	}
 	if err := put(6, &sample, at.Add(32*time.Second)); err == nil {
@@ -76,6 +73,29 @@ func TestTaskAdvisoryExpiryAndGenerations(t *testing.T) {
 	}
 	if err := put(7, &sample, at.Add(32*time.Second)); err == nil {
 		t.Fatal("old runner grant accepted")
+	}
+}
+
+func TestTaskAdvisoryGrantBoundsDelayedSample(t *testing.T) {
+	at := time.Now()
+	h := &taskAdvisories{}
+	grant, err := h.enable("device", "seat", "runner", 1, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := &taskAdvisory{ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: at.Unix() + 29}
+	if err := h.put("device", "seat", "runner", grant, 1, 1, sample, at.Add(29*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]taskAdvisoryScope{"seat": {device: "device", runner: "runner"}}
+	if got := h.snapshot(at.Add(29*time.Second), allowed); got["seat"].RemainingMS > 1000 || got["seat"].RemainingMS <= 0 {
+		t.Fatalf("grant did not bound sample: %+v", got)
+	}
+	if got := h.snapshot(at.Add(30*time.Second), allowed); len(got) != 0 {
+		t.Fatal("grant expiry left a sample")
+	}
+	if err := h.put("device", "seat", "runner", grant, 1, 2, sample, at.Add(29*time.Second)); err == nil {
+		t.Fatal("expired grant revived after clock rollback")
 	}
 }
 func TestTaskAdvisoryRejectsInvalidSnapshots(t *testing.T) {
