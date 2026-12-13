@@ -4,12 +4,28 @@ package main
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
 	"testing"
 	"time"
 )
+
+func readWatchLine(reader *bufio.Reader) (string, error) {
+	type result struct {
+		line string
+		err  error
+	}
+	ch := make(chan result, 1)
+	go func() { line, err := reader.ReadString('\n'); ch <- result{line, err} }()
+	select {
+	case r := <-ch:
+		return r.line, r.err
+	case <-time.After(2 * time.Second):
+		return "", fmt.Errorf("readiness timed out")
+	}
+}
 
 func TestExecutionWatchRejectsWrongIdentityAndZeroValue(t *testing.T) {
 	identity, err := processGeneration(os.Getpid())
@@ -48,7 +64,7 @@ func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
 	}
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
 	reader := bufio.NewReader(out)
-	line, err := reader.ReadString('\n')
+	line, err := readWatchLine(reader)
 	if err != nil || line != "ready\n" {
 		t.Fatalf("startup %q %v", line, err)
 	}
@@ -67,7 +83,7 @@ func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
 	if _, err := in.Write([]byte("go\n")); err != nil {
 		t.Fatal(err)
 	}
-	line, err = reader.ReadString('\n')
+	line, err = readWatchLine(reader)
 	if err != nil || line != "execed\n" {
 		t.Fatalf("second shell startup %q %v", line, err)
 	}

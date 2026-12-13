@@ -37,8 +37,9 @@ while IFS= read -r package; do
  [ -n "$package" ] || continue
  package_index=$((package_index+1))
  GOTELEMETRY=off TMPDIR="$build" GOCACHE="$build/cache" go test -mod=vendor -race -c -o "$build/tests" "$package"
+ package_dir=$(GOTELEMETRY=off TMPDIR="$build" GOCACHE="$build/cache" go list -mod=vendor -f '{{.Dir}}' "$package")
  new_root
- GOTELEMETRY=off TMPDIR="$testroot" run_guard "$build/tests" -test.list "$pattern" > "$testroot/list"
+ (cd "$package_dir" && GOTELEMETRY=off TMPDIR="$testroot" run_guard "$build/tests" -test.list "$pattern") > "$testroot/list"
  # The test binary must not silently emit names we fail to run.
  if ! awk 'NF && $0 !~ /^(Test|Fuzz|Example)[[:alnum:]_]*$/ {bad=1} END {exit bad}' "$testroot/list"; then
   echo "Unrecognized test list output for $package." >&2; exit 1
@@ -61,7 +62,7 @@ while IFS= read -r package; do
   fi
   rm "$testroot/allowed" "$testroot/escape"
   mkdir -p "$testroot/cache" "$testroot/telemetry"
-  if ! GOTELEMETRY=off TMPDIR="$testroot" GOCACHE="$testroot/cache" TEST_TELEMETRY_DIR="$testroot/telemetry" npm_config_cache="$testroot/npm" run_guard "$build/tests" -test.run "^${name}$" -test.timeout 10m > "$testroot/test.log" 2>&1; then
+  if ! (cd "$package_dir" && GOTELEMETRY=off TMPDIR="$testroot" GOCACHE="$testroot/cache" TEST_TELEMETRY_DIR="$testroot/telemetry" npm_config_cache="$testroot/npm" run_guard "$build/tests" -test.run "^${name}$" -test.timeout 10m) > "$testroot/test.log" 2>&1; then
    cp "$testroot/test.log" "$job/$package_index-$name.log"
    echo "FAIL $package $name (log: $job/$package_index-$name.log)" >&2; exit 1
   fi
