@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func TestReconcileConfirmed(t *testing.T) {
@@ -75,6 +77,32 @@ func TestReconcileConfirmed(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A shared outbox excludes a second opener, but it cannot fence inventory-only
+// clients or writers using a different profile and outbox.
+func TestSharedOutboxRejectsConcurrentOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outbox")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	first, err := openOutbox(ctx, path, 1<<20, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := openOutbox(ctx, path, 1<<20, time.Minute)
+	if err == nil {
+		second.node.Close()
+		first.node.Close()
+		t.Fatal("concurrent opener acquired the same outbox")
+	}
+	if err := first.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	third, err := openOutbox(ctx, path, 1<<20, time.Minute)
+	if err != nil {
+		t.Fatalf("outbox remained locked after close: %v", err)
+	}
+	defer third.node.Close()
 }
 
 // Locking the source inventory does not fence a collector already using a
