@@ -61,6 +61,13 @@ func encodeDeliveryCheckpoint(seats map[string]Seat, lost int64) ([]byte, error)
 	}{compact, lost})
 }
 
+func (q *outbox) encodeCheckpoint(seats map[string]Seat, lost int64) ([]byte, error) {
+	if q.translated {
+		return encodeTranslatedCheckpoint(q.wireBase, seats, lost)
+	}
+	return encodeDeliveryCheckpoint(seats, lost)
+}
+
 func frameBytes(r d.Record) int64 {
 	b, _ := json.Marshal(struct{ Record d.Record }{r})
 	return int64(len(b)) + 20
@@ -110,6 +117,7 @@ type outbox struct {
 	capacity                 int64             // maximum retained observation frames
 	migrationCeiling         int64             // temporary bound for a preexisting oversized journal
 	wireBase                 int64             // server offset corresponding to local offset zero
+	translated               bool              // journal contains the old-reader fence
 	retainPending            bool              // committed floor has not yet been retained
 	census                   census
 }
@@ -124,10 +132,6 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 	if limit < 1 || age <= 0 {
 		return nil, errors.New("positive outbox bounds required")
 	}
-	wireBase, err := readWireBase(path)
-	if err != nil {
-		return nil, err
-	}
 	n, err := d.Open(path, d.Config{Node: "collector", Nodes: []string{"collector"}, Topics: map[string]int{"outbox": 1}})
 	if err != nil {
 		return nil, err
@@ -136,10 +140,11 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 	q.free = func() int64 { return freeBytes(path) }
 	q.unread.path = path + "-held.json"
 	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
-	q.wireBase = wireBase
-	if err := cleanupRetentionTemps(path); err != nil {
+	wireBase, sidecar, err := readWireBase(path)
+	if err != nil {
 		return fail(err)
 	}
+	q.wireBase = wireBase
 	pos, err := n.Position(ctx, outPart, outGroup)
 	if err != nil {
 		return fail(err)
@@ -147,11 +152,18 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 	q.first = pos.Next
 	q.end = q.first
 	invalidIdentities := 0
+	snapshot, translated, err := decodeOutboxCheckpoint(pos.State, sidecar, wireBase)
+	if err != nil {
+		return fail(err)
+	}
+	q.translated = translated
+	if translated {
+		q.checkpointLimit -= 128
+	}
+	if err := cleanupRetentionTemps(path); err != nil {
+		return fail(err)
+	}
 	if len(pos.State) > 0 {
-		var snapshot deliveryCheckpoint
-		if err = json.Unmarshal(pos.State, &snapshot); err != nil {
-			return fail(err)
-		}
 		q.base = snapshot.Seats
 		if q.base == nil {
 			q.base = map[string]Seat{}
@@ -512,7 +524,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	} else {
 		lost = 0
 	}
-	b, err := encodeDeliveryCheckpoint(base, lost)
+	b, err := q.encodeCheckpoint(base, lost)
 	if err != nil {
 		return err
 	}

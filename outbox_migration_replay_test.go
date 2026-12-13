@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -133,6 +134,44 @@ func TestLegacyReplayRejectsServerAheadOfFrozenJournal(t *testing.T) {
 	}
 }
 
+func TestLegacyReplayRejectsServerBehindAcknowledgedFloor(t *testing.T) {
+	_, f, p, q := legacyReplayFixture(t)
+	if q.first < 1 || q.lost != 0 {
+		t.Fatal("fixture has no acknowledged prefix")
+	}
+	f.state.Devices[p.ID].Next = q.first - 1
+	before := f.state.Devices[p.ID].Next
+	if _, err := replayLegacy(context.Background(), p, q, always, func(int64) {}); err == nil {
+		t.Fatal("server behind acknowledged floor accepted")
+	}
+	if f.state.Devices[p.ID].Next != before {
+		t.Fatal("server cursor advanced")
+	}
+}
+
+func TestLegacyReplayAllowsDocumentedPendingGap(t *testing.T) {
+	ctx := context.Background()
+	_, f, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, session("old")); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, always)
+	if err := q.put(ctx, session("obsolete")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.discard(ctx, q.first); err != nil {
+		t.Fatal(err)
+	}
+	if q.lost != 1 || f.state.Devices[p.ID].Next != q.first-1 {
+		t.Fatal("fixture lacks pending gap")
+	}
+	base, err := replayLegacy(ctx, p, q, always, func(int64) {})
+	if err != nil || base != q.end || f.state.Devices[p.ID].Next != q.end {
+		t.Fatalf("base=%d end=%d error=%v", base, q.end, err)
+	}
+}
+
 func TestLegacyReplayReachesRetirementBeyondUncheckpointablePrefix(t *testing.T) {
 	ctx := context.Background()
 	e, f, p := collectorServer(t)
@@ -210,5 +249,132 @@ func TestLegacyReplayReachesRetirementBeyondUncheckpointablePrefix(t *testing.T)
 	after, err := os.ReadFile(journal)
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("legacy source changed: %v", err)
+	}
+}
+
+func TestLegacyReplayDefersRefusedRetirementBeforeLaterClear(t *testing.T) {
+	ctx := context.Background()
+	e, fleet, p, source := legacyReplayFixture(t)
+	retirementOffset := source.end - 2
+	if err := source.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "archive")
+	frozen, err := freezeLegacyArchive(source.path, archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer frozen.Close()
+	work, _, err := frozen.openWorkingCopy(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer work.node.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "read", 500)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var batch envelope
+		if err := json.Unmarshal(body, &batch); err != nil {
+			t.Error(err)
+			http.Error(w, "json", 500)
+			return
+		}
+		if len(batch.Events) > 0 && batch.Events[0].Session != nil {
+			http.Error(w, "refused", http.StatusRequestEntityTooLarge)
+			return
+		}
+		fleet.transport(w, r)
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	clears := 0
+	base, err := replayLegacyUsing(ctx, p, work, always, func(int64) { clears++ }, frozen.deferFact)
+	if err != nil || base != work.end || clears != 1 {
+		t.Fatalf("base=%d end=%d clears=%d error=%v", base, work.end, clears, err)
+	}
+	if e.prior("gone").ID == "" {
+		t.Fatal("refused retirement unexpectedly applied")
+	}
+	data, err := os.ReadFile(filepath.Join(archive, "pending", fmt.Sprintf("%020d.json", retirementOffset)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pending deferredLegacyFact
+	if err := json.Unmarshal(data, &pending); err != nil || pending.Offset != retirementOffset || pending.Event.Session == nil || pending.Event.Session.ID != "gone" {
+		t.Fatalf("pending=%+v error=%v", pending, err)
+	}
+	if err := frozen.deferFact(legacyFact{retirementOffset, pending.Event}); err != nil {
+		t.Fatalf("idempotent pending write: %v", err)
+	}
+	if _, err := replayLegacyUsing(ctx, p, work, always, func(int64) { clears++ }, frozen.deferFact); err != nil || clears != 1 {
+		t.Fatalf("resume: %v clears=%d", err, clears)
+	}
+}
+
+func TestLegacyReplayAdvancesTrailingSnapshotGap(t *testing.T) {
+	ctx := context.Background()
+	e, f, p, q := legacyReplayFixture(t)
+	if err := q.put(ctx, session("trailing")); err != nil {
+		t.Fatal(err)
+	}
+	base, err := replayLegacy(ctx, p, q, always, func(int64) {})
+	if err != nil || base != q.end || f.state.Devices[p.ID].Next != q.end || e.prior("trailing").ID != "" {
+		t.Fatalf("base=%d end=%d server=%d error=%v", base, q.end, f.state.Devices[p.ID].Next, err)
+	}
+}
+
+func TestLegacyReplayHonorsRepositoryOptOut(t *testing.T) {
+	ctx := context.Background()
+	_, f, p, q := legacyReplayFixture(t)
+	report := largeReport(1)
+	if err := q.append(ctx, entry{Event: observation{Repository: report}}); err != nil {
+		t.Fatal(err)
+	}
+	clears := 0
+	if _, err := replayLegacy(ctx, p, q, func(int64) bool { return false }, func(int64) { clears++ }); err != nil {
+		t.Fatal(err)
+	}
+	if clears != 1 || f.state.Devices[p.ID].Inventory == nil || len(f.state.Devices[p.ID].Inventory.Repos) != 0 {
+		t.Fatalf("clear=%d inventory=%+v", clears, f.state.Devices[p.ID].Inventory)
+	}
+}
+
+func TestLegacyReplayRetriesOlderServerWithoutDetail(t *testing.T) {
+	ctx := context.Background()
+	_, f, p, q := legacyReplayFixture(t)
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now(), Pending: 3}}}); err != nil {
+		t.Fatal(err)
+	}
+	var refused atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "read", 500)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var batch envelope
+		if err := json.Unmarshal(body, &batch); err != nil {
+			t.Error(err)
+			http.Error(w, "json", 500)
+			return
+		}
+		if len(batch.Events) > 0 && batch.Events[0].Repository != nil && batch.Events[0].Repository.Pending != 0 {
+			refused.Add(1)
+			http.Error(w, "unsupported", http.StatusBadRequest)
+			return
+		}
+		f.transport(w, r)
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	if _, err := replayLegacy(ctx, p, q, always, func(int64) {}); err != nil || refused.Load() != 1 {
+		t.Fatalf("error=%v refused=%d", err, refused.Load())
 	}
 }

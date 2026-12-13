@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -233,4 +234,51 @@ func (f *legacyFreeze) openWorkingCopy(ctx context.Context, workRoot string) (*o
 	}
 	q, err := openOutboxUsing(ctx, work, math.MaxInt64/8, time.Hour, false)
 	return q, work, err
+}
+
+type deferredLegacyFact struct {
+	Offset int64       `json:"offset"`
+	Event  observation `json:"event"`
+}
+
+// deferFact durably records a refused archive event before replay can advance
+// the server across its old offset. Files remain in the archive until delivery
+// from the replacement journal is acknowledged.
+func (f *legacyFreeze) deferFact(fact legacyFact) error {
+	if fact.offset < 0 || (fact.event.Session == nil) == (fact.event.Repository == nil) {
+		return errors.New("invalid deferred legacy fact")
+	}
+	dir := filepath.Join(f.archive, "pending")
+	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("invalid legacy pending directory")
+	}
+	if err := syncDirectory(f.archive); err != nil {
+		return err
+	}
+	name := filepath.Join(dir, fmt.Sprintf("%020d.json", fact.offset))
+	v := deferredLegacyFact{Offset: fact.offset, Event: fact.event}
+	want, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err == nil {
+		got, readErr := io.ReadAll(io.LimitReader(file, 4<<20))
+		closeErr := file.Close()
+		if err := errors.Join(readErr, closeErr); err != nil {
+			return err
+		}
+		if !bytes.Equal(got, want) {
+			return errors.New("deferred legacy fact changed")
+		}
+		return nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return atomicJSON(name, v)
 }

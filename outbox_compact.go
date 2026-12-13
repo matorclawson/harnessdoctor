@@ -70,13 +70,13 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 	if repo != nil {
 		kept++
 	}
-	if int64(kept) > 1<<60-q.wireBase-end {
-		return errors.New("collector wire offset exhausted")
-	}
 	// A current inventory may itself exceed the budget. Copying it again on
 	// every delivery retry consumes disk without reducing the queue.
 	if skipUnchanged && int64(kept) == end-q.first {
 		return nil
+	}
+	if int64(kept) > 1<<60-q.wireBase-end {
+		return errors.New("collector wire offset exhausted")
 	}
 	// Copies coexist with their originals until the checkpoint is durable.
 	// Bound all planned copies together, including after a previous partial copy.
@@ -116,7 +116,7 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 	// A failed checkpoint after copying would leave those copies in the journal.
 	// Reject a checkpoint that the engine cannot store before writing any copies,
 	// so repeated compaction attempts do not grow an already oversized outbox.
-	checkpoint, err := encodeDeliveryCheckpoint(base, q.lost+end-q.first)
+	checkpoint, err := q.encodeCheckpoint(base, q.lost+end-q.first)
 	if err != nil {
 		return err
 	}
