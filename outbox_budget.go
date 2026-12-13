@@ -1,6 +1,9 @@
 package main
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 // checkpointBudget bounds the encoded checkpoint for every prefix observed
 // since construction. Retirements do not release budget: an earlier prefix
@@ -32,4 +35,36 @@ func (b *checkpointBudget) observe(id string, seat Seat) error {
 		b.perID[id] = size
 	}
 	return nil
+}
+
+// checkpointBudgetForQueue rebuilds the bound from the committed base and all
+// uncommitted prefixes. The caller holds q's lock. Repository events and
+// retirements cannot enlarge the checkpoint; a retirement must not remove an
+// earlier prefix's reservation.
+func (q *outbox) checkpointBudgetForQueue(ctx context.Context) (*checkpointBudget, error) {
+	b := newCheckpointBudget()
+	for id, seat := range q.base {
+		if err := b.observe(id, seat); err != nil {
+			return nil, err
+		}
+	}
+	for i := q.first; i < q.end; i++ {
+		r, err := q.node.Read(ctx, outPart, i, false)
+		if err != nil {
+			return nil, err
+		}
+		var v entry
+		if err := json.Unmarshal(r.Value, &v); err != nil {
+			return nil, err
+		}
+		if v.Event.Session == nil || !validID(v.Event.Session.ID) || v.Event.Session.State == "retired" {
+			continue
+		}
+		s := *v.Event.Session
+		s.Usage.Offset, s.Usage.File = v.Offset, v.File
+		if err := b.observe(s.ID, s); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
 }

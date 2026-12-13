@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCheckpointBudgetBoundsEveryPrefix(t *testing.T) {
@@ -39,5 +42,73 @@ func TestCheckpointBudgetBoundsEveryPrefix(t *testing.T) {
 			delete(seats, id)
 			check()
 		}
+	}
+}
+
+func TestCheckpointBudgetRebuildFromQueue(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := session("one")
+	s.Config = strings.Repeat("x", 400)
+	s.Usage.Offset, s.Usage.File = 12345, 6789
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	s.Config = ""
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, Seat{ID: s.ID, State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	q.Lock()
+	b, err := q.checkpointBudgetForQueue(ctx)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := map[string]Seat{}
+	for i := q.first; i < q.end; i++ {
+		r, err := q.node.Read(ctx, outPart, i, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v entry
+		if err := json.Unmarshal(r.Value, &v); err != nil {
+			t.Fatal(err)
+		}
+		applyLocal(base, v)
+		encoded, err := encodeDeliveryCheckpoint(base, math.MinInt64)
+		if err != nil || len(encoded) > b.bytes {
+			t.Fatalf("prefix %d: size=%d bound=%d error=%v", i, len(encoded), b.bytes, err)
+		}
+	}
+	q.Lock()
+	err = q.advance(ctx, q.end, false)
+	if err == nil {
+		var next *checkpointBudget
+		next, err = q.checkpointBudgetForQueue(ctx)
+		if err == nil && next.bytes >= b.bytes {
+			t.Errorf("committed retirement did not release reservation: %d >= %d", next.bytes, b.bytes)
+		}
+	}
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
 	}
 }
