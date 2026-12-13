@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/subtle"
 	"errors"
+	"net/http"
 	"sync"
 	"time"
 )
@@ -22,8 +23,8 @@ type heldTaskAdvisory struct {
 	deadline       time.Time
 }
 type taskAdvisoryGrant struct {
-	device, runner, token  string
-	sequence, lastRendered int64
+	device, runner, token           string
+	sequence, lastRendered, started int64
 }
 type taskAdvisoryScope struct{ device, runner string }
 type taskAdvisories struct {
@@ -38,8 +39,8 @@ const taskAdvisoryTTL = 30 * time.Second
 
 // enable must be called under the caller's authorization lock after it has
 // established a collector-owned session and server-generated runner generation.
-func (h *taskAdvisories) enable(device, id, runner string, now time.Time) (string, error) {
-	if !validID(device) || !validID(id) || !validID(runner) {
+func (h *taskAdvisories) enable(device, id, runner string, started int64, now time.Time) (string, error) {
+	if !validID(device) || !validID(id) || !validID(runner) || started <= 0 {
 		return "", errors.New("invalid advisory scope")
 	}
 	token := secret(24)
@@ -51,7 +52,7 @@ func (h *taskAdvisories) enable(device, id, runner string, now time.Time) (strin
 	if _, ok := h.grants[id]; !ok && len(h.grants) >= taskAdvisoryLimit {
 		return "", errors.New("too many advisory grants")
 	}
-	h.grants[id] = taskAdvisoryGrant{device: device, runner: runner, token: token}
+	h.grants[id] = taskAdvisoryGrant{device: device, runner: runner, token: token, started: started}
 	delete(h.rows, id)
 	h.scheduleLocked(now)
 	return token, nil
@@ -59,7 +60,7 @@ func (h *taskAdvisories) enable(device, id, runner string, now time.Time) (strin
 
 // put accepts a new sample or a clear. The caller must hold its authorization
 // lock through this call and check ownership, enrollment, consent and runner.
-func (h *taskAdvisories) put(device, id, runner, token string, sequence int64, sample *taskAdvisory, now time.Time) error {
+func (h *taskAdvisories) put(device, id, runner, token string, started, sequence int64, sample *taskAdvisory, now time.Time) error {
 	if sequence <= 0 {
 		return errors.New("invalid advisory sequence")
 	}
@@ -69,7 +70,7 @@ func (h *taskAdvisories) put(device, id, runner, token string, sequence int64, s
 	h.Lock()
 	defer h.Unlock()
 	grant, ok := h.grants[id]
-	if !ok || token == "" || subtle.ConstantTimeCompare([]byte(grant.token), []byte(token)) != 1 || grant.device != device || grant.runner != runner {
+	if !ok || token == "" || subtle.ConstantTimeCompare([]byte(grant.token), []byte(token)) != 1 || grant.device != device || grant.runner != runner || grant.started != started {
 		return errors.New("advisory consent withdrawn")
 	}
 	if sequence <= grant.sequence {
@@ -127,6 +128,33 @@ func (h *taskAdvisories) drop(id, token string, now time.Time) bool {
 
 // scheduleLocked starts at most one worker; its buffered wake coalesces bursts
 // of updates. The worker alone owns its timer and scans the bounded rows.
+// dropDevice and observeSession run only under the fleet authorization lock.
+// A new owner, runner or non-live observation invalidates the current grant.
+func (h *taskAdvisories) dropDevice(device string, now time.Time) {
+	h.Lock()
+	defer h.Unlock()
+	for id, grant := range h.grants {
+		if grant.device == device {
+			delete(h.grants, id)
+			delete(h.rows, id)
+		}
+	}
+	h.scheduleLocked(now)
+}
+func (h *taskAdvisories) observeSession(device string, seat Seat, now time.Time) {
+	h.Lock()
+	defer h.Unlock()
+	grant, ok := h.grants[seat.ID]
+	if !ok {
+		return
+	}
+	live := seat.CLI == "agy" && seat.Started > 0 && seat.State != "offline" && seat.State != "gone" && seat.State != "unknown" && seat.State != "no-runner" && seat.State != "retired"
+	if !live || grant.device != device || grant.started != seat.Started {
+		delete(h.grants, seat.ID)
+		delete(h.rows, seat.ID)
+		h.scheduleLocked(now)
+	}
+}
 func (h *taskAdvisories) scheduleLocked(_ time.Time) {
 	if h.wake == nil {
 		if len(h.rows) == 0 {
@@ -214,4 +242,44 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	}
 	h.scheduleLocked(now)
 	return out
+}
+
+const taskAdvisoryPath = "/api/collector/task-advisory"
+
+// takeTaskAdvisory is called with the fleet authorization lock held. It neither
+// journals the advisory nor logs the request body; absent grants fail closed.
+// Runner start is only second-resolution; no production grant issuer is wired
+// until a stronger process-generation fence and owner consent are established.
+func (f *fleet) takeTaskAdvisory(w http.ResponseWriter, d *device, body []byte) {
+	var request struct {
+		ID       string        `json:"id"`
+		Runner   string        `json:"runner"`
+		Grant    string        `json:"grant"`
+		Sequence int64         `json:"sequence"`
+		Sample   *taskAdvisory `json:"sample"`
+	}
+	if strict(body, &request) != nil || !validID(request.ID) || !validID(request.Runner) || len(request.Grant) > 128 {
+		http.Error(w, "invalid advisory request", 400)
+		return
+	}
+	if f.state.Owners[request.ID] != d.ID {
+		http.Error(w, "advisory not authorized", 403)
+		return
+	}
+	f.e.mu.RLock()
+	current := f.e.seats[request.ID]
+	var seat Seat
+	if current != nil {
+		seat = current.Seat
+	}
+	f.e.mu.RUnlock()
+	if current == nil || seat.CLI != "agy" || seat.Started <= 0 || seat.State == "offline" || seat.State == "gone" || seat.State == "unknown" || seat.State == "no-runner" {
+		http.Error(w, "advisory not authorized", 403)
+		return
+	}
+	if err := f.e.advisories.put(d.ID, request.ID, request.Runner, request.Grant, seat.Started, request.Sequence, request.Sample, time.Now()); err != nil {
+		http.Error(w, "advisory not authorized", 403)
+		return
+	}
+	jsonOut(w, map[string]string{"status": "ok"})
 }

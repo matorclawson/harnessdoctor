@@ -231,6 +231,7 @@ func (f *fleet) owner(w http.ResponseWriter, r *http.Request, csrf string) {
 		log.Printf("repository projection write failed: %v", err)
 	}
 	f.e.activity.drop(d.ID, "")
+	f.e.advisories.dropDevice(d.ID, time.Now())
 	if f.save(w) {
 		d.record(f.feed, "Revoked")
 		http.Redirect(w, r, "/collectors", 303)
@@ -244,7 +245,11 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request", 400)
 		return
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
+	limit := int64(2 << 20)
+	if r.URL.Path == taskAdvisoryPath {
+		limit = 1024
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		http.Error(w, "request too large", 413)
 		return
@@ -255,7 +260,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
-	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" && r.URL.Path != activityPath && r.URL.Path != stopReportPath {
+	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" && r.URL.Path != activityPath && r.URL.Path != stopReportPath && r.URL.Path != taskAdvisoryPath {
 		http.NotFound(w, r)
 		return
 	}
@@ -337,6 +342,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		f.takeActivity(w, id, b)
 		return
 	}
+	if r.URL.Path == taskAdvisoryPath {
+		f.takeTaskAdvisory(w, d, b)
+		return
+	}
 	if r.URL.Path == stopReportPath {
 		f.takeStops(w, d, b)
 		return
@@ -383,6 +392,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "observation write failed", 503)
 				return
 			}
+			f.e.advisories.observeSession(id, *event.Session, time.Now())
 		} else {
 			d.Inventory = event.Repository
 			f.e.noteReport(id, event.Repository)

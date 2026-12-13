@@ -285,6 +285,7 @@ type Engine struct {
 	unread                  holds
 	rewritten               int64 // the journal's size after the last trim; used by trim alone
 	activity                activityHeld
+	advisories              taskAdvisories
 	checkpointMu            sync.Mutex
 	fleet                   *fleet
 	split                   bool

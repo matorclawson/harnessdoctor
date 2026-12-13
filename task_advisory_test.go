@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,12 +12,12 @@ func TestTaskAdvisoryExpiryAndGenerations(t *testing.T) {
 	at := time.Now()
 	base := at.Unix()
 	h := &taskAdvisories{}
-	grant, err := h.enable("device", "seat", "runner-one", at)
+	grant, err := h.enable("device", "seat", "runner-one", 1, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	put := func(seq int64, s *taskAdvisory, now time.Time) error {
-		return h.put("device", "seat", "runner-one", grant, seq, s, now)
+		return h.put("device", "seat", "runner-one", grant, 1, seq, s, now)
 	}
 	may := map[string]taskAdvisoryScope{"seat": {device: "device", runner: "runner-one"}}
 	sample := taskAdvisory{ID: "seat", Source: "agy-screen", Count: 2, RenderedAt: base}
@@ -58,14 +59,14 @@ func TestTaskAdvisoryExpiryAndGenerations(t *testing.T) {
 	if err := put(6, &sample, at.Add(32*time.Second)); err == nil {
 		t.Fatal("withdrawn grant accepted")
 	}
-	newGrant, err := h.enable("device", "seat", "runner-two", at.Add(32*time.Second))
+	newGrant, err := h.enable("device", "seat", "runner-two", 1, at.Add(32*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if h.drop("seat", grant, at.Add(32*time.Second)) {
 		t.Fatal("old cleanup removed replacement")
 	}
-	if err := h.put("device", "seat", "runner-two", newGrant, 1, &taskAdvisory{ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: base + 32}, at.Add(32*time.Second)); err != nil {
+	if err := h.put("device", "seat", "runner-two", newGrant, 1, 1, &taskAdvisory{ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: base + 32}, at.Add(32*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err := put(7, &sample, at.Add(32*time.Second)); err == nil {
@@ -75,12 +76,12 @@ func TestTaskAdvisoryExpiryAndGenerations(t *testing.T) {
 func TestTaskAdvisoryRejectsInvalidSnapshots(t *testing.T) {
 	h := &taskAdvisories{}
 	at := time.Unix(100, 0)
-	grant, err := h.enable("device", "seat", "runner", at)
+	grant, err := h.enable("device", "seat", "runner", 1, at)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range []taskAdvisory{{ID: "seat", Source: "agy-screen", Count: -1, RenderedAt: 100}, {ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: 60}, {ID: "other", Source: "agy-screen", Count: 1, RenderedAt: 100}, {ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: 106}, {ID: "seat", Source: "forged", Count: 1, RenderedAt: 100}, {ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: 100, ExpiresAt: 999}} {
-		if err := h.put("device", "seat", "runner", grant, 1, &s, at); err == nil {
+		if err := h.put("device", "seat", "runner", grant, 1, 1, &s, at); err == nil {
 			t.Fatal("accepted invalid sample")
 		}
 	}
@@ -91,12 +92,12 @@ func TestTaskAdvisorySubsecondRenderDeadline(t *testing.T) {
 	render := now.Unix()
 	receipt := time.Unix(render, 800000000)
 	h := &taskAdvisories{}
-	grant, err := h.enable("device", "seat", "runner", receipt)
+	grant, err := h.enable("device", "seat", "runner", 1, receipt)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sample := taskAdvisory{ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: render}
-	if err := h.put("device", "seat", "runner", grant, 1, &sample, receipt); err != nil {
+	if err := h.put("device", "seat", "runner", grant, 1, 1, &sample, receipt); err != nil {
 		t.Fatal(err)
 	}
 	allowed := map[string]taskAdvisoryScope{"seat": {device: "device", runner: "runner"}}
@@ -109,7 +110,7 @@ func TestTaskAdvisorySubsecondRenderDeadline(t *testing.T) {
 func TestTaskAdvisoryConcurrentUpdatesAndClears(t *testing.T) {
 	h := &taskAdvisories{}
 	now := time.Now()
-	grant, err := h.enable("device", "seat", "runner", now)
+	grant, err := h.enable("device", "seat", "runner", 1, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +127,7 @@ func TestTaskAdvisoryConcurrentUpdatesAndClears(t *testing.T) {
 				if (i+j)%2 == 0 {
 					sample = &taskAdvisory{ID: "seat", Source: "agy-screen", Count: i, RenderedAt: at.Unix()}
 				}
-				if err := h.put("device", "seat", "runner", grant, seq, sample, at); err != nil {
+				if err := h.put("device", "seat", "runner", grant, 1, seq, sample, at); err != nil {
 					t.Errorf("put: %v", err)
 					return
 				}
@@ -139,5 +140,79 @@ func TestTaskAdvisoryConcurrentUpdatesAndClears(t *testing.T) {
 	wg.Wait()
 	if !h.drop("seat", grant, time.Now()) {
 		t.Fatal("grant lost")
+	}
+}
+
+func TestTaskAdvisoryTransportRequiresOwnerAndRunnerGrant(t *testing.T) {
+	e, f, p := collectorServer(t)
+	ctx := context.Background()
+	now := time.Now()
+	seat := session("seat")
+	seat.CLI = "agy"
+	seat.Started = now.Unix() - 10
+	if err := e.put(ctx, seat); err != nil {
+		t.Fatal(err)
+	}
+	f.Lock()
+	f.state.Owners[seat.ID] = p.ID
+	f.Unlock()
+	grant, err := e.advisories.enable(p.ID, seat.ID, "runner", seat.Started, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := struct {
+		ID       string        `json:"id"`
+		Runner   string        `json:"runner"`
+		Grant    string        `json:"grant"`
+		Sequence int64         `json:"sequence"`
+		Sample   *taskAdvisory `json:"sample"`
+	}{ID: seat.ID, Runner: "runner", Grant: grant, Sequence: 1, Sample: &taskAdvisory{ID: seat.ID, Source: "agy-screen", Count: 2, RenderedAt: now.Unix()}}
+	post := func() error { var out map[string]string; return send(ctx, p, taskAdvisoryPath, request, &out) }
+	if err := post(); err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]taskAdvisoryScope{seat.ID: {device: p.ID, runner: "runner"}}
+	if got := e.advisories.snapshot(now, allowed); got[seat.ID].Count != 2 {
+		t.Fatalf("stored=%v", got)
+	}
+	seat.Started++
+	if err := e.put(ctx, seat); err != nil {
+		t.Fatal(err)
+	}
+	request.Sequence++
+	if err := post(); err == nil {
+		t.Fatal("accepted changed runner")
+	}
+	f.Lock()
+	f.state.Owners[seat.ID] = "other"
+	f.Unlock()
+	if err := post(); err == nil {
+		t.Fatal("accepted other owner")
+	}
+	e.advisories.drop(seat.ID, grant, time.Now())
+}
+
+func TestTaskAdvisoryInvalidatesOnSessionAndCollectorChange(t *testing.T) {
+	now := time.Now()
+	h := &taskAdvisories{}
+	grant, err := h.enable("device", "seat", "runner", 10, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := &taskAdvisory{ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: now.Unix()}
+	if err := h.put("device", "seat", "runner", grant, 10, 1, sample, now); err != nil {
+		t.Fatal(err)
+	}
+	h.observeSession("device", Seat{ID: "seat", CLI: "agy", State: "working", Started: 11}, now)
+	if err := h.put("device", "seat", "runner", grant, 10, 2, sample, now); err == nil {
+		t.Fatal("old runner accepted")
+	}
+	grant, err = h.enable("device", "seat", "runner-two", 11, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.dropDevice("device", now)
+	if err := h.put("device", "seat", "runner-two", grant, 11, 1, sample, now); err == nil {
+		t.Fatal("revoked collector accepted")
 	}
 }
