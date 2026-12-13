@@ -502,7 +502,7 @@ func (f *legacyFreeze) beginMigration() error {
 	}
 	intent := legacyMigrationIntent{Schema: 1, Source: f.source, Archive: archive, JournalHash: f.journalHash}
 	name := f.source + ".migration.json"
-	existing, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	existing, err := openMigrationMarker(f.source)
 	if err == nil {
 		info, statErr := existing.Stat()
 		data, readErr := io.ReadAll(io.LimitReader(existing, 4097))
@@ -524,7 +524,7 @@ func (f *legacyFreeze) beginMigration() error {
 	if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	for _, path := range []string{f.source + ".migration-stage", f.source + ".migration-legacy"} {
+	for _, path := range []string{f.source + ".migration-stage", f.source + ".migration-legacy", f.source + ".migration-complete.json"} {
 		if _, err := os.Lstat(path); err == nil {
 			return errors.New("migration staging or backup path already exists")
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -532,6 +532,11 @@ func (f *legacyFreeze) beginMigration() error {
 		}
 	}
 	intent.BuildID = secret(12)
+	if _, err := os.Lstat(f.source + ".migration-work-" + intent.BuildID); err == nil {
+		return errors.New("migration work path already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	if _, err := os.Lstat(f.source + ".migration-build-" + intent.BuildID); err == nil {
 		return errors.New("migration build path already exists")
 	} else if !errors.Is(err, os.ErrNotExist) {

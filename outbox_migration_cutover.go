@@ -11,6 +11,16 @@ import (
 	"time"
 )
 
+// openMigrationMarker supports retry after the completed marker rename has
+// succeeded but its directory sync returned an error.
+func openMigrationMarker(source string) (*os.File, error) {
+	f, err := os.OpenFile(source+".migration.json", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return os.OpenFile(source+".migration-complete.json", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	}
+	return f, err
+}
+
 // cutoverLegacy installs only the prepared empty translated journal. The
 // caller holds the migration gate and the original journal locks throughout.
 // The intent remains until both renames and their parent syncs succeed.
@@ -96,7 +106,16 @@ func cutoverLegacyUsing(ctx context.Context, f *legacyFreeze, stage string, base
 			return err
 		}
 	}
-	if err := os.Remove(source + ".migration.json"); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(source + ".migration.json"); err == nil {
+		if _, err := os.Lstat(source + ".migration-complete.json"); err == nil {
+			return errors.New("migration completion already exists")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err := rename(source+".migration.json", source+".migration-complete.json"); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return sync(filepath.Dir(source))
@@ -115,7 +134,7 @@ func resumeLegacyCutover(ctx context.Context, source string, base, limit int64, 
 		return err
 	}
 	defer gate.Close()
-	in, err := os.OpenFile(source+".migration.json", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	in, err := openMigrationMarker(source)
 	if err != nil {
 		return err
 	}
@@ -168,14 +187,14 @@ func resumeLegacyCutover(ctx context.Context, source string, base, limit int64, 
 
 // migrateLegacyCollector is invoked only with the collector service stopped.
 // It preserves the frozen archive and original journal after installation.
-func migrateLegacyCollector(ctx context.Context, p profile, source, archive string, limit int64, age time.Duration, share func(int64) bool, cleared func(int64)) error {
+func migrateLegacyCollector(ctx context.Context, p profile, source, archive string, limit int64, age time.Duration, share func(int64) bool, cleared func(int64)) (retErr error) {
 	sourceParent, err := filepath.EvalSymlinks(filepath.Dir(source))
 	if err != nil {
 		return err
 	}
 	source = filepath.Join(sourceParent, filepath.Base(source))
 	if _, err := os.Lstat(source + ".migration-legacy"); err == nil {
-		marker, err := os.OpenFile(source+".migration.json", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		marker, err := openMigrationMarker(source)
 		if err != nil {
 			return err
 		}
@@ -213,11 +232,44 @@ func migrateLegacyCollector(ctx context.Context, p profile, source, archive stri
 	if err := frozen.beginMigration(); err != nil {
 		return err
 	}
-	work, _, err := frozen.openWorkingCopy(ctx, sourceParent)
+	workRoot := source + ".migration-work-" + frozen.buildID
+	if info, err := os.Lstat(workRoot); err == nil {
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("invalid migration work directory")
+		}
+		if err := os.RemoveAll(workRoot); err != nil {
+			return err
+		}
+		if err := syncDirectory(sourceParent); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Mkdir(workRoot, 0700); err != nil {
+		return err
+	}
+	if err := syncDirectory(sourceParent); err != nil {
+		return err
+	}
+	defer func() {
+		err := os.RemoveAll(workRoot)
+		if err == nil {
+			err = syncDirectory(sourceParent)
+		}
+		if retErr == nil {
+			retErr = err
+		}
+	}()
+	work, _, err := frozen.openWorkingCopy(ctx, workRoot)
 	if err != nil {
 		return err
 	}
-	defer work.node.Close()
+	defer func() {
+		if err := work.node.Close(); retErr == nil {
+			retErr = err
+		}
+	}()
 	baseline, hash, err := frozen.saveBaseline(work)
 	if err != nil {
 		return err
@@ -225,6 +277,15 @@ func migrateLegacyCollector(ctx context.Context, p profile, source, archive stri
 	base, err := replayLegacyUsing(ctx, p, work, share, cleared, frozen.deferFact)
 	if err != nil {
 		return err
+	}
+	if base == 0 {
+		if work.first != 0 || work.end != 0 || len(work.last) != 0 {
+			return errors.New("zero server sequence with nonempty legacy outbox")
+		}
+		if err := os.Remove(source + ".migration.json"); err != nil {
+			return err
+		}
+		return syncDirectory(sourceParent)
 	}
 	stage := source + ".migration-stage"
 	if _, err := os.Lstat(stage); errors.Is(err, os.ErrNotExist) {

@@ -11,7 +11,7 @@ import (
 )
 
 func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
-	for _, failure := range []string{"first sync", "second rename", "second sync"} {
+	for _, failure := range []string{"first sync", "second rename", "second sync", "final sync"} {
 		t.Run(failure, func(t *testing.T) {
 			ctx := context.Background()
 			parent := t.TempDir()
@@ -63,7 +63,7 @@ func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
 			}
 			sync := func(path string) error {
 				syncs++
-				if (failure == "first sync" && syncs == 1) || (failure == "second sync" && syncs == 2) {
+				if (failure == "first sync" && syncs == 1) || (failure == "second sync" && syncs == 2) || (failure == "final sync" && syncs == 3) {
 					return syscall.EIO
 				}
 				return syncDirectory(path)
@@ -74,9 +74,11 @@ func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
 			if err := frozen.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if q, err := openOutbox(ctx, source, 1<<20, time.Hour); err == nil {
-				q.node.Close()
-				t.Fatal("opened incomplete cutover")
+			if failure != "final sync" {
+				if q, err := openOutbox(ctx, source, 1<<20, time.Hour); err == nil {
+					q.node.Close()
+					t.Fatal("opened incomplete cutover")
+				}
 			}
 			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err != nil {
 				t.Fatalf("resume: %v", err)
@@ -143,6 +145,13 @@ func TestMigrateLegacyCollectorRetriesPartialBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	build := source + ".migration-build-" + frozen.buildID
+	workRoot := source + ".migration-work-" + frozen.buildID
+	if err := os.Mkdir(workRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workRoot, "partial"), []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(build, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +164,9 @@ func TestMigrateLegacyCollectorRetriesPartialBuild(t *testing.T) {
 	if err := migrateLegacyCollector(ctx, p, source, archive, 16<<20, time.Hour, always, func(int64) {}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Stat(workRoot); !os.IsNotExist(err) {
+		t.Fatalf("replay scratch remains: %v", err)
+	}
 	if _, err := os.Stat(build); !os.IsNotExist(err) {
 		t.Fatalf("partial build remains: %v", err)
 	}
@@ -165,5 +177,32 @@ func TestMigrateLegacyCollectorRetriesPartialBuild(t *testing.T) {
 	defer q.node.Close()
 	if !q.translated {
 		t.Fatal("migration did not finish")
+	}
+}
+
+func TestMigrateEmptyOutboxDoesNotFenceStartup(t *testing.T) {
+	ctx := context.Background()
+	_, fleet, p := collectorServer(t)
+	source := filepath.Join(t.TempDir(), "outbox")
+	q, err := openOutbox(ctx, source, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if fleet.state.Devices[p.ID].Next != 0 {
+		t.Fatal("expected empty server sequence")
+	}
+	if err := migrateLegacyCollector(ctx, p, source, filepath.Join(t.TempDir(), "archive"), 1<<20, time.Hour, always, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, source, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.translated || q.first != 0 || q.end != 0 {
+		t.Fatalf("unexpected replacement: translated=%v first=%d end=%d", q.translated, q.first, q.end)
 	}
 }

@@ -253,5 +253,7 @@ func createTranslatedOutboxWithBaseline(ctx context.Context, path string, limit 
 	if err = syncDirectory(path); err != nil {
 		return nil, err
 	}
-	return openOutbox(ctx, path, limit, age)
+	// This directory was created exclusively by this function and is not yet
+	// published at the live path; no sibling migration-open lock is needed.
+	return openOutboxInternal(ctx, path, limit, age, true, true)
 }
