@@ -10,7 +10,7 @@ import (
 )
 
 func TestReconcileConfirmed(t *testing.T) {
-	const base = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[{"id":"seat","cli":"Claude Code","host":"h1","pane":"%1","session":"seat","log":"keep"}],"discovered":[{"id":"other","cli":"Codex","host":"h2","pane":"%2","session":"seat","tmux":"s"}]}`
+	const base = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[{"id":"seat","cli":"Claude Code","host":"h1","pane":"%1","session":"seat"}],"discovered":[{"id":"other","cli":"Codex","host":"h2","pane":"%2","session":"seat","tmux":"s"}]}`
 	b := []byte(base)
 	out, err := reconcileConfirmed(b, b, "seat", "other", "s", "%2")
 	if err != nil {
@@ -20,7 +20,7 @@ func TestReconcileConfirmed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Seats) != 1 || c.Seats[0].ID != "seat" || c.Seats[0].Pane != "%2" || c.Seats[0].Server != "s" || c.Seats[0].CLI != "Codex" || c.Seats[0].Log != "keep" || len(c.Found) != 0 {
+	if len(c.Seats) != 1 || c.Seats[0].ID != "seat" || c.Seats[0].Pane != "%2" || c.Seats[0].Server != "s" || c.Seats[0].CLI != "Codex" || len(c.Found) != 0 {
 		t.Fatalf("unexpected output: %+v", c)
 	}
 	var raw map[string]json.RawMessage
@@ -28,7 +28,7 @@ func TestReconcileConfirmed(t *testing.T) {
 		t.Fatal("missing discovered list")
 	}
 	// The canonical record may itself be discovered; preserve it there.
-	foundCanonical := strings.Replace(base, `"sessions":[{"id":"seat","cli":"Claude Code","host":"h1","pane":"%1","session":"seat","log":"keep"}],"discovered":[`, `"sessions":[],"discovered":[{"id":"seat","cli":"Claude Code","host":"h1","pane":"%1","session":"seat","log":"keep","tmux":"s"},`, 1)
+	foundCanonical := strings.Replace(base, `"sessions":[{"id":"seat","cli":"Claude Code","host":"h1","pane":"%1","session":"seat"}],"discovered":[`, `"sessions":[],"discovered":[{"id":"seat","cli":"Claude Code","host":"h1","pane":"%1","session":"seat","tmux":"s"},`, 1)
 	foundOut, err := reconcileConfirmed([]byte(foundCanonical), []byte(foundCanonical), "seat", "other", "s", "%2")
 	if err != nil {
 		t.Fatal(err)
@@ -36,6 +36,16 @@ func TestReconcileConfirmed(t *testing.T) {
 	fc, err := parseInventory(foundOut)
 	if err != nil || len(fc.Found) != 1 || fc.Found[0].ID != "seat" || fc.Found[0].Pane != "%2" || fc.Found[0].CLI != "Codex" {
 		t.Fatalf("discovered canonical: %+v %v", fc.Found, err)
+	}
+	for _, field := range []string{`"log":"keep"`, `"ProcessName":"claude"`, `"WINDOW":123`} {
+		withOverride := strings.Replace(base, `"session":"seat"}],`, `"session":"seat",`+field+`}],`, 1)
+		if _, err := reconcileConfirmed([]byte(withOverride), []byte(withOverride), "seat", "other", "s", "%2"); err == nil {
+			t.Fatalf("accepted old harness override %s", field)
+		}
+		sameCLI := strings.Replace(withOverride, `"cli":"Claude Code"`, `"cli":"Codex"`, 1)
+		if _, err := reconcileConfirmed([]byte(sameCLI), []byte(sameCLI), "seat", "other", "s", "%2"); err != nil {
+			t.Fatalf("same-harness override %s rejected: %v", field, err)
+		}
 	}
 
 	// Host names are labels, so a third owner under an alias still blocks.

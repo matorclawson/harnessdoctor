@@ -78,6 +78,15 @@ func reconcileConfirmed(current, snapshot []byte, canonicalID, duplicateID, serv
 	if e1 != nil || e2 != nil || sessionName(a) != canonicalID || sessionName(b) != canonicalID || b.Pane != pane || b.Server != server || (a.Server != "" && a.Server != server) {
 		return nil, refuse
 	}
+	if a.CLI != b.CLI {
+		// Overrides belong to the old harness. Do not silently discard them or
+		// carry them onto a different harness without explicit resolution.
+		for k := range canon {
+			if strings.EqualFold(k, "log") || strings.EqualFold(k, "processName") || strings.EqualFold(k, "window") {
+				return nil, refuse
+			}
+		}
+	}
 	for _, list := range [][]map[string]json.RawMessage{rows, found} {
 		for _, row := range list {
 			t, e := rowTarget(row)
