@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -352,5 +354,68 @@ func TestEnrollmentRosterSeedsLastSeenFromExistingProjection(t *testing.T) {
 	rows, _ := e.board()
 	if len(rows) != 1 || rows[0].Host != "host-a" || rows[0].CLI != "agy" || rows[0].At != 100 {
 		t.Fatalf("rows=%+v", rows)
+	}
+}
+
+// A representative export exercises the real board and its durable fallback.
+func TestEnrollmentRosterSample170(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "sample.txt")
+	var sample strings.Builder
+	for i := 0; i < 170; i++ {
+		fmt.Fprintf(&sample, "sample-seat-%03d\n", i)
+	}
+	if err := os.WriteFile(source, []byte(sample.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "engine")
+	e, err := openWithRoster(path, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		s := session(fmt.Sprintf("sample-seat-%03d", i))
+		s.Host, s.CLI, s.At = "sample-host", "agy", 100
+		if err := e.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(rows []Seat) {
+		t.Helper()
+		if len(rows) != 170 {
+			t.Fatalf("got %d rows, want 170", len(rows))
+		}
+		seen := map[string]bool{}
+		for _, row := range rows {
+			if seen[row.ID] {
+				t.Fatalf("duplicate %s", row.ID)
+			}
+			seen[row.ID] = true
+			if row.ID >= "sample-seat-020" && (row.State != "unknown" || row.At != 0 || row.Rule != "roster.unobserved") {
+				t.Fatalf("invented evidence: %+v", row)
+			}
+		}
+	}
+	rows, _ := e.board()
+	check(rows)
+	if err := e.saveCheckpoint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	e, err = openWithRoster(path, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	rows, _ = e.board()
+	check(rows)
+	if e.health(false)["rosterUnavailable"] != true {
+		t.Fatal("missing export not reported")
 	}
 }
