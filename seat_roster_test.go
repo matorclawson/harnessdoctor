@@ -645,3 +645,41 @@ func TestProposedOAIRosterSelection(t *testing.T) {
 		t.Fatalf("missing initial snapshot: %+v %s", got, status)
 	}
 }
+
+func TestProposedOAIRosterCacheEnvelope(t *testing.T) {
+	source := "configured-source"
+	empty := []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[]}`)
+	encoded, err := encodeOAIRosterCache(source, empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeOAIRosterCache(encoded, source)
+	if err != nil || len(got.Entries) != 0 || !got.ExportedAt.Equal(time.Date(2026, 12, 13, 20, 0, 0, 0, time.UTC)) {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	for _, tc := range []struct {
+		source string
+		data   []byte
+	}{
+		{"other-source", encoded},
+		{source, []byte(strings.Replace(string(encoded), `"schema":1`, `"schema":2`, 1))},
+		{source, []byte(strings.Replace(string(encoded), `"source":`, `"source":"configured-source","source":`, 1))},
+		{source, encoded[:len(encoded)-1]},
+	} {
+		if _, err := decodeOAIRosterCache(tc.data, tc.source); err == nil {
+			t.Fatalf("accepted invalid cache: %q", tc.data)
+		}
+	}
+	if _, err := encodeOAIRosterCache(source, []byte(`{}`)); err == nil {
+		t.Fatal("cached invalid document")
+	}
+	// A 128-level document remains valid when nested within the cache envelope.
+	deep := []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[],"x":` + strings.Repeat(`[`, 127) + `0` + strings.Repeat(`]`, 127) + `}`)
+	encoded, err = encodeOAIRosterCache(source, deep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = decodeOAIRosterCache(encoded, source); err != nil {
+		t.Fatalf("deep cache: %v", err)
+	}
+}

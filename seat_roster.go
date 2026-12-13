@@ -78,10 +78,53 @@ func selectOAIRoster(data []byte, readErr error, previous *oaiRosterSnapshot, no
 	return current, status
 }
 
+// The cache contains the original document, so a reload cannot refresh its
+// generation time. It is historical evidence and does not establish source
+// authorization or clock confidence. File protection and persistence are not
+// provided by these unwired encoding helpers.
+type oaiRosterCacheEnvelope struct {
+	Schema   int             `json:"schema"`
+	Source   string          `json:"source"`
+	Document json.RawMessage `json:"document"`
+}
+
+func encodeOAIRosterCache(source string, data []byte) ([]byte, error) {
+	if source == "" || len(source) > 4096 || !utf8.ValidString(source) {
+		return nil, errors.New("missing OAI cache source")
+	}
+	if _, err := parseOAIRoster(data); err != nil {
+		return nil, err
+	}
+	encodedSource, err := json.Marshal(source)
+	if err != nil {
+		return nil, err
+	}
+	result := append([]byte(`{"schema":1,"source":`), encodedSource...)
+	result = append(result, []byte(`,"document":`)...)
+	result = append(result, data...)
+	return append(result, '}'), nil
+}
+
+func decodeOAIRosterCache(data []byte, source string) (*oaiRosterSnapshot, error) {
+	if source == "" || len(source) > 4096 || !utf8.ValidString(source) || len(data) > (8<<20) || validateOAIJSONDepth(data, 129) != nil {
+		return nil, errors.New("invalid OAI cache")
+	}
+	if oaiFields(data, "schema", "source", "document") != nil {
+		return nil, errors.New("invalid OAI cache fields")
+	}
+	var envelope oaiRosterCacheEnvelope
+	if strict(data, &envelope) != nil || envelope.Schema != 1 || envelope.Source != source {
+		return nil, errors.New("invalid OAI cache identity")
+	}
+	return parseOAIRoster(envelope.Document)
+}
+
 // validateOAIJSON rejects duplicate members at every depth, including in
 // extensions that the consumer otherwise ignores. Limit nesting as well as
 // bytes so untrusted extensions cannot exhaust the stack.
-func validateOAIJSON(data []byte) error {
+func validateOAIJSON(data []byte) error { return validateOAIJSONDepth(data, 128) }
+
+func validateOAIJSONDepth(data []byte, maxDepth int) error {
 	if !utf8.Valid(data) {
 		return errors.New("invalid JSON encoding")
 	}
@@ -97,7 +140,7 @@ func validateOAIJSON(data []byte) error {
 		if !ok {
 			return nil
 		}
-		if depth >= 128 {
+		if depth >= maxDepth {
 			return errors.New("JSON nesting limit")
 		}
 		switch delim {
