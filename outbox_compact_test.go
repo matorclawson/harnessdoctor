@@ -1092,6 +1092,45 @@ func TestCompactCheckpointRemainsReadableByLegacyDecoder(t *testing.T) {
 	}
 }
 
+// Driven by testdata/legacy-checkpoint/run.sh; the directory is shared with
+// an executable built from the pre-encoding revision.
+func TestCheckpointRollbackFixture(t *testing.T) {
+	path := os.Getenv("HD_CHECKPOINT_FIXTURE")
+	mode := os.Getenv("HD_CHECKPOINT_MODE")
+	if path == "" || mode == "" {
+		t.Skip("cross-version fixture not requested")
+	}
+	ctx := context.Background()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	switch mode {
+	case "write":
+		s := session("current")
+		s.Usage.Offset, s.Usage.File = 123, 42
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		q.Lock()
+		err = q.advance(ctx, q.end, false)
+		q.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	case "verify":
+		if got := q.prior("current"); got.ID != "current" || got.Usage.Offset != 123 || got.Usage.File != 42 {
+			t.Fatalf("current: %+v", got)
+		}
+		if got := q.prior("legacy"); got.ID != "legacy" || got.Usage.Offset != 456 || got.Usage.File != 43 {
+			t.Fatalf("legacy: %+v", got)
+		}
+	default:
+		t.Fatalf("unknown fixture mode %q", mode)
+	}
+}
+
 func TestOversizedCheckpointRejectsAcknowledgmentWithoutAdvancing(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir()
