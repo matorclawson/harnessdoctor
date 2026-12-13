@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -20,6 +21,60 @@ type enrollmentRoster struct {
 	Prior             []string
 	HistoryIncomplete bool
 	ExportedAt        time.Time
+}
+
+// parseOAIRoster is an unwired parser for the proposed OAI artifact. Mail
+// timestamps are not runner liveness and are deliberately not projected.
+// The producer must establish snapshot completeness and trusted delivery.
+func parseOAIRoster(data []byte) (*enrollmentRoster, error) {
+	var doc struct {
+		Schema      string `json:"schema"`
+		GeneratedAt string `json:"generated_at"`
+		Entries     *[]struct {
+			Name              string          `json:"name"`
+			Archived          *bool           `json:"archived"`
+			CredentialEnabled *bool           `json:"credential_enabled"`
+			LastSentAt        json.RawMessage `json:"last_sent_at"`
+			LastReceivedAt    json.RawMessage `json:"last_received_at"`
+		} `json:"entries"`
+	}
+	if len(data) > 1<<20 || strict(data, &doc) != nil || doc.Schema != "openagentinbox.roster/v1" || doc.Entries == nil || len(*doc.Entries) > rosterHistoryLimit {
+		return nil, errors.New("invalid OAI roster")
+	}
+	parseUTC := func(s string) (time.Time, error) {
+		t, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil || !strings.HasSuffix(s, "Z") || t.IsZero() {
+			return time.Time{}, errors.New("invalid UTC time")
+		}
+		return t, nil
+	}
+	at, err := parseUTC(doc.GeneratedAt)
+	if err != nil {
+		return nil, errors.New("invalid OAI roster generation time")
+	}
+	seen := make(map[string]bool, len(*doc.Entries))
+	names := make([]string, 0, len(*doc.Entries))
+	for _, entry := range *doc.Entries {
+		if !validID(entry.Name) || seen[entry.Name] || entry.Archived == nil || entry.CredentialEnabled == nil {
+			return nil, errors.New("invalid OAI roster entry")
+		}
+		for _, raw := range []json.RawMessage{entry.LastSentAt, entry.LastReceivedAt} {
+			if string(raw) == "null" {
+				continue
+			}
+			var stamp string
+			if len(raw) == 0 || json.Unmarshal(raw, &stamp) != nil {
+				return nil, errors.New("invalid OAI mail time")
+			}
+			if _, err := parseUTC(stamp); err != nil {
+				return nil, errors.New("invalid OAI mail time")
+			}
+		}
+		seen[entry.Name] = true
+		names = append(names, entry.Name)
+	}
+	sort.Strings(names)
+	return &enrollmentRoster{Names: names, ExportedAt: at}, nil
 }
 
 // readEnrollmentRoster reads an explicit one-name-per-line export. It rejects

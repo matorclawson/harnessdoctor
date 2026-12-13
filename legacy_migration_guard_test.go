@@ -103,7 +103,7 @@ func TestLegacyPreflightDoesNotFenceLaterCreation(t *testing.T) {
 	}
 }
 
-// Refusal must not touch an existing lock even while another client holds it.
+// Refusal must not replace an existing lock while another client holds it.
 // This does not prevent old clients from migrating or replacing the directory.
 func TestConcurrentLegacyRefusalsPreserveHeldLock(t *testing.T) {
 	legacy := filepath.Join(t.TempDir(), "legacy")

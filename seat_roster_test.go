@@ -11,6 +11,33 @@ import (
 	"time"
 )
 
+func TestProposedOAIRosterParser(t *testing.T) {
+	entry := `{"name":"seat-a","archived":false,"credential_enabled":true,"last_sent_at":null,"last_received_at":"2026-12-13T19:00:00Z"}`
+	wrap := func(entries string) []byte {
+		return []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[` + entries + `]}`)
+	}
+	r, err := parseOAIRoster(wrap(entry))
+	if err != nil || !reflect.DeepEqual(r.Names, []string{"seat-a"}) || r.ExportedAt.Unix() == 0 {
+		t.Fatalf("roster=%+v err=%v", r, err)
+	}
+	if r, err := parseOAIRoster(wrap("")); err != nil || len(r.Names) != 0 {
+		t.Fatalf("empty snapshot: %+v %v", r, err)
+	}
+	for _, entries := range []string{
+		entry + "," + entry,
+		`{"name":"seat-a","credential_enabled":true,"last_sent_at":null,"last_received_at":null}`,
+		`{"name":"seat-a","archived":false,"credential_enabled":true,"last_received_at":null}`,
+		strings.Replace(entry, "2026-12-13T19:00:00Z", "bad", 1),
+	} {
+		if _, err := parseOAIRoster(wrap(entries)); err == nil {
+			t.Fatalf("accepted %s", entries)
+		}
+	}
+	if _, err := parseOAIRoster([]byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00+01:00","entries":[]}`)); err == nil {
+		t.Fatal("accepted non-UTC generation time")
+	}
+}
+
 func TestEnrollmentRosterRejectsIncompleteOrAmbiguousFiles(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "roster.txt")
