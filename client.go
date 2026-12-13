@@ -845,6 +845,17 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 		} else {
 			err = q.compactDue(ctx, time.Now())
 		}
+		if errors.Is(err, errMigrationPending) {
+			// Deliver the original migration offset; compaction may not copy it.
+			err, initial = nil, false
+		}
+		if err == nil && q.translated && q.baselinePath != "" {
+			_, importErr := q.importMigrationFact(ctx, share)
+			// Drain existing entries before retrying admission under pressure.
+			if importErr != nil && !errors.Is(importErr, errOutboxCapacity) && !errors.Is(importErr, errCheckpointCapacity) && !errors.Is(importErr, errDiskPressure) {
+				err = importErr
+			}
+		}
 		if errors.Is(err, errWireOffsetExhausted) {
 			// No copies can be allocated at the terminal sequence. Existing
 			// records can still be delivered at their already assigned offsets.

@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -113,5 +116,114 @@ func TestNextMigrationFactSkipsQueuedAndCompleted(t *testing.T) {
 	q.Unlock()
 	if err == nil {
 		t.Fatal("accepted corrupt pending fact")
+	}
+}
+
+func TestImportMigrationFactSupersessionAndPrivacy(t *testing.T) {
+	ctx := context.Background()
+	archive := t.TempDir()
+	q, err := openOutbox(ctx, filepath.Join(t.TempDir(), "journal"), 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	q.translated, q.baselinePath = true, filepath.Join(archive, "baseline.json")
+	pending := filepath.Join(archive, "pending")
+	if err := os.Mkdir(pending, 0700); err != nil {
+		t.Fatal(err)
+	}
+	save := func(i int64, event observation) {
+		t.Helper()
+		if err := atomicJSON(filepath.Join(pending, fmt.Sprintf("%020d.json", i)), deferredLegacyFact{Offset: i, Event: event}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live := session("returned")
+	if err := q.put(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+	save(1, observation{Session: &Seat{ID: live.ID, State: "retired", At: now()}})
+	moved, err := q.importMigrationFact(ctx, func(int64) bool { return false })
+	if err != nil || !moved {
+		t.Fatalf("supersede: moved=%v err=%v", moved, err)
+	}
+	done, err := q.migrationCompleted("00000000000000000001.json")
+	if err != nil || !done || q.prior(live.ID).ID == "" {
+		t.Fatalf("completion=%v err=%v", done, err)
+	}
+	report := localReport{At: now(), Repos: []localRepo{{ID: "owner/private"}}}
+	save(2, observation{Repository: &report})
+	moved, err = q.importMigrationFact(ctx, func(int64) bool { return false })
+	if err != nil || !moved {
+		t.Fatalf("import: moved=%v err=%v", moved, err)
+	}
+	r, err := q.node.Read(ctx, outPart, q.end-1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got entry
+	if err := json.Unmarshal(r.Value, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.MigrationKey != "00000000000000000002.json" || got.Event.Repository == nil || len(got.Event.Repository.Repos) != 0 {
+		t.Fatalf("imported %+v", got)
+	}
+	before := q.end
+	moved, err = q.importMigrationFact(ctx, func(int64) bool { return false })
+	if err != nil || moved || q.end != before {
+		t.Fatalf("duplicate moved=%v err=%v", moved, err)
+	}
+}
+
+func TestImportedMigrationFactSurvivesRestartWithoutDuplicate(t *testing.T) {
+	ctx := context.Background()
+	archive := t.TempDir()
+	baseline := filepath.Join(archive, "baseline.json")
+	if err := atomicJSON(baseline, migrationBaseline{Schema: 1, Seats: map[string]Seat{}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256(data)
+	path := filepath.Join(t.TempDir(), "translated")
+	q, err := createTranslatedOutboxWithBaseline(ctx, path, 1<<20, time.Hour, 100, baseline, hex.EncodeToString(hash[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := filepath.Join(archive, "pending")
+	if err := os.Mkdir(pending, 0700); err != nil {
+		t.Fatal(err)
+	}
+	key := "00000000000000000001.json"
+	fact := deferredLegacyFact{Offset: 1, Event: observation{Session: &Seat{ID: "gone", State: "retired", At: now()}}}
+	if err := atomicJSON(filepath.Join(pending, key), fact); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := q.importMigrationFact(ctx, func(int64) bool { return true }); err != nil || !moved {
+		t.Fatalf("import=%v err=%v", moved, err)
+	}
+	end := q.end
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if moved, err := q.importMigrationFact(ctx, func(int64) bool { return true }); err != nil || moved || q.end != end {
+		t.Fatalf("reimport=%v end=%d err=%v", moved, q.end, err)
+	}
+	q.Lock()
+	err = q.advance(ctx, q.end, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := q.migrationCompleted(key)
+	if err != nil || !done {
+		t.Fatalf("done=%v err=%v", done, err)
 	}
 }

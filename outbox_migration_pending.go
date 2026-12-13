@@ -173,3 +173,51 @@ func (q *outbox) migrationCompleted(key string) (bool, error) {
 	}
 	return true, nil
 }
+
+// importMigrationFact imports at most one deferred fact. Selection, the
+// supersession check and publication share the outbox lock with live writes.
+func (q *outbox) importMigrationFact(ctx context.Context, share func(int64) bool) (bool, error) {
+	q.Lock()
+	defer q.Unlock()
+	key, fact, err := q.nextMigrationFact(ctx)
+	if err != nil || key == "" {
+		return false, err
+	}
+	superseded := false
+	if s := fact.Event.Session; s != nil {
+		superseded = q.last[s.ID].ID != ""
+	} else if repo := fact.Event.Repository; repo != nil {
+		superseded = q.repositoryAckAt >= repo.At && q.repositoryAckAt != 0
+		for i := q.first; !superseded && i < q.end; i++ {
+			r, err := q.node.Read(ctx, outPart, i, false)
+			if err != nil {
+				return false, err
+			}
+			var v entry
+			if err := json.Unmarshal(r.Value, &v); err != nil {
+				return false, err
+			}
+			if newer := v.Event.Repository; newer != nil && newer.At >= repo.At {
+				superseded = true
+			}
+		}
+		if !superseded && !share(repo.At) {
+			fact.Event.Repository = &localReport{At: repo.At}
+		}
+	}
+	if superseded {
+		if err := q.markMigrationDone(key, "superseded"); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	v := entry{Event: fact.Event, MigrationKey: key}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return false, err
+	}
+	if err := q.appendLocked(ctx, v, b); err != nil {
+		return false, err
+	}
+	return true, nil
+}
