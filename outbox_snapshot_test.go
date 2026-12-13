@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	d "github.com/rodriveracom/dostoevsky"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -66,6 +68,8 @@ func TestOutboxSnapshotCleanupKeepsReferencedGeneration(t *testing.T) {
 
 func TestTranslatedSnapshotExceedsEngineCheckpointLimit(t *testing.T) {
 	ctx := context.Background()
+	server, fleet, profile := collectorServer(t)
+	fleet.state.Devices[profile.ID].Next = 100
 	archive := t.TempDir()
 	baseline := filepath.Join(archive, "baseline.json")
 	seats := make(map[string]Seat, 3300)
@@ -95,11 +99,28 @@ func TestTranslatedSnapshotExceedsEngineCheckpointLimit(t *testing.T) {
 			t.Fatalf("seat %d: %v", i, err)
 		}
 	}
-	q.Lock()
-	err = q.advance(ctx, q.end, false)
-	q.Unlock()
-	if err != nil {
-		t.Fatal(err)
+	deliveryCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { defer close(done); deliver(deliveryCtx, profile, q, 128, always, func(int64) {}) }()
+	deadline := time.Now().Add(150 * time.Second)
+	for {
+		q.Lock()
+		first, end := q.first, q.end
+		q.Unlock()
+		if first == end {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatalf("server drain incomplete: first=%d end=%d", first, end)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if server.prior("seat-3299").ID == "" {
+		t.Fatal("server did not receive last seat")
 	}
 	pos, err := q.node.Position(ctx, outPart, outGroup)
 	if err != nil {
@@ -119,11 +140,14 @@ func TestTranslatedSnapshotExceedsEngineCheckpointLimit(t *testing.T) {
 	if err := q.node.Close(); err != nil {
 		t.Fatal(err)
 	}
-	q, err = openOutbox(ctx, path, 16<<20, time.Hour)
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer q.node.Close()
+	if q.snapshotCap < int64(len(raw)) {
+		t.Fatalf("reopen snapshot cap %d below committed %d", q.snapshotCap, len(raw))
+	}
 	if len(q.last) != 3300 || q.prior("seat-3299").Usage.Offset != 3300 {
 		t.Fatalf("recovered seats=%d last=%+v", len(q.last), q.prior("seat-3299"))
 	}
@@ -205,5 +229,43 @@ func TestTranslatedSnapshotRecoversOrphanAfterAmbiguousCommit(t *testing.T) {
 	}
 	if q.prior("first").ID == "" {
 		t.Fatal("committed snapshot lost")
+	}
+}
+
+func TestOutboxSnapshotCleanupResyncsAfterFailure(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := writeOutboxSnapshot(dir, []byte("orphan")); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	sync := func(string) error {
+		calls++
+		if calls == 1 {
+			return syscall.EIO
+		}
+		return nil
+	}
+	if err := cleanupOutboxSnapshotsUsing(dir, "", sync); !errors.Is(err, syscall.EIO) {
+		t.Fatalf("first sync: %v", err)
+	}
+	if err := cleanupOutboxSnapshotsUsing(dir, "", sync); err != nil || calls != 2 {
+		t.Fatalf("retry sync calls=%d err=%v", calls, err)
+	}
+}
+
+func TestSnapshotRecoveryAllowanceReservesSuccessor(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "journal.v1"), []byte("journal"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q := &outbox{path: dir, capacity: 8192, bytes: 25 << 20, snapshotCap: 16 << 20}
+	if err := q.preparePhysicalRecovery(); err != nil {
+		t.Fatal(err)
+	}
+	if q.migrationCeiling == 0 {
+		t.Fatal("expected recovery allowance")
+	}
+	if err := q.checkPhysical(0); err != nil {
+		t.Fatalf("successor reservation: %v", err)
 	}
 }

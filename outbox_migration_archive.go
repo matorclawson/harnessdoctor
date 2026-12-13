@@ -21,15 +21,15 @@ import (
 // legacyFreeze keeps both engine locks until migration has installed or
 // abandoned the replacement. A running collector prevents acquisition.
 type legacyFreeze struct {
-	lock, journal *os.File
-	archive       string
-	source        string
-	journalHash   string
-	heldHash      string
+	lock, journal, gate *os.File
+	archive             string
+	source              string
+	journalHash         string
+	heldHash            string
 }
 
 func (f *legacyFreeze) Close() error {
-	return errors.Join(f.journal.Close(), f.lock.Close())
+	return errors.Join(f.journal.Close(), f.lock.Close(), f.gate.Close())
 }
 
 func syncDirectory(path string) error {
@@ -170,6 +170,15 @@ func resumeFrozenArchive(source, archive string, lock, journal *os.File, resolve
 // removed automatically. Only journal.v1 and its optional held-state file are
 // copied; credentials and owner files are not read.
 func freezeLegacyArchive(source, archive string) (_ *legacyFreeze, err error) {
+	gate, err := lockMigration(source)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			gate.Close()
+		}
+	}()
 	resolvedSource, err := filepath.EvalSymlinks(source)
 	if err != nil {
 		return nil, err
@@ -221,7 +230,12 @@ func freezeLegacyArchive(source, archive string) (_ *legacyFreeze, err error) {
 	}
 	if err = os.Mkdir(archive, 0700); err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return resumeFrozenArchive(source, archive, lock, journal, resolvedSource)
+			frozen, resumeErr := resumeFrozenArchive(source, archive, lock, journal, resolvedSource)
+			if resumeErr != nil {
+				return nil, resumeErr
+			}
+			frozen.gate = gate
+			return frozen, nil
 		}
 		return nil, err
 	}
@@ -264,7 +278,7 @@ func freezeLegacyArchive(source, archive string) (_ *legacyFreeze, err error) {
 	if err = syncDirectory(archive); err != nil {
 		return nil, err
 	}
-	return &legacyFreeze{lock: lock, journal: journal, archive: archive, source: resolvedSource, journalHash: hash, heldHash: heldHash}, nil
+	return &legacyFreeze{lock: lock, journal: journal, gate: gate, archive: archive, source: resolvedSource, journalHash: hash, heldHash: heldHash}, nil
 }
 
 // openWorkingCopy verifies the immutable archive before opening a separate
@@ -442,4 +456,23 @@ func (f *legacyFreeze) saveBaseline(source *outbox) (string, string, error) {
 	}
 	hash := sha256.Sum256(want)
 	return path, hex.EncodeToString(hash[:]), nil
+}
+
+// lockMigration serializes checking a migration intent and opening the journal
+// against cutover, including the interval when the journal path is absent.
+func lockMigration(path string) (*os.File, error) {
+	f, err := os.OpenFile(path+".migration.lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("invalid migration lock")
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, errors.New("collector migration or journal open in progress")
+	}
+	return f, nil
 }

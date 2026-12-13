@@ -303,3 +303,39 @@ func TestImportedRetirementDeliveredToServerAfterRestart(t *testing.T) {
 		t.Fatalf("reimport=%v err=%v", moved, err)
 	}
 }
+
+func TestMigrationIntentPreventsEmptyOutbox(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outbox")
+	if err := os.WriteFile(path+".migration.json", []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q, err := openOutbox(context.Background(), path, 1<<20, time.Hour)
+	if err == nil {
+		q.node.Close()
+		t.Fatal("opened while migration intent exists")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("created journal directory: %v", err)
+	}
+}
+
+func TestMigrationLockSerializesOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outbox")
+	gate, err := lockMigration(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q, err := openOutbox(context.Background(), path, 1<<20, time.Hour); err == nil {
+		q.node.Close()
+		gate.Close()
+		t.Fatal("opened while migration lock held")
+	}
+	if err := gate.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err := openOutbox(context.Background(), path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+}

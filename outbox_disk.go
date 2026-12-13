@@ -32,10 +32,10 @@ func (q *outbox) preparePhysicalRecovery() error {
 		return err
 	}
 	const slack = int64(8 << 20)
-	if q.bytes > math.MaxInt64-slack || used > math.MaxInt64-q.bytes-slack {
+	if q.snapshotCap > math.MaxInt64-slack || q.bytes > math.MaxInt64-slack-q.snapshotCap || used > math.MaxInt64-q.bytes-slack-q.snapshotCap {
 		return errors.New("legacy outbox too large to bound")
 	}
-	q.migrationCeiling = used + q.bytes + slack
+	q.migrationCeiling = used + q.bytes + slack + q.snapshotCap
 	if err := q.checkPhysical(0); err != nil {
 		return err
 	}

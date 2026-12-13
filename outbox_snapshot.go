@@ -109,6 +109,10 @@ func readOutboxSnapshot(dir, digest string, limit int64) ([]byte, error) {
 // snapshot have been validated. Never call it after an ambiguous commit while
 // the old checkpoint is still the only one validated by the caller.
 func cleanupOutboxSnapshots(dir, keep string) error {
+	return cleanupOutboxSnapshotsUsing(dir, keep, syncDirectory)
+}
+
+func cleanupOutboxSnapshotsUsing(dir, keep string, sync func(string) error) error {
 	if keep != "" {
 		decoded, err := hex.DecodeString(keep)
 		if err != nil || len(decoded) != sha256.Size || hex.EncodeToString(decoded) != keep {
@@ -119,7 +123,6 @@ func cleanupOutboxSnapshots(dir, keep string) error {
 	if err != nil {
 		return err
 	}
-	removed := false
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.HasPrefix(name, "snapshot-") {
@@ -152,10 +155,17 @@ func cleanupOutboxSnapshots(dir, keep string) error {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			return err
 		}
-		removed = true
 	}
-	if removed {
-		return syncDirectory(dir)
+	return sync(dir)
+}
+
+func (q *outbox) retrySnapshotCleanup() error {
+	if !q.snapshotCleanupPending {
+		return nil
 	}
+	if err := cleanupOutboxSnapshots(q.path, q.snapshotHash); err != nil {
+		return err
+	}
+	q.snapshotCleanupPending = false
 	return nil
 }

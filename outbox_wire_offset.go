@@ -52,7 +52,7 @@ func encodeExternalTranslatedCheckpoint(base int64, baselineHash string, retired
 	return json.Marshal(translatedCheckpoint{Seats: []struct{}{}, WireBase: base, BaselineHash: baselineHash, Retired: retired, RepositoryAckAt: repositoryAckAt, SnapshotHash: hex.EncodeToString(hash[:]), Snapshot: nil})
 }
 
-func decodeOutboxCheckpoint(data []byte, sidecar bool, state wireBaseState, dir string, snapshotLimit int64) (deliveryCheckpoint, bool, error) {
+func decodeOutboxCheckpoint(data []byte, sidecar bool, state wireBaseState, dir string) (deliveryCheckpoint, bool, error) {
 	if len(data) == 0 {
 		if sidecar {
 			return deliveryCheckpoint{}, false, errors.New("wire base has no journal fence")
@@ -81,7 +81,7 @@ func decodeOutboxCheckpoint(data []byte, sidecar bool, state wireBaseState, dir 
 		if state.BaselinePath == "" || string(fenced.Snapshot) != "null" {
 			return deliveryCheckpoint{}, false, errors.New("invalid external snapshot marker")
 		}
-		data, err := readOutboxSnapshot(dir, fenced.SnapshotHash, snapshotLimit)
+		data, err := readOutboxSnapshot(dir, fenced.SnapshotHash, 256<<20)
 		if err != nil {
 			return deliveryCheckpoint{}, false, err
 		}

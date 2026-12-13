@@ -6,6 +6,7 @@ import (
 	"errors"
 	d "github.com/rodriveracom/dostoevsky"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -137,6 +138,7 @@ type outbox struct {
 	snapshotCap              int64
 	snapshotHash             string
 	snapshotUncertain        bool
+	snapshotCleanupPending   bool
 	baselinePath             string         // archive baseline and pending-fact location
 	baselineIndex            map[string]int // deterministic indexes into baselineRetired
 	baselineRetired          []byte         // committed baseline retirements
@@ -155,6 +157,18 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Duration, retainOnOpen bool) (*outbox, error) {
 	if limit < 1 || age <= 0 {
 		return nil, errors.New("positive outbox bounds required")
+	}
+	gate, err := lockMigration(path)
+	if err != nil {
+		return nil, err
+	}
+	defer gate.Close()
+	// A cutover can temporarily remove the journal directory. Never create an
+	// empty replacement while a migration intent still exists beside it.
+	if _, err := os.Lstat(path + ".migration.json"); err == nil {
+		return nil, errors.New("collector migration incomplete; resume migration before starting")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
 	}
 	n, err := d.Open(path, d.Config{Node: "collector", Nodes: []string{"collector"}, Topics: map[string]int{"outbox": 1}})
 	if err != nil {
@@ -176,13 +190,20 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 	q.first = pos.Next
 	q.end = q.first
 	invalidIdentities := 0
-	snapshot, translated, err := decodeOutboxCheckpoint(pos.State, sidecar, wireState, path, min(max(q.capacity, int64(d.MaxValue)), int64(256<<20)))
+	snapshot, translated, err := decodeOutboxCheckpoint(pos.State, sidecar, wireState, path)
 	if err != nil {
 		return fail(err)
 	}
 	q.translated = translated
 	if translated && q.baselinePath != "" {
 		q.snapshotCap = min(max(q.capacity, int64(d.MaxValue)), int64(256<<20))
+		// A lower configured limit cannot make the last committed snapshot
+		// unreadable. Keep a bounded allowance until it has shrunk.
+		if raw, err := encodeDeliveryCheckpoint(snapshot.Seats, snapshot.Lost); err != nil {
+			return fail(err)
+		} else {
+			q.snapshotCap = max(q.snapshotCap, int64(len(raw)))
+		}
 		q.checkpointLimit = int(q.snapshotCap)
 	}
 	if translated {
@@ -430,19 +451,25 @@ func (q *outbox) appendLocked(ctx context.Context, v entry, b []byte) error {
 	if q.snapshotUncertain {
 		return errors.New("snapshot checkpoint outcome uncertain; reopen outbox")
 	}
-	if q.snapshotCap > 0 {
-		if err := cleanupOutboxSnapshots(q.path, q.snapshotHash); err != nil {
-			return err
-		}
+	if err := q.retrySnapshotCleanup(); err != nil {
+		return err
 	}
 	var err error
 	if q.end >= 1<<60-q.wireBase {
 		return errWireOffsetExhausted
 	}
-	if free := q.free(); free < q.reserve {
+	reserve := q.reserve
+	if q.snapshotCap > 0 {
+		if reserve > math.MaxInt64-q.snapshotCap {
+			reserve = math.MaxInt64
+		} else {
+			reserve += q.snapshotCap
+		}
+	}
+	if free := q.free(); free < reserve {
 		if !q.pressed {
 			q.pressed = true
-			log.Printf("collector: ALERT the disk has %d bytes free, below the %d kept back for acknowledgments; new observations are not stored until the server takes the backlog", free, q.reserve)
+			log.Printf("collector: ALERT the disk has %d bytes free, below the %d kept back for acknowledgments; new observations are not stored until the server takes the backlog", free, reserve)
 		}
 		return errDiskPressure
 	}
@@ -574,10 +601,8 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	if q.snapshotUncertain {
 		return errors.New("snapshot checkpoint outcome uncertain; reopen outbox")
 	}
-	if q.snapshotCap > 0 {
-		if err := cleanupOutboxSnapshots(q.path, q.snapshotHash); err != nil {
-			return err
-		}
+	if err := q.retrySnapshotCleanup(); err != nil {
+		return err
 	}
 	if err := q.retryRetain(ctx); err != nil {
 		return err
@@ -663,6 +688,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 		if err != nil {
 			return err
 		}
+		q.snapshotCleanupPending = true
 		snapshotHash, err = writeOutboxSnapshot(q.path, snapshot)
 		if err != nil {
 			return err
@@ -689,7 +715,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	q.retainPending = true
 	if q.snapshotCap > 0 {
 		q.snapshotHash = snapshotHash
-		if err := cleanupOutboxSnapshots(q.path, q.snapshotHash); err != nil {
+		if err := q.retrySnapshotCleanup(); err != nil {
 			return err
 		}
 	}
