@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"sort"
 	"time"
@@ -24,6 +25,9 @@ func (q *outbox) compact(ctx context.Context, cutoff time.Time, skipUnchanged bo
 }
 
 func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchanged bool, publish func(context.Context, string, d.Message) (d.Record, error)) error {
+	if q.snapshotUncertain {
+		return errors.New("snapshot checkpoint outcome uncertain; reopen outbox")
+	}
 	if err := q.retryRetain(ctx); err != nil {
 		return err
 	}

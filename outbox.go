@@ -68,6 +68,16 @@ func (q *outbox) encodeCheckpoint(seats map[string]Seat, lost int64) ([]byte, er
 }
 
 func (q *outbox) encodeCheckpointWithRetired(seats map[string]Seat, lost int64, retired []byte, repositoryAckAt int64) ([]byte, error) {
+	if q.translated && q.baselinePath != "" {
+		snapshot, err := encodeDeliveryCheckpoint(seats, lost)
+		if err != nil {
+			return nil, err
+		}
+		if int64(len(snapshot)) > q.snapshotCap {
+			return nil, errCheckpointCapacity
+		}
+		return encodeExternalTranslatedCheckpoint(q.wireBase, q.baselineHash, retired, repositoryAckAt, snapshot)
+	}
 	if q.translated {
 		return encodeTranslatedCheckpoint(q.wireBase, q.baselineHash, retired, repositoryAckAt, seats, lost)
 	}
@@ -124,12 +134,15 @@ type outbox struct {
 	migrationCeiling         int64             // temporary bound for a preexisting oversized journal
 	wireBase                 int64             // server offset corresponding to local offset zero
 	baselineHash             string            // binds the retained migration baseline
-	baselinePath             string            // archive baseline and pending-fact location
-	baselineIndex            map[string]int    // deterministic indexes into baselineRetired
-	baselineRetired          []byte            // committed baseline retirements
-	repositoryAckAt          int64             // newest acknowledged migrated-era repository report
-	translated               bool              // journal contains the old-reader fence
-	retainPending            bool              // committed floor has not yet been retained
+	snapshotCap              int64
+	snapshotHash             string
+	snapshotUncertain        bool
+	baselinePath             string         // archive baseline and pending-fact location
+	baselineIndex            map[string]int // deterministic indexes into baselineRetired
+	baselineRetired          []byte         // committed baseline retirements
+	repositoryAckAt          int64          // newest acknowledged migrated-era repository report
+	translated               bool           // journal contains the old-reader fence
+	retainPending            bool           // committed floor has not yet been retained
 	census                   census
 }
 
@@ -163,11 +176,15 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 	q.first = pos.Next
 	q.end = q.first
 	invalidIdentities := 0
-	snapshot, translated, err := decodeOutboxCheckpoint(pos.State, sidecar, wireState)
+	snapshot, translated, err := decodeOutboxCheckpoint(pos.State, sidecar, wireState, path, min(max(q.capacity, int64(d.MaxValue)), int64(256<<20)))
 	if err != nil {
 		return fail(err)
 	}
 	q.translated = translated
+	if translated && q.baselinePath != "" {
+		q.snapshotCap = min(max(q.capacity, int64(d.MaxValue)), int64(256<<20))
+		q.checkpointLimit = int(q.snapshotCap)
+	}
 	if translated {
 		baseline, err := readMigrationBaseline(wireState)
 		if err != nil {
@@ -191,7 +208,9 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 			return fail(errors.New("invalid migration retirement bitmap"))
 		}
 		q.baselineRetired = append([]byte(nil), marker.Retired...)
-		q.checkpointLimit -= 256 + 4*((len(marker.Retired)+2)/3)
+		if q.snapshotCap == 0 {
+			q.checkpointLimit -= 256 + 4*((len(marker.Retired)+2)/3)
+		}
 		if q.checkpointLimit <= 0 {
 			return fail(errors.New("migration retirement bitmap exceeds checkpoint limit"))
 		}
@@ -206,6 +225,16 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 			if q.baselineRetired[i/8]&(1<<uint(i%8)) == 0 {
 				q.last[id] = baseline[id]
 			}
+		}
+	}
+	if translated && q.snapshotCap > 0 {
+		var marker translatedCheckpoint
+		if err := strict(pos.State, &marker); err != nil {
+			return fail(err)
+		}
+		q.snapshotHash = marker.SnapshotHash
+		if err := cleanupOutboxSnapshots(path, q.snapshotHash); err != nil {
+			return fail(err)
 		}
 	}
 	if err := cleanupRetentionTemps(path); err != nil {
@@ -398,6 +427,14 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 
 // appendLocked writes an already validated and encoded entry with q locked.
 func (q *outbox) appendLocked(ctx context.Context, v entry, b []byte) error {
+	if q.snapshotUncertain {
+		return errors.New("snapshot checkpoint outcome uncertain; reopen outbox")
+	}
+	if q.snapshotCap > 0 {
+		if err := cleanupOutboxSnapshots(q.path, q.snapshotHash); err != nil {
+			return err
+		}
+	}
 	var err error
 	if q.end >= 1<<60-q.wireBase {
 		return errWireOffsetExhausted
@@ -534,6 +571,14 @@ func (q *outbox) retryRetain(ctx context.Context) error {
 }
 
 func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, retain func(context.Context, map[d.Partition]int64) error) error {
+	if q.snapshotUncertain {
+		return errors.New("snapshot checkpoint outcome uncertain; reopen outbox")
+	}
+	if q.snapshotCap > 0 {
+		if err := cleanupOutboxSnapshots(q.path, q.snapshotHash); err != nil {
+			return err
+		}
+	}
 	if err := q.retryRetain(ctx); err != nil {
 		return err
 	}
@@ -612,12 +657,26 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	if err := q.checkPhysical(0); err != nil {
 		return err
 	}
+	var snapshotHash string
+	if q.snapshotCap > 0 {
+		snapshot, err := encodeDeliveryCheckpoint(base, lost)
+		if err != nil {
+			return err
+		}
+		snapshotHash, err = writeOutboxSnapshot(q.path, snapshot)
+		if err != nil {
+			return err
+		}
+	}
 	for _, key := range completed {
 		if err := q.markMigrationDone(key, "acknowledged"); err != nil {
 			return err
 		}
 	}
 	if err = q.node.CommitBatch(ctx, outPart, outGroup, q.first, i, b); err != nil {
+		if q.snapshotCap > 0 {
+			q.snapshotUncertain = true
+		}
 		return err
 	}
 	q.lost = lost
@@ -628,6 +687,12 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	q.repositoryAckAt = repositoryAckAt
 	q.budget = nil
 	q.retainPending = true
+	if q.snapshotCap > 0 {
+		q.snapshotHash = snapshotHash
+		if err := cleanupOutboxSnapshots(q.path, q.snapshotHash); err != nil {
+			return err
+		}
+	}
 	if err := retain(ctx, map[d.Partition]int64{outPart: i}); err != nil {
 		return err
 	}

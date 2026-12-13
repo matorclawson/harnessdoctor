@@ -35,6 +35,7 @@ type translatedCheckpoint struct {
 	BaselineHash    string `json:",omitempty"`
 	Retired         []byte `json:",omitempty"`
 	RepositoryAckAt int64  `json:",omitempty"`
+	SnapshotHash    string `json:",omitempty"`
 	Snapshot        json.RawMessage
 }
 
@@ -46,7 +47,12 @@ func encodeTranslatedCheckpoint(base int64, baselineHash string, retired []byte,
 	return json.Marshal(translatedCheckpoint{Seats: []struct{}{}, WireBase: base, BaselineHash: baselineHash, Retired: retired, RepositoryAckAt: repositoryAckAt, Snapshot: snapshot})
 }
 
-func decodeOutboxCheckpoint(data []byte, sidecar bool, state wireBaseState) (deliveryCheckpoint, bool, error) {
+func encodeExternalTranslatedCheckpoint(base int64, baselineHash string, retired []byte, repositoryAckAt int64, snapshot []byte) ([]byte, error) {
+	hash := sha256.Sum256(snapshot)
+	return json.Marshal(translatedCheckpoint{Seats: []struct{}{}, WireBase: base, BaselineHash: baselineHash, Retired: retired, RepositoryAckAt: repositoryAckAt, SnapshotHash: hex.EncodeToString(hash[:]), Snapshot: nil})
+}
+
+func decodeOutboxCheckpoint(data []byte, sidecar bool, state wireBaseState, dir string, snapshotLimit int64) (deliveryCheckpoint, bool, error) {
 	if len(data) == 0 {
 		if sidecar {
 			return deliveryCheckpoint{}, false, errors.New("wire base has no journal fence")
@@ -70,6 +76,16 @@ func decodeOutboxCheckpoint(data []byte, sidecar bool, state wireBaseState) (del
 	var fenced translatedCheckpoint
 	if err := strict(data, &fenced); err != nil || !sidecar || fenced.WireBase != state.Base || fenced.BaselineHash != state.BaselineHash || fenced.Seats == nil || len(fenced.Seats) != 0 {
 		return deliveryCheckpoint{}, false, errors.New("wire base does not match journal fence")
+	}
+	if fenced.SnapshotHash != "" {
+		if state.BaselinePath == "" || string(fenced.Snapshot) != "null" {
+			return deliveryCheckpoint{}, false, errors.New("invalid external snapshot marker")
+		}
+		data, err := readOutboxSnapshot(dir, fenced.SnapshotHash, snapshotLimit)
+		if err != nil {
+			return deliveryCheckpoint{}, false, err
+		}
+		fenced.Snapshot = data
 	}
 	var snapshot deliveryCheckpoint
 	var fields struct {

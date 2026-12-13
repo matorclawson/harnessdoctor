@@ -65,7 +65,11 @@ func (q *outbox) physicalLimit() int64 {
 	if q.capacity > (math.MaxInt64-overhead)/4 {
 		return math.MaxInt64
 	}
-	return max(4*q.capacity+overhead, q.migrationCeiling)
+	base := 4*q.capacity + overhead
+	if q.snapshotCap > (math.MaxInt64-base)/2 {
+		return math.MaxInt64
+	}
+	return max(base+2*q.snapshotCap, q.migrationCeiling)
 }
 
 // allocatedFiles reports actual allocated blocks for regular files only.
@@ -125,7 +129,7 @@ func (q *outbox) checkPhysical(additional int64) error {
 	// A new frame appears once in the old journal and once in its replacement.
 	// The fixed reservation covers a maximum-sized checkpoint and seed, config,
 	// the fenced old inode, and allocation rounding on supported filesystems.
-	for _, size := range []int64{additional, additional, q.bytes, 4 << 20, rounding} {
+	for _, size := range []int64{additional, additional, q.bytes, 4 << 20, rounding, q.snapshotCap} {
 		if size > available {
 			return errOutboxCapacity
 		}
