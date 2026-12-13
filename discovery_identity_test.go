@@ -141,6 +141,23 @@ func TestWatchDiscoveryObservation(t *testing.T) {
 		return processIdentity{PID: pid, StartA: 1, Name: "process", ExecutablePathTarget: fileID{1, 2}}
 	}
 	before := discoveryIdentityObservation{Pane: identity(10), Listener: identity(11), Runner: identity(12)}
+	var staleWatches []*fakeAgyWatch
+	_, ok := watchDiscoveryObservation(before, func(processIdentity) (agyLocalWatch, error) {
+		w := &fakeAgyWatch{valid: len(staleWatches) != 1}
+		staleWatches = append(staleWatches, w)
+		return w, nil
+	}, func() (discoveryIdentityObservation, bool) {
+		t.Fatal("resampled after an initially stale watch")
+		return before, true
+	})
+	if ok {
+		t.Fatal("initially stale watch accepted")
+	}
+	for _, w := range staleWatches {
+		if !w.closed {
+			t.Fatal("stale watch group leaked")
+		}
+	}
 	for _, tc := range []struct {
 		name           string
 		failAt         int

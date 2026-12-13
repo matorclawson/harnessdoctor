@@ -5,11 +5,17 @@ import (
 	"strings"
 )
 
-// reconciliationPaneSnapshot rejects partial or contradictory tmux output.
+type reconciliationPane struct {
+	pid      int
+	dead     bool
+	sessions []string
+}
+
+// reconciliationPaneSnapshot rejects malformed or contradictory tmux output.
 // Even success is only one observation; it does not authenticate the server,
 // prove the listing complete, prevent later changes or authorize a write.
-func reconciliationPaneSnapshot(listing []byte, expectedServer string) (map[string]*sampledPane, bool) {
-	if expectedServer == "" || len(listing) == 0 {
+func reconciliationPaneSnapshot(listing []byte, expectedServer string) (map[string]*reconciliationPane, bool) {
+	if !validAgyServerID(expectedServer) || len(listing) == 0 {
 		return nil, false
 	}
 	lines := strings.Split(strings.TrimSuffix(string(listing), "\n"), "\n")
@@ -18,6 +24,7 @@ func reconciliationPaneSnapshot(listing []byte, expectedServer string) (map[stri
 		pid  int
 	}
 	seen := map[string]paneFields{}
+	panes := map[string]*reconciliationPane{}
 	sessions := map[string]map[string]bool{}
 	for _, line := range lines {
 		f := strings.SplitN(line, "\t", 8)
@@ -40,10 +47,10 @@ func reconciliationPaneSnapshot(listing []byte, expectedServer string) (map[stri
 		}
 		sessions[f[0]][f[6]] = true
 		seen[f[0]] = current
-	}
-	server, panes := parseSweep(listing)
-	if server != expectedServer || len(panes) != len(seen) {
-		return nil, false
+		if panes[f[0]] == nil {
+			panes[f[0]] = &reconciliationPane{pid: pid, dead: f[1] == "1"}
+		}
+		panes[f[0]].sessions = append(panes[f[0]].sessions, f[6])
 	}
 	return panes, true
 }
