@@ -22,6 +22,19 @@ through cutover, refuse migration. Direct manual writers or processes outside
 that authority make the precondition false. A future binary's cooperative
 fence cannot retroactively fence an old binary.
 
+This boundary must persist after maintenance ends and across reboot, not just
+while the lease is held. For every still-permitted old entry point, the
+deployment must enforce that its writes reach the one authoritative inventory
+and the same lock, or prevent the entry point from writing at all. An old
+explicit `--config` path, a cached executable, a recreated old directory, or
+a restarted job can otherwise create a second authority after cutover. Merely
+updating the collector service or recording a policy does not enforce this.
+The deployment must enumerate these entry points and demonstrate an effective,
+reboot-persistent control for each, including alternate profiles and paths. If
+that cannot be proved, keep maintenance in force and do not cut over. A process
+running with privileges that can bypass the control is outside its protection;
+the closed writer-set and authority model must account for that process.
+
 ## Proposed transaction
 
 1. Under the deployment authority's durable exclusive maintenance lease,
@@ -48,8 +61,11 @@ fence cannot retroactively fence an old binary.
    its entire directory, lock identity, profile/outbox implications and every
    legacy path have been verified; it is not a required part of this design.
 5. Start exactly the authorized collector and verify its process, config,
-   outbox and fresh observation. Release maintenance only after readback proves
-   the chosen authority and restart policy. Reconciliation is a separate
+   outbox and fresh observation. Before releasing maintenance, test the
+   persistent controls against late old clients at every authorized legacy
+   entry point, including after a reboot in an isolated representative fixture.
+   Release maintenance only after readback proves the chosen authority,
+   persistent controls and restart policy. Reconciliation is a separate
    operation requiring watched runner and tmux identity continuity.
 
 ## Interruption and rollback rules
@@ -70,12 +86,16 @@ fence them, take a fresh validated snapshot, and preserve accepted changes.
 Restoring the old pre-cutover snapshot would lose updates. No acceptance is
 claimed until isolated fault injection covers each persisted boundary and
 service-side effect, including repeated recovery, restart attempts, late old
-clients, different paths and cross-filesystem failure.
+clients after maintenance release and reboot, different paths and
+cross-filesystem failure. Failed enforcement checks keep admission inhibited;
+the transaction cannot be declared complete on the strength of a temporary
+maintenance lease.
 
 ## Open work
 
 Specify and verify the actual durable admission and restart authority, including
-its behavior across host restart; identify the deployed old binaries and all
+its behavior across host restart, and the persistent control on every legacy
+entry point after maintenance; identify the deployed old binaries and all
 authorized write paths; define the allowed service update mechanism and
 transaction storage; then build isolated service/profile fixtures and exercise
 the matrix. Until these conditions are met, there is no safe live cutover.
