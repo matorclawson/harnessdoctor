@@ -229,7 +229,9 @@ func observeAgyTargetWith(server, pane string, panePID func() (int, bool), proce
 		return agyTargetObservation{}, false
 	}
 	runner, err := generation(runnerPID)
-	if err != nil || runner.PID != runnerPID || !descends(paneProcess, runner) {
+	// The process may have execed since the census. A PID and ancestry match
+	// alone do not bind the census classification to the live process.
+	if err != nil || runner.PID != runnerPID || censusCLI(runner.Name, nil) != "agy" || !descends(paneProcess, runner) {
 		return agyTargetObservation{}, false
 	}
 	lastPID, ok := panePID()

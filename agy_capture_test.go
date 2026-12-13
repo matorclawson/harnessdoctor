@@ -7,6 +7,7 @@ func TestObserveAgyTargetRejectsChangedPaneAndAmbiguousRunner(t *testing.T) {
 	table := []censusProcess{{PID: 10, Parent: 1, Name: "sh"}, {PID: 11, Parent: 10, Name: "agy"}}
 	reads := 0
 	changed := false
+	runnerName := "agy"
 	observation := func() (agyTargetObservation, bool) {
 		reads = 0
 		return observeAgyTargetWith("123.456", "%1", func() (int, bool) {
@@ -16,7 +17,13 @@ func TestObserveAgyTargetRejectsChangedPaneAndAmbiguousRunner(t *testing.T) {
 			}
 			return pid, true
 		}, func() ([]censusProcess, error) { return table, nil },
-			func(pid int) (processIdentity, error) { return processIdentity{PID: pid, StartA: uint64(pid)}, nil },
+			func(pid int) (processIdentity, error) {
+				name := "sh"
+				if pid == 11 {
+					name = runnerName
+				}
+				return processIdentity{PID: pid, StartA: uint64(pid), Name: name}, nil
+			},
 			func(pane, runner processIdentity) bool { return pane.PID == 10 && runner.PID == 11 })
 	}
 	if got, ok := observation(); !ok || got.PaneProcess.PID != 10 || got.Runner.PID != 11 {
@@ -27,6 +34,11 @@ func TestObserveAgyTargetRejectsChangedPaneAndAmbiguousRunner(t *testing.T) {
 		t.Fatal("accepted replaced pane")
 	}
 	changed = false
+	runnerName = "other"
+	if _, ok := observation(); ok {
+		t.Fatal("accepted stale agy classification")
+	}
+	runnerName = "agy"
 	table = append(table, censusProcess{PID: 12, Parent: 10, Name: "agy"})
 	if _, ok := observation(); ok {
 		t.Fatal("accepted ambiguous runners")
