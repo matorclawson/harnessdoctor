@@ -45,3 +45,5 @@ th.nomail,td.nomail{display:none!important}
 
 .repotable .unused td{background:var(--paper)}.repotable .unused button{color:var(--muted);font-size:12px;padding:4px 0}
 .tabs button small{color:var(--muted);font:10px var(--font-mono);margin-left:4px}
+
+.search-filter{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:10px 0;color:var(--ink);overflow-wrap:anywhere}.search-filter button{border:1px solid var(--line);border-radius:5px;background:var(--paper);padding:3px 8px;text-decoration:underline}
