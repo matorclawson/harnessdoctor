@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"sort"
 	"sync"
@@ -86,11 +87,28 @@ func (f *fleet) takeStops(w http.ResponseWriter, d *device, body []byte) {
 		}
 	}
 	if len(merged) > stopSummaryLimit {
-		http.Error(w, "too many stop records", 400)
+		ordered := make([]stopSummary, 0, len(merged))
+		for _, stop := range merged {
+			ordered = append(ordered, stop)
+		}
+		sort.Slice(ordered, func(i, j int) bool {
+			if ordered[i].At != ordered[j].At {
+				return ordered[i].At > ordered[j].At
+			}
+			return ordered[i].Seat < ordered[j].Seat
+		})
+		for _, stop := range ordered[stopSummaryLimit:] {
+			delete(merged, stop.Seat)
+		}
+	}
+	if maps.Equal(d.Stops, merged) {
+		jsonOut(w, map[string]string{"status": "ok"})
 		return
 	}
+	previous := d.Stops
 	d.Stops = merged
 	if !f.save(w) {
+		d.Stops = previous
 		return
 	}
 	jsonOut(w, map[string]string{"status": "ok"})
@@ -150,54 +168,32 @@ func (e *Engine) showStops(rows []Seat) []Seat {
 	if e.fleet == nil {
 		return rows
 	}
+	// Only genuine live observations supersede a stop. Offline refreshes and
+	// synthetic roster rows are not evidence that a stopped seat resumed.
+	e.mu.RLock()
+	live := make(map[string]int64, len(e.seats))
+	for id, detail := range e.seats {
+		switch detail.Seat.State {
+		case "offline", "gone", "no-runner", "unknown", "retired", "collector-stale", "collector-revoked":
+		default:
+			live[id] = detail.Seat.At
+		}
+	}
+	e.mu.RUnlock()
 	f := e.fleet
 	f.Lock()
-	stops := map[string]stopSummary{}
-	conflicts := map[string]bool{}
-	for _, d := range f.state.Devices {
-		if d.Status != "approved" || d.Owner {
+	defer f.Unlock()
+	// A record may speak only for the same ID already owned by its collector.
+	// Unowned and name-only records remain unknown until identity is established.
+	for i := range rows {
+		row := &rows[i]
+		owner := f.state.Owners[row.ID]
+		d := f.state.Devices[owner]
+		if owner == "" || d == nil || d.Status != "approved" || d.Owner {
 			continue
 		}
-		for name, s := range d.Stops {
-			old, ok := stops[name]
-			if !ok || s.At > old.At {
-				stops[name] = s
-				conflicts[name] = false
-			} else if s.At == old.At && s != old {
-				conflicts[name] = true
-			}
-		}
-	}
-	f.Unlock()
-	matches := map[string][]int{}
-	for i, row := range rows {
-		matches[row.ID] = append(matches[row.ID], i)
-		if row.Name != "" && row.Name != row.ID {
-			matches[row.Name] = append(matches[row.Name], i)
-		}
-	}
-
-	// A session ID and its displayed name can both match different stop records.
-	// Without an authoritative identity mapping neither record can be assigned.
-	claims := map[int]int{}
-	for name := range stops {
-		if len(matches[name]) == 1 {
-			claims[matches[name][0]]++
-		}
-	}
-	for name, stop := range stops {
-		if len(matches[name]) == 1 && claims[matches[name][0]] > 1 {
-			continue
-		}
-		if conflicts[name] || len(matches[name]) > 1 {
-			continue
-		}
-		if len(matches[name]) == 0 {
-			rows = append(rows, Seat{ID: name, CLI: "unknown", Host: "unknown", State: "unknown", Rule: "roster.unobserved"})
-			matches[name] = []int{len(rows) - 1}
-		}
-		row := &rows[matches[name][0]]
-		if row.At > stop.At {
+		stop, ok := d.Stops[row.ID]
+		if !ok || live[row.ID] >= stop.At {
 			continue
 		}
 		row.State, row.Rule, row.Since = "offline", "offline.seat-stop", stop.At

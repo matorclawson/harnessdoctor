@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -75,6 +77,10 @@ func TestStopReportsAuthenticateAndRetainEvidence(t *testing.T) {
 func TestStopReportBoardPrefersNewerLiveAndRevocation(t *testing.T) {
 	e, f, p := collectorServer(t)
 	ctx := context.Background()
+	f.Lock()
+	f.state.Owners["seat-a"] = p.ID
+	f.state.Devices[p.ID].Last = now()
+	f.Unlock()
 	live := session("seat-a")
 	live.At = now() - 20
 	if err := e.put(ctx, live); err != nil {
@@ -101,8 +107,24 @@ func TestStopReportBoardPrefersNewerLiveAndRevocation(t *testing.T) {
 	if s := find("seat-a"); s.State != "offline" || s.StopReason != "held" {
 		t.Fatalf("stop: %+v", s)
 	}
-	if d := e.detailCopy("former"); d == nil || d.Session.State != "offline" {
-		t.Fatalf("former detail: %+v", d)
+	if d := e.detailCopy("former"); d != nil {
+		t.Fatalf("unowned record appeared: %+v", d)
+	}
+	offline := live
+	offline.State = "offline"
+	offline.At = now()
+	if err := e.put(ctx, offline); err != nil {
+		t.Fatal(err)
+	}
+	if s := find("seat-a"); s.StopReason != "held" {
+		t.Fatalf("offline refresh hid stop: %+v", s)
+	}
+	live.At = now() - 10
+	if err := e.put(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+	if s := find("seat-a"); s.StopReason != "" {
+		t.Fatalf("equal-time live did not win: %+v", s)
 	}
 	live.At = now()
 	if err := e.put(ctx, live); err != nil {
@@ -227,5 +249,83 @@ func TestStopSharerKeepsValidRecordBesideFutureRecord(t *testing.T) {
 	}
 	if _, ok := f.state.Devices[p.ID].Stops["future"]; ok {
 		t.Fatal("future record sent")
+	}
+}
+
+func TestStopReportFailedSaveKeepsCommittedView(t *testing.T) {
+	e, f, p := collectorServer(t)
+	old := stopSummary{Seat: "seat-a", Kind: "self_closed", At: now() - 20, Reason: "old"}
+	f.Lock()
+	d := f.state.Devices[p.ID]
+	d.Stops = map[string]stopSummary{"seat-a": old}
+	f.state.Owners["seat-a"] = p.ID
+	f.path = filepath.Join(t.TempDir(), "missing", "state.json")
+	f.Unlock()
+	s := session("seat-a")
+	s.At = now() - 30
+	if err := e.put(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	candidate := old
+	candidate.At = now() - 10
+	candidate.Reason = "new"
+	body, _ := json.Marshal(struct {
+		Records []stopSummary `json:"records"`
+	}{[]stopSummary{candidate}})
+	w := httptest.NewRecorder()
+	f.Lock()
+	f.takeStops(w, d, body)
+	f.Unlock()
+	if w.Code != 503 {
+		t.Fatalf("status=%d", w.Code)
+	}
+	rows, _ := e.board()
+	if len(rows) != 1 || rows[0].StopReason != "old" {
+		t.Fatalf("failed write visible: %+v", rows)
+	}
+}
+
+func TestStopReportLimitRetainsNewestAndAcceptsUpdates(t *testing.T) {
+	_, f, p := collectorServer(t)
+	f.Lock()
+	d := f.state.Devices[p.ID]
+	d.Stops = map[string]stopSummary{}
+	for i := 0; i < stopSummaryLimit; i++ {
+		name := fmt.Sprintf("seat-%05d", i)
+		d.Stops[name] = stopSummary{Seat: name, Kind: "unknown", At: 1}
+	}
+	records := []stopSummary{{Seat: "new-seat", Kind: "self_closed", At: now() - 1}, {Seat: "seat-00000", Kind: "crashed", At: now() - 2}}
+	body, _ := json.Marshal(struct {
+		Records []stopSummary `json:"records"`
+	}{records})
+	w := httptest.NewRecorder()
+	f.takeStops(w, d, body)
+	defer f.Unlock()
+	if w.Code != 200 || len(d.Stops) != stopSummaryLimit || d.Stops["new-seat"].At != records[0].At || d.Stops["seat-00000"].Kind != "crashed" {
+		t.Fatalf("limit status=%d size=%d", w.Code, len(d.Stops))
+	}
+}
+
+func TestStopReportCannotCrossCollectorOwnership(t *testing.T) {
+	e, f, p := collectorServer(t)
+	s := session("seat-a")
+	s.At = now() - 30
+	if err := e.put(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	report := struct {
+		Records []stopSummary `json:"records"`
+	}{[]stopSummary{{Seat: "seat-a", Kind: "self_closed", At: now() - 5, Reason: "old host"}}}
+	var answer map[string]string
+	if err := send(context.Background(), p, stopReportPath, report, &answer); err != nil {
+		t.Fatal(err)
+	}
+	f.Lock()
+	f.state.Devices["new-owner"] = &device{ID: "new-owner", Status: "approved", Last: now()}
+	f.state.Owners["seat-a"] = "new-owner"
+	f.Unlock()
+	rows, _ := e.board()
+	if len(rows) != 1 || rows[0].StopReason != "" || rows[0].State == "offline" {
+		t.Fatalf("old owner stop attached: %+v", rows)
 	}
 }
