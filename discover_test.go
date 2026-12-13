@@ -77,11 +77,11 @@ func TestDiscoveredRows(t *testing.T) {
 // establish why followed-row reclaim alone cannot resolve discovery duplicates.
 func TestDiscoveryAdmitsHistoricalSessionDuplicates(t *testing.T) {
 	inventory := `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,
-		"sessions":[{"id":"org-reviewer-cc","cli":"Claude Code","host":"matormini","pane":"%600","session":"org-reviewer-cc"}],
+		"sessions":[{"id":"seat-beta","cli":"Claude Code","host":"host-registered","pane":"%100","session":"seat-beta"}],
 		"discovered":[
-			{"id":"dostoevsky-council","cli":"Claude Code","host":"Mac-mini.local","pane":"%585","session":"dostoevsky-council","tmux":"2000.1796131750"},
-			{"id":"dostoevsky-council-new","cli":"Codex","host":"Mac-mini.local","pane":"%602","session":"dostoevsky-council","tmux":"2000.1796131750"},
-			{"id":"org-reviewer-cc-new","cli":"Codex","host":"Mac-mini.local","pane":"%606","session":"org-reviewer-cc","tmux":"2000.1796131750"}]}`
+			{"id":"seat-alpha","cli":"Claude Code","host":"host-discovered","pane":"%101","session":"seat-alpha","tmux":"server-token"},
+			{"id":"seat-alpha-new","cli":"Codex","host":"host-discovered","pane":"%102","session":"seat-alpha","tmux":"server-token"},
+			{"id":"seat-beta-new","cli":"Codex","host":"host-discovered","pane":"%103","session":"seat-beta","tmux":"server-token"}]}`
 	c, err := parseInventory([]byte(inventory))
 	if err != nil {
 		t.Fatal(err)
@@ -89,7 +89,7 @@ func TestDiscoveryAdmitsHistoricalSessionDuplicates(t *testing.T) {
 	if len(c.Seats) != 4 {
 		t.Fatalf("current admission changed: got %d rows, want 4", len(c.Seats))
 	}
-	for _, name := range []string{"dostoevsky-council", "org-reviewer-cc"} {
+	for _, name := range []string{"seat-alpha", "seat-beta"} {
 		n := 0
 		for _, row := range c.Seats {
 			if sessionName(row) == name {
@@ -116,7 +116,8 @@ func TestDiscoveryKeepsSeparatePaneRegistrations(t *testing.T) {
 		"%1": {pid: 1, sessions: []string{"seat"}},
 		"%2": {pid: 2, sessions: []string{"seat"}},
 	}
-	if len(c.Seats) != 2 || len(locate(c.Seats, "server", panes)) != 2 {
-		t.Fatalf("distinct live panes must remain separately registered: %+v", c.Seats)
+	places := locate(c.Seats, "server", panes)
+	if len(c.Seats) != 2 || places["seat"] != (placement{pane: "%1", session: "seat", server: "server"}) || places["other"] != (placement{pane: "%2", session: "seat", server: "server"}) {
+		t.Fatalf("distinct live panes must remain separately placed: %+v", places)
 	}
 }
