@@ -6,7 +6,7 @@ mod json;
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use json::Json;
@@ -38,7 +38,7 @@ fn census_command() {
     for (number, c) in cases.list().iter().enumerate() {
         let name = c["name"].text();
         // A socket's path must be short.
-        let dir = PathBuf::from(format!("/tmp/hdr{}-{number}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hdr{}-{number}", std::process::id()));
         fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         let account = fs::metadata(&dir).unwrap().uid();
         let (bin, fake) = (dir.join("bin"), dir.join("fake"));

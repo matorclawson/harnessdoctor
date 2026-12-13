@@ -1,0 +1,49 @@
+#!/bin/sh
+# Run the exact checked-out commit on ENG-UK under dt's host lock. All work,
+# caches and receipts stay under that host's ZEO_ROOT. Go test writes are guarded.
+set -eu
+root=/Users/Shared/zeo
+case "$(hostname -s)" in ENG-UK*) ;; *) echo 'This gate runs on ENG-UK.' >&2; exit 2;; esac
+[ "${ZEO_ROOT:-}" = "$root" ] || { echo 'ZEO_ROOT must be /Users/Shared/zeo.' >&2; exit 2; }
+[ "$#" = 1 ] || { echo 'Usage: scripts/zeo-gate.sh FULL_COMMIT' >&2; exit 2; }
+expected=$1
+case "$expected" in ''|*[!0-9a-f]*) echo 'Expected a full lowercase commit hash.' >&2; exit 2;; esac
+[ "${#expected}" = 40 ] || { echo 'Expected a full lowercase commit hash.' >&2; exit 2; }
+source_dir=$(pwd -P)
+case "$source_dir" in "$root"/work/harnessdoctor-maintainer/*) ;; *) echo 'Run from the maintainer worktree under ZEO_ROOT.' >&2; exit 2;; esac
+[ -x "$root/bin/dt" ] && [ -d "$root/tmp" ] && [ -d "$root/jobs" ] || { echo 'Gate prerequisites unavailable.' >&2; exit 2; }
+[ "$(git rev-parse HEAD)" = "$expected" ] || { echo 'Checked-out commit does not match.' >&2; exit 2; }
+[ -z "$(git status --porcelain)" ] || { echo 'Worktree has uncommitted changes.' >&2; exit 2; }
+# The verify target also runs Rust and Node tests; do not run it until those
+# invocations have equivalent per-test write isolation.
+echo 'Gate unavailable: Rust and Node test isolation is incomplete.' >&2
+exit 2
+job=$(mktemp -d "$root/jobs/harnessdoctor-maintainer-gate.XXXXXXXX")
+scratch=$(mktemp -d "$root/tmp/harnessdoctor-maintainer-gate.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+trap 'exit 130' HUP INT TERM
+mkdir -p "$scratch/tmp" "$scratch/go" "$scratch/gomod" "$scratch/gopath" "$scratch/cargo" "$scratch/target" "$scratch/npm" "$scratch/telemetry" "$scratch/xdg-cache" "$scratch/xdg-config"
+export PATH=/opt/zeo/runtimes/rust-1.100.0/bin:/opt/zeo/runtimes/tmux-3.8-darwin-arm64/bin:/opt/zeo/runtimes/go1.27.0-darwin-arm64/bin:/opt/zeo/runtimes/node-v24.22.3-darwin-arm64/bin:/usr/bin:/bin:/usr/sbin:/sbin
+export TMPDIR="$scratch/tmp" GOCACHE="$scratch/go" GOMODCACHE="$scratch/gomod" GOPATH="$scratch/gopath" CARGO_HOME="$scratch/cargo" CARGO_TARGET_DIR="$scratch/target" TEST_TELEMETRY_DIR="$scratch/telemetry" XDG_CACHE_HOME="$scratch/xdg-cache" XDG_CONFIG_HOME="$scratch/xdg-config"
+export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 NEXT_TELEMETRY_DISABLED=1 npm_config_cache="$scratch/npm" npm_config_update_notifier=false npm_config_audit=false npm_config_fund=false
+{
+ date -u +%FT%TZ
+ printf 'host=%s\nZEO_ROOT=%s\nsource=%s\n' "$(hostname -s)" "$ZEO_ROOT" "$source_dir"
+ git rev-parse HEAD 'HEAD^{tree}'
+ printf 'guard=scripts/guarded-go-tests.sh\n'
+ go version
+ rustc --version
+} > "$job/receipt.txt"
+printf 'Gate job: %s\n' "$job"
+if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- make verify > "$job/verify.log" 2>&1 &&
+   awk '/^PASS [0-9]+ guarded tests; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
+   [ "$(git rev-parse HEAD)" = "$expected" ]; then
+ printf 'VERIFY PASSED (Go tests guarded; Rust and Node tests not yet guarded)\n' >> "$job/receipt.txt"
+ date -u +%FT%TZ >> "$job/receipt.txt"
+ cat "$job/receipt.txt"
+else
+ printf 'VERIFY FAILED\n' >> "$job/receipt.txt"
+ date -u +%FT%TZ >> "$job/receipt.txt"
+ echo "Gate failed; inspect $job/verify.log" >&2
+ exit 1
+fi
