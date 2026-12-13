@@ -10,7 +10,8 @@ import (
 // claudeStopShellCount parses one documented Claude Code Stop-hook snapshot.
 // It returns only a count; commands, descriptions, paths and other hook data
 // remain local. A caller must separately bind the hook to its live runner and
-// consent, and expire this snapshot: it is not a stream of task completions.
+// consent, and expire this snapshot: it is neither a stream of task completions
+// nor proof that another hook did not continue the turn.
 // See https://code.claude.com/docs/en/hooks#stop.
 func claudeStopShellCount(in io.Reader, expectedSession string) (int, error) {
 	unknown := errors.New("Claude background task state unknown")
