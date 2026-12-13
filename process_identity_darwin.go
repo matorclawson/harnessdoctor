@@ -57,5 +57,5 @@ func processGeneration(pid int) (processIdentity, error) {
 	if err != nil || before.StartSec != after.StartSec || before.StartUSec != after.StartUSec || before.Comm != after.Comm || before.Name != after.Name {
 		return processIdentity{}, errors.New("process identity changed")
 	}
-	return processIdentity{PID: pid, StartA: before.StartSec, StartB: before.StartUSec, Executable: exe, Name: string(bytes.TrimRight(before.Comm[:], "\x00"))}, nil
+	return processIdentity{PID: pid, StartA: before.StartSec, StartB: before.StartUSec, ExecutablePathTarget: exe, Name: string(bytes.TrimRight(before.Comm[:], "\x00"))}, nil
 }

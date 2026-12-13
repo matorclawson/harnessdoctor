@@ -3,7 +3,7 @@ package main
 import "testing"
 
 func TestValidatedAgyCaptureRejectsChangesAndMissingConsent(t *testing.T) {
-	original := agyCaptureIdentity{Server: "123.456", Pane: "%1", PaneProcess: processIdentity{PID: 10, StartA: 10, Executable: fileID{device: 1, inode: 10}, Name: "sh"}, Runner: processIdentity{PID: 11, StartA: 11, Executable: fileID{device: 1, inode: 11}, Name: "agy"}, RunnerCLI: "agy", ExecutionGeneration: "generation", GenerationObservedAt: 90, ExecutionVerified: true}
+	original := agyCaptureIdentity{Server: "123.456", Pane: "%1", PaneProcess: processIdentity{PID: 10, StartA: 10, ExecutablePathTarget: fileID{device: 1, inode: 10}, Name: "sh"}, Runner: processIdentity{PID: 11, StartA: 11, ExecutablePathTarget: fileID{device: 1, inode: 11}, Name: "agy"}, RunnerCLI: "agy", ExecutionGeneration: "generation", GenerationObservedAt: 90, ExecutionVerified: true}
 	screen := []byte("harnessdoctor-agy tasks=2 state=idle at=100\n")
 	if got, ok := validatedAgyCapture("consent", "consent", original, original, true, screen, 100, 100); !ok || got.Count != 2 {
 		t.Fatalf("got=%+v ok=%v", got, ok)

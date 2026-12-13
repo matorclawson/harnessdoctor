@@ -65,5 +65,5 @@ func processGeneration(pid int) (processIdentity, error) {
 	if err != nil || again != start || afterName != name {
 		return processIdentity{}, errors.New("process identity changed")
 	}
-	return processIdentity{PID: pid, StartA: start, Executable: exe, Name: name}, nil
+	return processIdentity{PID: pid, StartA: start, ExecutablePathTarget: exe, Name: name}, nil
 }

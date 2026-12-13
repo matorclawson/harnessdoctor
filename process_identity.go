@@ -7,6 +7,8 @@ package main
 type processIdentity struct {
 	PID            int
 	StartA, StartB uint64
-	Executable     fileID
-	Name           string
+	// On Darwin this is the current stat target of the reported executable
+	// pathname, not proof of the file backing the running process image.
+	ExecutablePathTarget fileID
+	Name                 string
 }
