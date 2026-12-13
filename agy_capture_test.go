@@ -147,14 +147,50 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 	}
 	grant := "grant-one"
 	source.grant = func() string { return grant }
+	captured := false
+	source.now = func() int64 {
+		if captured {
+			return 100
+		}
+		return 90
+	}
+	source.capture = func() ([]byte, bool, int64, error) {
+		captured = true
+		return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
+	}
+	watch = &fakeAgyWatch{valid: true}
+	if _, ok := captureAgyLocal(source); !ok {
+		t.Fatal("grant fixture control failed")
+	}
+	captured = false
 	watch = &fakeAgyWatch{valid: true}
 	source.capture = func() ([]byte, bool, int64, error) {
+		captured = true
 		grant = "grant-two"
 		return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
 	}
 	if _, ok := captureAgyLocal(source); ok || !watch.closed {
 		t.Fatal("accepted capture across grant replacement")
 	}
+	grant = "grant-one"
+	captured = false
+	watch = &fakeAgyWatch{valid: true}
+	checks := 0
+	source.grant = func() string {
+		checks++
+		if checks == 4 {
+			watch.valid = false
+		}
+		return grant
+	}
+	source.capture = func() ([]byte, bool, int64, error) {
+		captured = true
+		return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
+	}
+	if _, ok := captureAgyLocal(source); ok || checks != 4 || !watch.closed {
+		t.Fatal("accepted watch change during final grant check")
+	}
+	source.grant = func() string { return grant }
 	grant = ""
 	if _, ok := captureAgyLocal(source); ok {
 		t.Fatal("accepted capture without a grant")

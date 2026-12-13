@@ -128,7 +128,7 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	before.GenerationObservedAt = boundary
 	after.GenerationObservedAt = boundary
 	result, ok := validatedAgyCapture(consent, source.consent(), before, after, joined, screen, capturedAt, source.now())
-	if !ok || !unchanged() || source.grant() != grant {
+	if !ok || !unchanged() || source.grant() != grant || !unchanged() {
 		return agyCaptureResult{}, false
 	}
 	result.grant = grant
