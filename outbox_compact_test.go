@@ -960,6 +960,53 @@ func TestRetentionFailureAfterCheckpointSurvivesRestart(t *testing.T) {
 	}
 }
 
+func TestRetentionFailureReclaimsBeforeNextWrite(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	for _, id := range []string{"a", "b"} {
+		if err := q.put(ctx, session(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q.Lock()
+	err := q.moveUsing(ctx, 1, false, true, func(context.Context, map[d.Partition]int64) error { return syscall.ENOSPC })
+	q.Unlock()
+	if !errors.Is(err, syscall.ENOSPC) || !q.retainPending {
+		t.Fatalf("failed retain: %v pending=%v", err, q.retainPending)
+	}
+	if err := q.put(ctx, session("c")); err != nil {
+		t.Fatal(err)
+	}
+	if q.retainPending {
+		t.Fatal("next write did not complete retention")
+	}
+	batch, err := q.batch(ctx, 8)
+	if err != nil || batch.First != 1 || len(batch.Events) != 2 || batch.Events[0].Session.ID != "b" || batch.Events[1].Session.ID != "c" {
+		t.Fatalf("retained queue: %+v, %v", batch, err)
+	}
+}
+
+func TestRetentionRetryFailureRefusesNextWrite(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	if err := q.put(ctx, session("a")); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err := q.moveUsing(ctx, 1, false, true, func(context.Context, map[d.Partition]int64) error { return syscall.ENOSPC })
+	q.Unlock()
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	end := q.end
+	if err := q.put(ctx, session("b")); err == nil || q.end != end || !q.retainPending {
+		t.Fatalf("write after failed retry: %v end=%d pending=%v", err, q.end, q.retainPending)
+	}
+}
+
 func TestInitialCompactionCoalescesEvenWithinBudget(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)

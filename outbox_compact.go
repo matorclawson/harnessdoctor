@@ -23,6 +23,9 @@ func (q *outbox) compact(ctx context.Context, cutoff time.Time, skipUnchanged bo
 }
 
 func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchanged bool, publish func(context.Context, string, d.Message) (d.Record, error)) error {
+	if err := q.retryRetain(ctx); err != nil {
+		return err
+	}
 	end := q.end
 	if end == q.first {
 		return nil

@@ -96,6 +96,7 @@ type outbox struct {
 	last, base               map[string]Seat
 	budget                   *checkpointBudget // under q's lock; nil means rebuild
 	checkpointLimit          int               // engine's maximum state; overridable in legacy fixtures
+	retainPending            bool              // committed floor has not yet been retained
 	census                   census
 }
 
@@ -264,6 +265,9 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 		q.pressed = false
 		log.Print("collector: the disk has room again; observations are stored")
 	}
+	if err := q.retryRetain(ctx); err != nil {
+		return err
+	}
 	if q.budget == nil {
 		q.budget, err = q.checkpointBudgetForQueue(ctx)
 		if err != nil {
@@ -342,7 +346,23 @@ func (q *outbox) move(ctx context.Context, to int64, expire, lose bool) error {
 	return q.moveUsing(ctx, to, expire, lose, q.node.Retain)
 }
 
+// retryRetain prevents further journal growth after a committed checkpoint
+// whose old records could not be reclaimed. The caller holds q's lock.
+func (q *outbox) retryRetain(ctx context.Context) error {
+	if !q.retainPending {
+		return nil
+	}
+	if err := q.node.Retain(ctx, map[d.Partition]int64{outPart: q.first}); err != nil {
+		return err
+	}
+	q.retainPending = false
+	return nil
+}
+
 func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, retain func(context.Context, map[d.Partition]int64) error) error {
+	if err := q.retryRetain(ctx); err != nil {
+		return err
+	}
 	if to > q.end {
 		return errors.New("acknowledgment past end")
 	}
@@ -399,7 +419,12 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	q.bytes = size
 	q.base = base
 	q.budget = nil
-	return retain(ctx, map[d.Partition]int64{outPart: i})
+	q.retainPending = true
+	if err := retain(ctx, map[d.Partition]int64{outPart: i}); err != nil {
+		return err
+	}
+	q.retainPending = false
+	return nil
 }
 func (q *outbox) batch(ctx context.Context, n int) (envelope, error) {
 	q.Lock()
