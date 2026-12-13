@@ -265,7 +265,7 @@ func main() {
 			if len(os.Args) != 2 {
 				must(errors.New("usage: agy-statusline"))
 			}
-			must(agyStatusLine(os.Stdin, os.Stdout))
+			_ = agyStatusLine(os.Stdin, os.Stdout)
 			return
 		case "collector":
 			err := collectorCommand(os.Args[2:])

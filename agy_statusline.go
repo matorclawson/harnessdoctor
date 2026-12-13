@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,12 +30,12 @@ func agyStatusLine(in io.Reader, out io.Writer) error {
 		return errors.New("unknown agy agent state")
 	}
 	count := 0
-	if status.TaskCount != nil {
-		if string(status.TaskCount) == "null" || json.Unmarshal(status.TaskCount, &count) != nil {
-			return errors.New("invalid agy task count")
-		}
+	raw := bytes.TrimSpace(status.TaskCount)
+	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		_, err = fmt.Fprintf(out, "harnessdoctor-agy tasks=unknown state=%s\n", status.State)
+		return err
 	}
-	if count < 0 || count > 10000 {
+	if json.Unmarshal(raw, &count) != nil || count < 0 || count > 10000 {
 		return errors.New("invalid agy task count")
 	}
 	_, err = fmt.Fprintf(out, "harnessdoctor-agy tasks=%d state=%s\n", count, status.State)
