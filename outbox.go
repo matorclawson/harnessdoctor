@@ -115,6 +115,12 @@ type outbox struct {
 }
 
 func openOutbox(ctx context.Context, path string, limit int64, age time.Duration) (*outbox, error) {
+	return openOutboxUsing(ctx, path, limit, age, true)
+}
+
+// A migration working copy can be replayed without rewriting the copied
+// journal on open. Ordinary collectors retain their committed floor on open.
+func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Duration, retainOnOpen bool) (*outbox, error) {
 	if limit < 1 || age <= 0 {
 		return nil, errors.New("positive outbox bounds required")
 	}
@@ -188,7 +194,7 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 	if err = q.preparePhysicalRecovery(); err != nil {
 		return fail(err)
 	}
-	if q.first > 0 {
+	if retainOnOpen && q.first > 0 {
 		if err = n.Retain(ctx, map[d.Partition]int64{outPart: q.first}); err != nil {
 			return fail(err)
 		}
