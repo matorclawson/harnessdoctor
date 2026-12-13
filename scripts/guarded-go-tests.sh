@@ -75,9 +75,13 @@ while IFS= read -r package; do
   runner=guarded
   if [ "$host_os" = Darwin ] && [ "$package" = github.com/rodriveracom/harnessdoctor ] && [ "$name" = TestARealProcessNamedAsAHarnessIsRecognized ]; then runner=direct; fi
   if ! (cd "$package_dir" && export GOTELEMETRY=off TMPDIR="$testroot" GOCACHE="$testroot/cache" TEST_TELEMETRY_DIR="$testroot/telemetry" npm_config_cache="$testroot/npm" &&
-    if [ "$runner" = direct ]; then "$build/tests" -test.run "^${name}$" -test.timeout 10m; else run_guard "$build/tests" -test.run "^${name}$" -test.timeout 10m; fi) > "$testroot/test.log" 2>&1; then
+    if [ "$runner" = direct ]; then "$build/tests" -test.v -test.run "^${name}$" -test.timeout 10m; else run_guard "$build/tests" -test.run "^${name}$" -test.timeout 10m; fi) > "$testroot/test.log" 2>&1; then
    cp "$testroot/test.log" "$job/$package_index-$name.log"
    echo "FAIL $package $name (log: $job/$package_index-$name.log)" >&2; exit 1
+  fi
+  if [ "$runner" = direct ] && ! grep -q '^--- PASS: TestARealProcessNamedAsAHarnessIsRecognized (' "$testroot/test.log"; then
+   cp "$testroot/test.log" "$job/$package_index-$name.log"
+   echo "Real-process test did not execute successfully (log: $job/$package_index-$name.log)" >&2; exit 1
   fi
   rm -rf "$testroot"; testroot=
   if [ "$runner" = direct ]; then direct=$((direct+1)); else passed=$((passed+1)); fi
