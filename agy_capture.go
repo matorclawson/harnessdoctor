@@ -188,6 +188,50 @@ func validAgyServerID(server string) bool {
 	return true
 }
 
+// agyTargetObservation joins tmux metadata to a kernel ancestry observation.
+// It is a point-in-time candidate only: it does not establish a continuous
+// pane incarnation, execution generation, consent, or authority to capture.
+type agyTargetObservation struct {
+	PaneProcess, Runner processIdentity
+}
+
+func observeAgyTarget(ctx context.Context, server, pane string) (agyTargetObservation, bool) {
+	return observeAgyTargetWith(server, pane,
+		func() (int, bool) { return agyPanePID(ctx, server, pane) },
+		func() ([]censusProcess, error) { return processTable(ctx) }, processGeneration, agyRunnerDescendsFrom)
+}
+
+func observeAgyTargetWith(server, pane string, panePID func() (int, bool), processes func() ([]censusProcess, error), generation func(int) (processIdentity, error), descends func(processIdentity, processIdentity) bool) (agyTargetObservation, bool) {
+	if !validAgyServerID(server) || !exactPane.MatchString(pane) || panePID == nil || processes == nil || generation == nil || descends == nil {
+		return agyTargetObservation{}, false
+	}
+	pid, ok := panePID()
+	if !ok || pid <= 0 {
+		return agyTargetObservation{}, false
+	}
+	table, err := processes()
+	if err != nil {
+		return agyTargetObservation{}, false
+	}
+	runnerPID, ok := agyRunnerCandidate(table, pid)
+	if !ok {
+		return agyTargetObservation{}, false
+	}
+	paneProcess, err := generation(pid)
+	if err != nil || paneProcess.PID != pid {
+		return agyTargetObservation{}, false
+	}
+	runner, err := generation(runnerPID)
+	if err != nil || runner.PID != runnerPID || !descends(paneProcess, runner) {
+		return agyTargetObservation{}, false
+	}
+	lastPID, ok := panePID()
+	if !ok || lastPID != pid {
+		return agyTargetObservation{}, false
+	}
+	return agyTargetObservation{PaneProcess: paneProcess, Runner: runner}, true
+}
+
 func parseAgyPanePID(data []byte, server, pane string) (int, bool) {
 	if !validAgyServerID(server) || !exactPane.MatchString(pane) || len(data) > 1024 {
 		return 0, false

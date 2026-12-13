@@ -2,6 +2,37 @@ package main
 
 import "testing"
 
+func TestObserveAgyTargetRejectsChangedPaneAndAmbiguousRunner(t *testing.T) {
+	pid := 10
+	table := []censusProcess{{PID: 10, Parent: 1, Name: "sh"}, {PID: 11, Parent: 10, Name: "agy"}}
+	reads := 0
+	changed := false
+	observation := func() (agyTargetObservation, bool) {
+		reads = 0
+		return observeAgyTargetWith("123.456", "%1", func() (int, bool) {
+			reads++
+			if changed && reads == 2 {
+				return 12, true
+			}
+			return pid, true
+		}, func() ([]censusProcess, error) { return table, nil },
+			func(pid int) (processIdentity, error) { return processIdentity{PID: pid, StartA: uint64(pid)}, nil },
+			func(pane, runner processIdentity) bool { return pane.PID == 10 && runner.PID == 11 })
+	}
+	if got, ok := observation(); !ok || got.PaneProcess.PID != 10 || got.Runner.PID != 11 {
+		t.Fatalf("observation: %+v %v", got, ok)
+	}
+	changed = true
+	if _, ok := observation(); ok {
+		t.Fatal("accepted replaced pane")
+	}
+	changed = false
+	table = append(table, censusProcess{PID: 12, Parent: 10, Name: "agy"})
+	if _, ok := observation(); ok {
+		t.Fatal("accepted ambiguous runners")
+	}
+}
+
 func TestValidatedAgyCaptureRejectsChangesAndMissingConsent(t *testing.T) {
 	original := agyCaptureIdentity{Server: "123.456", Pane: "%1", PaneProcess: processIdentity{PID: 10, StartA: 10, ExecutablePathTarget: fileID{device: 1, inode: 10}, Name: "sh"}, Runner: processIdentity{PID: 11, StartA: 11, ExecutablePathTarget: fileID{device: 1, inode: 11}, Name: "agy"}, RunnerCLI: "agy", ExecutionGeneration: "generation", GenerationObservedAt: 90, ExecutionVerified: true}
 	screen := []byte("harnessdoctor-agy tasks=2 state=idle at=100\n")
