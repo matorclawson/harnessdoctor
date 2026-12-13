@@ -23,10 +23,23 @@ type enrollmentRoster struct {
 	ExportedAt        time.Time
 }
 
+// oaiRosterSnapshot retains mailbox lifecycle facts without treating them as
+// runner state or projecting them into the name-only enrollment cache.
+type oaiRosterSnapshot struct {
+	Entries    []oaiRosterEntry
+	ExportedAt time.Time
+}
+
+type oaiRosterEntry struct {
+	Name              string
+	Archived          bool
+	CredentialEnabled bool
+}
+
 // parseOAIRoster is an unwired parser for the proposed OAI artifact. Mail
 // timestamps are not runner liveness and are deliberately not projected.
 // The producer must establish snapshot completeness and trusted delivery.
-func parseOAIRoster(data []byte) (*enrollmentRoster, error) {
+func parseOAIRoster(data []byte) (*oaiRosterSnapshot, error) {
 	var doc struct {
 		Schema      string `json:"schema"`
 		GeneratedAt string `json:"generated_at"`
@@ -53,7 +66,7 @@ func parseOAIRoster(data []byte) (*enrollmentRoster, error) {
 		return nil, errors.New("invalid OAI roster generation time")
 	}
 	seen := make(map[string]bool, len(*doc.Entries))
-	names := make([]string, 0, len(*doc.Entries))
+	entries := make([]oaiRosterEntry, 0, len(*doc.Entries))
 	for _, entry := range *doc.Entries {
 		if !validID(entry.Name) || seen[entry.Name] || entry.Archived == nil || entry.CredentialEnabled == nil {
 			return nil, errors.New("invalid OAI roster entry")
@@ -71,10 +84,10 @@ func parseOAIRoster(data []byte) (*enrollmentRoster, error) {
 			}
 		}
 		seen[entry.Name] = true
-		names = append(names, entry.Name)
+		entries = append(entries, oaiRosterEntry{Name: entry.Name, Archived: *entry.Archived, CredentialEnabled: *entry.CredentialEnabled})
 	}
-	sort.Strings(names)
-	return &enrollmentRoster{Names: names, ExportedAt: at}, nil
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
+	return &oaiRosterSnapshot{Entries: entries, ExportedAt: at}, nil
 }
 
 // readEnrollmentRoster reads an explicit one-name-per-line export. It rejects

@@ -17,10 +17,10 @@ func TestProposedOAIRosterParser(t *testing.T) {
 		return []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[` + entries + `]}`)
 	}
 	r, err := parseOAIRoster(wrap(entry))
-	if err != nil || !reflect.DeepEqual(r.Names, []string{"seat-a"}) || r.ExportedAt.Unix() == 0 {
+	if err != nil || !reflect.DeepEqual(r.Entries, []oaiRosterEntry{{Name: "seat-a", CredentialEnabled: true}}) || r.ExportedAt.Unix() == 0 {
 		t.Fatalf("roster=%+v err=%v", r, err)
 	}
-	if r, err := parseOAIRoster(wrap("")); err != nil || len(r.Names) != 0 {
+	if r, err := parseOAIRoster(wrap("")); err != nil || len(r.Entries) != 0 {
 		t.Fatalf("empty snapshot: %+v %v", r, err)
 	}
 	for _, entries := range []string{
@@ -35,6 +35,19 @@ func TestProposedOAIRosterParser(t *testing.T) {
 	}
 	if _, err := parseOAIRoster([]byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00+01:00","entries":[]}`)); err == nil {
 		t.Fatal("accepted non-UTC generation time")
+	}
+}
+
+func TestProposedOAIRosterPreservesMailboxFlags(t *testing.T) {
+	data := []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[` +
+		`{"name":"d","archived":true,"credential_enabled":true,"last_sent_at":null,"last_received_at":null},` +
+		`{"name":"c","archived":true,"credential_enabled":false,"last_sent_at":null,"last_received_at":null},` +
+		`{"name":"b","archived":false,"credential_enabled":true,"last_sent_at":null,"last_received_at":null},` +
+		`{"name":"a","archived":false,"credential_enabled":false,"last_sent_at":null,"last_received_at":null}]}`)
+	r, err := parseOAIRoster(data)
+	want := []oaiRosterEntry{{Name: "a"}, {Name: "b", CredentialEnabled: true}, {Name: "c", Archived: true}, {Name: "d", Archived: true, CredentialEnabled: true}}
+	if err != nil || !reflect.DeepEqual(r.Entries, want) {
+		t.Fatalf("roster=%+v err=%v", r, err)
 	}
 }
 
