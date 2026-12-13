@@ -30,7 +30,7 @@ type heldTaskAdvisory struct {
 type taskAdvisoryGrant struct {
 	device, runner, token           string
 	sequence, lastRendered, started int64
-	issued, deadline                time.Time
+	issued, deadline, ceiling       time.Time
 }
 type taskAdvisoryScope struct{ device, runner string }
 type taskAdvisories struct {
@@ -55,10 +55,12 @@ func (h *taskAdvisories) enable(device, id, runner string, started int64, now ti
 	if h.grants == nil {
 		h.grants = map[string]taskAdvisoryGrant{}
 	}
+	h.expireGrantsLocked(now)
 	if _, ok := h.grants[id]; !ok && len(h.grants) >= taskAdvisoryLimit {
 		return "", errors.New("too many advisory grants")
 	}
-	h.grants[id] = taskAdvisoryGrant{device: device, runner: runner, token: token, started: started, issued: now, deadline: now.Add(taskAdvisoryTTL)}
+	deadline := now.Add(taskAdvisoryTTL)
+	h.grants[id] = taskAdvisoryGrant{device: device, runner: runner, token: token, started: started, issued: now, deadline: deadline, ceiling: deadline}
 	delete(h.rows, id)
 	h.scheduleLocked(now)
 	return token, nil
@@ -81,14 +83,14 @@ func (h *taskAdvisories) put(device, id, runner, token string, started, sequence
 	}
 	// The server-side grant bounds delayed samples independently of the
 	// collector's clock. An expired or uncertain grant cannot be revived.
-	remainingGrant := advisoryRemaining(grant.issued, grant.deadline, now)
+	remainingGrant := advisoryGrantRemaining(grant, now)
 	if remainingGrant <= 0 {
 		delete(h.grants, id)
 		delete(h.rows, id)
 		h.scheduleLocked(now)
 		return errors.New("advisory grant expired")
 	}
-	grant.deadline = tighterAdvisoryDeadline(grant.deadline, now, remainingGrant)
+	grant.ceiling = tighterAdvisoryDeadline(grant.ceiling, now, remainingGrant)
 	h.grants[id] = grant
 	if sequence <= grant.sequence {
 		return nil
@@ -175,7 +177,7 @@ func (h *taskAdvisories) observeSession(device string, seat Seat, now time.Time)
 }
 func (h *taskAdvisories) scheduleLocked(_ time.Time) {
 	if h.wake == nil {
-		if len(h.rows) == 0 {
+		if len(h.rows) == 0 && len(h.grants) == 0 {
 			return
 		}
 		h.wake = make(chan struct{}, 1)
@@ -196,6 +198,12 @@ func (h *taskAdvisories) runScheduler(wake chan struct{}) {
 		h.Lock()
 		now := time.Now()
 		var earliest time.Time
+		h.expireGrantsLocked(now)
+		for _, grant := range h.grants {
+			if earliest.IsZero() || grant.ceiling.Before(earliest) {
+				earliest = grant.ceiling
+			}
+		}
 		for id, row := range h.rows {
 			if advisoryRowRemaining(row, now) <= 0 {
 				delete(h.rows, id)
@@ -233,6 +241,7 @@ func (h *taskAdvisories) runScheduler(wake chan struct{}) {
 func (h *taskAdvisories) expire(now time.Time) {
 	h.Lock()
 	defer h.Unlock()
+	h.expireGrantsLocked(now)
 	for id, row := range h.rows {
 		if advisoryRowRemaining(row, now) <= 0 {
 			delete(h.rows, id)
@@ -248,16 +257,7 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	h.Lock()
 	defer h.Unlock()
 	out := map[string]taskAdvisory{}
-	for id, grant := range h.grants {
-		remaining := advisoryRemaining(grant.issued, grant.deadline, now)
-		if remaining <= 0 {
-			delete(h.grants, id)
-			delete(h.rows, id)
-			continue
-		}
-		grant.deadline = tighterAdvisoryDeadline(grant.deadline, now, remaining)
-		h.grants[id] = grant
-	}
+	h.expireGrantsLocked(now)
 	for id, row := range h.rows {
 		remaining := advisoryRowRemaining(row, now)
 		if remaining <= 0 {
@@ -279,6 +279,23 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	}
 	h.scheduleLocked(now)
 	return out
+}
+
+func advisoryGrantRemaining(grant taskAdvisoryGrant, now time.Time) time.Duration {
+	return min(advisoryRemaining(grant.issued, grant.deadline, now), grant.ceiling.Sub(now))
+}
+
+func (h *taskAdvisories) expireGrantsLocked(now time.Time) {
+	for id, grant := range h.grants {
+		remaining := advisoryGrantRemaining(grant, now)
+		if remaining <= 0 {
+			delete(h.grants, id)
+			delete(h.rows, id)
+			continue
+		}
+		grant.ceiling = tighterAdvisoryDeadline(grant.ceiling, now, remaining)
+		h.grants[id] = grant
+	}
 }
 
 func advisoryRowRemaining(row heldTaskAdvisory, now time.Time) time.Duration {

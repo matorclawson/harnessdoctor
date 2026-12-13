@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,14 +62,15 @@ func TestTaskAdvisoryExpiryAndGenerations(t *testing.T) {
 	if err := put(6, &sample, at.Add(32*time.Second)); err == nil {
 		t.Fatal("withdrawn grant accepted")
 	}
-	newGrant, err := h.enable("device", "seat", "runner-two", 1, at.Add(32*time.Second))
+	newAt := time.Now()
+	newGrant, err := h.enable("device", "seat", "runner-two", 1, newAt)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h.drop("seat", grant, at.Add(32*time.Second)) {
+	if h.drop("seat", grant, newAt) {
 		t.Fatal("old cleanup removed replacement")
 	}
-	if err := h.put("device", "seat", "runner-two", newGrant, 1, 1, &taskAdvisory{ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: base + 32}, at.Add(32*time.Second)); err != nil {
+	if err := h.put("device", "seat", "runner-two", newGrant, 1, 1, &taskAdvisory{ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: newAt.Unix()}, newAt); err != nil {
 		t.Fatal(err)
 	}
 	if err := put(7, &sample, at.Add(32*time.Second)); err == nil {
@@ -438,5 +440,33 @@ func TestAdvisorySnapshotDeadlineNeverLoosens(t *testing.T) {
 	deadline = tighterAdvisoryDeadline(deadline, base.Add(5100*time.Millisecond), second)
 	if want := base.Add(29500 * time.Millisecond); !deadline.Equal(want) {
 		t.Fatalf("corrected clock extended deadline to %v, want %v", deadline, want)
+	}
+}
+
+func TestAdvisoryGrantCeilingDoesNotCompoundClockLead(t *testing.T) {
+	base := time.Now()
+	grant := taskAdvisoryGrant{issued: base, deadline: base.Add(30 * time.Second), ceiling: base.Add(30 * time.Second)}
+	for _, elapsed := range []time.Duration{5 * time.Second, 5100 * time.Millisecond, 5200 * time.Millisecond} {
+		remaining := advisoryRemainingElapsed(grant.deadline.Sub(grant.issued), elapsed, elapsed+500*time.Millisecond)
+		grant.ceiling = tighterAdvisoryDeadline(grant.ceiling, base.Add(elapsed), remaining)
+	}
+	if want := base.Add(29500 * time.Millisecond); !grant.ceiling.Equal(want) {
+		t.Fatalf("steady clock lead compounded: %v, want %v", grant.ceiling, want)
+	}
+}
+
+func TestAdvisoryExpiredGrantsDoNotBlockIssuance(t *testing.T) {
+	now := time.Now()
+	h := &taskAdvisories{grants: make(map[string]taskAdvisoryGrant)}
+	for i := 0; i < taskAdvisoryLimit; i++ {
+		h.grants[strconv.Itoa(i)] = taskAdvisoryGrant{issued: now.Add(-31 * time.Second), deadline: now.Add(-time.Second), ceiling: now.Add(-time.Second)}
+	}
+	if _, err := h.enable("device", "new", "runner", 1, now); err != nil {
+		t.Fatalf("expired grants blocked issuance: %v", err)
+	}
+	h.Lock()
+	defer h.Unlock()
+	if len(h.grants) != 1 {
+		t.Fatalf("expired grants retained: %d", len(h.grants))
 	}
 }
