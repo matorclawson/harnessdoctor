@@ -422,12 +422,16 @@ func (e *Engine) health(demo bool) map[string]any {
 	var colour string
 	var paired int
 	var newest string
+	var preAgy bool
 	if e.fleet != nil {
 		e.fleet.Lock()
 		owned = e.fleet.claimed()
 		colour = e.fleet.status()
 		paired = e.fleet.collectors()
 		for _, d := range e.fleet.state.Devices {
+			if d.Status == "approved" && !d.Owner && d.Version != "" && before(d.Version, "0.6.2") {
+				preAgy = true
+			}
 			if d.Status == "approved" && !d.Owner && d.Version != "" && (newest == "" || before(newest, d.Version)) {
 				newest = d.Version
 			}
@@ -453,6 +457,9 @@ func (e *Engine) health(demo bool) map[string]any {
 		report["owned"] = owned
 		report["devices"] = colour
 		report["collectors"] = paired
+		if preAgy {
+			report["preAgyCollector"] = true
+		}
 		if newest != "" {
 			report["collectorVersion"] = newest
 		}
