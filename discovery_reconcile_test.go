@@ -315,3 +315,40 @@ func TestReconcileConfirmedLockedRejectsChangedAndUnverified(t *testing.T) {
 		t.Fatalf("mapping: %+v %v", c.Seats, err)
 	}
 }
+
+// The validator and update share the cooperating inventory lock. This does
+// not establish live identity or prevent replacement of the lock path.
+func TestReconcileConfirmedHoldsInventoryLockDuringValidation(t *testing.T) {
+	const inventory = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[{"id":"seat","cli":"Codex","host":"h","pane":"%1","session":"seat"}],"discovered":[{"id":"other","cli":"Codex","host":"h","pane":"%2","session":"seat","tmux":"s"}]}`
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	if err := os.WriteFile(path, []byte(inventory), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := reconcileConfirmedLocked(path, []byte(inventory), "seat", "other", "s", "%2", func() error {
+		other, err := os.OpenFile(path+".lock", os.O_RDWR, 0600)
+		if err != nil {
+			return err
+		}
+		defer other.Close()
+		err = syscall.Flock(int(other.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			_ = syscall.Flock(int(other.Fd()), syscall.LOCK_UN)
+			return errors.New("inventory lock not held during identity validation")
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := parseInventory(got)
+	if err != nil || len(c.Seats) != 1 || c.Seats[0].ID != "seat" || c.Seats[0].Pane != "%2" || len(c.Found) != 0 {
+		t.Fatalf("unexpected reconciliation: %+v %v", c, err)
+	}
+}
