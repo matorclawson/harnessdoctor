@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +11,37 @@ import (
 	"testing"
 	"time"
 )
+
+// Invoked explicitly by testdata/legacy-collector/run.sh; ordinary test runs
+// do not write a cross-version fixture.
+func TestExportLegacyCompatibilityPayload(t *testing.T) {
+	dir := os.Getenv("HD_LEGACY_EXPORT_DIR")
+	if dir == "" {
+		t.Skip("cross-version export not requested")
+	}
+	q := testOutbox(t)
+	s := session("valid")
+	s.Name = "named-session"
+	s.Usage.Model = "example"
+	if err := q.put(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	b, err := q.batch(context.Background(), 64)
+	if err != nil || len(b.Events) != 1 || b.Events[0].Session.Name != s.Name || b.Events[0].Session.Usage.Model != s.Usage.Model {
+		t.Fatalf("queued: %+v, %v", b, err)
+	}
+	b.First, b.Floor, b.Dropped = 2, 2, 2
+	for _, name := range []string{"detailed.json", "fallback.json"} {
+		data, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		b.withoutDetail()
+	}
+}
 
 func TestWorktreePathsOnTheWire(t *testing.T) {
 	home := t.TempDir()
@@ -38,18 +70,28 @@ func TestWorktreePathsOnTheWire(t *testing.T) {
 
 func TestDetailIsLeftOutForAnEarlierServer(t *testing.T) {
 	s := seatFixture(1)
+	s.Name = "named session"
 	s.Usage.Model = "claude-opus-5-5"
 	report := &localReport{Repos: []localRepo{{ID: "local-" + shortID("x"), Trees: []TreeFact{{ID: shortID("t"), Path: "/srv/app"}}}}}
 	b := envelope{Events: []observation{{Session: &s}, {Repository: report}}}
 	bare := b
-	if !bare.withoutDetail() || bare.Events[0].Session.Usage.Model != "" || bare.Events[1].Repository.Repos[0].Trees[0].Path != "" {
+	if !bare.withoutDetail() || bare.Events[0].Session.Name != "" || bare.Events[0].Session.Usage.Model != "" || bare.Events[1].Repository.Repos[0].Trees[0].Path != "" {
 		t.Fatal("detail kept")
 	}
-	if b.Events[0].Session.Usage.Model == "" || report.Repos[0].Trees[0].Path == "" {
+	if b.Events[0].Session.Name == "" || b.Events[0].Session.Usage.Model == "" || report.Repos[0].Trees[0].Path == "" {
 		t.Fatal("the queued batch was changed")
 	}
 	if bare.withoutDetail() {
 		t.Fatal("detail reported where there is none")
+	}
+}
+
+func TestSessionNameAloneTriggersEarlierServerFallback(t *testing.T) {
+	s := session("one")
+	s.Name = "named session"
+	b := envelope{Events: []observation{{Session: &s}}}
+	if !b.withoutDetail() || b.Events[0].Session.Name != "" || s.Name == "" {
+		t.Fatal("session name was not removed from the fallback copy")
 	}
 }
 
