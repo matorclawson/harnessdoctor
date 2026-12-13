@@ -1092,6 +1092,34 @@ func TestCompactCheckpointRemainsReadableByLegacyDecoder(t *testing.T) {
 	}
 }
 
+func BenchmarkDeliveryCheckpointEncoding(b *testing.B) {
+	seats := make(map[string]Seat, 1000)
+	for i := 0; i < 1000; i++ {
+		id := fmt.Sprintf("seat-%04d", i)
+		seats[id] = session(id)
+	}
+	for _, compact := range []bool{false, true} {
+		name := "legacy"
+		if compact {
+			name = "compact"
+		}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				var err error
+				if compact {
+					_, err = encodeDeliveryCheckpoint(seats, 0)
+				} else {
+					_, err = json.Marshal(deliveryCheckpoint{Seats: seats})
+				}
+				if err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // Driven by testdata/legacy-checkpoint/run.sh; the directory is shared with
 // an executable built from the pre-encoding revision.
 func TestCheckpointRollbackFixture(t *testing.T) {
