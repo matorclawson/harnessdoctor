@@ -165,6 +165,18 @@ func observeDiscoveryIdentityWith(session, pane string, panes map[string]*sample
 			out.Runner = identity
 		}
 	}
+	// A census PID may have execed since classification. Refuse unless the
+	// kernel name still identifies the same harness without relying on args.
+	classified := ""
+	for _, process := range processes {
+		if process.PID == ids.Runner {
+			classified = censusCLI(process.Name, process.Args)
+			break
+		}
+	}
+	if classified == "" || censusCLI(out.Runner.Name, nil) != classified {
+		return discoveryIdentityObservation{}, false
+	}
 	if !descends(out.Pane, out.Listener) || !descends(out.Listener, out.Runner) {
 		return discoveryIdentityObservation{}, false
 	}
