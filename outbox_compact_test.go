@@ -1249,6 +1249,76 @@ func TestOversizedCheckpointRejectsAcknowledgmentWithoutAdvancing(t *testing.T) 
 	}
 }
 
+// Characterizes the current delivery stall, including a server acknowledgment
+// that the collector cannot yet checkpoint. The pending clear must survive.
+func TestOversizedCheckpointStallsServerDeliveryBeforeClear(t *testing.T) {
+	ctx := context.Background()
+	_, _, p := collectorServer(t)
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3000; i++ {
+		s := session(fmt.Sprintf("seat-%04d", i))
+		s.Config = fmt.Sprintf("~/%0300d", i)
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	var failed envelope
+	for {
+		batch, err := q.batch(ctx, 128)
+		if err != nil || len(batch.Events) == 0 {
+			t.Fatalf("batch: %+v, %v", batch, err)
+		}
+		var reply struct {
+			Status string
+			Next   int64
+		}
+		if err := send(ctx, p, "/api/collector/batch", batch, &reply); err != nil || reply.Status != "live" || reply.Next != batch.First+int64(len(batch.Events)) {
+			t.Fatalf("send: %+v, %v", reply, err)
+		}
+		q.Lock()
+		err = q.advance(ctx, reply.Next, false)
+		q.Unlock()
+		if errors.Is(err, d.ErrLimit) {
+			failed = batch
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if failed.First == 0 || failed.First >= 3000 {
+		t.Fatalf("unexpected failed floor %d", failed.First)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	retry, err := q.batch(ctx, 128)
+	if err != nil || retry.First != failed.First || len(retry.Events) != len(failed.Events) || q.end != 3001 {
+		t.Fatalf("reopened: first=%d events=%d end=%d, %v", retry.First, len(retry.Events), q.end, err)
+	}
+	last, err := q.node.Read(ctx, outPart, 3000, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clear entry
+	if err := json.Unmarshal(last.Value, &clear); err != nil || clear.Event.Repository == nil || len(clear.Event.Repository.Repos) != 0 {
+		t.Fatalf("pending clear: %+v, %v", clear, err)
+	}
+	t.Logf("server accepted a batch at offset %d but its local checkpoint exceeded the limit; clear remains at offset 3000", failed.First)
+}
+
 func TestRefusedRetirementCanBeRegeneratedAfterRestart(t *testing.T) {
 	ctx := context.Background()
 	e, _, p := collectorServer(t)
