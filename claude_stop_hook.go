@@ -15,7 +15,7 @@ import (
 // See https://code.claude.com/docs/en/hooks#stop.
 func claudeStopShellCount(in io.Reader, expectedSession string) (int, error) {
 	unknown := errors.New("Claude background task state unknown")
-	if !validID(expectedSession) {
+	if in == nil || !validID(expectedSession) {
 		return 0, unknown
 	}
 	data, err := io.ReadAll(io.LimitReader(in, (1<<20)+1))
@@ -48,8 +48,12 @@ func claudeStopShellCount(in io.Reader, expectedSession string) (int, error) {
 		if json.Unmarshal(item["type"], &kind) != nil || kind == "" {
 			return 0, unknown
 		}
-		if kind != "shell" {
+		switch kind {
+		case "subagent", "monitor", "workflow", "teammate", "cloud session", "MCP task":
 			continue
+		case "shell":
+		default:
+			return 0, unknown
 		}
 		if json.Unmarshal(item["status"], &status) != nil || status != "running" {
 			return 0, unknown
@@ -74,7 +78,8 @@ func uniqueJSONObject(data []byte) (map[string]json.RawMessage, error) {
 			return nil, errors.New("invalid object")
 		}
 		key, ok := token.(string)
-		if !ok || fields[key] != nil {
+		_, duplicate := fields[key]
+		if !ok || duplicate {
 			return nil, errors.New("ambiguous object")
 		}
 		var value json.RawMessage
