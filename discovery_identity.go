@@ -132,3 +132,51 @@ func discoveryCandidatePIDs(session, pane string, panes map[string]*sampledPane,
 	}
 	return out, true
 }
+
+// discoveryIdentityObservation is a bounded local observation, not a lease.
+// The caller must supply current tmux/process snapshots and maintain watches
+// through the inventory write; a successful sample alone cannot authorize it.
+type discoveryIdentityObservation struct{ Pane, Listener, Runner processIdentity }
+
+func observeDiscoveryIdentityWith(session, pane string, panes map[string]*sampledPane, processes []censusProcess, panePID func() (int, bool), generation func(int) (processIdentity, error), descends func(processIdentity, processIdentity) bool) (discoveryIdentityObservation, bool) {
+	if panePID == nil || generation == nil || descends == nil {
+		return discoveryIdentityObservation{}, false
+	}
+	ids, ok := discoveryCandidatePIDs(session, pane, panes, processes)
+	if !ok {
+		return discoveryIdentityObservation{}, false
+	}
+	pid, ok := panePID()
+	if !ok || pid != ids.Pane {
+		return discoveryIdentityObservation{}, false
+	}
+	var out discoveryIdentityObservation
+	for i, id := range []int{ids.Pane, ids.Listener, ids.Runner} {
+		identity, err := generation(id)
+		if err != nil || identity.PID != id || identity.StartA == 0 || identity.ExecutablePathTarget == (fileID{}) || identity.Name == "" {
+			return discoveryIdentityObservation{}, false
+		}
+		switch i {
+		case 0:
+			out.Pane = identity
+		case 1:
+			out.Listener = identity
+		case 2:
+			out.Runner = identity
+		}
+	}
+	if !descends(out.Pane, out.Listener) || !descends(out.Listener, out.Runner) {
+		return discoveryIdentityObservation{}, false
+	}
+	for _, before := range []processIdentity{out.Pane, out.Listener, out.Runner} {
+		after, err := generation(before.PID)
+		if err != nil || after != before {
+			return discoveryIdentityObservation{}, false
+		}
+	}
+	pid, ok = panePID()
+	if !ok || pid != ids.Pane {
+		return discoveryIdentityObservation{}, false
+	}
+	return out, true
+}

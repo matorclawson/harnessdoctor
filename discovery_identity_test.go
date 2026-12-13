@@ -62,3 +62,34 @@ func TestDiscoveryIdentityCandidate(t *testing.T) {
 	}
 
 }
+
+func TestObserveDiscoveryIdentityRejectsChangedEvidence(t *testing.T) {
+	panes := map[string]*sampledPane{"%1": {pid: 10, sessions: []string{"seat"}}}
+	procs := []censusProcess{{PID: 10, Name: "zsh"}, {PID: 11, Parent: 10, Name: "openagentinbox-client", Args: []string{"openagentinbox-client", "--seat", "seat", "listen"}}, {PID: 12, Parent: 11, Name: "codex", Args: []string{"codex"}}}
+	generation := func(pid int) (processIdentity, error) {
+		return processIdentity{PID: pid, StartA: 1, ExecutablePathTarget: fileID{1, 2}, Name: "process"}, nil
+	}
+	panePID := func() (int, bool) { return 10, true }
+	descends := func(a, b processIdentity) bool { return a.PID == 10 && b.PID == 11 || a.PID == 11 && b.PID == 12 }
+	if _, ok := observeDiscoveryIdentityWith("seat", "%1", panes, procs, panePID, generation, descends); !ok {
+		t.Fatal("stable observation rejected")
+	}
+	calls := 0
+	changed := func(pid int) (processIdentity, error) {
+		x, err := generation(pid)
+		calls++
+		if calls > 3 {
+			x.StartA++
+		}
+		return x, err
+	}
+	if _, ok := observeDiscoveryIdentityWith("seat", "%1", panes, procs, panePID, changed, descends); ok {
+		t.Fatal("changed identity accepted")
+	}
+	if _, ok := observeDiscoveryIdentityWith("seat", "%1", panes, procs, func() (int, bool) { return 99, true }, generation, descends); ok {
+		t.Fatal("wrong pane pid accepted")
+	}
+	if _, ok := observeDiscoveryIdentityWith("seat", "%1", panes, procs, panePID, generation, func(processIdentity, processIdentity) bool { return false }); ok {
+		t.Fatal("unverified ancestry accepted")
+	}
+}
