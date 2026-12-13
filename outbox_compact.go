@@ -85,6 +85,9 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 		if err != nil {
 			return err
 		}
+		// Copies bypass append's incremental accounting, including when a later
+		// copy or checkpoint fails. Rebuild before the next admitted write.
+		q.budget = nil
 		r, err := publish(ctx, outPart.Topic, d.Message{Value: b})
 		if err != nil {
 			return err

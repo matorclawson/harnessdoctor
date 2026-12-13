@@ -93,6 +93,7 @@ type outbox struct {
 	oldest                   time.Time
 	age                      time.Duration
 	last, base               map[string]Seat
+	budget                   *checkpointBudget // under q's lock; nil means rebuild
 	census                   census
 }
 
@@ -261,9 +262,36 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 		q.pressed = false
 		log.Print("collector: the disk has room again; observations are stored")
 	}
+	if q.budget == nil {
+		q.budget, err = q.checkpointBudgetForQueue(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	var budgetID string
+	var budgetSize int
+	retired := false
+	if s := v.Event.Session; s != nil && validID(s.ID) {
+		budgetID, retired = s.ID, s.State == "retired"
+		if !retired {
+			seat := *s
+			seat.Usage.Offset, seat.Usage.File = v.Offset, v.File
+			_, budgetSize, err = q.budget.projected(s.ID, seat)
+			if err != nil {
+				return err
+			}
+		}
+	}
 	r, err := q.node.Publish(ctx, outPart.Topic, d.Message{Value: b})
 	if err != nil {
 		return err
+	}
+	if budgetID != "" {
+		if retired {
+			q.budget.retire(budgetID)
+		} else {
+			q.budget.commit(budgetID, budgetSize)
+		}
 	}
 	if q.first == q.end {
 		q.oldest = r.Time
@@ -364,6 +392,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	q.first = i
 	q.bytes = size
 	q.base = base
+	q.budget = nil
 	return retain(ctx, map[d.Partition]int64{outPart: i})
 }
 func (q *outbox) batch(ctx context.Context, n int) (envelope, error) {

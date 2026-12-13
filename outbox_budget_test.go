@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,100 @@ func TestCheckpointBudgetBoundsEveryPrefix(t *testing.T) {
 			delete(seats, id)
 			check()
 		}
+	}
+}
+
+func TestCheckpointBudgetFollowsDurableQueueWrites(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		q.Lock()
+		defer q.Unlock()
+		if q.budget == nil {
+			t.Fatal("budget not rebuilt")
+		}
+		want, err := q.checkpointBudgetForQueue(ctx)
+		if err != nil || !reflect.DeepEqual(q.budget, want) {
+			t.Fatalf("cached=%+v rebuilt=%+v error=%v", q.budget, want, err)
+		}
+	}
+	s := session("one")
+	s.Usage.Offset, s.Usage.File = 12, 34
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	s.Config = strings.Repeat("x", 200)
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	q.free = func() int64 { return 0 }
+	if err := q.put(ctx, session("refused")); err != errDiskPressure {
+		t.Fatalf("refused: %v", err)
+	}
+	check()
+	q.free = func() int64 { return diskReserve * 2 }
+	if err := q.put(ctx, Seat{ID: s.ID, State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	q.Lock()
+	err = q.advance(ctx, q.end, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.budget != nil {
+		t.Fatal("checkpoint did not invalidate budget")
+	}
+	if err := q.put(ctx, session("next")); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if err := q.put(ctx, session("after-reopen")); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
+
+func TestCheckpointBudgetRebuildsAfterCompaction(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err := q.compact(ctx, time.Time{}, false)
+	q.Unlock()
+	if err != nil || q.budget != nil {
+		t.Fatalf("compaction: %v budget=%+v", err, q.budget)
+	}
+	if err := q.put(ctx, session("two")); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	want, err := q.checkpointBudgetForQueue(ctx)
+	got := q.budget
+	q.Unlock()
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("cached=%+v rebuilt=%+v error=%v", got, want, err)
 	}
 }
 
