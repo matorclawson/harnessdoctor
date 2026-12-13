@@ -22,7 +22,7 @@ trap 'exit 130' HUP INT TERM
 mkdir -p "$scratch/tmp" "$scratch/go" "$scratch/gomod" "$scratch/gopath" "$scratch/cargo" "$scratch/target" "$scratch/npm" "$scratch/telemetry" "$scratch/xdg-cache" "$scratch/xdg-config"
 export PATH=/opt/zeo/runtimes/rust-1.100.0/bin:/opt/zeo/runtimes/tmux-3.8-darwin-arm64/bin:/opt/zeo/runtimes/go1.27.0-darwin-arm64/bin:/opt/zeo/runtimes/node-v24.22.3-darwin-arm64/bin:/usr/bin:/bin:/usr/sbin:/sbin
 export TMPDIR="$scratch/tmp" GOCACHE="$scratch/go" GOMODCACHE="$scratch/gomod" GOPATH="$scratch/gopath" CARGO_HOME="$scratch/cargo" CARGO_TARGET_DIR="$scratch/target" TEST_TELEMETRY_DIR="$scratch/telemetry" XDG_CACHE_HOME="$scratch/xdg-cache" XDG_CONFIG_HOME="$scratch/xdg-config"
-export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 NEXT_TELEMETRY_DISABLED=1 npm_config_cache="$scratch/npm" npm_config_update_notifier=false npm_config_audit=false npm_config_fund=false
+export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 NEXT_TELEMETRY_DISABLED=1 npm_config_cache="$scratch/npm" npm_config_userconfig="$scratch/npmrc" npm_config_globalconfig="$scratch/npmrc-global" npm_config_update_notifier=false npm_config_audit=false npm_config_fund=false
 {
  date -u +%FT%TZ
  printf 'host=%s\nZEO_ROOT=%s\nsource=%s\n' "$(hostname -s)" "$ZEO_ROOT" "$source_dir"
@@ -30,18 +30,24 @@ export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 
  printf 'guards=scripts/guarded-go-tests.sh,scripts/guarded-rust-tests.sh,scripts/guarded-node-tests.sh\n'
  go version
  rustc --version
+ node --version
 } > "$job/receipt.txt"
 printf 'Gate job: %s\n' "$job"
-if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- make verify > "$job/verify.log" 2>&1 &&
+if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- /bin/sh -c '
+ [ "$(git rev-parse HEAD)" = "$1" ] && [ -z "$(git status --porcelain)" ] || exit 2
+ exec make verify
+' gate "$expected" > "$job/verify.log" 2>&1 &&
    awk '/^PASS [0-9]+ guarded tests; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS [0-9]+ guarded Rust tests; ignored [0-9]+; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS [0-9]+ guarded Node tests; logs:/ {n++} END {exit n!=1}' "$job/verify.log" &&
-   [ "$(git rev-parse HEAD)" = "$expected" ]; then
+   [ "$(git rev-parse HEAD)" = "$expected" ] && [ -z "$(git status --porcelain)" ]; then
  printf 'VERIFY PASSED (Go, Rust and Node direct test writes sandboxed)\n' >> "$job/receipt.txt"
+ shasum -a 256 "$job/verify.log" >> "$job/receipt.txt"
  date -u +%FT%TZ >> "$job/receipt.txt"
  cat "$job/receipt.txt"
 else
  printf 'VERIFY FAILED\n' >> "$job/receipt.txt"
+ shasum -a 256 "$job/verify.log" >> "$job/receipt.txt"
  date -u +%FT%TZ >> "$job/receipt.txt"
  echo "Gate failed; inspect $job/verify.log" >&2
  exit 1
