@@ -13,16 +13,18 @@ import (
 // Advisory task samples are in-band screen observations, never proof of task
 // state. They are held only in memory and never enter the observation journal.
 type taskAdvisory struct {
-	ID         string `json:"id"`
-	Count      int    `json:"count"`
-	RenderedAt int64  `json:"rendered_at"`
-	Source     string `json:"source"`
-	ExpiresAt  int64  `json:"expires_at,omitempty"`
+	ID          string `json:"id"`
+	Count       int    `json:"count"`
+	RenderedAt  int64  `json:"rendered_at"`
+	Source      string `json:"source"`
+	ExpiresAt   int64  `json:"expires_at,omitempty"`
+	RemainingMS int64  `json:"remaining_ms,omitempty"`
 }
 type heldTaskAdvisory struct {
 	taskAdvisory
 	device, runner string
 	deadline       time.Time
+	received       time.Time
 }
 type taskAdvisoryGrant struct {
 	device, runner, token           string
@@ -66,7 +68,7 @@ func (h *taskAdvisories) put(device, id, runner, token string, started, sequence
 	if sequence <= 0 {
 		return errors.New("invalid advisory sequence")
 	}
-	if sample != nil && (sample.ID != id || sample.Source != "agy-screen" || sample.ExpiresAt != 0 || sample.Count < 0 || sample.Count > 10000 || sample.RenderedAt <= 0 || sample.RenderedAt > now.Unix()+5 || now.Unix()-sample.RenderedAt >= int64(taskAdvisoryTTL.Seconds())) {
+	if sample != nil && (sample.ID != id || sample.Source != "agy-screen" || sample.ExpiresAt != 0 || sample.RemainingMS != 0 || sample.Count < 0 || sample.Count > 10000 || sample.RenderedAt <= 0 || sample.RenderedAt > now.Unix()+5 || now.Unix()-sample.RenderedAt >= int64(taskAdvisoryTTL.Seconds())) {
 		return errors.New("invalid task advisory")
 	}
 	h.Lock()
@@ -107,7 +109,7 @@ func (h *taskAdvisories) put(device, id, runner, token string, started, sequence
 	deadline := now.Add(remaining)
 	shown := *sample
 	shown.ExpiresAt = deadline.Unix()
-	h.rows[id] = heldTaskAdvisory{taskAdvisory: shown, device: device, runner: runner, deadline: deadline}
+	h.rows[id] = heldTaskAdvisory{taskAdvisory: shown, device: device, runner: runner, deadline: deadline, received: now}
 	h.scheduleLocked(now)
 	return nil
 }
@@ -233,17 +235,43 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	defer h.Unlock()
 	out := map[string]taskAdvisory{}
 	for id, row := range h.rows {
-		if !now.Before(row.deadline) {
+		remaining := advisoryRemaining(row.received, row.deadline, now)
+		if remaining <= 0 {
 			delete(h.rows, id)
 			continue
 		}
 		scope, ok := allowed[id]
 		if ok && scope.device == row.device && scope.runner == row.runner {
-			out[id] = row.taskAdvisory
+			value := row.taskAdvisory
+			value.RemainingMS = remaining.Milliseconds()
+			if value.RemainingMS > 0 {
+				out[id] = value
+			}
 		}
 	}
 	h.scheduleLocked(now)
 	return out
+}
+
+// Both clocks must advance consistently. Using the greater elapsed value
+// covers a paused monotonic clock when wall time continues normally; a large
+// disagreement removes the sample. Coordinated clock changes and actual host
+// suspend behavior still require validation before exposing these snapshots.
+func advisoryRemaining(received, deadline, now time.Time) time.Duration {
+	monotonicElapsed := now.Sub(received)
+	wallElapsed := time.Duration(now.UnixNano() - received.UnixNano())
+	return advisoryRemainingElapsed(deadline.Sub(received), monotonicElapsed, wallElapsed)
+}
+
+func advisoryRemainingElapsed(lifetime, monotonicElapsed, wallElapsed time.Duration) time.Duration {
+	if lifetime <= 0 || lifetime > taskAdvisoryTTL || monotonicElapsed < 0 || wallElapsed < 0 || monotonicElapsed-wallElapsed > time.Second || wallElapsed-monotonicElapsed > time.Second {
+		return 0
+	}
+	remaining := lifetime - max(monotonicElapsed, wallElapsed)
+	if remaining <= 0 || remaining > taskAdvisoryTTL {
+		return 0
+	}
+	return remaining.Truncate(time.Millisecond)
 }
 
 const taskAdvisoryPath = "/api/collector/task-advisory"

@@ -85,6 +85,9 @@ func TestTaskAdvisoryRejectsInvalidSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := h.put("device", "seat", "runner", grant, 1, 1, &taskAdvisory{ID: "seat", Source: "agy-screen", RenderedAt: 100, RemainingMS: 1}, at); err == nil {
+		t.Fatal("accepted collector-supplied remaining lifetime")
+	}
 	for _, s := range []taskAdvisory{{ID: "seat", Source: "agy-screen", Count: -1, RenderedAt: 100}, {ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: 60}, {ID: "other", Source: "agy-screen", Count: 1, RenderedAt: 100}, {ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: 106}, {ID: "seat", Source: "forged", Count: 1, RenderedAt: 100}, {ID: "seat", Source: "agy-screen", Count: 1, RenderedAt: 100, ExpiresAt: 999}} {
 		if err := h.put("device", "seat", "runner", grant, 1, 1, &s, at); err == nil {
 			t.Fatal("accepted invalid sample")
@@ -179,7 +182,7 @@ func TestTaskAdvisoryTransportRequiresOwnerAndRunnerGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	allowed := map[string]taskAdvisoryScope{seat.ID: {device: p.ID, runner: "runner"}}
-	if got := e.advisories.snapshot(now, allowed); got[seat.ID].Count != 2 {
+	if got := e.advisories.snapshot(time.Now(), allowed); got[seat.ID].Count != 2 || got[seat.ID].RemainingMS <= 0 || got[seat.ID].RemainingMS > 30000 {
 		t.Fatalf("stored=%v", got)
 	}
 	seat.Started++
@@ -313,7 +316,7 @@ func TestTaskAdvisoryAdmissionRequiresFreshLiveSeatAndExplicitClear(t *testing.T
 		t.Fatalf("omitted sample=%d", code)
 	}
 	allowed := map[string]taskAdvisoryScope{seat.ID: {device: p.ID, runner: "runner"}}
-	if len(e.advisories.snapshot(at, allowed)) != 1 {
+	if len(e.advisories.snapshot(time.Now(), allowed)) != 1 {
 		t.Fatal("omitted field cleared value")
 	}
 	req["sample"] = nil
@@ -370,5 +373,26 @@ func TestTaskAdvisoryReplayCacheIsBoundedAndMemoryOnly(t *testing.T) {
 	}
 	if code := f.acceptAdvisoryNonce(p.ID, "five", at.Unix()+1, at.Add(time.Second)); code != 0 {
 		t.Fatalf("refill=%d", code)
+	}
+}
+
+func TestAdvisoryRemainingFailsClosedOnClockDiscontinuity(t *testing.T) {
+	for _, tc := range []struct {
+		name                       string
+		lifetime, mono, wall, want time.Duration
+	}{
+		{"round down", 30 * time.Second, 5*time.Second + 500*time.Microsecond, 5*time.Second + 500*time.Microsecond, 24999 * time.Millisecond},
+		{"wall ahead", 30 * time.Second, 5 * time.Second, 5500 * time.Millisecond, 24500 * time.Millisecond},
+		{"suspended", 30 * time.Second, 5 * time.Second, 10 * time.Second, 0},
+		{"wall backwards", 30 * time.Second, 5 * time.Second, -time.Second, 0},
+		{"clock jumps backwards", 30 * time.Second, 10 * time.Second, 5 * time.Second, 0},
+		{"expired", 30 * time.Second, 30 * time.Second, 30 * time.Second, 0},
+		{"invalid lifetime", 31 * time.Second, 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := advisoryRemainingElapsed(tc.lifetime, tc.mono, tc.wall); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
