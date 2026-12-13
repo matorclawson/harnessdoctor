@@ -126,3 +126,27 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 		t.Fatal("accepted marker from before the watch boundary")
 	}
 }
+
+func TestAgyRunnerCandidateFailsClosedOnAmbiguity(t *testing.T) {
+	base := []censusProcess{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 11, Parent: 10, Name: "agy"}}
+	if pid, ok := agyRunnerCandidate(base, 10); !ok || pid != 11 {
+		t.Fatalf("single agy candidate: %d %v", pid, ok)
+	}
+	cases := [][]censusProcess{
+		{{PID: 10, Parent: 1, Name: "zsh"}},
+		append(append([]censusProcess{}, base...), censusProcess{PID: 12, Parent: 10, Name: "agy"}),
+		append(append([]censusProcess{}, base...), censusProcess{PID: 12, Parent: 10, Name: "codex"}),
+		{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 11, Parent: 10, Name: "agy", Foreign: true}},
+		{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 10, Parent: 1, Name: "agy"}},
+		{{PID: 10, Parent: 11, Name: "zsh"}, {PID: 11, Parent: 10, Name: "agy"}},
+		{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 12, Parent: 10, Name: "openagentinbox-client", Args: []string{"openagentinbox-client", "--seat", "other", "listen"}}, {PID: 11, Parent: 12, Name: "agy"}},
+	}
+	for i, processes := range cases {
+		if pid, ok := agyRunnerCandidate(processes, 10); ok {
+			t.Fatalf("case %d accepted ambiguous candidate %d", i, pid)
+		}
+	}
+	if _, ok := agyRunnerCandidate(base, 99); ok {
+		t.Fatal("accepted missing pane process")
+	}
+}

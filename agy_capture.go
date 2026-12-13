@@ -100,3 +100,49 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	after.GenerationObservedAt = boundary
 	return validatedAgyCapture(consent, source.consent(), before, after, joined, screen, capturedAt, source.now())
 }
+
+// agyRunnerCandidate selects only an unambiguous same-account harness from a
+// single process-table snapshot. This is a candidate, not proof of ancestry or
+// execution generation: the caller must revalidate both with live observations
+// and hold the execution watch before any pane capture or publication.
+func agyRunnerCandidate(processes []censusProcess, panePID int) (int, bool) {
+	if panePID <= 0 {
+		return 0, false
+	}
+	seenPID := make(map[int]bool, len(processes))
+	for _, p := range processes {
+		if p.PID <= 0 || seenPID[p.PID] {
+			return 0, false
+		}
+		seenPID[p.PID] = true
+	}
+	tree := treeOf(processes)
+	if _, ok := tree.byPID[panePID]; !ok {
+		return 0, false
+	}
+	seen := map[int]bool{}
+	queue := []int{panePID}
+	runner := 0
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		if seen[pid] {
+			return 0, false
+		}
+		seen[pid] = true
+		p, ok := tree.byPID[pid]
+		if !ok || p.Foreign || listenerSeat(p) != "" {
+			return 0, false
+		}
+		if cli := censusCLI(p.Name, p.Args); cli != "" {
+			if cli != "agy" || runner != 0 {
+				return 0, false
+			}
+			runner = pid
+		}
+		for _, child := range tree.children[pid] {
+			queue = append(queue, child.PID)
+		}
+	}
+	return runner, runner != 0
+}
