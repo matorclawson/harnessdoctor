@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -605,5 +606,42 @@ func TestProposedOAIRosterFreshness(t *testing.T) {
 	}
 	if got := oaiRosterFreshness(now, time.Time{}, time.Minute, 0); got != "unavailable" {
 		t.Fatalf("zero now: %s", got)
+	}
+}
+
+func TestProposedOAIRosterSelection(t *testing.T) {
+	now := time.Date(2026, 12, 13, 20, 0, 0, 0, time.UTC)
+	previous := &oaiRosterSnapshot{Entries: []oaiRosterEntry{{Name: "old"}}, ExportedAt: now.Add(-time.Hour)}
+	doc := func(at string) []byte {
+		return []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"` + at + `","entries":[]}`)
+	}
+	for _, tc := range []struct {
+		name     string
+		data     []byte
+		err      error
+		trusted  bool
+		want     string
+		previous bool
+	}{
+		{"fresh empty", doc("2026-12-13T20:00:00Z"), nil, true, "fresh", false},
+		{"stale empty", doc("2026-12-13T19:00:00Z"), nil, true, "stale", false},
+		{"future", doc("2026-12-13T20:03:00Z"), nil, true, "unavailable", true},
+		{"read error", nil, errors.New("read failed"), true, "unavailable", true},
+		{"invalid", []byte(`{}`), nil, true, "unavailable", true},
+		{"untrusted clock", doc("2026-12-13T20:00:00Z"), nil, false, "unavailable", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, status := selectOAIRoster(tc.data, tc.err, previous, now, tc.trusted, 15*time.Minute, 2*time.Minute)
+			if status != tc.want || (got == previous) != tc.previous || got == nil {
+				t.Fatalf("got=%+v status=%s", got, status)
+			}
+			if !tc.previous && len(got.Entries) != 0 {
+				t.Fatalf("expected empty snapshot: %+v", got)
+			}
+		})
+	}
+	got, status := selectOAIRoster(nil, errors.New("missing"), nil, now, true, time.Minute, 0)
+	if got != nil || status != "unavailable" {
+		t.Fatalf("missing initial snapshot: %+v %s", got, status)
 	}
 }

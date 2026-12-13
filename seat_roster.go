@@ -60,6 +60,24 @@ func oaiRosterFreshness(exportedAt, now time.Time, staleAfter, futureTolerance t
 	return "fresh"
 }
 
+// selectOAIRoster is an unwired decision helper. previous is last-known
+// historical data, never a substitute for current authority on an error.
+// clockTrusted must come from a separately verified deployment mechanism.
+func selectOAIRoster(data []byte, readErr error, previous *oaiRosterSnapshot, now time.Time, clockTrusted bool, staleAfter, futureTolerance time.Duration) (*oaiRosterSnapshot, string) {
+	if readErr != nil || !clockTrusted {
+		return previous, "unavailable"
+	}
+	current, err := parseOAIRoster(data)
+	if err != nil {
+		return previous, "unavailable"
+	}
+	status := oaiRosterFreshness(current.ExportedAt, now, staleAfter, futureTolerance)
+	if status == "unavailable" {
+		return previous, status
+	}
+	return current, status
+}
+
 // validateOAIJSON rejects duplicate members at every depth, including in
 // extensions that the consumer otherwise ignores. Limit nesting as well as
 // bytes so untrusted extensions cannot exhaust the stack.
