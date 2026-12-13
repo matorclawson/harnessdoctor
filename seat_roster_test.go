@@ -40,10 +40,10 @@ func TestProposedOAIRosterParser(t *testing.T) {
 
 func TestProposedOAIRosterPreservesMailboxFlags(t *testing.T) {
 	data := []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[` +
-		`{"name":"d","archived":true,"credential_enabled":true,"last_sent_at":null,"last_received_at":null},` +
-		`{"name":"c","archived":true,"credential_enabled":false,"last_sent_at":null,"last_received_at":null},` +
+		`{"name":"a","archived":false,"credential_enabled":false,"last_sent_at":null,"last_received_at":null},` +
 		`{"name":"b","archived":false,"credential_enabled":true,"last_sent_at":null,"last_received_at":null},` +
-		`{"name":"a","archived":false,"credential_enabled":false,"last_sent_at":null,"last_received_at":null}]}`)
+		`{"name":"c","archived":true,"credential_enabled":false,"last_sent_at":null,"last_received_at":null},` +
+		`{"name":"d","archived":true,"credential_enabled":true,"last_sent_at":null,"last_received_at":null}]}`)
 	r, err := parseOAIRoster(data)
 	want := []oaiRosterEntry{{Name: "a"}, {Name: "b", CredentialEnabled: true}, {Name: "c", Archived: true}, {Name: "d", Archived: true, CredentialEnabled: true}}
 	if err != nil || !reflect.DeepEqual(r.Entries, want) {
@@ -546,5 +546,33 @@ func TestEnrollmentRosterCorruptCacheMarksHistoryIncompleteAcrossRestart(t *test
 	got, bad = c.snapshot()
 	if bad || got == nil || !got.HistoryIncomplete {
 		t.Fatalf("reopened=%+v bad=%v", got, bad)
+	}
+}
+
+func TestProposedOAIRosterExactFieldsAndOrdering(t *testing.T) {
+	entry := `{"name":"a","archived":false,"credential_enabled":true,"last_sent_at":null,"last_received_at":null}`
+	wrap := func(e string) []byte {
+		return []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[` + e + `]}`)
+	}
+	for _, e := range []string{strings.Replace(entry, `"archived"`, `"ARCHIVED"`, 1), strings.Replace(entry, `"archived":false`, `"archived":false,"ARCHIVED":true`, 1), strings.Replace(entry, `"name":"a"`, `"name":"z"`, 1) + "," + entry} {
+		if _, err := parseOAIRoster(wrap(e)); err == nil {
+			t.Fatalf("accepted %s", e)
+		}
+	}
+	if _, err := parseOAIRoster([]byte(`{"Schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[]}`)); err == nil {
+		t.Fatal("accepted wrong-case schema")
+	}
+}
+
+func TestProposedOAINestingBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		arrays int
+		valid  bool
+	}{{127, true}, {128, false}} {
+		data := `{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[],"x":` + strings.Repeat(`[`, tc.arrays) + `0` + strings.Repeat(`]`, tc.arrays) + `}`
+		_, err := parseOAIRoster([]byte(data))
+		if (err == nil) != tc.valid {
+			t.Fatalf("arrays=%d err=%v", tc.arrays, err)
+		}
 	}
 }

@@ -46,11 +46,9 @@ func validateOAIJSON(data []byte) error {
 		return errors.New("invalid JSON encoding")
 	}
 	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
 	var value func(int) error
 	value = func(depth int) error {
-		if depth > 128 {
-			return errors.New("JSON nesting limit")
-		}
 		token, err := d.Token()
 		if err != nil {
 			return err
@@ -58,6 +56,9 @@ func validateOAIJSON(data []byte) error {
 		delim, ok := token.(json.Delim)
 		if !ok {
 			return nil
+		}
+		if depth >= 128 {
+			return errors.New("JSON nesting limit")
 		}
 		switch delim {
 		case '{':
@@ -101,6 +102,26 @@ func validateOAIJSON(data []byte) error {
 	return nil
 }
 
+// Require canonical field names and prevent encoding/json's case-insensitive
+// struct matching from allowing an extension to override a known field.
+func oaiFields(data []byte, required ...string) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil || fields == nil {
+		return errors.New("invalid roster object")
+	}
+	for _, name := range required {
+		if _, ok := fields[name]; !ok {
+			return errors.New("missing roster field")
+		}
+		for key := range fields {
+			if key != name && strings.EqualFold(key, name) {
+				return errors.New("ambiguous roster field")
+			}
+		}
+	}
+	return nil
+}
+
 // parseOAIRoster is an unwired parser for the proposed OAI artifact. Mail
 // timestamps are not runner liveness and are deliberately not projected.
 // The producer must establish snapshot completeness and trusted delivery.
@@ -116,8 +137,19 @@ func parseOAIRoster(data []byte) (*oaiRosterSnapshot, error) {
 			LastReceivedAt    json.RawMessage `json:"last_received_at"`
 		} `json:"entries"`
 	}
-	if len(data) > 4<<20 || validateOAIJSON(data) != nil || json.Unmarshal(data, &doc) != nil || doc.Schema != "openagentinbox.roster/v1" || doc.Entries == nil || len(*doc.Entries) > rosterHistoryLimit {
+	if len(data) > 4<<20 || validateOAIJSON(data) != nil || oaiFields(data, "schema", "generated_at", "entries") != nil || json.Unmarshal(data, &doc) != nil || doc.Schema != "openagentinbox.roster/v1" || doc.Entries == nil || len(*doc.Entries) > rosterHistoryLimit {
 		return nil, errors.New("invalid OAI roster")
+	}
+	var rawDoc struct {
+		Entries []json.RawMessage `json:"entries"`
+	}
+	if err := json.Unmarshal(data, &rawDoc); err != nil {
+		return nil, errors.New("invalid OAI roster entries")
+	}
+	for _, entry := range rawDoc.Entries {
+		if oaiFields(entry, "name", "archived", "credential_enabled", "last_sent_at", "last_received_at") != nil {
+			return nil, errors.New("invalid OAI roster fields")
+		}
 	}
 	parseUTC := func(s string) (time.Time, error) {
 		t, err := time.Parse(time.RFC3339Nano, s)
@@ -132,9 +164,12 @@ func parseOAIRoster(data []byte) (*oaiRosterSnapshot, error) {
 	}
 	seen := make(map[string]bool, len(*doc.Entries))
 	entries := make([]oaiRosterEntry, 0, len(*doc.Entries))
-	for _, entry := range *doc.Entries {
+	for i, entry := range *doc.Entries {
 		if !validID(entry.Name) || seen[entry.Name] || entry.Archived == nil || entry.CredentialEnabled == nil {
 			return nil, errors.New("invalid OAI roster entry")
+		}
+		if i > 0 && (*doc.Entries)[i-1].Name >= entry.Name {
+			return nil, errors.New("unsorted OAI roster")
 		}
 		for _, raw := range []json.RawMessage{entry.LastSentAt, entry.LastReceivedAt} {
 			if string(raw) == "null" {
@@ -151,7 +186,6 @@ func parseOAIRoster(data []byte) (*oaiRosterSnapshot, error) {
 		seen[entry.Name] = true
 		entries = append(entries, oaiRosterEntry{Name: entry.Name, Archived: *entry.Archived, CredentialEnabled: *entry.CredentialEnabled})
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 	return &oaiRosterSnapshot{Entries: entries, ExportedAt: at}, nil
 }
 
