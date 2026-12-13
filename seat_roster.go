@@ -119,6 +119,33 @@ func decodeOAIRosterCache(data []byte, source string) (*oaiRosterSnapshot, error
 	return parseOAIRoster(envelope.Document)
 }
 
+// readOAIRosterCache opens one cache inode and validates it as historical
+// evidence. The caller must separately secure the directory and its ancestors;
+// final-component no-follow does not establish path or source trust.
+func readOAIRosterCache(path, source string) (*oaiRosterSnapshot, error) {
+	if path == "" {
+		return nil, errors.New("missing OAI cache path")
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, statErr := f.Stat()
+	if statErr != nil || !info.Mode().IsRegular() {
+		closeErr := f.Close()
+		return nil, errors.Join(errors.New("invalid OAI cache file"), statErr, closeErr)
+	}
+	data, readErr := io.ReadAll(io.LimitReader(f, (8<<20)+1))
+	closeErr := f.Close()
+	if err := errors.Join(statErr, readErr, closeErr); err != nil {
+		return nil, err
+	}
+	if len(data) > 8<<20 {
+		return nil, errors.New("invalid OAI cache file")
+	}
+	return decodeOAIRosterCache(data, source)
+}
+
 // validateOAIJSON rejects duplicate members at every depth, including in
 // extensions that the consumer otherwise ignores. Limit nesting as well as
 // bytes so untrusted extensions cannot exhaust the stack.

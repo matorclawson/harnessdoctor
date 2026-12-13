@@ -683,3 +683,50 @@ func TestProposedOAIRosterCacheEnvelope(t *testing.T) {
 		t.Fatalf("deep cache: %v", err)
 	}
 }
+
+func TestProposedOAIRosterCacheReadAfterRestart(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cache.json")
+	original := []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[]}`)
+	encoded, err := encodeOAIRosterCache("source", original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, encoded, 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Reopen from disk; a later assessment must use the original generation time.
+	got, err := readOAIRosterCache(path, "source")
+	if err != nil || got == nil || len(got.Entries) != 0 {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	now := time.Date(2026, 12, 13, 21, 0, 0, 0, time.UTC)
+	if status := oaiRosterFreshness(got.ExportedAt, now, 15*time.Minute, 2*time.Minute); status != "stale" {
+		t.Fatalf("status=%s", status)
+	}
+	link := filepath.Join(dir, "link")
+	if err := os.Symlink(path, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readOAIRosterCache(link, "source"); err == nil {
+		t.Fatal("followed cache symlink")
+	}
+	if _, err := readOAIRosterCache(dir, "source"); err == nil {
+		t.Fatal("accepted directory")
+	}
+	if _, err := readOAIRosterCache(path, "other"); err == nil {
+		t.Fatal("accepted wrong source")
+	}
+	if err := os.WriteFile(path, encoded[:len(encoded)-1], 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readOAIRosterCache(path, "source"); err == nil {
+		t.Fatal("accepted truncated cache")
+	}
+	if err := os.WriteFile(path, make([]byte, (8<<20)+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readOAIRosterCache(path, "source"); err == nil {
+		t.Fatal("accepted oversized cache")
+	}
+}
