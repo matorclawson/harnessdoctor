@@ -101,3 +101,40 @@ func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
 		t.Fatalf("process exited: %v", err)
 	}
 }
+
+func TestAgyLocalCaptureWithLiveExecutionWatch(t *testing.T) {
+	process, err := processGeneration(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := agyCaptureIdentity{
+		Server: "123.456", Pane: "%1", PaneProcess: process, Runner: process,
+		RunnerCLI: "agy", ExecutionGeneration: "test-generation",
+		GenerationObservedAt: time.Now().Unix() - 1, ExecutionVerified: true,
+	}
+	var installed int64
+	source := agyCaptureSource{
+		consent:  func() string { return "test-consent" },
+		identity: func() (agyCaptureIdentity, error) { return identity, nil },
+		watch: func(expected processIdentity) (agyLocalWatch, error) {
+			w, err := watchExecution(expected)
+			installed = time.Now().Unix()
+			return w, err
+		},
+		capture: func() ([]byte, bool, int64, error) {
+			limit := time.Now().Add(5 * time.Second)
+			for time.Now().Unix() <= installed+1 {
+				if time.Now().After(limit) {
+					return nil, false, 0, fmt.Errorf("clock did not advance")
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			at := time.Now().Unix()
+			return []byte(fmt.Sprintf("harnessdoctor-agy tasks=2 state=idle at=%d\n", at)), true, at, nil
+		},
+		now: func() int64 { return time.Now().Unix() },
+	}
+	if result, ok := captureAgyLocal(source); !ok || result.Count != 2 {
+		t.Fatalf("live watch did not accept later marker: %+v, %v", result, ok)
+	}
+}
