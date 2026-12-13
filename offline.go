@@ -6,6 +6,7 @@ package main
 // reason leaves the machine: the line's text and paths stay on it.
 
 import (
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -60,35 +61,43 @@ func offline(path, name string, s *Seat) int64 {
 // readOfflineText is the end of the record at path, from a whole line, or ""
 // where it cannot be read.
 func readOfflineText(path string) string {
+	text, _ := readOfflineTextChecked(path)
+	return text
+}
+
+func readOfflineTextChecked(path string) (string, error) {
 	if path == "" {
-		return ""
+		return "", nil
 	}
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("offline log is not a regular file")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer f.Close()
 	// One byte more than the tail says whether the tail starts a line.
 	cut := info.Size() > offlineTail
 	if cut {
 		if _, err = f.Seek(-offlineTail-1, io.SeekEnd); err != nil {
-			return ""
+			return "", err
 		}
 	}
 	b, err := io.ReadAll(io.LimitReader(f, offlineTail+1))
 	if err != nil {
-		return ""
+		return "", err
 	}
 	text := string(b)
 	if cut {
 		// What is left of a line cut in two could read as another session's.
 		_, text, _ = strings.Cut(text, "\n")
 	}
-	return text
+	return text, nil
 }
 
 // offlineClosed is each seat of the record with the time of its latest line and

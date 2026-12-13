@@ -356,7 +356,7 @@ func TestTrimAndRestore(t *testing.T) {
 	if !reflect.DeepEqual(rows, after) || high != next || !bytes.Equal(bb, ab) {
 		t.Fatalf("projection changed after trim: sessions=%t offsets=%d/%d repos=%t", reflect.DeepEqual(rows, after), high, next, bytes.Equal(bb, ab))
 	}
-	q, err := openOutbox(ctx, t.TempDir(), 1100, time.Hour)
+	q, err := openOutbox(ctx, t.TempDir(), 1<<20, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestUnrecognizedKey(t *testing.T) {
 func TestOutboxKeepsEverythingAndLocalUsageSurvivesRestart(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
-	q, err := openOutbox(ctx, dir, 1, time.Hour)
+	q, err := openOutbox(ctx, dir, 1<<20, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

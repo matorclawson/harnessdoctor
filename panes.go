@@ -53,7 +53,7 @@ func tmuxDetail(err error) string {
 // unreadable reports a rule under which nothing was learned about a session.
 func unreadable(rule string) bool {
 	switch rule {
-	case "pane.unavailable", "capture.unavailable", "pane.ambiguous", "processes.unavailable":
+	case "pane.unavailable", "capture.unavailable", "pane.ambiguous", "processes.unavailable", "observation.invalid":
 		return true
 	}
 	return strings.HasPrefix(rule, "tmux.")

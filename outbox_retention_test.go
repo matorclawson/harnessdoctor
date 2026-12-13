@@ -13,6 +13,8 @@ func TestContractOutboxRetention(t *testing.T) {
 		Acknowledged     int64
 		PressedPuts      int
 		PutsAfter        int
+		PhysicalFactor   int64 `json:"physical_factor"`
+		PhysicalOverhead int64 `json:"physical_overhead_bytes"`
 		Want             struct {
 			First, Held, Dropped, Refused int64
 			Over                          bool
@@ -32,12 +34,17 @@ func TestContractOutboxRetention(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if c.PhysicalFactor != 0 && q.physicalLimit() != c.PhysicalFactor*limit+c.PhysicalOverhead {
+			t.Fatalf("%s: journal ceiling=%d", c.Name, q.physicalLimit())
+		}
+		var refused int64
 		for i := 0; i < c.Puts; i++ {
-			if err = q.put(ctx, seatFixture(i)); err != nil {
+			if err = q.put(ctx, seatFixture(i)); err == errOutboxCapacity {
+				refused++
+			} else if err != nil {
 				t.Fatal(err)
 			}
 		}
-		var refused int64
 		q.free = func() int64 { return 0 } // the disk is nearly full
 		for i := 0; i < c.PressedPuts; i++ {
 			if err = q.put(ctx, seatFixture(100+i)); err == errDiskPressure {

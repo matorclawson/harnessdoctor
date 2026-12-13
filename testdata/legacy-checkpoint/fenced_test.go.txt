@@ -1,0 +1,13 @@
+package main
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+)
+
+func TestOldCollectorRejectsFencedFixture(t *testing.T) {
+	q, err := openOutbox(context.Background(), os.Getenv("HD_FENCED_FIXTURE"), 1<<20, time.Hour)
+	if err == nil { q.node.Close(); t.Fatal("old collector accepted translated checkpoint") }
+}
