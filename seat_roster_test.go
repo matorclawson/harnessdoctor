@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -769,4 +770,51 @@ func TestProposedOAIRosterCacheWrite(t *testing.T) {
 	if err == nil || installed {
 		t.Fatalf("missing dir installed=%v err=%v", installed, err)
 	}
+}
+
+// This tests process restart, not a host crash or power-loss durability.
+func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
+	const source = "restart-source"
+	const document = `{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[]}`
+	path := os.Getenv("HD_ROSTER_RESTART_PATH")
+	if path != "" {
+		switch os.Getenv("HD_ROSTER_RESTART_ACTION") {
+		case "write":
+			installed, err := writeOAIRosterCache(path, source, []byte(document))
+			if err != nil || !installed {
+				t.Fatalf("installed=%v err=%v", installed, err)
+			}
+		case "read":
+			got, err := readOAIRosterCache(path, source)
+			if err != nil || len(got.Entries) != 0 || !got.ExportedAt.Equal(time.Date(2026, 12, 13, 20, 0, 0, 0, time.UTC)) {
+				t.Fatalf("got=%+v err=%v", got, err)
+			}
+			if status := oaiRosterFreshness(got.ExportedAt, time.Date(2026, 12, 13, 21, 0, 0, 0, time.UTC), 30*time.Minute, 0); status != "stale" {
+				t.Fatalf("status=%s", status)
+			}
+		case "reject":
+			if _, err := readOAIRosterCache(path, source); err == nil {
+				t.Fatal("invalid or missing cache accepted")
+			}
+		default:
+			t.Fatal("missing restart action")
+		}
+		return
+	}
+	path = filepath.Join(t.TempDir(), "cache.json")
+	run := func(action string) {
+		t.Helper()
+		cmd := exec.Command(os.Args[0], "-test.run=^TestProposedOAIRosterCacheProcessRestart$")
+		cmd.Env = append(os.Environ(), "HD_ROSTER_RESTART_PATH="+path, "HD_ROSTER_RESTART_ACTION="+action)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v: %s", action, err, output)
+		}
+	}
+	run("reject")
+	run("write")
+	run("read")
+	if err := os.WriteFile(path, []byte(`{"schema":`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("reject")
 }
