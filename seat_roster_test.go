@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -773,11 +774,17 @@ func TestProposedOAIRosterCacheWrite(t *testing.T) {
 }
 
 // This tests process restart, not a host crash or power-loss durability.
-func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
+func TestOAIRosterCacheRestartChild(t *testing.T) {
 	const source = "restart-source"
 	const document = `{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[]}`
+	if !slices.Contains(os.Args, "-test.run=^TestOAIRosterCacheRestartChild$") {
+		t.Skip("subprocess helper")
+	}
 	path := os.Getenv("HD_ROSTER_RESTART_PATH")
-	if path != "" {
+	if path == "" {
+		t.Skip("subprocess helper")
+	}
+	{
 		switch os.Getenv("HD_ROSTER_RESTART_ACTION") {
 		case "write":
 			installed, err := writeOAIRosterCache(path, source, []byte(document))
@@ -801,10 +808,14 @@ func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
 		}
 		return
 	}
-	path = filepath.Join(t.TempDir(), "cache.json")
+}
+
+// The parent always exercises all stages even if helper variables are inherited.
+func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.json")
 	run := func(action string) {
 		t.Helper()
-		cmd := exec.Command(os.Args[0], "-test.run=^TestProposedOAIRosterCacheProcessRestart$")
+		cmd := exec.Command(os.Args[0], "-test.run=^TestOAIRosterCacheRestartChild$")
 		cmd.Env = append(os.Environ(), "HD_ROSTER_RESTART_PATH="+path, "HD_ROSTER_RESTART_ACTION="+action)
 		if output, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v: %s", action, err, output)
