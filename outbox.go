@@ -50,6 +50,8 @@ type checkpointSeat struct {
 	Doing                            string `json:",omitempty"`
 	FlagSource                       string `json:",omitempty"`
 	FlagAt                           int64  `json:",omitempty"`
+	StopReason                       string `json:",omitempty"`
+	RestartWhen                      string `json:",omitempty"`
 }
 
 // Keep JSON names and types compatible with older collectors on rollback.

@@ -172,9 +172,11 @@ type Seat struct {
 	Resets int64 `json:",omitempty"`
 	// Doing, FlagSource and FlagAt are added when a row is shown; they are
 	// never stored. FlagSource says what the state was read from.
-	Doing      string `json:",omitempty"`
-	FlagSource string `json:",omitempty"`
-	FlagAt     int64  `json:",omitempty"`
+	Doing       string `json:",omitempty"`
+	FlagSource  string `json:",omitempty"`
+	FlagAt      int64  `json:",omitempty"`
+	StopReason  string `json:",omitempty"`
+	RestartWhen string `json:",omitempty"`
 }
 type Point struct {
 	At     int64
@@ -426,6 +428,7 @@ func (e *Engine) board() ([]Seat, int64) {
 		a = addUnobservedEnrollments(a, roster, history)
 	}
 	e.showCollectorState(a)
+	a = e.showStops(a)
 	sort.Slice(a, func(i, j int) bool {
 		if rank(a[i].State) != rank(a[j].State) {
 			return rank(a[i].State) < rank(a[j].State)

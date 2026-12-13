@@ -33,7 +33,8 @@ type device struct {
 	Host, User, Version string
 	Seen, Warned        bool
 	Flow                string
-	Usage               string `json:",omitempty"`
+	Usage               string                 `json:",omitempty"`
+	Stops               map[string]stopSummary `json:",omitempty"`
 }
 type fleetState struct {
 	Owners  map[string]string
@@ -254,7 +255,7 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "collector store needs recovery", 503)
 		return
 	}
-	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" && r.URL.Path != activityPath {
+	if r.URL.Path != "/api/collector/batch" && r.URL.Path != "/api/collector/status" && r.URL.Path != activityPath && r.URL.Path != stopReportPath {
 		http.NotFound(w, r)
 		return
 	}
@@ -334,6 +335,10 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == activityPath {
 		f.takeActivity(w, id, b)
+		return
+	}
+	if r.URL.Path == stopReportPath {
+		f.takeStops(w, d, b)
 		return
 	}
 	var batch envelope

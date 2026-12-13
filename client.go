@@ -158,6 +158,7 @@ func collectorCommand(args []string) error {
 	batch := fs.Int("batch", 64, "observations per request")
 	socket := fs.String("tmux-socket", "", "socket of a tmux server shared by another account")
 	repositories := fs.String("repositories", "", "on or off, overriding harnessdoctor repositories")
+	stopRoot := fs.String("seat-stop-root", "", "opt in to sharing redacted stop records from this seat directory")
 	if err = fs.Parse(args); err != nil {
 		return err
 	}
@@ -265,6 +266,8 @@ func collectorCommand(args []string) error {
 	var host string
 	var mail mailCounter
 	sharer := &activitySharer{}
+	stopSharing := &stopSharer{}
+	defer func() { cancel(); stopSharing.done.Wait() }()
 	defer func() { cancel(); sharer.done.Wait() }()
 	home, _ := os.UserHomeDir()
 	var mailError, discoverError, followError, tmuxError, placeError, captureError string
@@ -381,6 +384,7 @@ func collectorCommand(args []string) error {
 		sweep = context.WithValue(sweep, logKey{}, logs)
 		sweep = context.WithValue(sweep, emailKey{}, c.ConfigEmail)
 		sharer.step(ctx, p, c.Seats, logs, time.Now())
+		stopSharing.step(ctx, p, *stopRoot, time.Now())
 		active := map[string]bool{}
 		for _, t := range c.Seats {
 			active[t.ID] = true

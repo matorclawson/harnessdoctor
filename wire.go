@@ -95,7 +95,7 @@ func validateEvent(e observation) bool {
 		if s.Name != "" && (!validID(s.Name) || s.State == "retired") {
 			return false
 		}
-		if u := s.Usage; u.Effort != effortName(u.Effort) || u.Version != versionName(u.Version) || u.ModelAt < 0 || u.ModelSince < 0 || !configFolder(s.Config) || s.ConfigEmail != emailName(s.ConfigEmail) || s.Started < 0 || s.FlagSource != "" || s.FlagAt != 0 {
+		if u := s.Usage; u.Effort != effortName(u.Effort) || u.Version != versionName(u.Version) || u.ModelAt < 0 || u.ModelSince < 0 || !configFolder(s.Config) || s.ConfigEmail != emailName(s.ConfigEmail) || s.Started < 0 || s.FlagSource != "" || s.FlagAt != 0 || s.StopReason != "" || s.RestartWhen != "" {
 			return false
 		}
 		if s.Doing != "" || s.Usage.Model != modelName(s.Usage.Model) || !validID(s.ID) || !hashID(s.Hash, 0, 24) || s.Usage.File != 0 || s.Usage.Offset != 0 {

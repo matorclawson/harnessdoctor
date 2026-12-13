@@ -246,7 +246,7 @@ func (e *Engine) detailCopy(id string) *sessionDocument {
 		e.mu.RUnlock()
 		rows, _ := e.board()
 		for _, row := range rows {
-			if row.ID == id && strings.HasPrefix(row.Rule, "roster.") {
+			if row.ID == id && (strings.HasPrefix(row.Rule, "roster.") || row.Rule == "offline.seat-stop") {
 				return &sessionDocument{Session: row}
 			}
 		}
@@ -256,9 +256,13 @@ func (e *Engine) detailCopy(id string) *sessionDocument {
 	v.Points = append([]Point(nil), d.Points...)
 	v.History = append([]Transition(nil), d.History...)
 	e.mu.RUnlock()
-	row := []Seat{v.Session}
-	e.showCollectorState(row)
-	v.Session = row[0]
+	rows, _ := e.board()
+	for _, row := range rows {
+		if row.ID == id {
+			v.Session = row
+			break
+		}
+	}
 	return &v
 }
 func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
