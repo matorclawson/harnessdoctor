@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -215,4 +218,50 @@ func TestTaskAdvisoryInvalidatesOnSessionAndCollectorChange(t *testing.T) {
 	if err := h.put("device", "seat", "runner-two", grant, 11, 1, sample, now); err == nil {
 		t.Fatal("revoked collector accepted")
 	}
+}
+
+func TestTaskAdvisoryTransportBoundsAndDoesNotPersistPayload(t *testing.T) {
+	e, f, p := collectorServer(t)
+	ctx := context.Background()
+	at := time.Now()
+	seat := session("seat")
+	seat.CLI = "agy"
+	seat.Started = at.Unix() - 10
+	if err := e.put(ctx, seat); err != nil {
+		t.Fatal(err)
+	}
+	f.Lock()
+	f.state.Owners[seat.ID] = p.ID
+	f.Unlock()
+	grant, err := e.advisories.enable(p.ID, seat.ID, "runner", seat.Started, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := taskAdvisory{ID: seat.ID, Source: "agy-screen", Count: 7, RenderedAt: at.Unix()}
+	request := map[string]any{"id": seat.ID, "runner": "runner", "grant": grant, "sequence": 1, "sample": sample}
+	var out map[string]string
+	before := e.next
+	if err := send(ctx, p, taskAdvisoryPath, request, &out); err != nil {
+		t.Fatal(err)
+	}
+	if e.next != before {
+		t.Fatal("advisory entered observation journal")
+	}
+	data, err := os.ReadFile(f.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte(grant)) || bytes.Contains(data, []byte("agy-screen")) {
+		t.Fatal("advisory persisted in collector state")
+	}
+	request["extra"] = "not allowed"
+	if err := send(ctx, p, taskAdvisoryPath, request, &out); err == nil {
+		t.Fatal("accepted unknown field")
+	}
+	delete(request, "extra")
+	request["grant"] = strings.Repeat("x", 2048)
+	if err := send(ctx, p, taskAdvisoryPath, request, &out); err == nil {
+		t.Fatal("accepted oversized request")
+	}
+	e.advisories.drop(seat.ID, grant, time.Now())
 }
