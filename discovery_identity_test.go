@@ -48,4 +48,10 @@ func TestDiscoveryIdentityCandidate(t *testing.T) {
 		t.Fatal("nil pane accepted")
 	}
 
+	sibling := append([]censusProcess(nil), procs...)
+	sibling[2].Parent = 10
+	if discoveryIdentityCandidate("seat", "%1", panes, sibling) {
+		t.Fatal("runner sibling of listener accepted")
+	}
+
 }
