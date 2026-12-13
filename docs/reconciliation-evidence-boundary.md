@@ -95,7 +95,8 @@ the board or erase already delivered events.
 In the current collector sweep, the active set includes every configured ID
 and its session name. After collecting targets and offline rows, the normal
 removal loop queues a retirement for an ID in `q.last` that is not active,
-provided the sweep was saved and discovery has looked. Capacity refusal has a
+provided the sweep was saved and either discovery is disabled or discovery has
+looked. Capacity refusal has a
 separate guarded retirement path. Removing an inventory row is not itself a
 server retirement: admission, delivery, acknowledgement, restart and the
 collector's actual deployed version all matter.
