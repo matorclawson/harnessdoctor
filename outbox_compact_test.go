@@ -1005,6 +1005,37 @@ func TestOversizedCurrentQueueIsNotRepeatedlyRewritten(t *testing.T) {
 	}
 }
 
+func TestCompactionRejectsOversizedCheckpointBeforeCopying(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	// Model a checkpoint below the engine limit followed by new identities.
+	for i := 0; i < 1800; i++ {
+		s := session(fmt.Sprintf("seat-%04d", i))
+		s.Config = fmt.Sprintf("~/%0300d", i)
+		q.base[s.ID] = s
+	}
+	b, err := encodeDeliveryCheckpoint(q.base, 0)
+	if err != nil || len(b) > d.MaxValue {
+		t.Fatalf("initial checkpoint: %d bytes, %v", len(b), err)
+	}
+	for i := 1800; i < 3000; i++ {
+		s := session(fmt.Sprintf("seat-%04d", i))
+		s.Config = fmt.Sprintf("~/%0300d", i)
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, end, size := q.first, q.end, q.bytes
+	for i := 0; i < 2; i++ {
+		q.Lock()
+		err := q.compact(ctx, time.Time{}, false)
+		q.Unlock()
+		if !errors.Is(err, d.ErrLimit) || q.first != first || q.end != end || q.bytes != size {
+			t.Fatalf("attempt %d: error=%v first=%d end=%d bytes=%d", i, err, q.first, q.end, q.bytes)
+		}
+	}
+}
+
 // Distinct retirements cannot be coalesced away. This characterizes the
 // current limitation until an admission policy can bound them without loss.
 func TestOversizedDistinctRetirementsRemainPending(t *testing.T) {

@@ -28,6 +28,10 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 		return nil
 	}
 	latest := map[string]entry{}
+	base := make(map[string]Seat, len(q.base))
+	for id, seat := range q.base {
+		base[id] = seat
+	}
 	var repo *entry
 	for i := q.first; i < end; i++ {
 		r, err := q.node.Read(ctx, outPart, i, false)
@@ -38,6 +42,7 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 		if err := json.Unmarshal(r.Value, &v); err != nil {
 			return err
 		}
+		applyLocal(base, v)
 		if v.Event.Session != nil {
 			if !validID(v.Event.Session.ID) {
 				continue
@@ -64,6 +69,16 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 	// every delivery retry consumes disk without reducing the queue.
 	if skipUnchanged && int64(kept) == end-q.first {
 		return nil
+	}
+	// A failed checkpoint after copying would leave those copies in the journal.
+	// Reject a checkpoint that the engine cannot store before writing any copies,
+	// so repeated compaction attempts do not grow an already oversized outbox.
+	checkpoint, err := encodeDeliveryCheckpoint(base, q.lost+end-q.first)
+	if err != nil {
+		return err
+	}
+	if len(checkpoint) > d.MaxValue {
+		return d.ErrLimit
 	}
 	copyEntry := func(v entry) error {
 		b, err := json.Marshal(v)
