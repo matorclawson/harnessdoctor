@@ -298,6 +298,8 @@ type Engine struct {
 	census                  census
 	roster                  rosterCache
 	rosterLast              map[string]rosterLastSeen
+	stopLive                map[string]int64
+	stopLiveIncomplete      bool
 	rosterHistoryIncomplete bool
 	floor                   int64 // nonzero when history before this offset is missing
 	release                 string
@@ -316,7 +318,7 @@ func openWithRoster(dir, rosterPath string) (*Engine, error) {
 	if e != nil {
 		return nil, e
 	}
-	en := &Engine{dir: dir, node: n, seats: map[string]*Detail{}, rosterLast: map[string]rosterLastSeen{}}
+	en := &Engine{dir: dir, node: n, seats: map[string]*Detail{}, rosterLast: map[string]rosterLastSeen{}, stopLive: map[string]int64{}}
 	en.roster.path = rosterPath
 	en.roster.cachePath = filepath.Join(dir, "enrollment-roster-cache.json")
 	en.unread.path = filepath.Join(dir, "held.json")
@@ -339,6 +341,9 @@ func openWithRoster(dir, rosterPath string) (*Engine, error) {
 		}
 		en.next = floor
 		en.floor = floor
+		if floor > 0 {
+			en.stopLiveIncomplete = true
+		}
 		if rosterPath != "" && floor > 0 {
 			en.rosterHistoryIncomplete = true
 		}
@@ -365,6 +370,20 @@ func openWithRoster(dir, rosterPath string) (*Engine, error) {
 	}
 }
 func (e *Engine) apply(s Seat, off int64) {
+	if e.stopLive == nil {
+		e.stopLive = make(map[string]int64)
+	}
+	switch s.State {
+	case "offline", "gone", "no-runner", "unknown", "retired", "collector-stale", "collector-revoked":
+	default:
+		if validID(s.ID) && s.At > 0 && s.At <= now()+180 {
+			if _, ok := e.stopLive[s.ID]; !ok && len(e.stopLive) >= rosterHistoryLimit {
+				e.stopLiveIncomplete = true
+			} else if s.At > e.stopLive[s.ID] {
+				e.stopLive[s.ID] = s.At
+			}
+		}
+	}
 	if e.roster.path != "" && rememberRosterSeat(e.rosterLast, s) {
 		e.rosterHistoryIncomplete = true
 	}

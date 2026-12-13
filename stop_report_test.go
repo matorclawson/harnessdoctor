@@ -133,6 +133,31 @@ func TestStopReportBoardPrefersNewerLiveAndRevocation(t *testing.T) {
 	if s := find("seat-a"); s.State == "offline" || s.StopReason != "" {
 		t.Fatalf("newer live hidden: %+v", s)
 	}
+	offline = live
+	offline.State = "offline"
+	offline.At = now() + 1
+	if err := e.put(ctx, offline); err != nil {
+		t.Fatal(err)
+	}
+	if s := find("seat-a"); s.StopReason != "" {
+		t.Fatalf("superseded stop returned: %+v", s)
+	}
+	if err := e.saveCheckpoint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := open(e.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.node.Close()
+	reopened.fleet = f
+	rowsAfter, _ := reopened.board()
+	if len(rowsAfter) != 1 || rowsAfter[0].StopReason != "" {
+		t.Fatalf("superseded stop returned after restart: %+v", rowsAfter)
+	}
 	f.Lock()
 	f.state.Devices[p.ID].Status = "revoked"
 	f.Unlock()
@@ -327,5 +352,21 @@ func TestStopReportCannotCrossCollectorOwnership(t *testing.T) {
 	rows, _ := e.board()
 	if len(rows) != 1 || rows[0].StopReason != "" || rows[0].State == "offline" {
 		t.Fatalf("old owner stop attached: %+v", rows)
+	}
+}
+
+func TestStopSummaryOverLimitKeepsNewest(t *testing.T) {
+	records := make(map[string]stopRecord, stopSummaryLimit+1)
+	for i := 0; i < stopSummaryLimit+1; i++ {
+		name := fmt.Sprintf("seat-%05d", i)
+		at := time.Unix(1, 0)
+		if i == stopSummaryLimit {
+			at = time.Unix(now()-1, 0)
+		}
+		records[name] = stopRecord{Seat: name, Kind: "unknown", StoppedAt: at.UTC().Format(time.RFC3339)}
+	}
+	got, err := summarizeStopRecords(records)
+	if err == nil || len(got) != stopSummaryLimit || got[0].Seat != "seat-10000" {
+		t.Fatalf("newest missing: count=%d err=%v", len(got), err)
 	}
 }

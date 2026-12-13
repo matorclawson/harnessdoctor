@@ -24,9 +24,6 @@ const stopSummaryLimit = 10000
 const stopReportPath = "/api/collector/seat-stops"
 
 func summarizeStopRecords(records map[string]stopRecord) ([]stopSummary, error) {
-	if len(records) > stopSummaryLimit {
-		return nil, errors.New("too many stop records")
-	}
 	out := make([]stopSummary, 0, len(records))
 	var failures []error
 	for seat, r := range records {
@@ -43,7 +40,16 @@ func summarizeStopRecords(records map[string]stopRecord) ([]stopSummary, error) 
 		}
 		out = append(out, stopSummary{Seat: seat, Kind: r.Kind, At: at.Unix(), Reason: activityLine(r.Reason), RestartWhen: activityLine(r.RestartWhen)})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Seat < out[j].Seat })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].At != out[j].At {
+			return out[i].At > out[j].At
+		}
+		return out[i].Seat < out[j].Seat
+	})
+	if len(out) > stopSummaryLimit {
+		out = out[:stopSummaryLimit]
+		failures = append(failures, errors.New("stop scan exceeds retention limit"))
+	}
 	return out, errors.Join(failures...)
 }
 
@@ -168,17 +174,13 @@ func (e *Engine) showStops(rows []Seat) []Seat {
 	if e.fleet == nil {
 		return rows
 	}
-	// Only genuine live observations supersede a stop. Offline refreshes and
-	// synthetic roster rows are not evidence that a stopped seat resumed.
+	// Retain live cutoffs even after an offline observation replaces the row.
 	e.mu.RLock()
-	live := make(map[string]int64, len(e.seats))
-	for id, detail := range e.seats {
-		switch detail.Seat.State {
-		case "offline", "gone", "no-runner", "unknown", "retired", "collector-stale", "collector-revoked":
-		default:
-			live[id] = detail.Seat.At
-		}
+	live := make(map[string]int64, len(e.stopLive))
+	for id, at := range e.stopLive {
+		live[id] = at
 	}
+	incomplete := e.stopLiveIncomplete
 	e.mu.RUnlock()
 	f := e.fleet
 	f.Lock()
@@ -193,7 +195,7 @@ func (e *Engine) showStops(rows []Seat) []Seat {
 			continue
 		}
 		stop, ok := d.Stops[row.ID]
-		if !ok || live[row.ID] >= stop.At {
+		if !ok || live[row.ID] >= stop.At || incomplete && live[row.ID] == 0 {
 			continue
 		}
 		row.State, row.Rule, row.Since = "offline", "offline.seat-stop", stop.At

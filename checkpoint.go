@@ -17,6 +17,8 @@ type projection struct {
 	Floor                   int64
 	RosterLast              map[string]rosterLastSeen `json:",omitempty"`
 	RosterHistoryIncomplete bool                      `json:",omitempty"`
+	StopLive                map[string]int64          `json:",omitempty"`
+	StopLiveIncomplete      bool                      `json:",omitempty"`
 }
 
 func (e *Engine) saveCheckpoint() error {
@@ -30,7 +32,7 @@ func (e *Engine) saveCheckpoint() error {
 	record, err := e.node.Read(context.Background(), part, e.next-1, false)
 	var data []byte
 	if err == nil {
-		data, err = json.Marshal(projection{Next: e.next, Anchor: sha256.Sum256(record.Value), Seats: e.seats, Floor: e.floor, RosterLast: e.rosterLast, RosterHistoryIncomplete: e.rosterHistoryIncomplete})
+		data, err = json.Marshal(projection{Next: e.next, Anchor: sha256.Sum256(record.Value), Seats: e.seats, Floor: e.floor, RosterLast: e.rosterLast, RosterHistoryIncomplete: e.rosterHistoryIncomplete, StopLive: e.stopLive, StopLiveIncomplete: e.stopLiveIncomplete})
 	}
 	e.mu.RUnlock()
 	if err != nil {
@@ -98,6 +100,23 @@ func (e *Engine) restoreCheckpoint() {
 			if rememberRosterSeat(e.rosterLast, detail.Seat) {
 				e.rosterHistoryIncomplete = true
 			}
+		}
+	}
+	if p.StopLive == nil || len(p.StopLive) > rosterHistoryLimit {
+		e.stopLiveIncomplete = true
+	} else {
+		valid := true
+		for id, at := range p.StopLive {
+			if !validID(id) || at <= 0 || at > now()+180 {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			e.stopLive = p.StopLive
+			e.stopLiveIncomplete = p.StopLiveIncomplete
+		} else {
+			e.stopLiveIncomplete = true
 		}
 	}
 	e.seats = p.Seats
