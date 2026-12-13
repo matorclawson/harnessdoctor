@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"math"
 	"sort"
 	"time"
@@ -76,7 +75,7 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 		return nil
 	}
 	if int64(kept) > 1<<60-q.wireBase-end {
-		return errors.New("collector wire offset exhausted")
+		return errWireOffsetExhausted
 	}
 	// Copies coexist with their originals until the checkpoint is durable.
 	// Bound all planned copies together, including after a previous partial copy.

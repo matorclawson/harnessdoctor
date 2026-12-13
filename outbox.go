@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,8 +63,12 @@ func encodeDeliveryCheckpoint(seats map[string]Seat, lost int64) ([]byte, error)
 }
 
 func (q *outbox) encodeCheckpoint(seats map[string]Seat, lost int64) ([]byte, error) {
+	return q.encodeCheckpointWithRetired(seats, lost, q.baselineRetired)
+}
+
+func (q *outbox) encodeCheckpointWithRetired(seats map[string]Seat, lost int64, retired []byte) ([]byte, error) {
 	if q.translated {
-		return encodeTranslatedCheckpoint(q.wireBase, seats, lost)
+		return encodeTranslatedCheckpoint(q.wireBase, q.baselineHash, retired, seats, lost)
 	}
 	return encodeDeliveryCheckpoint(seats, lost)
 }
@@ -117,6 +122,9 @@ type outbox struct {
 	capacity                 int64             // maximum retained observation frames
 	migrationCeiling         int64             // temporary bound for a preexisting oversized journal
 	wireBase                 int64             // server offset corresponding to local offset zero
+	baselineHash             string            // binds the retained migration baseline
+	baselineIndex            map[string]int    // deterministic indexes into baselineRetired
+	baselineRetired          []byte            // committed baseline retirements
 	translated               bool              // journal contains the old-reader fence
 	retainPending            bool              // committed floor has not yet been retained
 	census                   census
@@ -140,11 +148,11 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 	q.free = func() int64 { return freeBytes(path) }
 	q.unread.path = path + "-held.json"
 	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
-	wireBase, sidecar, err := readWireBase(path)
+	wireState, sidecar, err := readWireBase(path)
 	if err != nil {
 		return fail(err)
 	}
-	q.wireBase = wireBase
+	q.wireBase, q.baselineHash = wireState.Base, wireState.BaselineHash
 	pos, err := n.Position(ctx, outPart, outGroup)
 	if err != nil {
 		return fail(err)
@@ -152,13 +160,46 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 	q.first = pos.Next
 	q.end = q.first
 	invalidIdentities := 0
-	snapshot, translated, err := decodeOutboxCheckpoint(pos.State, sidecar, wireBase)
+	snapshot, translated, err := decodeOutboxCheckpoint(pos.State, sidecar, wireState)
 	if err != nil {
 		return fail(err)
 	}
 	q.translated = translated
 	if translated {
-		q.checkpointLimit -= 128
+		baseline, err := readMigrationBaseline(wireState)
+		if err != nil {
+			return fail(err)
+		}
+		if len(baseline) > 1_000_000 {
+			return fail(errors.New("migration baseline has too many identities"))
+		}
+		var marker translatedCheckpoint
+		if err := strict(pos.State, &marker); err != nil {
+			return fail(err)
+		}
+		if len(marker.Retired) != (len(baseline)+7)/8 {
+			return fail(errors.New("invalid migration retirement bitmap"))
+		}
+		if len(baseline)%8 != 0 && len(marker.Retired) > 0 && marker.Retired[len(marker.Retired)-1]&^byte((1<<uint(len(baseline)%8))-1) != 0 {
+			return fail(errors.New("invalid migration retirement bitmap"))
+		}
+		q.baselineRetired = append([]byte(nil), marker.Retired...)
+		q.checkpointLimit -= 256 + 4*((len(marker.Retired)+2)/3)
+		if q.checkpointLimit <= 0 {
+			return fail(errors.New("migration retirement bitmap exceeds checkpoint limit"))
+		}
+		ids := make([]string, 0, len(baseline))
+		for id := range baseline {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		q.baselineIndex = make(map[string]int, len(ids))
+		for i, id := range ids {
+			q.baselineIndex[id] = i
+			if q.baselineRetired[i/8]&(1<<uint(i%8)) == 0 {
+				q.last[id] = baseline[id]
+			}
+		}
 	}
 	if err := cleanupRetentionTemps(path); err != nil {
 		return fail(err)
@@ -171,9 +212,15 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 		q.lost = snapshot.Lost
 		for id, s := range q.base {
 			if !validID(id) || !validID(s.ID) || id != s.ID {
+				if q.translated {
+					return fail(errors.New("invalid identity in translated checkpoint"))
+				}
 				delete(q.base, id)
 				invalidIdentities++
 				continue
+			}
+			if index, ok := q.baselineIndex[id]; ok && q.baselineRetired[index/8]&(1<<uint(index%8)) != 0 {
+				return fail(errors.New("retired baseline identity in checkpoint"))
 			}
 			q.last[id] = s
 		}
@@ -343,7 +390,7 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 func (q *outbox) appendLocked(ctx context.Context, v entry, b []byte) error {
 	var err error
 	if q.end >= 1<<60-q.wireBase {
-		return errors.New("collector wire offset exhausted")
+		return errWireOffsetExhausted
 	}
 	if free := q.free(); free < q.reserve {
 		if !q.pressed {
@@ -491,6 +538,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	}
 	i := q.first
 	size := q.bytes
+	retired := append([]byte(nil), q.baselineRetired...)
 	var base map[string]Seat
 	for i < q.end {
 		r, err := q.node.Read(ctx, outPart, i, false)
@@ -511,6 +559,16 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 		if err = json.Unmarshal(r.Value, &v); err != nil {
 			return err
 		}
+		if s := v.Event.Session; s != nil {
+			if index, ok := q.baselineIndex[s.ID]; ok {
+				mask := byte(1 << uint(index%8))
+				if s.State == "retired" {
+					retired[index/8] |= mask
+				} else {
+					retired[index/8] &^= mask
+				}
+			}
+		}
 		applyLocal(base, v)
 		size -= frameBytes(r)
 		i++
@@ -524,7 +582,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	} else {
 		lost = 0
 	}
-	b, err := q.encodeCheckpoint(base, lost)
+	b, err := q.encodeCheckpointWithRetired(base, lost, retired)
 	if err != nil {
 		return err
 	}
@@ -538,6 +596,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	q.first = i
 	q.bytes = size
 	q.base = base
+	q.baselineRetired = retired
 	q.budget = nil
 	q.retainPending = true
 	if err := retain(ctx, map[d.Partition]int64{outPart: i}); err != nil {

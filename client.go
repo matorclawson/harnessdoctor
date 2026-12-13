@@ -845,6 +845,11 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 		} else {
 			err = q.compactDue(ctx, time.Now())
 		}
+		if errors.Is(err, errWireOffsetExhausted) {
+			// No copies can be allocated at the terminal sequence. Existing
+			// records can still be delivered at their already assigned offsets.
+			err, initial = nil, false
+		}
 		if errors.Is(err, d.ErrLimit) || errors.Is(err, errOutboxCapacity) {
 			// Preserve forward progress for retirements and clears even when a
 			// full compaction cannot fit. Old status snapshots are never sent by

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,30 +16,36 @@ import (
 	d "github.com/rodriveracom/dostoevsky"
 )
 
+var errWireOffsetExhausted = errors.New("collector wire offset exhausted")
+
 // wireBaseState is installed only by an explicit legacy migration. It maps a
 // new journal's local zero to the sequence already held by its server.
 type wireBaseState struct {
-	Schema int   `json:"schema"`
-	Base   int64 `json:"base"`
+	Schema       int    `json:"schema"`
+	Base         int64  `json:"base"`
+	BaselinePath string `json:"baseline_path,omitempty"`
+	BaselineHash string `json:"baseline_sha256,omitempty"`
 }
 
 // A translated checkpoint deliberately cannot be decoded as the old Seats
 // map. This fences older collectors and also binds the sidecar to the journal.
 type translatedCheckpoint struct {
-	Seats    []struct{}
-	WireBase int64
-	Snapshot json.RawMessage
+	Seats        []struct{}
+	WireBase     int64
+	BaselineHash string `json:",omitempty"`
+	Retired      []byte `json:",omitempty"`
+	Snapshot     json.RawMessage
 }
 
-func encodeTranslatedCheckpoint(base int64, seats map[string]Seat, lost int64) ([]byte, error) {
+func encodeTranslatedCheckpoint(base int64, baselineHash string, retired []byte, seats map[string]Seat, lost int64) ([]byte, error) {
 	snapshot, err := encodeDeliveryCheckpoint(seats, lost)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(translatedCheckpoint{Seats: []struct{}{}, WireBase: base, Snapshot: snapshot})
+	return json.Marshal(translatedCheckpoint{Seats: []struct{}{}, WireBase: base, BaselineHash: baselineHash, Retired: retired, Snapshot: snapshot})
 }
 
-func decodeOutboxCheckpoint(data []byte, sidecar bool, base int64) (deliveryCheckpoint, bool, error) {
+func decodeOutboxCheckpoint(data []byte, sidecar bool, state wireBaseState) (deliveryCheckpoint, bool, error) {
 	if len(data) == 0 {
 		if sidecar {
 			return deliveryCheckpoint{}, false, errors.New("wire base has no journal fence")
@@ -59,7 +67,7 @@ func decodeOutboxCheckpoint(data []byte, sidecar bool, base int64) (deliveryChec
 		return snapshot, false, nil
 	}
 	var fenced translatedCheckpoint
-	if err := strict(data, &fenced); err != nil || !sidecar || fenced.WireBase != base || fenced.Seats == nil || len(fenced.Seats) != 0 {
+	if err := strict(data, &fenced); err != nil || !sidecar || fenced.WireBase != state.Base || fenced.BaselineHash != state.BaselineHash || fenced.Seats == nil || len(fenced.Seats) != 0 {
 		return deliveryCheckpoint{}, false, errors.New("wire base does not match journal fence")
 	}
 	var snapshot deliveryCheckpoint
@@ -76,35 +84,86 @@ func decodeOutboxCheckpoint(data []byte, sidecar bool, base int64) (deliveryChec
 	return snapshot, true, nil
 }
 
-func readWireBase(path string) (int64, bool, error) {
+func readWireBase(path string) (wireBaseState, bool, error) {
 	name := filepath.Join(path, "wire-base.json")
 	info, err := os.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, false, nil
+		return wireBaseState{}, false, nil
 	}
 	if err != nil {
-		return 0, false, err
+		return wireBaseState{}, false, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > 1024 {
-		return 0, false, errors.New("invalid wire-base file")
+		return wireBaseState{}, false, errors.New("invalid wire-base file")
 	}
 	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return 0, false, err
+		return wireBaseState{}, false, err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 1025))
 	if err != nil || len(b) > 1024 {
-		return 0, false, errors.New("invalid wire-base file")
+		return wireBaseState{}, false, errors.New("invalid wire-base file")
 	}
 	var state struct {
-		Schema int    `json:"schema"`
-		Base   *int64 `json:"base"`
+		Schema       int    `json:"schema"`
+		Base         *int64 `json:"base"`
+		BaselinePath string `json:"baseline_path"`
+		BaselineHash string `json:"baseline_sha256"`
 	}
 	if err := strict(b, &state); err != nil || state.Schema != 1 || state.Base == nil || *state.Base < 0 || *state.Base > 1<<60 {
-		return 0, false, errors.New("invalid wire-base state")
+		return wireBaseState{}, false, errors.New("invalid wire-base state")
 	}
-	return *state.Base, true, nil
+	if (state.BaselinePath == "") != (state.BaselineHash == "") {
+		return wireBaseState{}, false, errors.New("incomplete migration baseline")
+	}
+	if state.BaselinePath != "" {
+		if !filepath.IsAbs(state.BaselinePath) || filepath.Base(state.BaselinePath) != "baseline.json" || len(state.BaselineHash) != 64 {
+			return wireBaseState{}, false, errors.New("invalid migration baseline")
+		}
+		if _, err := hex.DecodeString(state.BaselineHash); err != nil {
+			return wireBaseState{}, false, errors.New("invalid migration baseline hash")
+		}
+	}
+	return wireBaseState{Schema: state.Schema, Base: *state.Base, BaselinePath: state.BaselinePath, BaselineHash: state.BaselineHash}, true, nil
+}
+
+type migrationBaseline struct {
+	Schema int             `json:"schema"`
+	Seats  map[string]Seat `json:"seats"`
+}
+
+func readMigrationBaseline(state wireBaseState) (map[string]Seat, error) {
+	if state.BaselinePath == "" {
+		return nil, nil
+	}
+	f, err := os.OpenFile(state.BaselinePath, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 256<<20 {
+		return nil, errors.New("invalid migration baseline file")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, (256<<20)+1))
+	if err != nil || len(b) > 256<<20 {
+		return nil, errors.New("cannot read migration baseline")
+	}
+	hash := sha256.Sum256(b)
+	if hex.EncodeToString(hash[:]) != state.BaselineHash {
+		return nil, errors.New("migration baseline checksum mismatch")
+	}
+	var baseline migrationBaseline
+	if err := strict(b, &baseline); err != nil || baseline.Schema != 1 || baseline.Seats == nil {
+		return nil, errors.New("invalid migration baseline state")
+	}
+	for id, seat := range baseline.Seats {
+		if !validID(id) || seat.ID != id {
+			return nil, errors.New("invalid identity in migration baseline")
+		}
+	}
+	return baseline.Seats, nil
 }
 
 func (q *outbox) wireOffset(local int64) (int64, error) {
@@ -125,6 +184,10 @@ func (q *outbox) localOffset(wire int64) (int64, error) {
 // over an active journal. A committed sentinel ensures even old executables
 // fail closed before the directory can be activated.
 func createTranslatedOutbox(ctx context.Context, path string, limit int64, age time.Duration, serverNext int64) (*outbox, error) {
+	return createTranslatedOutboxWithBaseline(ctx, path, limit, age, serverNext, "", "")
+}
+
+func createTranslatedOutboxWithBaseline(ctx context.Context, path string, limit int64, age time.Duration, serverNext int64, baselinePath, baselineHash string) (*outbox, error) {
 	if serverNext < 1 || serverNext > 1<<60 {
 		return nil, errors.New("invalid migration server sequence")
 	}
@@ -135,7 +198,7 @@ func createTranslatedOutbox(ctx context.Context, path string, limit int64, age t
 		return nil, err
 	}
 	base := serverNext - 1
-	if err := atomicJSON(filepath.Join(path, "wire-base.json"), wireBaseState{Schema: 1, Base: base}); err != nil {
+	if err := atomicJSON(filepath.Join(path, "wire-base.json"), wireBaseState{Schema: 1, Base: base, BaselinePath: baselinePath, BaselineHash: baselineHash}); err != nil {
 		return nil, err
 	}
 	n, err := d.Open(path, d.Config{Node: "collector", Nodes: []string{"collector"}, Topics: map[string]int{"outbox": 1}})
@@ -151,7 +214,15 @@ func createTranslatedOutbox(ctx context.Context, path string, limit int64, age t
 	if _, err = n.Publish(ctx, outPart.Topic, d.Message{Value: []byte(`{}`)}); err != nil {
 		return nil, err
 	}
-	state, err := encodeTranslatedCheckpoint(base, map[string]Seat{}, 0)
+	baseline, err := readMigrationBaseline(wireBaseState{BaselinePath: baselinePath, BaselineHash: baselineHash})
+	if err != nil {
+		return nil, err
+	}
+	if len(baseline) > 1_000_000 {
+		return nil, errors.New("migration baseline has too many identities")
+	}
+	retired := make([]byte, (len(baseline)+7)/8)
+	state, err := encodeTranslatedCheckpoint(base, baselineHash, retired, map[string]Seat{}, 0)
 	if err != nil {
 		return nil, err
 	}

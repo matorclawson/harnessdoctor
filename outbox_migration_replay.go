@@ -79,7 +79,6 @@ func replayLegacyUsing(ctx context.Context, p profile, source *outbox, share fun
 		if fact.offset < next {
 			continue
 		}
-		original := fact
 		if r := fact.event.Repository; r != nil && !share(r.At) {
 			fact.event.Repository = &localReport{At: r.At}
 		}
@@ -102,7 +101,7 @@ func replayLegacyUsing(ctx context.Context, p profile, source *outbox, share fun
 			if deferFact == nil {
 				return 0, err
 			}
-			if err := deferFact(original); err != nil {
+			if err := deferFact(fact); err != nil {
 				return 0, err
 			}
 			continue

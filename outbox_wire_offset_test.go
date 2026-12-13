@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -169,6 +170,32 @@ func TestTranslatedJournalDrainsLastWireOffsetWithoutCompaction(t *testing.T) {
 	}
 	if err := q.put(ctx, session("overflow")); err == nil {
 		t.Fatal("wire offset overflow accepted")
+	}
+}
+
+func TestTranslatedJournalDrainsCoalescibleTerminalOffsets(t *testing.T) {
+	ctx := context.Background()
+	e, f, p := collectorServer(t)
+	f.state.Devices[p.ID].Next = 1<<60 - 2
+	q, err := createTranslatedOutbox(ctx, filepath.Join(t.TempDir(), "translated"), 1<<20, time.Hour, 1<<60-2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	s := session("last")
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	s.State = "working"
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.compactInitial(ctx, time.Now()); !errors.Is(err, errWireOffsetExhausted) {
+		t.Fatalf("compaction: %v", err)
+	}
+	drain(t, p, q, always)
+	if got := e.prior("last"); got.State != "working" || f.state.Devices[p.ID].Next != 1<<60 {
+		t.Fatalf("seat=%+v next=%d", got, f.state.Devices[p.ID].Next)
 	}
 }
 

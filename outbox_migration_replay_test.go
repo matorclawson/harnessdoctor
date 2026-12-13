@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -293,6 +294,30 @@ func TestLegacyReplayDefersRefusedRetirementBeforeLaterClear(t *testing.T) {
 	defer server.Close()
 	p.Server = server.URL
 	clears := 0
+	before := fleet.state.Devices[p.ID].Next
+	writeThenFail := func(path string, value any) (bool, error) {
+		installed, err := writeJSON(path, value)
+		if err != nil {
+			return installed, err
+		}
+		return installed, syscall.EIO // model rename succeeding but directory sync failing
+	}
+	if _, err := replayLegacyUsing(ctx, p, work, always, func(int64) { clears++ }, func(fact legacyFact) error {
+		return frozen.deferFactUsing(fact, writeThenFail, syncDirectory)
+	}); err == nil || fleet.state.Devices[p.ID].Next != before {
+		t.Fatalf("first sync failure: %v next=%d", err, fleet.state.Devices[p.ID].Next)
+	}
+	failPendingSync := func(path string) error {
+		if filepath.Base(path) == "pending" {
+			return syscall.EIO
+		}
+		return syncDirectory(path)
+	}
+	if _, err := replayLegacyUsing(ctx, p, work, always, func(int64) { clears++ }, func(fact legacyFact) error {
+		return frozen.deferFactUsing(fact, writeJSON, failPendingSync)
+	}); err == nil || fleet.state.Devices[p.ID].Next != before {
+		t.Fatalf("retry sync failure: %v next=%d", err, fleet.state.Devices[p.ID].Next)
+	}
 	base, err := replayLegacyUsing(ctx, p, work, always, func(int64) { clears++ }, frozen.deferFact)
 	if err != nil || base != work.end || clears != 1 {
 		t.Fatalf("base=%d end=%d clears=%d error=%v", base, work.end, clears, err)

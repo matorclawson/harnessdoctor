@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -125,6 +127,88 @@ func TestLegacyArchiveDoesNotOverwriteOrNest(t *testing.T) {
 	}
 }
 
+func TestLegacyArchiveResumesOnlyMatchingFrozenSource(t *testing.T) {
+	ctx := context.Background()
+	parent := t.TempDir()
+	source := filepath.Join(parent, "outbox")
+	q, err := openOutbox(ctx, source, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(parent, "archive")
+	frozen, err := freezeLegacyArchive(source, archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := frozen.journalHash
+	if err := frozen.Close(); err != nil {
+		t.Fatal(err)
+	}
+	frozen, err = freezeLegacyArchive(source, archive)
+	if err != nil || frozen.journalHash != hash {
+		t.Fatalf("resume: %v", err)
+	}
+	if err := frozen.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(source, "journal.v1"), []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := freezeLegacyArchive(source, archive); err == nil {
+		f.Close()
+		t.Fatal("changed source accepted")
+	}
+	data, err := os.ReadFile(filepath.Join(archive, "journal.v1"))
+	if err != nil || len(data) == 0 || string(data) == "changed" {
+		t.Fatalf("archive changed: %v", err)
+	}
+}
+
+func TestDeferredLegacyRepositoryNeverRestoresOptedOutDetails(t *testing.T) {
+	ctx := context.Background()
+	parent := t.TempDir()
+	source := filepath.Join(parent, "outbox")
+	q, err := openOutbox(ctx, source, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(parent, "archive")
+	frozen, err := freezeLegacyArchive(source, archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer frozen.Close()
+	report := largeReport(1)
+	full := legacyFact{offset: 3, event: observation{Repository: report}}
+	clear := legacyFact{offset: 3, event: observation{Repository: &localReport{At: report.At}}}
+	if err := frozen.deferFact(full); err != nil {
+		t.Fatal(err)
+	}
+	if err := frozen.deferFact(clear); err != nil {
+		t.Fatal(err)
+	}
+	if err := frozen.deferFact(full); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(archive, "pending", "00000000000000000003.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved deferredLegacyFact
+	if err := json.Unmarshal(b, &saved); err != nil || saved.Event.Repository == nil || !reflect.DeepEqual(*saved.Event.Repository, localReport{At: report.At}) {
+		t.Fatalf("opted-out pending fact: %+v error=%v", saved, err)
+	}
+}
+
 func TestLegacyArchiveRefusesSymlinkAndAlreadyMigratedJournal(t *testing.T) {
 	parent := t.TempDir()
 	source := filepath.Join(parent, "outbox")
@@ -235,5 +319,117 @@ func TestLegacyArchiveWorkingCopyRejectsChangedArchive(t *testing.T) {
 	if copy, _, err := frozen.openWorkingCopy(ctx, parent); err == nil {
 		copy.node.Close()
 		t.Fatal("changed archive accepted")
+	}
+}
+
+func TestLegacyBaselineTransfersCursorsAndFailsClosedOnChange(t *testing.T) {
+	ctx := context.Background()
+	parent := t.TempDir()
+	sourcePath := filepath.Join(parent, "source")
+	source, err := openOutbox(ctx, sourcePath, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := session("one")
+	s.Usage.Offset, s.Usage.File = 123, 45
+	if err := source.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	frozen, err := freezeLegacyArchive(sourcePath, filepath.Join(parent, "archive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer frozen.Close()
+	work, _, err := frozen.openWorkingCopy(ctx, parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer work.node.Close()
+	baseline, hash, err := frozen.saveBaseline(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, againHash, err := frozen.saveBaseline(work); err != nil || again != baseline || againHash != hash {
+		t.Fatalf("baseline retry: %s %s %v", again, againHash, err)
+	}
+	path := filepath.Join(parent, "translated")
+	q, err := createTranslatedOutboxWithBaseline(ctx, path, 1<<20, time.Hour, 1000, baseline, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := q.prior("one").Usage; got.Offset != 123 || got.File != 45 {
+		t.Fatalf("baseline cursor: %+v", got)
+	}
+	s.Usage.Offset = 456
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err = q.advance(ctx, q.end, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := q.prior("one").Usage; got.Offset != 456 || got.File != 45 {
+		t.Fatalf("checkpoint cursor: %+v", got)
+	}
+	if err := q.put(ctx, Seat{ID: "one", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err = q.advance(ctx, q.end, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.prior("one").ID != "" {
+		t.Fatal("retired baseline identity returned after reopen")
+	}
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err = q.advance(ctx, q.end, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := q.prior("one"); got.ID != "one" || got.Usage.Offset != 456 {
+		t.Fatalf("returned identity after reopen: %+v", got)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(baseline, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err == nil {
+		q.node.Close()
+		t.Fatal("changed baseline accepted")
 	}
 }

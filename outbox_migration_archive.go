@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"time"
@@ -71,6 +72,89 @@ func copyFrozenFile(src *os.File, destination string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
+func hashOpenFile(f *os.File) (string, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// resumeFrozenArchive permits a crash retry only when both copies still match
+// the completed checksums; incomplete or changed archives are left untouched.
+func resumeFrozenArchive(source, archive string, lock, journal *os.File, resolvedSource string) (*legacyFreeze, error) {
+	info, err := os.Lstat(archive)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("invalid legacy archive directory")
+	}
+	sums, err := os.OpenFile(filepath.Join(archive, "SHA256SUMS"), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	b, readErr := io.ReadAll(io.LimitReader(sums, 1025))
+	closeErr := sums.Close()
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return nil, err
+	}
+	if len(b) > 1024 {
+		return nil, errors.New("invalid archive checksums")
+	}
+	hashes := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 || (fields[1] != "journal.v1" && fields[1] != "held.json") || hashes[fields[1]] != "" || len(fields[0]) != 64 {
+			return nil, errors.New("invalid archive checksums")
+		}
+		if _, err := hex.DecodeString(fields[0]); err != nil {
+			return nil, errors.New("invalid archive checksum")
+		}
+		hashes[fields[1]] = fields[0]
+	}
+	if hashes["journal.v1"] == "" {
+		return nil, errors.New("archive journal checksum missing")
+	}
+	verify := func(src *os.File, name, expected string) error {
+		sourceHash, err := hashOpenFile(src)
+		if err != nil {
+			return err
+		}
+		archived, err := os.OpenFile(filepath.Join(archive, name), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+		if err != nil {
+			return err
+		}
+		archiveHash, hashErr := hashOpenFile(archived)
+		closeErr := archived.Close()
+		if err := errors.Join(hashErr, closeErr); err != nil {
+			return err
+		}
+		if sourceHash != expected || archiveHash != expected {
+			return errors.New("legacy archive no longer matches source")
+		}
+		return nil
+	}
+	if err := verify(journal, "journal.v1", hashes["journal.v1"]); err != nil {
+		return nil, err
+	}
+	held, err := os.OpenFile(source+"-held.json", os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		if hashes["held.json"] != "" {
+			return nil, errors.New("legacy held state is missing")
+		}
+	} else if err != nil {
+		return nil, err
+	} else {
+		verifyErr := verify(held, "held.json", hashes["held.json"])
+		closeErr := held.Close()
+		if err := errors.Join(verifyErr, closeErr); err != nil {
+			return nil, err
+		}
+	}
+	return &legacyFreeze{lock: lock, journal: journal, archive: archive, source: resolvedSource, journalHash: hashes["journal.v1"], heldHash: hashes["held.json"]}, nil
+}
+
 // freezeLegacyArchive locks the source and creates a new archive directory.
 // A failed or interrupted archive is retained for inspection, never reused or
 // removed automatically. Only journal.v1 and its optional held-state file are
@@ -126,6 +210,9 @@ func freezeLegacyArchive(source, archive string) (_ *legacyFreeze, err error) {
 		return nil, errors.New("legacy journal is not a regular file")
 	}
 	if err = os.Mkdir(archive, 0700); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return resumeFrozenArchive(source, archive, lock, journal, resolvedSource)
+		}
 		return nil, err
 	}
 	if err = syncDirectory(filepath.Dir(archive)); err != nil {
@@ -245,6 +332,10 @@ type deferredLegacyFact struct {
 // the server across its old offset. Files remain in the archive until delivery
 // from the replacement journal is acknowledged.
 func (f *legacyFreeze) deferFact(fact legacyFact) error {
+	return f.deferFactUsing(fact, writeJSON, syncDirectory)
+}
+
+func (f *legacyFreeze) deferFactUsing(fact legacyFact, write func(string, any) (bool, error), sync func(string) error) error {
 	if fact.offset < 0 || (fact.event.Session == nil) == (fact.event.Repository == nil) {
 		return errors.New("invalid deferred legacy fact")
 	}
@@ -256,7 +347,7 @@ func (f *legacyFreeze) deferFact(fact legacyFact) error {
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("invalid legacy pending directory")
 	}
-	if err := syncDirectory(f.archive); err != nil {
+	if err := sync(f.archive); err != nil {
 		return err
 	}
 	name := filepath.Join(dir, fmt.Sprintf("%020d.json", fact.offset))
@@ -272,13 +363,73 @@ func (f *legacyFreeze) deferFact(fact legacyFact) error {
 		if err := errors.Join(readErr, closeErr); err != nil {
 			return err
 		}
-		if !bytes.Equal(got, want) {
+		if bytes.Equal(got, want) {
+			return sync(dir)
+		}
+		var prior deferredLegacyFact
+		if err := strict(got, &prior); err != nil || prior.Offset != fact.offset || prior.Event.Repository == nil || fact.event.Repository == nil || prior.Event.Repository.At != fact.event.Repository.At {
 			return errors.New("deferred legacy fact changed")
 		}
-		return nil
+		oldClear := reflect.DeepEqual(*prior.Event.Repository, localReport{At: prior.Event.Repository.At})
+		newClear := reflect.DeepEqual(*fact.event.Repository, localReport{At: fact.event.Repository.At})
+		if oldClear {
+			return sync(dir)
+		} // never restore an opted-out report
+		if !newClear {
+			return errors.New("deferred legacy fact changed")
+		}
+		_, err = write(name, v)
+		return err
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return atomicJSON(name, v)
+	_, err = write(name, v)
+	return err
+}
+
+// saveBaseline preserves the last known local state and usage cursors outside
+// the bounded replacement journal. A repeat must match the original snapshot.
+func (f *legacyFreeze) saveBaseline(source *outbox) (string, string, error) {
+	source.Lock()
+	seats := make(map[string]Seat, len(source.last))
+	for id, seat := range source.last {
+		seats[id] = seat
+	}
+	source.Unlock()
+	v := migrationBaseline{Schema: 1, Seats: seats}
+	want, err := json.Marshal(v)
+	if err != nil {
+		return "", "", err
+	}
+	archive, err := filepath.EvalSymlinks(f.archive)
+	if err != nil {
+		return "", "", err
+	}
+	path := filepath.Join(archive, "baseline.json")
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err == nil {
+		got, readErr := io.ReadAll(io.LimitReader(file, (256<<20)+1))
+		closeErr := file.Close()
+		if err := errors.Join(readErr, closeErr); err != nil {
+			return "", "", err
+		}
+		if !bytes.Equal(got, want) {
+			return "", "", errors.New("migration baseline changed")
+		}
+		if err := syncDirectory(archive); err != nil {
+			return "", "", err
+		}
+	} else if errors.Is(err, os.ErrNotExist) {
+		if len(want) > 256<<20 {
+			return "", "", errors.New("migration baseline exceeds supported size")
+		}
+		if err := atomicJSON(path, v); err != nil {
+			return "", "", err
+		}
+	} else {
+		return "", "", err
+	}
+	hash := sha256.Sum256(want)
+	return path, hex.EncodeToString(hash[:]), nil
 }
