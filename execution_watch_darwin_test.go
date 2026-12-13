@@ -34,7 +34,7 @@ func TestExecutionWatchRejectsWrongIdentityAndZeroValue(t *testing.T) {
 }
 
 func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
-	cmd := exec.Command("/bin/sh", "-c", "printf 'ready\\n'; read x; exec /bin/sh -c 'read y'")
+	cmd := exec.Command("/bin/sh", "-c", "printf 'ready\\n'; read x; exec /bin/sh -c 'printf \"execed\\n\"; read y'")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,8 @@ func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { cmd.Process.Kill(); cmd.Wait() }()
-	line, err := bufio.NewReader(out).ReadString('\n')
+	reader := bufio.NewReader(out)
+	line, err := reader.ReadString('\n')
 	if err != nil || line != "ready\n" {
 		t.Fatalf("startup %q %v", line, err)
 	}
@@ -65,6 +66,13 @@ func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
 	}
 	if _, err := in.Write([]byte("go\n")); err != nil {
 		t.Fatal(err)
+	}
+	line, err = reader.ReadString('\n')
+	if err != nil || line != "execed\n" {
+		t.Fatalf("second shell startup %q %v", line, err)
+	}
+	if after, err := processGeneration(cmd.Process.Pid); err != nil || after != identity {
+		t.Fatalf("identity changed across same-binary exec: %+v %v", after, err)
 	}
 	deadline := time.Now().Add(2 * time.Second)
 	for watch.unchanged() {
