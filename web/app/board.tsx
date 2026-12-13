@@ -1,6 +1,7 @@
 'use client';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
+import {clearSearchOnEscape} from './session-search';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Check, ChevronRight, House, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
@@ -322,7 +323,7 @@ export default function Board({initial}:{initial:PageData}) {
         <div className="controls">
           <label className="search">
             <Search size={16} />
-            <input ref={input} placeholder="Search sessions…" aria-label="Search sessions" value={query} onChange={e => setQuery(e.target.value)} />
+            <input ref={input} placeholder="Search sessions…" aria-label="Search sessions" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => clearSearchOnEscape(e, () => setQuery(''))} />
             <kbd>⌘ K</kbd>
           </label>
           <label>
@@ -334,6 +335,7 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
+        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => setQuery('')}>Clear search</button></p>}
         {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{v==='offline'?sessions.filter(s=>s.State==='offline').length:v==='all'?sessions.filter(s=>s.State!=='offline').length:sessions.filter(s=>s.State!=='offline'&&band(s.State)===v).length}</small></button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
