@@ -12,6 +12,9 @@ case "$host_os:$root" in
 esac
 [ -d "$root/tmp" ] && [ -d "$root/jobs" ] || exit 2
 repo=$(pwd -P)
+if [ -n "${HD_GATE_SOURCE:-}" ]; then
+ [ "$repo" = "$(cd "$HD_GATE_SOURCE" && pwd -P)" ] || { echo 'Node guard snapshot mismatch.' >&2; exit 2; }
+fi
 job=$(mktemp -d "$root/jobs/hdnode.XXXXXXXX")
 testroot=
 cleanup() { [ -z "$testroot" ] || rm -rf "$testroot"; }

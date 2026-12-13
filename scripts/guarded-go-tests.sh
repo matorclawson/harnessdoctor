@@ -13,6 +13,12 @@ case "$host_os:$root" in
 esac
 [ -d "$root/tmp" ] && [ -d "$root/jobs" ] || { echo 'ZEO_ROOT tmp and jobs must exist.' >&2; exit 2; }
 repo=$(pwd -P)
+if [ -n "${HD_GATE_SOURCE:-}" ]; then
+ [ "$repo" = "$(cd "$HD_GATE_SOURCE" && pwd -P)" ] || { echo 'Go guard snapshot mismatch.' >&2; exit 2; }
+fi
+run_build() {
+ if [ -n "${HD_GATE_SOURCE:-}" ]; then "$repo/scripts/guarded-build-command.sh" "$@"; else "$@"; fi
+}
 run_guard() {
  if [ "$host_os" = Darwin ]; then /usr/bin/sandbox-exec -p "$profile" "$@"
  else bwrap --die-with-parent --ro-bind / / --ro-bind "$root" "$root" --ro-bind "$repo" "$repo" --bind "$testroot" "$testroot" --dev /dev --proc /proc -- "$@"; fi
@@ -30,14 +36,14 @@ cleanup() { [ -z "$testroot" ] || rm -rf "$testroot"; rm -rf "$build"; }
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 mkdir -p "$build/cache"
-GOTELEMETRY=off TMPDIR="$build" GOCACHE="$build/cache" go list -mod=vendor -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... > "$job/packages"
+GOTELEMETRY=off TMPDIR="$build" GOCACHE="$build/cache" run_build go list -mod=vendor -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... > "$job/packages"
 passed=0
 package_index=0
 while IFS= read -r package; do
  [ -n "$package" ] || continue
  package_index=$((package_index+1))
- GOTELEMETRY=off TMPDIR="$build" GOCACHE="$build/cache" go test -mod=vendor -race -c -o "$build/tests" "$package"
- package_dir=$(GOTELEMETRY=off TMPDIR="$build" GOCACHE="$build/cache" go list -mod=vendor -f '{{.Dir}}' "$package")
+ GOTELEMETRY=off TMPDIR="$build" GOCACHE="$build/cache" run_build go test -mod=vendor -race -c -o "$build/tests" "$package"
+ package_dir=$(GOTELEMETRY=off TMPDIR="$build" GOCACHE="$build/cache" run_build go list -mod=vendor -f '{{.Dir}}' "$package")
  new_root
  (cd "$package_dir" && GOTELEMETRY=off TMPDIR="$testroot" run_guard "$build/tests" -test.list "$pattern") > "$testroot/list"
  # The test binary must not silently emit names we fail to run.

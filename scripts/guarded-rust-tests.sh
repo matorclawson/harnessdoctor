@@ -13,6 +13,12 @@ esac
 [ -d "$root/tmp" ] && [ -d "$root/jobs" ] || exit 2
 repo=$(pwd -P)
 case "$repo" in */rust) ;; *) echo 'Run from the rust workspace.' >&2; exit 2;; esac
+if [ -n "${HD_GATE_SOURCE:-}" ]; then
+ [ "$repo" = "$(cd "$HD_GATE_SOURCE/rust" && pwd -P)" ] || { echo 'Rust guard snapshot mismatch.' >&2; exit 2; }
+fi
+run_build() {
+ if [ -n "${HD_GATE_SOURCE:-}" ]; then "$repo/../scripts/guarded-build-command.sh" "$@"; else "$@"; fi
+}
 job=$(mktemp -d "$root/jobs/hdrust.XXXXXXXX")
 build=$(mktemp -d "$root/tmp/hdrb.XXXXXXXX")
 testroot=
@@ -20,8 +26,8 @@ cleanup() { [ -z "$testroot" ] || rm -rf "$testroot"; rm -rf "$build"; }
 trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
 export TMPDIR="$build" CARGO_HOME="$build/cargo" CARGO_TARGET_DIR="$build/target"
-cargo test --workspace --offline --locked --no-run --message-format=json > "$job/build.json"
-cargo test --workspace --offline --locked --doc -- --list > "$job/doc-list"
+run_build cargo test --workspace --offline --locked --no-run --message-format=json > "$job/build.json"
+run_build cargo test --workspace --offline --locked --doc -- --list > "$job/doc-list"
 if ! awk '/^0 tests, 0 benchmarks$/ || /^$/ {next} {bad=1} END {exit bad}' "$job/doc-list"; then echo 'Rust doctests require isolated execution.' >&2; exit 1; fi
 PYTHONDONTWRITEBYTECODE=1 python3 -c 'import json, os, sys
 for line in open(sys.argv[1], encoding="utf-8"):

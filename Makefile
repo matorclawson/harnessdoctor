@@ -1,8 +1,11 @@
+GUARD_BUILD = $(if $(HD_GATE_SOURCE),scripts/guarded-build-command.sh,)
+GUARD_CHILD = $(if $(HD_GATE_SOURCE),../scripts/guarded-build-command.sh,)
+
 .PHONY: build web test demo
 build:
-	go build -mod=vendor -trimpath -o bin/harnessdoctor .
+	$(GUARD_BUILD) go build -mod=vendor -trimpath -o bin/harnessdoctor .
 web:
-	cd web && npm ci --ignore-scripts && npm run build
+	cd web && $(GUARD_CHILD) npm ci --ignore-scripts && $(GUARD_CHILD) npm run build
 test:
 	@if [ -n "$$ZEO_ROOT" ]; then scripts/guarded-go-tests.sh; else go test -race ./...; fi
 demo: build
@@ -18,16 +21,16 @@ census: build
 
 .PHONY: rust
 rust:
-	cd rust && cargo fmt --check && cargo clippy --offline --locked --all-targets -- -D warnings
+	cd rust && $(GUARD_CHILD) cargo fmt --check && $(GUARD_CHILD) cargo clippy --offline --locked --all-targets -- -D warnings
 	@if [ -n "$$ZEO_ROOT" ]; then cd rust && ../scripts/guarded-rust-tests.sh; else cd rust && cargo test --offline --locked; fi
 
 .PHONY: verify
 verify:
 	$(MAKE) rust
-	@out=$$(gofmt -l *.go) || { echo 'gofmt did not run'; exit 1; }; test -z "$$out" || { echo 'Run gofmt on Go source'; exit 1; }
-	go vet ./...
+	@out=$$($(GUARD_BUILD) gofmt -l *.go) || { echo 'gofmt did not run'; exit 1; }; test -z "$$out" || { echo 'Run gofmt on Go source'; exit 1; }
+	$(GUARD_BUILD) go vet ./...
 	$(MAKE) test
 	$(MAKE) build
-	node scripts/web-dependencies.mjs check
+	$(GUARD_BUILD) node scripts/web-dependencies.mjs check
 	@if [ -n "$$ZEO_ROOT" ]; then scripts/guarded-node-tests.sh; else node --test web/app/*.test.ts; fi
 	$(MAKE) web
