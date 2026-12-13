@@ -297,7 +297,8 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 				if !other.Followed && matches {
 					hands++
 				}
-				if other.Followed && other.Pane == p.id && other.Host == t.Host && (other.Server == "" || other.Server == server) {
+				sameServer := other.Server == server || (other.Server == "" && other.ID == followedID(device, server, p.id))
+				if other.Followed && other.Pane == p.id && other.Host == t.Host && sameServer {
 					followed, follows = other.ID, follows+1
 				}
 			}

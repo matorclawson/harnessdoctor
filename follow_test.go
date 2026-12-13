@@ -116,7 +116,8 @@ func TestFollowPreservesHarnessSpecificRegistration(t *testing.T) {
 func TestFollowReclaimsUnambiguousSessionFromFollowedRow(t *testing.T) {
 	base := `{"follow":true,"tmuxServer":"1.1","staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120,"sessions":[%s]}`
 	manual := `{"id":"seat","host":"h","cli":"Claude Code","pane":"%1","session":"seat","tmux":"1.1","log":"/old"}`
-	followed := `{"id":"generated","host":"h","cli":"Codex","pane":"%2","name":"seat","followed":true}`
+	currentID := followedID("dev", "1.1", "%2")
+	followed := fmt.Sprintf(`{"id":%q,"host":"h","cli":"Codex","pane":"%%2","name":"seat","followed":true}`, currentID)
 	panes := []livePane{{id: "%2", session: "seat", command: "codex", active: true}}
 	for _, rows := range []string{manual + "," + followed, followed + "," + manual} {
 		in := []byte(fmt.Sprintf(base, rows))
@@ -155,8 +156,22 @@ func TestFollowReclaimsUnambiguousSessionFromFollowedRow(t *testing.T) {
 		out = in
 	}
 	c, err = parseInventory(out)
-	if err != nil || len(c.Seats) != 2 || c.Seats[0].Pane != "%1" || c.Seats[1].ID != "generated" || c.Seats[1].Server != "other-server" {
+	if err != nil || len(c.Seats) != 2 || c.Seats[0].Pane != "%1" || c.Seats[1].ID != currentID || c.Seats[1].Server != "other-server" {
 		t.Fatalf("another server's row removed: %+v %v", c.Seats, err)
+	}
+	foreignID := followedID("dev", "other-server", "%2")
+	fieldlessForeign := strings.Replace(followed, currentID, foreignID, 1)
+	in = []byte(fmt.Sprintf(base, manual+","+fieldlessForeign))
+	out, err = followInventory(in, "dev", "1.1", panes, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		out = in
+	}
+	c, err = parseInventory(out)
+	if err != nil || len(c.Seats) != 2 || c.Seats[0].Pane != "%1" || c.Seats[1].ID != foreignID {
+		t.Fatalf("fieldless foreign row removed: %+v %v", c.Seats, err)
 	}
 }
 
