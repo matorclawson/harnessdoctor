@@ -18,7 +18,8 @@ census: build
 
 .PHONY: rust
 rust:
-	cd rust && cargo fmt --check && cargo clippy --offline --locked --all-targets -- -D warnings && cargo test --offline --locked
+	cd rust && cargo fmt --check && cargo clippy --offline --locked --all-targets -- -D warnings
+	@if [ -n "$$ZEO_ROOT" ]; then cd rust && ../scripts/guarded-rust-tests.sh; else cd rust && cargo test --offline --locked; fi
 
 .PHONY: verify
 verify:
@@ -28,5 +29,5 @@ verify:
 	$(MAKE) test
 	$(MAKE) build
 	node scripts/web-dependencies.mjs check
-	node --test web/app/*.test.ts
+	@if [ -n "$$ZEO_ROOT" ]; then scripts/guarded-node-tests.sh; else node --test web/app/*.test.ts; fi
 	$(MAKE) web
