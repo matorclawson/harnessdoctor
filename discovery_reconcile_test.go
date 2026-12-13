@@ -48,6 +48,14 @@ func TestReconcileConfirmed(t *testing.T) {
 		}
 	}
 
+	// Unknown or configured duplicate fields must not be discarded.
+	for _, field := range []string{`"log":"keep"`, `"window":123`, `"futureOption":true`, `"CLI":"Codex"`} {
+		withExtra := strings.Replace(base, `"tmux":"s"}]}`, `"tmux":"s",`+field+`}]}`, 1)
+		if _, err := reconcileConfirmed([]byte(withExtra), []byte(withExtra), "seat", "other", "s", "%2"); err == nil {
+			t.Fatalf("discarded duplicate field %s", field)
+		}
+	}
+
 	// Host names are labels, so a third owner under an alias still blocks.
 	collision := strings.Replace(base, `"discovered":[`, `"discovered":[{"id":"third","cli":"Codex","host":"alias","pane":"%2","session":"elsewhere","tmux":"s"},`, 1)
 	if _, err := reconcileConfirmed([]byte(collision), []byte(collision), "seat", "other", "s", "%2"); err == nil {

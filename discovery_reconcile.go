@@ -78,6 +78,15 @@ func reconcileConfirmed(current, snapshot []byte, canonicalID, duplicateID, serv
 	if e1 != nil || e2 != nil || sessionName(a) != canonicalID || sessionName(b) != canonicalID || b.Pane != pane || b.Server != server || (a.Server != "" && a.Server != server) {
 		return nil, refuse
 	}
+	// Removing a discovered row must not silently discard user or future
+	// configuration. Only the fields produced by discovery are disposable.
+	for k := range found[dupIndex] {
+		switch k {
+		case "id", "cli", "host", "pane", "session", "tmux":
+		default:
+			return nil, refuse
+		}
+	}
 	if a.CLI != b.CLI {
 		// Overrides belong to the old harness. Do not silently discard them or
 		// carry them onto a different harness without explicit resolution.
