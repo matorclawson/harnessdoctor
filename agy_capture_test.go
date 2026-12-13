@@ -162,6 +162,7 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 func TestCaptureAgyLocalRejectsPaneWatchChange(t *testing.T) {
 	identity := agyCaptureIdentity{Server: "123.456", Pane: "%1", PaneProcess: processIdentity{PID: 10, StartA: 10, ExecutablePathTarget: fileID{device: 1, inode: 10}, Name: "sh"}, Runner: processIdentity{PID: 11, StartA: 11, ExecutablePathTarget: fileID{device: 1, inode: 11}, Name: "agy"}, RunnerCLI: "agy", ExecutionGeneration: "generation", GenerationObservedAt: 90, ExecutionVerified: true}
 	paneWatch, runnerWatch := &fakeAgyWatch{valid: true}, &fakeAgyWatch{valid: true}
+	captured, invalidate := false, false
 	source := agyCaptureSource{
 		consent:  func() string { return "consent" },
 		identity: func() (agyCaptureIdentity, error) { return identity, nil },
@@ -172,11 +173,24 @@ func TestCaptureAgyLocalRejectsPaneWatchChange(t *testing.T) {
 			return runnerWatch, nil
 		},
 		capture: func() ([]byte, bool, int64, error) {
-			paneWatch.valid = false
+			captured = true
+			if invalidate {
+				paneWatch.valid = false
+			}
 			return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
 		},
-		now: func() int64 { return 100 },
+		now: func() int64 {
+			if captured {
+				return 100
+			}
+			return 90
+		},
 	}
+	if _, ok := captureAgyLocal(source); !ok {
+		t.Fatal("stable watches should accept a fresh marker")
+	}
+	paneWatch, runnerWatch = &fakeAgyWatch{valid: true}, &fakeAgyWatch{valid: true}
+	captured, invalidate = false, true
 	if _, ok := captureAgyLocal(source); ok || !paneWatch.closed || !runnerWatch.closed {
 		t.Fatal("accepted changed pane process or leaked watches")
 	}
