@@ -17,6 +17,7 @@ import (
 // timestamp describes the exported file, not the last observation of a seat.
 type enrollmentRoster struct {
 	Names      []string
+	Prior      []string
 	ExportedAt time.Time
 }
 
@@ -157,6 +158,7 @@ type storedEnrollmentRoster struct {
 	Schema     int
 	Source     string
 	Names      []string
+	Prior      []string `json:",omitempty"`
 	ExportedAt time.Time
 }
 
@@ -183,7 +185,19 @@ func readCachedEnrollmentRoster(path, source string) *enrollmentRoster {
 			return nil
 		}
 	}
-	return &enrollmentRoster{Names: stored.Names, ExportedAt: stored.ExportedAt}
+	seen := make(map[string]bool, len(stored.Names))
+	for _, name := range stored.Names {
+		seen[name] = true
+	}
+	if len(stored.Names)+len(stored.Prior) > rosterHistoryLimit {
+		return nil
+	}
+	for i, name := range stored.Prior {
+		if !validID(name) || seen[name] || (i > 0 && stored.Prior[i-1] >= name) {
+			return nil
+		}
+	}
+	return &enrollmentRoster{Names: stored.Names, Prior: stored.Prior, ExportedAt: stored.ExportedAt}
 }
 func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
 	c.Lock()
@@ -197,11 +211,31 @@ func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
 	}
 	current, err := readEnrollmentRoster(c.path)
 	c.problem = err != nil
+	if err == nil && c.latest != nil {
+		all := make(map[string]bool, len(c.latest.Names)+len(c.latest.Prior))
+		for _, name := range c.latest.Names {
+			all[name] = true
+		}
+		for _, name := range c.latest.Prior {
+			all[name] = true
+		}
+		for _, name := range current.Names {
+			delete(all, name)
+		}
+		for name := range all {
+			current.Prior = append(current.Prior, name)
+		}
+		sort.Strings(current.Prior)
+		if len(current.Names)+len(current.Prior) > rosterHistoryLimit {
+			err = errors.New("enrollment history exceeds supported size")
+			c.problem = true
+		}
+	}
 	if err == nil {
-		changed := c.latest == nil || !slices.Equal(c.latest.Names, current.Names) || !c.latest.ExportedAt.Equal(current.ExportedAt)
+		changed := c.latest == nil || !slices.Equal(c.latest.Names, current.Names) || !slices.Equal(c.latest.Prior, current.Prior) || !c.latest.ExportedAt.Equal(current.ExportedAt)
 		if (changed || c.dirty) && c.cachePath != "" {
 			c.dirty = true
-			if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: current.Names, ExportedAt: current.ExportedAt}); err != nil {
+			if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: current.Names, Prior: current.Prior, ExportedAt: current.ExportedAt}); err != nil {
 				c.problem = true
 			} else {
 				c.dirty = false
@@ -209,7 +243,7 @@ func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
 		}
 		c.latest = current
 	} else if c.dirty && c.latest != nil && c.cachePath != "" {
-		if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: c.latest.Names, ExportedAt: c.latest.ExportedAt}); err == nil {
+		if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: c.latest.Names, Prior: c.latest.Prior, ExportedAt: c.latest.ExportedAt}); err == nil {
 			c.dirty = false
 		}
 	}
@@ -218,6 +252,7 @@ func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
 	}
 	copy := *c.latest
 	copy.Names = append([]string(nil), c.latest.Names...)
+	copy.Prior = append([]string(nil), c.latest.Prior...)
 	return &copy, c.problem
 }
 
@@ -253,6 +288,25 @@ func addUnobservedEnrollments(rows []Seat, roster *enrollmentRoster, history map
 			}
 			rows = append(rows, row)
 		}
+	}
+
+	for _, name := range roster.Prior {
+		if present[name] {
+			continue
+		}
+		row := Seat{ID: name, CLI: "unknown", Host: "unknown", State: "unknown", Rule: "roster.prior-export"}
+		if last, ok := history[name]; ok {
+			row.At = last.At
+			if !last.Ambiguous {
+				if last.Host != "" {
+					row.Host = last.Host
+				}
+				if last.Harness != "" {
+					row.CLI = last.Harness
+				}
+			}
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }

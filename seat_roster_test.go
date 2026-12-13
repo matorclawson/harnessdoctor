@@ -134,13 +134,17 @@ func TestBoardShowsEnrollmentAndKeepsLastValidExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ = e.board()
-	if len(rows) != 2 {
+	if len(rows) != 3 {
 		t.Fatalf("new roster=%+v", rows)
 	}
+	foundPrior := false
 	for _, row := range rows {
 		if row.ID == "never" {
-			t.Fatal("removed enrollment persisted after valid refresh")
+			foundPrior = row.State == "unknown" && row.Rule == "roster.prior-export"
 		}
+	}
+	if !foundPrior {
+		t.Fatal("prior export name not retained as unknown")
 	}
 	if e.health(false)["rosterUnavailable"] != nil {
 		t.Fatal("refresh still marked unavailable")
@@ -417,5 +421,40 @@ func TestEnrollmentRosterSample170(t *testing.T) {
 	check(rows)
 	if e.health(false)["rosterUnavailable"] != true {
 		t.Fatal("missing export not reported")
+	}
+}
+
+func TestEnrollmentRosterPriorExportSurvivesRestartAndReenrollment(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "roster")
+	cache := filepath.Join(dir, "cache")
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(source, []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("one\ntwo\n")
+	c := &rosterCache{path: source, cachePath: cache}
+	if _, bad := c.snapshot(); bad {
+		t.Fatal("initial snapshot")
+	}
+	write("one\nthree\n")
+	got, bad := c.snapshot()
+	if bad || !reflect.DeepEqual(got.Prior, []string{"two"}) {
+		t.Fatalf("prior=%+v bad=%v", got, bad)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	reopened := &rosterCache{path: source, cachePath: cache}
+	got, bad = reopened.snapshot()
+	if !bad || !reflect.DeepEqual(got.Prior, []string{"two"}) {
+		t.Fatalf("reopened=%+v bad=%v", got, bad)
+	}
+	write("one\ntwo\nthree\n")
+	got, bad = reopened.snapshot()
+	if bad || len(got.Prior) != 0 {
+		t.Fatalf("reenrolled=%+v bad=%v", got, bad)
 	}
 }
