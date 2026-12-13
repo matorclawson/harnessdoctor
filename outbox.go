@@ -108,6 +108,7 @@ type outbox struct {
 	budget                   *checkpointBudget // under q's lock; nil means rebuild
 	checkpointLimit          int               // engine's maximum state; overridable in legacy fixtures
 	capacity                 int64             // maximum retained observation frames
+	migrationCeiling         int64             // temporary bound for a preexisting oversized journal
 	retainPending            bool              // committed floor has not yet been retained
 	census                   census
 }
@@ -178,10 +179,14 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 	if invalidIdentities > 0 {
 		log.Printf("collector: ALERT invalid session identity in local outbox or checkpoint (%d entries); it cannot be retired on the server", invalidIdentities)
 	}
+	if err = q.preparePhysicalRecovery(); err != nil {
+		return fail(err)
+	}
 	if q.first > 0 {
 		if err = n.Retain(ctx, map[d.Partition]int64{outPart: q.first}); err != nil {
 			return fail(err)
 		}
+		q.finishPhysicalRecovery()
 	}
 	return q, nil
 }
@@ -332,6 +337,9 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 	if q.bytes > capacity || prospective > capacity-q.bytes {
 		return errOutboxCapacity
 	}
+	if err := q.checkPhysical(prospective); err != nil {
+		return err
+	}
 	if q.budget == nil {
 		q.budget, err = q.checkpointBudgetForQueue(ctx)
 		if err != nil {
@@ -416,10 +424,14 @@ func (q *outbox) retryRetain(ctx context.Context) error {
 	if !q.retainPending {
 		return nil
 	}
+	if err := q.checkPhysical(0); err != nil {
+		return err
+	}
 	if err := q.node.Retain(ctx, map[d.Partition]int64{outPart: q.first}); err != nil {
 		return err
 	}
 	q.retainPending = false
+	q.finishPhysicalRecovery()
 	return nil
 }
 
@@ -475,6 +487,9 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	if err != nil {
 		return err
 	}
+	if err := q.checkPhysical(0); err != nil {
+		return err
+	}
 	if err = q.node.CommitBatch(ctx, outPart, outGroup, q.first, i, b); err != nil {
 		return err
 	}
@@ -488,6 +503,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 		return err
 	}
 	q.retainPending = false
+	q.finishPhysicalRecovery()
 	return nil
 }
 func (q *outbox) batch(ctx context.Context, n int) (envelope, error) {

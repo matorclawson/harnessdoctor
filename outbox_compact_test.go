@@ -369,6 +369,83 @@ func TestPhysicalPressureReclaimsSpace(t *testing.T) {
 	t.Logf("physical free bytes before=%d after=%d", before, after)
 }
 
+// Samples named journal files while retention rewrites them. The unlinked old
+// inode can briefly remain open, so this is a lower bound on instantaneous use.
+func TestPhysicalCompactionStaysWithinJournalCeiling(t *testing.T) {
+	volume := os.Getenv("HD_PRESSURE_VOLUME")
+	if volume == "" {
+		t.Skip("disposable pressure volume not supplied")
+	}
+	if freeBytes(volume) > 256<<20 {
+		t.Fatal("pressure volume must be at most 256 MiB free")
+	}
+	dir, err := os.MkdirTemp(volume, "outbox-peak-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	ctx := context.Background()
+	q, err := openOutbox(ctx, dir, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	s := session("one")
+	s.Config = "~/" + strings.Repeat("x", 300)
+	for i := 0; ; i++ {
+		if i > 5000 {
+			t.Fatal("queue did not reach admission limit")
+		}
+		err := q.put(ctx, s)
+		if errors.Is(err, errOutboxCapacity) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var peak atomic.Int64
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				continue
+			}
+			var total int64
+			for _, entry := range entries {
+				info, err := entry.Info()
+				if err != nil {
+					continue
+				}
+				if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+					total += stat.Blocks * 512
+				}
+			}
+			for old := peak.Load(); total > old && !peak.CompareAndSwap(old, total); old = peak.Load() {
+			}
+		}
+	}()
+	q.Lock()
+	err = q.compact(ctx, time.Time{}, false)
+	q.Unlock()
+	close(stop)
+	<-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	if peak.Load() <= 0 || peak.Load() > q.physicalLimit() {
+		t.Fatalf("sampled=%d ceiling=%d", peak.Load(), q.physicalLimit())
+	}
+	t.Logf("sampled named-file allocation peak=%d bytes; ceiling=%d", peak.Load(), q.physicalLimit())
+}
+
 // This deliberately fills only the explicitly supplied disposable filesystem.
 func TestPhysicalFullDiskRestart(t *testing.T) {
 	for _, current := range []bool{false, true} {
@@ -1179,6 +1256,36 @@ func TestCompactionLimitsCopiesAfterPartialFailure(t *testing.T) {
 	}
 }
 
+func TestDeliveryMakesClearProgressWhenCompactionCannotFit(t *testing.T) {
+	ctx := context.Background()
+	_, _, p := collectorServer(t)
+	q := testOutbox(t)
+	at := now()
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: at}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	q.capacity = q.bytes/2 - 1 // model a preexisting queue above the new bound
+	if err := q.compactInitial(ctx, time.Now()); !errors.Is(err, errOutboxCapacity) {
+		t.Fatalf("compaction: %v", err)
+	}
+	clears := 0
+	drain(t, p, q, always, func(got int64) {
+		if got != at {
+			t.Errorf("clear time=%d want=%d", got, at)
+		}
+		clears++
+	})
+	if clears != 1 {
+		t.Fatalf("clear acknowledgments=%d", clears)
+	}
+}
+
 func TestInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t *testing.T) {
 	initialPressureOversizedRetirement(t, "")
 }
@@ -1265,10 +1372,11 @@ func initialPressureOversizedRetirement(t *testing.T, volume string) {
 	if volume == "" {
 		q.free = func() int64 { return 0 }
 	} else {
-		filler, err := os.Create(filepath.Join(path, "filler"))
+		filler, err := os.CreateTemp(volume, "oversized-pressure-filler-")
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer os.Remove(filler.Name())
 		block := make([]byte, 1<<20)
 		for freeBytes(path) >= diskReserve-2<<20 {
 			if _, err := filler.Write(block); err != nil {

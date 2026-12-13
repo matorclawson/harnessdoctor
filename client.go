@@ -149,7 +149,7 @@ func collectorCommand(args []string) error {
 	defer cancel()
 	fs := flag.NewFlagSet("collector", flag.ContinueOnError)
 	conf := fs.String("config", "", "local session inventory")
-	limit := fs.Int64("outbox-bytes", 16<<20, "outbox observation budget")
+	limit := fs.Int64("outbox-bytes", 16<<20, "maximum retained observation frame bytes")
 	age := fs.Duration("outbox-age", 3*time.Minute, "maximum age of queued session snapshots")
 	interval := fs.Duration("interval", 6*time.Second, "time between local observation sweeps")
 	batch := fs.Int("batch", 64, "observations per request")
@@ -379,12 +379,14 @@ func collectorCommand(args []string) error {
 		sweep = context.WithValue(sweep, emailKey{}, c.ConfigEmail)
 		sharer.step(ctx, p, c.Seats, logs, time.Now())
 		active := map[string]bool{}
+		for _, t := range c.Seats {
+			active[t.ID] = true
+			active[sessionName(t)] = true
+		}
 		saved := true
 		pressure := false
 		checkpointPressure := false
 		for _, t := range c.Seats {
-			active[t.ID] = true
-			active[sessionName(t)] = true
 			if err = collect(sweep, t, c, r, q); err != nil {
 				if ctx.Err() != nil {
 					return err
@@ -404,6 +406,27 @@ func collectorCommand(args []string) error {
 				checkpointPressure = errors.Is(err, errCheckpointCapacity) || errors.Is(err, errOutboxCapacity)
 				pressure = errors.Is(err, errDiskPressure) || checkpointPressure
 				saved = false
+			}
+		}
+		// A capacity refusal used to stop the sweep before it could enqueue a
+		// retirement that frees checkpoint space. Only derive absences from a
+		// complete, stable inventory and an available tmux sample, and check the
+		// inventory again while holding its edit lock before writing them.
+		if checkpointPressure && inventoryOK && beforeFollowErr == nil && discoveryInputOK && followError == "" && (!discover || discoverError == "" && discoveryFresh && found.looked) && sample.available && !sample.blind && stableInitialInventory(beforeFollow, discoveryInput, lastCollectorConfig, lastCollectorConfig) {
+			text, offlineErr := readOfflineTextChecked(c.OfflineLog)
+			if offlineErr == nil {
+				var retireErr error
+				_, guardErr := startInitialDelivery(*conf, lastCollectorConfig, func() {
+					retireErr = retireAbsentAtCapacity(ctx, q, active, sample, text)
+				})
+				if guardErr != nil {
+					note("collector: cannot confirm inventory for retirement:", guardErr)
+				}
+				if retireErr != nil {
+					note("collector: capacity retirement not saved:", retireErr)
+				}
+			} else {
+				note("collector: offline inventory unavailable:", offlineErr)
 			}
 		}
 		var removed []string
@@ -508,6 +531,31 @@ func retryFullDisk(ctx context.Context, operation func() error) error {
 		case <-timer.C:
 		}
 	}
+}
+
+func retireAbsentAtCapacity(ctx context.Context, q *outbox, active map[string]bool, sample paneSample, offlineText string) error {
+	protected := make(map[string]bool, len(active))
+	for id := range active {
+		protected[id] = true
+	}
+	for id := range offlineClosed(offlineText) {
+		protected[id] = true
+	}
+	q.Lock()
+	var removed []string
+	for id := range q.last {
+		if !protected[id] && !sample.hasSession(id) {
+			removed = append(removed, id)
+		}
+	}
+	q.Unlock()
+	slices.Sort(removed)
+	for _, id := range removed {
+		if err := q.put(ctx, Seat{ID: id, State: "retired", At: now()}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func recoverInitialPressure(ctx context.Context, p profile, q *outbox, share func(int64) bool, cleared func(int64)) error {
@@ -770,6 +818,16 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			initial = err != nil
 		} else {
 			err = q.compactDue(ctx, time.Now())
+		}
+		if errors.Is(err, d.ErrLimit) || errors.Is(err, errOutboxCapacity) {
+			// Preserve forward progress for retirements and clears even when a
+			// full compaction cannot fit. Old status snapshots are never sent by
+			// this recovery path.
+			err = deliverPressure(ctx, p, q, share, cleared)
+			if err == nil {
+				initial = false
+				continue
+			}
 		}
 		var batch envelope
 		if err == nil {

@@ -100,9 +100,14 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 		if err != nil {
 			return err
 		}
-		if recordBound(b, math.MaxInt64) > available {
+		cost := recordBound(b, math.MaxInt64)
+		if cost > available {
 			return errOutboxCapacity
 		}
+		available -= cost
+	}
+	if err := q.checkPhysical(ceiling - q.bytes - available); err != nil {
+		return err
 	}
 	// A failed checkpoint after copying would leave those copies in the journal.
 	// Reject a checkpoint that the engine cannot store before writing any copies,

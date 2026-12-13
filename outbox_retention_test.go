@@ -13,6 +13,8 @@ func TestContractOutboxRetention(t *testing.T) {
 		Acknowledged     int64
 		PressedPuts      int
 		PutsAfter        int
+		PhysicalFactor   int64 `json:"physical_factor"`
+		PhysicalOverhead int64 `json:"physical_overhead_bytes"`
 		Want             struct {
 			First, Held, Dropped, Refused int64
 			Over                          bool
@@ -31,6 +33,9 @@ func TestContractOutboxRetention(t *testing.T) {
 		q, err := openOutbox(ctx, t.TempDir(), limit, age)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if c.PhysicalFactor != 0 && q.physicalLimit() != c.PhysicalFactor*limit+c.PhysicalOverhead {
+			t.Fatalf("%s: journal ceiling=%d", c.Name, q.physicalLimit())
 		}
 		var refused int64
 		for i := 0; i < c.Puts; i++ {

@@ -1,6 +1,7 @@
 [
  {"name":"outbox.within-its-budget-nothing-is-dropped","limit":"ample","age":"ample","puts":4,"want":{"first":0,"held":4,"dropped":0,"over":false}},
  {"name":"outbox.too-small-to-admit-a-frame-refuses-observations","limit":"tiny","age":"ample","puts":4,"want":{"first":0,"held":0,"dropped":0,"over":false,"refused":4}},
+ {"name":"outbox.normal-journal-ceiling-includes-rewrite-space","limit":"ample","age":"ample","puts":0,"physical_factor":4,"physical_overhead_bytes":8388608,"want":{"first":0,"held":0,"dropped":0,"over":false}},
  {"name":"outbox.past-its-age-nothing-unacknowledged-is-dropped","limit":"ample","age":"tiny","puts":4,"want":{"first":0,"held":4,"dropped":0,"over":false}},
  {"name":"outbox.a-nearly-full-disk-refuses-new-observations-and-keeps-the-queue","limit":"ample","age":"ample","puts":3,"pressedPuts":2,"want":{"first":0,"held":3,"dropped":0,"over":false,"refused":2}},
  {"name":"outbox.room-again-after-the-server-takes-the-backlog","limit":"ample","age":"ample","puts":3,"pressedPuts":2,"acknowledged":3,"putsAfter":1,"want":{"first":3,"held":1,"dropped":0,"over":false,"refused":2}}

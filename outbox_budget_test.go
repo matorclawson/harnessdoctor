@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -104,6 +106,116 @@ func TestQueueAdmissionReservesRoomForClearAndRetirement(t *testing.T) {
 	defer q.node.Close()
 	if q.end != end+2 || q.prior("seat-0000").ID != "" {
 		t.Fatalf("reopened end=%d", q.end)
+	}
+}
+
+func TestCapacityRetirementProtectsInventoryOfflineAndRunningSessions(t *testing.T) {
+	ctx := context.Background()
+	q, err := openOutbox(ctx, t.TempDir(), 8192, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	for _, id := range []string{"active", "offline", "running", "gone"} {
+		if err := q.put(ctx, session(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Fill with updates to an active identity; the reserved space must let the
+	// collector retire an absent identity without retiring unvisited targets.
+	for i := 0; ; i++ {
+		if i > 100 {
+			t.Fatal("capacity not reached")
+		}
+		err := q.put(ctx, session("active"))
+		if errors.Is(err, errOutboxCapacity) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	sample := paneSample{available: true, panes: map[string]*sampledPane{"%1": {sessions: []string{"running"}}}}
+	active := map[string]bool{"active": true}
+	if err := retireAbsentAtCapacity(ctx, q, active, sample, "offline 2026-12-13T00:00:00Z auto:idle\n"); err != nil {
+		t.Fatal(err)
+	}
+	if q.prior("gone").ID != "" {
+		t.Fatal("absent session was not retired")
+	}
+	for _, id := range []string{"active", "offline", "running"} {
+		if q.prior(id).ID == "" {
+			t.Fatalf("protected session %s retired", id)
+		}
+	}
+}
+
+func TestPhysicalBudgetRefusesWritesAndCheckpointUntilSpaceIsReclaimed(t *testing.T) {
+	ctx := context.Background()
+	q, err := openOutbox(ctx, t.TempDir(), 8192, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if err := q.put(ctx, session("first")); err != nil {
+		t.Fatal(err)
+	}
+	filler := filepath.Join(q.path, "allocated-test-data")
+	if err := os.WriteFile(filler, make([]byte, 9<<20), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("second")); !errors.Is(err, errOutboxCapacity) || q.end != 1 {
+		t.Fatalf("write under physical pressure: %v end=%d", err, q.end)
+	}
+	q.Lock()
+	err = q.advance(ctx, 1, false)
+	q.Unlock()
+	if !errors.Is(err, errOutboxCapacity) || q.first != 0 {
+		t.Fatalf("checkpoint under physical pressure: %v first=%d", err, q.first)
+	}
+	if err := os.Remove(filler); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	err = q.advance(ctx, 1, false)
+	q.Unlock()
+	if err != nil {
+		t.Fatalf("checkpoint after reclaim: %v", err)
+	}
+}
+
+func TestOversizedLegacyJournalGetsBoundedMigrationAllowance(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 64<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; q.bytes < 6<<20 && i < 50; i++ {
+		if err := q.append(ctx, entry{Event: observation{Repository: largeReport(2000)}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if q.bytes < 6<<20 {
+		t.Fatalf("fixture too small: %d", q.bytes)
+	}
+	end := q.end
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 8192, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.migrationCeiling <= 4*q.capacity+(8<<20) {
+		t.Fatalf("missing migration ceiling: %d", q.migrationCeiling)
+	}
+	if err := q.checkPhysical(0); err != nil {
+		t.Fatalf("migration did not reserve one rewrite: %v", err)
+	}
+	if err := q.put(ctx, session("fresh")); !errors.Is(err, errOutboxCapacity) || q.end != end {
+		t.Fatalf("new write during oversized migration: %v end=%d", err, q.end)
 	}
 }
 
