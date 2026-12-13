@@ -1855,6 +1855,57 @@ func TestDeliveryCheckpointFailureRetriesClear(t *testing.T) {
 	}
 }
 
+func TestDeliveryClearConfirmedWhenRetainFailsAfterCommit(t *testing.T) {
+	ctx := context.Background()
+	_, _, p := collectorServer(t)
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := now()
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: at}}}); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := q.batch(ctx, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Status string
+		Next   int64
+	}
+	if err := send(ctx, p, "/api/collector/batch", batch, &reply); err != nil || reply.Status != "live" || reply.Next != batch.First+1 {
+		t.Fatalf("send: %+v, %v", reply, err)
+	}
+	failure := errors.New("retain failed")
+	advance := func(ctx context.Context, next int64, _ bool) error {
+		return q.moveUsing(ctx, next, false, false, func(context.Context, map[d.Partition]int64) error { return failure })
+	}
+	clears := 0
+	err = acknowledgeDeliveryUsing(ctx, q, batch, reply.Next, func(got int64) {
+		if got != at {
+			t.Errorf("clear time %d, want %d", got, at)
+		}
+		clears++
+	}, advance)
+	if !errors.Is(err, failure) || clears != 1 {
+		t.Fatalf("retain failure: %v, clears %d", err, clears)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	retry, err := q.batch(ctx, 128)
+	if err != nil || len(retry.Events) != 0 || retry.First != reply.Next {
+		t.Fatalf("reopened checkpoint: %+v, %v", retry, err)
+	}
+}
+
 func TestCompactionPreservesCurrentRetirementAndClear(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)

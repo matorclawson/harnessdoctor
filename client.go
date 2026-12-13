@@ -560,16 +560,7 @@ func deliverPressure(ctx context.Context, p profile, q *outbox, share func(int64
 	if res.Status != "live" || res.Next != b.First+1 {
 		return errors.New("pressure delivery was not acknowledged")
 	}
-	q.Lock()
-	err = q.advance(ctx, res.Next, false)
-	q.Unlock()
-	if err != nil {
-		return err
-	}
-	if r := b.Events[0].Repository; r != nil && len(r.Repos) == 0 {
-		cleared(r.At)
-	}
-	return nil
+	return acknowledgeDelivery(ctx, q, b, res.Next, cleared)
 }
 
 // mayShare reports whether repository facts gathered at a given time may leave
@@ -720,8 +711,12 @@ const sweepPatience = 3 * time.Minute
 const plainFor = 10 * time.Minute
 
 func acknowledgeDelivery(ctx context.Context, q *outbox, batch envelope, next int64, cleared func(int64)) error {
+	return acknowledgeDeliveryUsing(ctx, q, batch, next, cleared, q.advance)
+}
+
+func acknowledgeDeliveryUsing(ctx context.Context, q *outbox, batch envelope, next int64, cleared func(int64), advance func(context.Context, int64, bool) error) error {
 	q.Lock()
-	err := q.advance(ctx, next, false)
+	err := advance(ctx, next, false)
 	committed := q.first >= next
 	q.Unlock()
 	if !committed {
