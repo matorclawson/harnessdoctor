@@ -225,3 +225,71 @@ func observeDiscoveryIdentity(ctx context.Context, server, session, pane string)
 	return observeDiscoveryIdentityWith(session, pane, panes, processes,
 		func() (int, bool) { return agyPanePID(ctx, server, pane) }, processGeneration, agyRunnerDescendsFrom)
 }
+
+// discoveryWatches holds process execution watches for a sampled candidate.
+// It does not bind the tmux mapping or listener arguments, fence inventory
+// paths, or authorize a reconciliation. Callers must close it after use.
+type discoveryWatches struct{ watches []agyLocalWatch }
+
+func (w *discoveryWatches) unchanged() bool {
+	if w == nil || len(w.watches) != 3 {
+		return false
+	}
+	for _, watch := range w.watches {
+		if watch == nil || !watch.unchanged() {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *discoveryWatches) close() {
+	if w == nil {
+		return
+	}
+	for _, watch := range w.watches {
+		if watch != nil {
+			watch.close()
+		}
+	}
+	w.watches = nil
+}
+
+// watchDiscoveryObservation rejects invalid or duplicate identities, installs
+// all three watches and resamples the candidate while they remain held. A
+// successful return is only a local observation, not permission to write.
+func watchDiscoveryObservation(before discoveryIdentityObservation, watch func(processIdentity) (agyLocalWatch, error), resample func() (discoveryIdentityObservation, bool)) (*discoveryWatches, bool) {
+	if watch == nil || resample == nil {
+		return nil, false
+	}
+	identities := []processIdentity{before.Pane, before.Listener, before.Runner}
+	seen := map[int]bool{}
+	for _, identity := range identities {
+		if identity.PID <= 0 || identity.StartA == 0 || identity.Name == "" || identity.ExecutablePathTarget == (fileID{}) || seen[identity.PID] {
+			return nil, false
+		}
+		seen[identity.PID] = true
+	}
+	group := &discoveryWatches{}
+	for _, identity := range identities {
+		w, err := watch(identity)
+		if err != nil || w == nil {
+			if w != nil {
+				w.close()
+			}
+			group.close()
+			return nil, false
+		}
+		group.watches = append(group.watches, w)
+	}
+	if !group.unchanged() {
+		group.close()
+		return nil, false
+	}
+	after, ok := resample()
+	if !ok || after != before || !group.unchanged() {
+		group.close()
+		return nil, false
+	}
+	return group, true
+}

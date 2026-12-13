@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -132,5 +133,77 @@ func TestObserveDiscoveryIdentityRejectsInvalidTarget(t *testing.T) {
 	}
 	if _, ok := observeDiscoveryIdentity(context.Background(), "1.1", "seat", "bad"); ok {
 		t.Fatal("invalid pane accepted")
+	}
+}
+
+func TestWatchDiscoveryObservation(t *testing.T) {
+	identity := func(pid int) processIdentity {
+		return processIdentity{PID: pid, StartA: 1, Name: "process", ExecutablePathTarget: fileID{1, 2}}
+	}
+	before := discoveryIdentityObservation{Pane: identity(10), Listener: identity(11), Runner: identity(12)}
+	for _, tc := range []struct {
+		name           string
+		failAt         int
+		changed        bool
+		resampleChange bool
+		want           bool
+	}{
+		{"stable", 0, false, false, true},
+		{"watch failure", 2, false, false, false},
+		{"watch changed", 0, true, false, false},
+		{"resample changed", 0, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var made []*fakeAgyWatch
+			watch := func(processIdentity) (agyLocalWatch, error) {
+				if tc.failAt == len(made)+1 {
+					return nil, errors.New("watch failed")
+				}
+				w := &fakeAgyWatch{valid: true}
+				made = append(made, w)
+				return w, nil
+			}
+			resample := func() (discoveryIdentityObservation, bool) {
+				if tc.changed {
+					made[1].valid = false
+				}
+				if tc.resampleChange {
+					changed := before
+					changed.Runner.StartA++
+					return changed, true
+				}
+				return before, true
+			}
+			group, ok := watchDiscoveryObservation(before, watch, resample)
+			if ok != tc.want {
+				t.Fatalf("ok=%v", ok)
+			}
+			if ok {
+				if !group.unchanged() {
+					t.Fatal("stable group rejected")
+				}
+				made[2].valid = false
+				if group.unchanged() {
+					t.Fatal("changed group accepted")
+				}
+				group.close()
+				if group.unchanged() {
+					t.Fatal("closed group accepted")
+				}
+			}
+			for _, w := range made {
+				if !w.closed {
+					t.Fatal("watch leaked")
+				}
+			}
+		})
+	}
+	duplicate := before
+	duplicate.Runner = duplicate.Listener
+	if _, ok := watchDiscoveryObservation(duplicate, func(processIdentity) (agyLocalWatch, error) {
+		t.Fatal("invalid observation reached watch")
+		return nil, nil
+	}, func() (discoveryIdentityObservation, bool) { return duplicate, true }); ok {
+		t.Fatal("duplicate process accepted")
 	}
 }
