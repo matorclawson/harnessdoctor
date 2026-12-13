@@ -24,6 +24,7 @@ type heldTaskAdvisory struct {
 	taskAdvisory
 	device, runner string
 	deadline       time.Time
+	ceiling        time.Time
 	received       time.Time
 }
 type taskAdvisoryGrant struct {
@@ -109,7 +110,7 @@ func (h *taskAdvisories) put(device, id, runner, token string, started, sequence
 	deadline := now.Add(remaining)
 	shown := *sample
 	shown.ExpiresAt = deadline.Unix()
-	h.rows[id] = heldTaskAdvisory{taskAdvisory: shown, device: device, runner: runner, deadline: deadline, received: now}
+	h.rows[id] = heldTaskAdvisory{taskAdvisory: shown, device: device, runner: runner, deadline: deadline, ceiling: deadline, received: now}
 	h.scheduleLocked(now)
 	return nil
 }
@@ -183,12 +184,12 @@ func (h *taskAdvisories) runScheduler(wake chan struct{}) {
 		now := time.Now()
 		var earliest time.Time
 		for id, row := range h.rows {
-			if advisoryRemaining(row.received, row.deadline, now) <= 0 {
+			if advisoryRowRemaining(row, now) <= 0 {
 				delete(h.rows, id)
 				continue
 			}
-			if earliest.IsZero() || row.deadline.Before(earliest) {
-				earliest = row.deadline
+			if earliest.IsZero() || row.ceiling.Before(earliest) {
+				earliest = row.ceiling
 			}
 		}
 		if earliest.IsZero() {
@@ -220,7 +221,7 @@ func (h *taskAdvisories) expire(now time.Time) {
 	h.Lock()
 	defer h.Unlock()
 	for id, row := range h.rows {
-		if advisoryRemaining(row.received, row.deadline, now) <= 0 {
+		if advisoryRowRemaining(row, now) <= 0 {
 			delete(h.rows, id)
 		}
 	}
@@ -235,14 +236,14 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	defer h.Unlock()
 	out := map[string]taskAdvisory{}
 	for id, row := range h.rows {
-		remaining := advisoryRemaining(row.received, row.deadline, now)
+		remaining := advisoryRowRemaining(row, now)
 		if remaining <= 0 {
 			delete(h.rows, id)
 			continue
 		}
 		// Once any clock has imposed an earlier expiry, later corrections must
 		// never restore the lost lifetime to this sample.
-		row.deadline = tighterAdvisoryDeadline(row.deadline, now, remaining)
+		row.ceiling = tighterAdvisoryDeadline(row.ceiling, now, remaining)
 		h.rows[id] = row
 		scope, ok := allowed[id]
 		if ok && scope.device == row.device && scope.runner == row.runner {
@@ -255,6 +256,10 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	}
 	h.scheduleLocked(now)
 	return out
+}
+
+func advisoryRowRemaining(row heldTaskAdvisory, now time.Time) time.Duration {
+	return min(advisoryRemaining(row.received, row.deadline, now), row.ceiling.Sub(now))
 }
 
 func tighterAdvisoryDeadline(deadline, now time.Time, remaining time.Duration) time.Time {

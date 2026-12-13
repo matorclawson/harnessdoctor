@@ -405,9 +405,16 @@ func TestAdvisorySnapshotDeadlineNeverLoosens(t *testing.T) {
 	if want := base.Add(29500 * time.Millisecond); !deadline.Equal(want) {
 		t.Fatalf("first deadline %v, want %v", deadline, want)
 	}
+	// The same wall lead at the next snapshot is measured from the original
+	// lifetime, not subtracted again from the saved ceiling.
+	steady := advisoryRemainingElapsed(30*time.Second, 5100*time.Millisecond, 5600*time.Millisecond)
+	deadline = tighterAdvisoryDeadline(deadline, base.Add(5100*time.Millisecond), steady)
+	if want := base.Add(29500 * time.Millisecond); !deadline.Equal(want) {
+		t.Fatalf("steady offset shortened deadline to %v, want %v", deadline, want)
+	}
 	// Wall time corrects within the allowed tolerance. Recomputing from the
 	// original deadline would extend the previously returned sample lifetime.
-	second := advisoryRemainingElapsed(deadline.Sub(base), 5100*time.Millisecond, 5100*time.Millisecond)
+	second := advisoryRemainingElapsed(30*time.Second, 5100*time.Millisecond, 5100*time.Millisecond)
 	deadline = tighterAdvisoryDeadline(deadline, base.Add(5100*time.Millisecond), second)
 	if want := base.Add(29500 * time.Millisecond); !deadline.Equal(want) {
 		t.Fatalf("corrected clock extended deadline to %v, want %v", deadline, want)
