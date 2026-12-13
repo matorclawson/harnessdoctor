@@ -42,6 +42,7 @@ new_root() {
  profile="(version 1)(allow default)(deny file-write* (require-all (require-not (subpath \"$testroot\")) (require-not (literal \"/dev/null\")) (require-not (regex #\"^/dev/(ptmx|ttys[0-9]+)$\"))))"
 }
 passed=0
+ignored=0
 index=0
 while IFS="$(printf '\t')" read -r binary package_dir; do
  index=$((index+1))
@@ -61,9 +62,13 @@ while IFS="$(printf '\t')" read -r binary package_dir; do
    cp "$testroot/test.log" "$job/$index-$passed.log"
    echo "FAIL Rust $name (log: $job/$index-$passed.log)" >&2; exit 1
   fi
+  if grep -q '^test result: ok\. 1 passed;' "$testroot/test.log"; then
+   passed=$((passed+1))
+  else
+   ignored=$((ignored+1))
+  fi
   rm -rf "$testroot"; testroot=
-  passed=$((passed+1))
  done < "$job/list-$index"
 done < "$job/binaries"
 [ "$passed" -gt 0 ] || { echo 'No Rust tests.' >&2; exit 1; }
-printf 'PASS %s guarded Rust tests; package lists: %s\n' "$passed" "$job"
+printf 'PASS %s guarded Rust tests; ignored %s; package lists: %s\n' "$passed" "$ignored" "$job"
