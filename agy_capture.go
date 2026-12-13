@@ -118,7 +118,11 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	}
 	before.GenerationObservedAt = boundary
 	after.GenerationObservedAt = boundary
-	return validatedAgyCapture(consent, source.consent(), before, after, joined, screen, capturedAt, source.now())
+	result, ok := validatedAgyCapture(consent, source.consent(), before, after, joined, screen, capturedAt, source.now())
+	if !ok || !unchanged() {
+		return agyCaptureResult{}, false
+	}
+	return result, true
 }
 
 // agyRunnerCandidate selects only an unambiguous same-account harness from a
