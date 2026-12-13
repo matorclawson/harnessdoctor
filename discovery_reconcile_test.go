@@ -35,6 +35,12 @@ func TestReconcileConfirmed(t *testing.T) {
 		t.Fatalf("discovered canonical: %+v %v", fc.Found, err)
 	}
 
+	// Host names are labels, so a third owner under an alias still blocks.
+	collision := strings.Replace(base, `"discovered":[`, `"discovered":[{"id":"third","cli":"Codex","host":"alias","pane":"%2","session":"elsewhere","tmux":"s"},`, 1)
+	if _, err := reconcileConfirmed([]byte(collision), []byte(collision), "seat", "other", "s", "%2"); err == nil {
+		t.Fatal("accepted destination pane owned through another host alias")
+	}
+
 	for _, tc := range []struct{ name, current, snapshot, canonical, duplicate, server, pane string }{
 		{"edited", base + " ", base, "seat", "other", "s", "%2"},
 		{"wrong server", base, base, "seat", "other", "foreign", "%2"},

@@ -83,7 +83,7 @@ func reconcileConfirmed(current, snapshot []byte, canonicalID, duplicateID, serv
 			if e != nil {
 				return nil, refuse
 			}
-			if t.ID != canonicalID && t.ID != duplicateID && t.Host == a.Host && t.Pane == pane {
+			if t.ID != canonicalID && t.ID != duplicateID && t.Pane == pane {
 				return nil, refuse
 			}
 		}
