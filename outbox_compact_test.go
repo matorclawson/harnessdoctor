@@ -1037,9 +1037,35 @@ func TestCompactionRejectsOversizedCheckpointBeforeCopying(t *testing.T) {
 }
 
 func TestInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t *testing.T) {
+	initialPressureOversizedRetirement(t, "")
+}
+
+func TestPhysicalInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t *testing.T) {
+	volume := os.Getenv("HD_PRESSURE_VOLUME")
+	if volume == "" {
+		t.Skip("disposable pressure volume not supplied")
+	}
+	if freeBytes(volume) > 256<<20 {
+		t.Fatal("pressure volume must be at most 256 MiB free")
+	}
+	initialPressureOversizedRetirement(t, volume)
+}
+
+func initialPressureOversizedRetirement(t *testing.T, volume string) {
+	t.Helper()
 	ctx := context.Background()
 	e, _, p := collectorServer(t)
-	path := t.TempDir()
+	path := ""
+	if volume == "" {
+		path = t.TempDir()
+	} else {
+		var err error
+		path, err = os.MkdirTemp(volume, "oversized-retirement-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer os.RemoveAll(path)
+	}
 	q, err := openOutbox(ctx, path, 16<<20, time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -1092,7 +1118,31 @@ func TestInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	q.free = func() int64 { return 0 }
+	if volume == "" {
+		q.free = func() int64 { return 0 }
+	} else {
+		filler, err := os.Create(filepath.Join(path, "filler"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		block := make([]byte, 1<<20)
+		for freeBytes(path) >= diskReserve-2<<20 {
+			if _, err := filler.Write(block); err != nil {
+				filler.Close()
+				t.Fatal(err)
+			}
+		}
+		if err := filler.Sync(); err != nil {
+			filler.Close()
+			t.Fatal(err)
+		}
+		if err := filler.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if free := freeBytes(path); free >= diskReserve {
+			t.Fatalf("expected physical pressure, free=%d", free)
+		}
+	}
 	if err := q.compactInitial(ctx, time.Now()); !errors.Is(err, d.ErrLimit) {
 		t.Fatalf("compaction: %v", err)
 	}
