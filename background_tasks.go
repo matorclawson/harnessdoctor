@@ -16,7 +16,8 @@ import (
 // claudeBackgroundCount reads a complete transcript, never sending the text.
 // The caller must verify that this is the current process's entire transcript;
 // a truncated, growing or unreadable record is not evidence of zero tasks.
-// A notification can finish only an ID the transcript previously started.
+// A terminal notice for a known task makes the count unknown until its
+// provenance can be established; no notice is treated as authoritative yet.
 func claudeBackgroundCount(r io.Reader) (int, error) { return claudeBackgroundCountSince(r, 0) }
 
 func claudeBackgroundCountSince(r io.Reader, started int64) (int, error) {
@@ -25,7 +26,7 @@ func claudeBackgroundCountSince(r io.Reader, started int64) (int, error) {
 	if err != nil || len(data) > maxTranscript || len(data) > 0 && data[len(data)-1] != '\n' {
 		return 0, errors.New("incomplete background task transcript")
 	}
-	running, finished, uncertain := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	running, uncertain := map[string]bool{}, map[string]bool{}
 	tools := map[string]string{}
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 4096), maxTranscript)
@@ -97,13 +98,11 @@ func claudeBackgroundCountSince(r io.Reader, started int64) (int, error) {
 				}
 				if started > 0 {
 					stamp, err := time.Parse(time.RFC3339Nano, event.Timestamp)
-					if err != nil || stamp.Unix() < started {
+					if err != nil || stamp.Unix() <= started {
 						return 0, errors.New("background task predates current runner")
 					}
 				}
-				if !finished[result.BackgroundTaskID] {
-					running[result.BackgroundTaskID] = true
-				}
+				running[result.BackgroundTaskID] = true
 			}
 		}
 		trusted := event.Type == "attachment" && event.Attachment.Type == "queued_command" && event.Attachment.CommandMode == "task-notification" && event.Attachment.RowSource == "recorded" && event.Attachment.Origin.Kind == "task-notification" && event.Attachment.Origin.Producer == "session-task"
@@ -152,13 +151,7 @@ func claudeBackgroundCountSince(r io.Reader, started int64) (int, error) {
 				switch note.Status {
 				case "completed", "failed", "stopped", "killed":
 					if running[note.ID] {
-						if trusted {
-							delete(running, note.ID)
-							delete(uncertain, note.ID)
-							finished[note.ID] = true
-						} else {
-							uncertain[note.ID] = true
-						}
+						uncertain[note.ID] = true
 					}
 				}
 			}
@@ -180,6 +173,7 @@ func claudeBackgroundCountSince(r io.Reader, started int64) (int, error) {
 type claudeTaskCache struct {
 	sync.Mutex
 	entries map[string]*claudeTaskEntry
+	active  int
 }
 type claudeTaskEntry struct {
 	file        fileID
@@ -252,6 +246,10 @@ func (c *claudeTaskCache) count(t transcript, at time.Time) (int, bool) {
 		entry = &claudeTaskEntry{file: id, started: t.started}
 		c.entries[t.path] = entry
 	}
+	if c.active >= 2 {
+		c.Unlock()
+		return 0, false
+	}
 	entry.checked = at
 	entry.ready = false
 	entry.busy = true
@@ -260,6 +258,7 @@ func (c *claudeTaskCache) count(t transcript, at time.Time) (int, bool) {
 		c.Unlock()
 		return 0, false
 	}
+	c.active++
 	c.Unlock()
 	n, readErr := claudeBackgroundCountSince(f, t.started)
 	after, statErr := f.Stat()
@@ -267,6 +266,7 @@ func (c *claudeTaskCache) count(t transcript, at time.Time) (int, bool) {
 	stable := readErr == nil && statErr == nil && pathErr == nil && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime()) && os.SameFile(before, last)
 	c.Lock()
 	defer c.Unlock()
+	c.active--
 	if c.entries[t.path] != entry {
 		return 0, false
 	}

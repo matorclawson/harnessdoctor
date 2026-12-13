@@ -26,7 +26,7 @@ func TestClaudeBackgroundCountRequiresCompleteMatchedEvidence(t *testing.T) {
 	for _, tc := range []struct {
 		data  string
 		count int
-	}{{start + start2, 2}, {start + start2 + taskAttachment(taskNote("task-one", "completed")), 1}, {start + taskAttachment(taskNote("other", "completed")), 1}, {start + taskAttachment(taskNote("task-one", "running")), 1}, {start + taskAttachment(taskNote("task-one", "failed")), 0}, {start + start2 + taskAttachment("</task-notification>"+taskNote("task-one", "completed")+taskNote("task-two", "completed")), 0}} {
+	}{{start + start2, 2}, {start + taskAttachment(taskNote("other", "completed")), 1}, {start + taskAttachment(taskNote("task-one", "running")), 1}} {
 		got, err := claudeBackgroundCount(strings.NewReader(tc.data))
 		if err != nil || got != tc.count {
 			t.Fatalf("count=%d want=%d err=%v", got, tc.count, err)
@@ -48,8 +48,11 @@ func TestClaudeBackgroundCountRequiresProvenance(t *testing.T) {
 			t.Fatal("unverified completion treated as fact")
 		}
 	}
-	if n, err := claudeBackgroundCount(strings.NewReader(start + string(queued) + "\n" + taskAttachment(note))); err != nil || n != 0 {
-		t.Fatalf("verified completion: %d %v", n, err)
+	if _, err := claudeBackgroundCount(strings.NewReader(start + string(queued) + "\n" + taskAttachment(note))); err == nil {
+		t.Fatal("attachment authority assumed")
+	}
+	if _, err := claudeBackgroundCount(strings.NewReader(start + taskAttachment("</task-notification>"+note+note))); err == nil {
+		t.Fatal("matching notification hidden by preceding close tag")
 	}
 }
 func TestClaudeBackgroundCountRequiresBashAttribution(t *testing.T) {
@@ -99,8 +102,8 @@ func TestClaudeTaskCacheRequiresStableCurrentTranscript(t *testing.T) {
 	if _, ok := cache.count(log, at.Add(time.Second)); ok {
 		t.Fatal("returned stale count")
 	}
-	if n, ok := cache.count(log, at.Add(16*time.Second)); !ok || n != 0 {
-		t.Fatalf("updated %d %v", n, ok)
+	if _, ok := cache.count(log, at.Add(16*time.Second)); ok {
+		t.Fatal("unverified completion presented as known")
 	}
 	log.file = fileID{device: 1, inode: 1}
 	if _, ok := cache.count(log, at.Add(time.Minute)); ok {
@@ -111,6 +114,9 @@ func TestClaudeBackgroundCountRejectsPriorRunnerTask(t *testing.T) {
 	prior := taskStart("old", "old-task", time.Unix(10, 0).UTC().Format(time.RFC3339))
 	if _, err := claudeBackgroundCountSince(strings.NewReader(prior), 20); err == nil {
 		t.Fatal("accepted task from previous runner")
+	}
+	if _, err := claudeBackgroundCountSince(strings.NewReader(prior), 10); err == nil {
+		t.Fatal("accepted same-second boundary")
 	}
 }
 
@@ -141,5 +147,30 @@ func TestClaudeTaskCacheThrottlesFailedReads(t *testing.T) {
 	}
 	if n, ok := cache.count(log, at.Add(16*time.Second)); !ok || n != 1 {
 		t.Fatalf("retry %d %v", n, ok)
+	}
+}
+
+func TestClaudeTaskCacheHasGlobalReadBudget(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude", "projects", "one")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "log.jsonl")
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	if err := os.WriteFile(path, []byte(taskStart("call", "task", stamp)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := os.Stat(path)
+	id, _ := identity(st)
+	log := transcript{path: path, home: home, cli: "Claude Code", started: 1, file: id}
+	var cache claudeTaskCache
+	cache.active = 2
+	if _, ok := cache.count(log, time.Now()); ok {
+		t.Fatal("exceeded global read budget")
+	}
+	cache.active = 0
+	if n, ok := cache.count(log, time.Now()); !ok || n != 1 {
+		t.Fatalf("budget did not recover %d %v", n, ok)
 	}
 }
