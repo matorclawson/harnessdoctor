@@ -42,6 +42,24 @@ service definition or fallback to a different default invalidates the result.
 The `TMUX` value is input to selection, not authentication of its socket. This
 is a source-level checklist, not an observation of the deployed service.
 
+### Mini observation, 13 December 2026
+
+The running launchd job reported PID 92802, account `rodbot`, an explicit
+inventory path and no `--tmux-socket` argument. Its reported environment had
+no `TMUX` or `TMUX_TMPDIR`, and its PATH began with
+`~/.local/share/harnessdoctor/zeo2/bin`. At inspection that directory's `tmux`
+was a shell wrapper executing `/opt/homebrew/bin/tmux -L zeo2 "$@"`.
+Separately, `tmux -L zeo2` reported server PID 2000, start time 1796131750
+and socket `/private/tmp/tmux-501/zeo2`; its listing showed the two confirmed
+session names at panes `%602` and `%606`. The process table identified PID
+2000 as a `tmux -L zeo2` server under the same account.
+
+These are point-in-time readbacks, not proof of the running collector's actual
+inherited environment, wrapper contents at every invocation, complete listing,
+or socket and executable custody. In particular the wrapper is a separate
+substitution surface, and a launchd definition is not a continuous process
+attestation. The observation does not satisfy the mutation prerequisites below.
+
 Before any mutation, a deployment-specific authority must identify the actual
 collector account, tmux executable and socket, protect their paths and parent
 directories from substitution for the entire operation, and bind the connected
