@@ -23,12 +23,12 @@ type agyCaptureResult struct {
 	RenderedAt int64
 }
 
-func validatedAgyCapture(consentBefore, consentAfter string, before, after agyCaptureIdentity, joined bool, screen []byte, now int64) (agyCaptureResult, bool) {
+func validatedAgyCapture(consentBefore, consentAfter string, before, after agyCaptureIdentity, joined bool, screen []byte, capturedAt, now int64) (agyCaptureResult, bool) {
 	if !validID(consentBefore) || consentBefore != consentAfter || !before.ExecutionVerified || !validID(before.ExecutionGeneration) || before.GenerationObservedAt <= 0 || before != after || !validID(before.Server) || !exactPane.MatchString(before.Pane) || before.RunnerCLI != "agy" || before.PaneProcess.PID <= 0 || before.PaneProcess.StartA == 0 || before.PaneProcess.Executable == (fileID{}) || before.PaneProcess.Name == "" || before.Runner.PID <= 0 || before.Runner.StartA == 0 || before.Runner.Executable == (fileID{}) || before.Runner.Name == "" {
 		return agyCaptureResult{}, false
 	}
 	count, state, at, ok := parseAgyTaskMarker(screen, now, joined)
-	if !ok || at <= before.GenerationObservedAt {
+	if !ok || capturedAt <= before.GenerationObservedAt || capturedAt > now || at > capturedAt || at <= before.GenerationObservedAt {
 		return agyCaptureResult{}, false
 	}
 	return agyCaptureResult{Count: count, State: state, RenderedAt: at}, true

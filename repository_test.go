@@ -134,7 +134,7 @@ func TestRepositoryHistoryRecoveryAndSketch(t *testing.T) {
 func TestReadRemoteCLI(t *testing.T) {
 	d := t.TempDir()
 	path := filepath.Join(d, "gh")
-	script := fmt.Sprintf("#!/bin/sh\n[ \"$1\" = api ] && [ \"$4\" = graphql ] || exit 2\ncat <<'JSON'\n%s\nJSON\n", ghFixture)
+	script := fmt.Sprintf("#!/bin/sh\n[ \"$1\" = api ] && [ \"$4\" = graphql ] || exit 2\nprintf '%%s' '%s'\n", strings.ReplaceAll(ghFixture, "'", "'\\''"))
 	os.WriteFile(path, []byte(script), 0700)
 	t.Setenv("PATH", d+":"+os.Getenv("PATH"))
 	f, status := readRemote(context.Background(), RepoFact{Slug: "example/widget", Trees: []TreeFact{{Branch: "feature", RemoteBranch: "feature", Sessions: []string{"a"}}}})
