@@ -209,6 +209,37 @@ func TestInventoryDirectorySymlinkSharesLockAndWrites(t *testing.T) {
 	}
 }
 
+// Moving the inventory alone does not retire its old name: a late editor
+// creates a fresh inventory there while the moved copy remains unchanged.
+func TestMovedInventoryCanBeRecreatedByLateWriter(t *testing.T) {
+	dir := t.TempDir()
+	old, moved := filepath.Join(dir, "old.json"), filepath.Join(dir, "moved.json")
+	original := append(append([]byte(nil), emptyInventory...), ' ')
+	if err := os.WriteFile(old, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(old, moved); err != nil {
+		t.Fatal(err)
+	}
+	late := append(append([]byte(nil), emptyInventory...), '\n')
+	if err := editInventory(old, func(b []byte) ([]byte, error) {
+		if string(b) != string(emptyInventory) {
+			t.Fatalf("missing inventory did not initialize: %q", b)
+		}
+		return late, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gotOld, err := os.ReadFile(old)
+	if err != nil || string(gotOld) != string(late) {
+		t.Fatalf("late inventory: %q, %v", gotOld, err)
+	}
+	gotMoved, err := os.ReadFile(moved)
+	if err != nil || string(gotMoved) != string(original) {
+		t.Fatalf("moved inventory: %q, %v", gotMoved, err)
+	}
+}
+
 func TestReconcileConfirmedLockedRejectsChangedAndUnverified(t *testing.T) {
 	const inventory = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[{"id":"seat","cli":"Codex","host":"h","pane":"%1","session":"seat"}],"discovered":[{"id":"other","cli":"Codex","host":"h","pane":"%2","session":"seat","tmux":"s"}]}`
 	path := filepath.Join(t.TempDir(), "sessions.json")
