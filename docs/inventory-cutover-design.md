@@ -45,6 +45,34 @@ permit a late client to create a new inventory and lock at the old name. The
 source checklist does not prove which paths are actually in use, whether an
 older release behaves identically, or whether any proposed enforcement works.
 
+### Pre-dispatch migration hazard and proposed containment
+
+In the inspected source, `migrate` may remove a legacy duplicate lock while a
+writer still holds an open descriptor to it. The isolated
+`TestMigrateDuplicateLockDoesNotFenceHeldLegacyLock` demonstrates an edit
+through the resulting alias proceeding under a different lock. Moving an
+entire directory also permits a recreated old path to have a separate lock.
+
+For a new release, the conservative candidate is to refuse automatic
+legacy-directory migration before any mutation whenever the legacy path is a
+real directory; leave both directories and lock files intact and report that
+an externally fenced migration is required. Existing symlink and absent-path
+cases still need validation. This is intentionally a behavior change and needs
+an upgrade and operator-facing recovery path. A mere preflight checking for
+duplicate lock files is insufficient: an old writer can create or open one
+after the check, and a process can already hold a descriptor to an unlinked
+file. Acquiring both visible locks without preventing new old-client opens also
+does not establish a closed set. The proposal cannot prevent an older binary
+from performing the old migration; it must be paired with the persistent
+authority and restart controls above before any live transition.
+
+Tests for an implementation must assert no directory, inventory, symlink or
+lock mutation on refusal with either or both locks present, a held or unheld
+lock, missing destination, and concurrent old writer attempts. They must also
+cover crash/retry and distinguish an already-established valid alias from an
+unexpected or broken link. No test of a new binary alone proves that an old
+binary or a privileged manual writer is fenced.
+
 This boundary must persist after maintenance ends and across reboot, not just
 while the lease is held. For every still-permitted old entry point, the
 deployment must enforce that its writes reach the one authoritative inventory
