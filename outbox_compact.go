@@ -214,6 +214,17 @@ func (q *outbox) deferRefusedPressure(ctx context.Context, first int64, event ob
 	if q.first != first || q.first == q.end {
 		return nil
 	}
+	head, err := q.node.Read(ctx, outPart, first, false)
+	if err != nil {
+		return err
+	}
+	var original entry
+	if err := json.Unmarshal(head.Value, &original); err != nil {
+		return err
+	}
+	if original.MigrationKey != "" {
+		return errMigrationPending
+	}
 	superseded := event.Session != nil && q.last[event.Session.ID].ID != ""
 	if event.Repository != nil {
 		for i := first + 1; i < q.end; i++ {

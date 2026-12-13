@@ -70,6 +70,9 @@ func TestMigrationFactCannotBeCompactedOrDiscarded(t *testing.T) {
 	if !errors.Is(err, errMigrationPending) {
 		t.Fatalf("discard: %v", err)
 	}
+	if err := q.deferRefusedPressure(ctx, first, v.Event); !errors.Is(err, errMigrationPending) {
+		t.Fatalf("pressure retry: %v", err)
+	}
 	if q.first != first || q.end != end || q.bytes != size {
 		t.Fatalf("queue changed: first=%d end=%d bytes=%d", q.first, q.end, q.bytes)
 	}
@@ -225,5 +228,78 @@ func TestImportedMigrationFactSurvivesRestartWithoutDuplicate(t *testing.T) {
 	done, err := q.migrationCompleted(key)
 	if err != nil || !done {
 		t.Fatalf("done=%v err=%v", done, err)
+	}
+}
+
+func TestImportedRetirementDeliveredToServerAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	e, f, p := collectorServer(t)
+	original := testOutbox(t)
+	if err := original.put(ctx, session("gone")); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, original, always)
+	base := f.state.Devices[p.ID].Next
+	archive := t.TempDir()
+	baseline := filepath.Join(archive, "baseline.json")
+	if err := atomicJSON(baseline, migrationBaseline{Schema: 1, Seats: map[string]Seat{}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(baseline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256(data)
+	path := filepath.Join(t.TempDir(), "translated")
+	q, err := createTranslatedOutboxWithBaseline(ctx, path, 1<<20, time.Hour, base, baseline, hex.EncodeToString(hash[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := filepath.Join(archive, "pending")
+	if err := os.Mkdir(pending, 0700); err != nil {
+		t.Fatal(err)
+	}
+	key := "00000000000000000001.json"
+	fact := deferredLegacyFact{Offset: 1, Event: observation{Session: &Seat{ID: "gone", State: "retired", At: now()}}}
+	if err := atomicJSON(filepath.Join(pending, key), fact); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := q.importMigrationFact(ctx, always); err != nil || !moved {
+		t.Fatalf("import=%v err=%v", moved, err)
+	}
+	// Model an accepted response lost before the local checkpoint: retain the
+	// original queued offset and let the server acknowledge its duplicate.
+	batch, err := q.batch(ctx, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response struct {
+		Status string
+		Next   int64
+	}
+	if err := send(ctx, p, "/api/collector/batch", batch, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Status != "live" || response.Next != batch.First+1 || e.prior("gone").ID != "" {
+		t.Fatalf("server acceptance: %+v", response)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	drain(t, p, q, always)
+	if e.prior("gone").ID != "" {
+		t.Fatal("server did not retire seat")
+	}
+	done, err := q.migrationCompleted(key)
+	if err != nil || !done {
+		t.Fatalf("done=%v err=%v", done, err)
+	}
+	if moved, err := q.importMigrationFact(ctx, always); err != nil || moved {
+		t.Fatalf("reimport=%v err=%v", moved, err)
 	}
 }
