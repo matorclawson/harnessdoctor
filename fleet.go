@@ -428,12 +428,16 @@ func (e *Engine) health(demo bool) map[string]any {
 	var paired int
 	var newest string
 	var preAgy bool
+	var stopEvidence bool
 	if e.fleet != nil {
 		e.fleet.Lock()
 		owned = e.fleet.claimed()
 		colour = e.fleet.status()
 		paired = e.fleet.collectors()
 		for _, d := range e.fleet.state.Devices {
+			if d.Status == "approved" && !d.Owner && len(d.Stops) > 0 {
+				stopEvidence = true
+			}
 			if d.Status == "approved" && !d.Owner && d.Version != "" && before(d.Version, "0.6.2") {
 				preAgy = true
 			}
@@ -454,6 +458,14 @@ func (e *Engine) health(demo bool) map[string]any {
 		recovery = fmt.Sprintf("Recovery started at offset %d; history before it is missing.", e.floor)
 	}
 	report := map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts, "recovery": recovery}
+	if stopEvidence {
+		e.mu.RLock()
+		incomplete := e.stopLiveIncomplete
+		e.mu.RUnlock()
+		if incomplete {
+			report["stopHistoryIncomplete"] = true
+		}
+	}
 	if e.roster.path != "" {
 		roster, problem := e.roster.snapshot()
 		report["rosterConfigured"] = true

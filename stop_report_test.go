@@ -370,3 +370,19 @@ func TestStopSummaryOverLimitKeepsNewest(t *testing.T) {
 		t.Fatalf("newest missing: count=%d err=%v", len(got), err)
 	}
 }
+
+func TestStopHealthReportsIncompleteHistoryWhenEvidenceExists(t *testing.T) {
+	e, f, p := collectorServer(t)
+	e.mu.Lock()
+	e.stopLiveIncomplete = true
+	e.mu.Unlock()
+	if e.health(false)["stopHistoryIncomplete"] != nil {
+		t.Fatal("warned without stop evidence")
+	}
+	f.Lock()
+	f.state.Devices[p.ID].Stops = map[string]stopSummary{"seat": {Seat: "seat", Kind: "unknown", At: now() - 1}}
+	f.Unlock()
+	if e.health(false)["stopHistoryIncomplete"] != true {
+		t.Fatal("missing incomplete stop history warning")
+	}
+}
