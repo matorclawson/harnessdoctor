@@ -54,3 +54,34 @@ func reconciliationPaneSnapshot(listing []byte, expectedServer string) (map[stri
 	}
 	return panes, true
 }
+
+// matchesConfirmedPane checks only the shape of a single previously validated
+// snapshot against an explicitly confirmed mapping. It cannot establish that
+// the snapshot is complete or current, that the mapping is authorized, or
+// that the pane belongs to the same runner generation as an old registration.
+func matchesConfirmedPane(panes map[string]*reconciliationPane, session, oldPane, newPane string, expectedPID int) bool {
+	if !validID(session) || !exactPane.MatchString(oldPane) || !exactPane.MatchString(newPane) || oldPane == newPane || expectedPID <= 0 || panes == nil {
+		return false
+	}
+	if _, exists := panes[oldPane]; exists {
+		return false
+	}
+	current := panes[newPane]
+	if current == nil || current.dead || current.pid != expectedPID || len(current.sessions) != 1 || current.sessions[0] != session {
+		return false
+	}
+	for id, pane := range panes {
+		if pane == nil {
+			return false
+		}
+		if id == newPane {
+			continue
+		}
+		for _, name := range pane.sessions {
+			if name == session {
+				return false
+			}
+		}
+	}
+	return true
+}

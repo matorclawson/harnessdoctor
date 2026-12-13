@@ -34,3 +34,37 @@ func TestReconciliationPaneSnapshot(t *testing.T) {
 		})
 	}
 }
+
+func TestMatchesConfirmedPane(t *testing.T) {
+	one := func() map[string]*reconciliationPane {
+		return map[string]*reconciliationPane{"%2": {pid: 123, sessions: []string{"seat"}}}
+	}
+	if !matchesConfirmedPane(one(), "seat", "%1", "%2", 123) {
+		t.Fatal("valid snapshot rejected")
+	}
+	for _, tc := range []struct {
+		name  string
+		alter func(map[string]*reconciliationPane)
+	}{
+		{"old pane still exists", func(p map[string]*reconciliationPane) { p["%1"] = &reconciliationPane{pid: 3} }},
+		{"old pane marked dead", func(p map[string]*reconciliationPane) { p["%1"] = &reconciliationPane{pid: 3, dead: true} }},
+		{"new pane dead", func(p map[string]*reconciliationPane) { p["%2"].dead = true }},
+		{"new pid changed", func(p map[string]*reconciliationPane) { p["%2"].pid++ }},
+		{"linked session", func(p map[string]*reconciliationPane) { p["%2"].sessions = append(p["%2"].sessions, "other") }},
+		{"second pane", func(p map[string]*reconciliationPane) {
+			p["%3"] = &reconciliationPane{pid: 4, sessions: []string{"seat"}}
+		}},
+		{"unknown pane", func(p map[string]*reconciliationPane) { p["%3"] = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := one()
+			tc.alter(p)
+			if matchesConfirmedPane(p, "seat", "%1", "%2", 123) {
+				t.Fatal("ambiguous snapshot accepted")
+			}
+		})
+	}
+	if matchesConfirmedPane(one(), "seat", "%2", "%2", 123) || matchesConfirmedPane(one(), "seat", "%1", "%2", 0) {
+		t.Fatal("invalid mapping accepted")
+	}
+}
