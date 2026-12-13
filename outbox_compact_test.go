@@ -1063,6 +1063,38 @@ func TestAcknowledgedSessionsStillOccupyCheckpoint(t *testing.T) {
 	t.Logf("empty logical queue has %d checkpoint bytes for %d acknowledged sessions", len(pos.State), len(saved.Seats))
 }
 
+func TestOversizedCheckpointRejectsAcknowledgmentWithoutAdvancing(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 4000; i++ {
+		if err := q.put(ctx, session(fmt.Sprintf("seat-%04d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q.Lock()
+	err = q.advance(ctx, q.end, false)
+	first, end := q.first, q.end
+	q.Unlock()
+	if !errors.Is(err, d.ErrLimit) || first != 0 || end != 4000 {
+		t.Fatalf("acknowledgment: error=%v first=%d end=%d", err, first, end)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.first != 0 || q.end != 4000 {
+		t.Fatalf("restart: first=%d end=%d", q.first, q.end)
+	}
+}
+
 func TestRefusedRetirementCanBeRegeneratedAfterRestart(t *testing.T) {
 	ctx := context.Background()
 	e, _, p := collectorServer(t)
