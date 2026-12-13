@@ -1036,6 +1036,46 @@ func TestCompactionRejectsOversizedCheckpointBeforeCopying(t *testing.T) {
 	}
 }
 
+func TestInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t *testing.T) {
+	ctx := context.Background()
+	_, _, p := collectorServer(t)
+	q := testOutbox(t)
+	// Model an existing below-limit checkpoint and a larger pending inventory.
+	for i := 0; i < 1800; i++ {
+		s := session(fmt.Sprintf("seat-%04d", i))
+		s.Config = fmt.Sprintf("~/%0300d", i)
+		q.base[s.ID] = s
+	}
+	b, err := encodeDeliveryCheckpoint(q.base, 0)
+	if err != nil || len(b) > d.MaxValue {
+		t.Fatalf("base: %d bytes, %v", len(b), err)
+	}
+	if err := q.put(ctx, Seat{ID: "seat-0000", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1800; i < 3000; i++ {
+		s := session(fmt.Sprintf("seat-%04d", i))
+		s.Config = fmt.Sprintf("~/%0300d", i)
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A duplicate makes compaction useful and reaches its checkpoint preflight.
+	if err := q.put(ctx, session("seat-2999")); err != nil {
+		t.Fatal(err)
+	}
+	q.free = func() int64 { return 0 }
+	if err := q.compactInitial(ctx, time.Now()); !errors.Is(err, d.ErrLimit) {
+		t.Fatalf("compaction: %v", err)
+	}
+	if err := recoverInitialPressure(ctx, p, q, always, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	if q.first != 1 || q.base["seat-0000"].ID != "" {
+		t.Fatalf("retirement not checkpointed: first=%d seat=%+v", q.first, q.base["seat-0000"])
+	}
+}
+
 // Distinct retirements cannot be coalesced away. This characterizes the
 // current limitation until an admission policy can bound them without loss.
 func TestOversizedDistinctRetirementsRemainPending(t *testing.T) {

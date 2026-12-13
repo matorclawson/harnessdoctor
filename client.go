@@ -25,6 +25,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	d "github.com/rodriveracom/dostoevsky"
 )
 
 //go:embed config/rules.json
@@ -493,6 +495,11 @@ func retryFullDisk(ctx context.Context, operation func() error) error {
 
 func recoverInitialPressure(ctx context.Context, p profile, q *outbox, share func(int64) bool, cleared func(int64)) error {
 	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		// A checkpoint that is too large to compact can still be reduced by a
+		// retirement at the head. pressureBatch will not send old snapshots.
+		if errors.Is(err, d.ErrLimit) && q.free() < q.reserve {
+			return deliverPressure(ctx, p, q, share, cleared)
+		}
 		return err
 	}
 	if q.free() < q.reserve {
