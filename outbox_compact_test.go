@@ -1038,17 +1038,38 @@ func TestCompactionRejectsOversizedCheckpointBeforeCopying(t *testing.T) {
 
 func TestInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t *testing.T) {
 	ctx := context.Background()
-	_, _, p := collectorServer(t)
-	q := testOutbox(t)
-	// Model an existing below-limit checkpoint and a larger pending inventory.
+	e, _, p := collectorServer(t)
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Populate and acknowledge a real below-limit checkpoint on the server.
 	for i := 0; i < 1800; i++ {
 		s := session(fmt.Sprintf("seat-%04d", i))
 		s.Config = fmt.Sprintf("~/%0300d", i)
-		q.base[s.ID] = s
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
 	}
-	b, err := encodeDeliveryCheckpoint(q.base, 0)
-	if err != nil || len(b) > d.MaxValue {
-		t.Fatalf("base: %d bytes, %v", len(b), err)
+	for q.first < q.end {
+		batch, err := q.batch(ctx, 128)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply struct {
+			Status string
+			Next   int64
+		}
+		if err := send(ctx, p, "/api/collector/batch", batch, &reply); err != nil || reply.Status != "live" || reply.Next != batch.First+int64(len(batch.Events)) {
+			t.Fatalf("initial send: %+v, %v", reply, err)
+		}
+		q.Lock()
+		err = q.advance(ctx, reply.Next, false)
+		q.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := q.put(ctx, Seat{ID: "seat-0000", State: "retired", At: now()}); err != nil {
 		t.Fatal(err)
@@ -1064,6 +1085,13 @@ func TestInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t
 	if err := q.put(ctx, session("seat-2999")); err != nil {
 		t.Fatal(err)
 	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
 	q.free = func() int64 { return 0 }
 	if err := q.compactInitial(ctx, time.Now()); !errors.Is(err, d.ErrLimit) {
 		t.Fatalf("compaction: %v", err)
@@ -1071,8 +1099,19 @@ func TestInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t
 	if err := recoverInitialPressure(ctx, p, q, always, func(int64) {}); err != nil {
 		t.Fatal(err)
 	}
-	if q.first != 1 || q.base["seat-0000"].ID != "" {
+	if q.first != 1801 || q.base["seat-0000"].ID != "" || e.prior("seat-0000").ID != "" {
 		t.Fatalf("retirement not checkpointed: first=%d seat=%+v", q.first, q.base["seat-0000"])
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.first != 1801 || q.base["seat-0000"].ID != "" {
+		t.Fatalf("reopened: first=%d seat=%+v", q.first, q.base["seat-0000"])
 	}
 }
 
