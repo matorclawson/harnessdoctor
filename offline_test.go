@@ -260,6 +260,7 @@ func TestListOfflineHonoursNamesActivityAndRetirement(t *testing.T) {
 // including after the collector reopens its outbox.
 func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
 	ctx := context.Background()
+	server, _, profile := collectorServer(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "outbox")
 	q, err := openOutbox(ctx, path, 1<<20, time.Minute)
@@ -268,6 +269,10 @@ func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
 	}
 	if err := q.put(ctx, session("duplicate")); err != nil {
 		t.Fatal(err)
+	}
+	drain(t, profile, q, always)
+	if got := server.prior("duplicate"); got.ID == "" {
+		t.Fatal("server did not receive the original row")
 	}
 	if err := q.put(ctx, Seat{ID: "duplicate", State: "retired", At: now()}); err != nil {
 		t.Fatal(err)
@@ -280,6 +285,13 @@ func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer q.node.Close()
+	if got := server.prior("duplicate"); got.ID == "" {
+		t.Fatal("delayed retirement unexpectedly reached server")
+	}
+	drain(t, profile, q, always)
+	if got := server.prior("duplicate"); got.ID != "" {
+		t.Fatalf("server retained retired row: %+v", got)
+	}
 	if got := q.prior("duplicate"); got.ID != "" {
 		t.Fatalf("retired row survived: %+v", got)
 	}
@@ -291,5 +303,9 @@ func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
 	}
 	if got := q.prior("duplicate"); got.State != "offline" {
 		t.Fatalf("closure did not recreate row: %+v", got)
+	}
+	drain(t, profile, q, always)
+	if got := server.prior("duplicate"); got.State != "offline" {
+		t.Fatalf("server did not receive recreated row: %+v", got)
 	}
 }
