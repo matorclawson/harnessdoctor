@@ -90,6 +90,24 @@ server observation and the canonical row's subsequent fresh observation need
 separately ordered, durable handling; editing inventory alone does not verify
 the board or erase already delivered events.
 
+### Retirement path to verify
+
+In the current collector sweep, the active set includes every configured ID
+and its session name. After collecting targets and offline rows, the normal
+removal loop queues a retirement for an ID in `q.last` that is not active,
+provided the sweep was saved and discovery has looked. Capacity refusal has a
+separate guarded retirement path. Removing an inventory row is not itself a
+server retirement: admission, delivery, acknowledgement, restart and the
+collector's actual deployed version all matter.
+
+`listOffline` may create an offline row for a closure-log name absent from the
+active set and tmux sample. A retired row is no longer stored, so the function
+cannot distinguish it from a never-seen name. Before retiring a duplicate,
+check whether its ID can appear in that log or be rediscovered; a later sweep
+could recreate a row. Test the sequence including restart, delayed delivery and
+a fresh canonical observation, and verify the server page. This source trace
+does not prove the running binary's behavior or a complete retirement protocol.
+
 Review must include executable/socket/server substitution, incomplete listings,
 server restart, pane replacement and name reuse, grouped panes, same-binary
 exec, mutation concurrent with validation and rename, crash and retry, delayed
