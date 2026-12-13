@@ -213,6 +213,31 @@ func TestCheckpointBudgetTracksPeakNotTotalChurn(t *testing.T) {
 	}
 }
 
+func BenchmarkCheckpointBudgetRebuild(b *testing.B) {
+	for _, count := range []int{1000, 3000} {
+		b.Run(fmt.Sprint(count), func(b *testing.B) {
+			ctx := context.Background()
+			q, err := openOutbox(ctx, b.TempDir(), 16<<20, time.Hour)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer q.node.Close()
+			for i := 0; i < count; i++ {
+				if err := q.put(ctx, session(fmt.Sprintf("seat-%04d", i))); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				if _, err := q.checkpointBudgetForQueue(ctx); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestCheckpointBudgetTentativeReservation(t *testing.T) {
 	b := newCheckpointBudget()
 	seat := session("one")
