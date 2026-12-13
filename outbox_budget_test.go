@@ -39,9 +39,28 @@ func TestCheckpointBudgetBoundsEveryPrefix(t *testing.T) {
 			}
 			seats[id] = s
 			check()
+			budget.retire(id)
 			delete(seats, id)
 			check()
 		}
+	}
+}
+
+func TestCheckpointBudgetTracksPeakNotTotalChurn(t *testing.T) {
+	b := newCheckpointBudget()
+	var largest int
+	for i := 0; i < 3000; i++ {
+		id := fmt.Sprintf("seat-%04d", i)
+		s := session(id)
+		s.Config = strings.Repeat("x", 400)
+		if err := b.observe(id, s); err != nil {
+			t.Fatal(err)
+		}
+		largest = max(largest, b.current)
+		b.retire(id)
+	}
+	if b.bytes != largest || b.bytes >= 1024 || len(b.perID) != 0 {
+		t.Fatalf("churn: peak=%d largest=%d live=%d", b.bytes, largest, len(b.perID))
 	}
 }
 

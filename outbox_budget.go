@@ -6,18 +6,20 @@ import (
 )
 
 // checkpointBudget bounds the encoded checkpoint for every prefix observed
-// since construction. Retirements do not release budget: an earlier prefix
-// can still require the retired seat. Rebuild from the durable floor after it
-// advances, before using the bound for a new admission decision.
+// since construction. Retirements reduce the current size, but not the peak:
+// an earlier prefix can still require the retired seat. Rebuild from the
+// durable floor after it advances before making a new admission decision.
 type checkpointBudget struct {
-	perID map[string]int
-	bytes int
+	perID   map[string]int
+	current int
+	bytes   int // maximum over all prefixes
 }
 
 func newCheckpointBudget() *checkpointBudget {
 	// Reserve the full signed int64 representation of Lost, plus braces and
 	// field names. Each entry reserves a comma, including the first one.
-	return &checkpointBudget{perID: make(map[string]int), bytes: len(`{"Seats":{},"Lost":-9223372036854775808}`)}
+	base := len(`{"Seats":{},"Lost":-9223372036854775808}`)
+	return &checkpointBudget{perID: make(map[string]int), current: base, bytes: base}
 }
 
 // projected returns the total and the candidate entry size without changing
@@ -32,15 +34,18 @@ func (b *checkpointBudget) projected(id string, seat Seat) (int, int, error) {
 		return 0, 0, err
 	}
 	size := len(key) + 1 + len(value) + 1 // colon and reserved comma
-	return b.bytes + max(0, size-b.perID[id]), size, nil
+	return max(b.bytes, b.current-b.perID[id]+size), size, nil
 }
 
 func (b *checkpointBudget) commit(id string, size int) {
-	if size > b.perID[id] {
-		b.bytes += size - b.perID[id]
-		b.perID[id] = size
-	}
+	b.current += size - b.perID[id]
+	b.perID[id] = size
+	b.bytes = max(b.bytes, b.current)
+}
 
+func (b *checkpointBudget) retire(id string) {
+	b.current -= b.perID[id]
+	delete(b.perID, id)
 }
 
 func (b *checkpointBudget) observe(id string, seat Seat) error {
@@ -72,7 +77,11 @@ func (q *outbox) checkpointBudgetForQueue(ctx context.Context) (*checkpointBudge
 		if err := json.Unmarshal(r.Value, &v); err != nil {
 			return nil, err
 		}
-		if v.Event.Session == nil || !validID(v.Event.Session.ID) || v.Event.Session.State == "retired" {
+		if v.Event.Session == nil || !validID(v.Event.Session.ID) {
+			continue
+		}
+		if v.Event.Session.State == "retired" {
+			b.retire(v.Event.Session.ID)
 			continue
 		}
 		s := *v.Event.Session
