@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -37,6 +38,10 @@ type oaiRosterEntry struct {
 	Archived          bool
 	CredentialEnabled bool
 }
+
+// Provisional v1 name syntax; compatibility with imported stores is not yet
+// established, so the parser must remain unwired until the contract is agreed.
+var oaiRosterName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // validateOAIJSON rejects duplicate members at every depth, including in
 // extensions that the consumer otherwise ignores. Limit nesting as well as
@@ -165,7 +170,7 @@ func parseOAIRoster(data []byte) (*oaiRosterSnapshot, error) {
 	seen := make(map[string]bool, len(*doc.Entries))
 	entries := make([]oaiRosterEntry, 0, len(*doc.Entries))
 	for i, entry := range *doc.Entries {
-		if !validID(entry.Name) || seen[entry.Name] || entry.Archived == nil || entry.CredentialEnabled == nil {
+		if !oaiRosterName.MatchString(entry.Name) || seen[entry.Name] || entry.Archived == nil || entry.CredentialEnabled == nil {
 			return nil, errors.New("invalid OAI roster entry")
 		}
 		if i > 0 && (*doc.Entries)[i-1].Name >= entry.Name {

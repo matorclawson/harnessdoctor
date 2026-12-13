@@ -25,6 +25,9 @@ func TestProposedOAIRosterParser(t *testing.T) {
 	}
 	for _, entries := range []string{
 		entry + "," + entry,
+		strings.Replace(entry, "seat-a", strings.Repeat("a", 65), 1),
+		strings.Replace(entry, "seat-a", "Seat-a", 1),
+		strings.Replace(entry, "seat-a", "_seat", 1),
 		`{"name":"seat-a","credential_enabled":true,"last_sent_at":null,"last_received_at":null}`,
 		`{"name":"seat-a","archived":false,"credential_enabled":true,"last_received_at":null}`,
 		strings.Replace(entry, "2026-12-13T19:00:00Z", "bad", 1),
