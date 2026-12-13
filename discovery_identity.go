@@ -85,3 +85,50 @@ func discoveryIdentityCandidate(session, pane string, panes map[string]*sampledP
 	}
 	return listenerPID == p.pid
 }
+
+// discoveryIdentityPIDs retains the selected IDs so a caller can bind later
+// kernel observations to the same candidate. The IDs are not proof of process
+// identity and may be reused or exec between observations.
+type discoveryIdentityPIDs struct{ Pane, Listener, Runner int }
+
+func discoveryCandidatePIDs(session, pane string, panes map[string]*sampledPane, processes []censusProcess) (discoveryIdentityPIDs, bool) {
+	if !discoveryIdentityCandidate(session, pane, panes, processes) {
+		return discoveryIdentityPIDs{}, false
+	}
+	root := panes[pane].pid
+	byPID := map[int]censusProcess{}
+	for _, p := range processes {
+		byPID[p.PID] = p
+	}
+	inside := func(pid int) bool {
+		seen := map[int]bool{}
+		for pid != root {
+			if pid <= 0 || seen[pid] {
+				return false
+			}
+			seen[pid] = true
+			p, ok := byPID[pid]
+			if !ok {
+				return false
+			}
+			pid = p.Parent
+		}
+		return true
+	}
+	out := discoveryIdentityPIDs{Pane: root}
+	for _, p := range processes {
+		if !inside(p.PID) {
+			continue
+		}
+		if listenerSeat(p) == session {
+			out.Listener = p.PID
+		}
+		if censusCLI(p.Name, p.Args) != "" {
+			out.Runner = p.PID
+		}
+	}
+	if out.Listener <= 0 || out.Runner <= 0 {
+		return discoveryIdentityPIDs{}, false
+	}
+	return out, true
+}

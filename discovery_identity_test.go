@@ -9,6 +9,10 @@ func TestDiscoveryIdentityCandidate(t *testing.T) {
 		{PID: 11, Parent: 10, Name: "openagentinbox-client", Args: []string{"openagentinbox-client", "--seat", "seat", "notify", "listen"}},
 		{PID: 12, Parent: 11, Name: "codex", Args: []string{"codex"}},
 	}
+	ids, ok := discoveryCandidatePIDs("seat", "%1", panes, procs)
+	if !ok || ids != (discoveryIdentityPIDs{Pane: 10, Listener: 11, Runner: 12}) {
+		t.Fatalf("candidate IDs: %+v %v", ids, ok)
+	}
 	if !discoveryIdentityCandidate("seat", "%1", panes, procs) {
 		t.Fatal("matching candidate rejected")
 	}
@@ -50,6 +54,9 @@ func TestDiscoveryIdentityCandidate(t *testing.T) {
 
 	sibling := append([]censusProcess(nil), procs...)
 	sibling[2].Parent = 10
+	if ids, ok := discoveryCandidatePIDs("seat", "%1", panes, sibling); ok || ids != (discoveryIdentityPIDs{}) {
+		t.Fatal("ambiguous candidate returned IDs")
+	}
 	if discoveryIdentityCandidate("seat", "%1", panes, sibling) {
 		t.Fatal("runner sibling of listener accepted")
 	}
