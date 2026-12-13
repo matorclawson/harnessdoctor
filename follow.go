@@ -273,10 +273,49 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		used[t.ID] = true
 		host = t.Host
 	}
+	// If a hand registration lost its pane while following created a row for
+	// the same session, reclaim only an unambiguous followed row. Never merge
+	// hand registrations or infer identity from name suffixes.
+	reclaim, superseded := map[string]string{}, map[string]bool{}
+	if !restarted {
+		for _, t := range c.Seats {
+			if t.Followed || len(byPane[t.Pane]) != 0 || (t.Server != "" && t.Server != server) {
+				continue
+			}
+			name := sessionName(t)
+			p, ok := shown[name]
+			if !ok {
+				continue
+			}
+			var followed string
+			hands, follows := 0, 0
+			for _, other := range c.Seats {
+				matches := sessionName(other) == name || other.Pane == p.id
+				for _, grouped := range byPane[p.id] {
+					matches = matches || sessionName(other) == grouped.session
+				}
+				if !other.Followed && matches {
+					hands++
+				}
+				if other.Followed && other.Pane == p.id && other.Host == t.Host {
+					followed, follows = other.ID, follows+1
+				}
+			}
+			if hands == 1 && follows == 1 {
+				reclaim[t.ID], superseded[followed] = p.id, true
+			}
+		}
+	}
 	covered, taken := map[string]bool{}, map[string]bool{}
 	next := []map[string]json.RawMessage{}
 	for i, t := range c.Seats {
+		if superseded[t.ID] {
+			continue
+		}
 		pane := t.Pane
+		if replacement := reclaim[t.ID]; replacement != "" {
+			pane = replacement
+		}
 		if restarted {
 			if t.Followed {
 				continue // its pane is gone, and its ID goes with it

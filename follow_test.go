@@ -113,6 +113,40 @@ func TestFollowPreservesHarnessSpecificRegistration(t *testing.T) {
 	}
 }
 
+func TestFollowReclaimsUnambiguousSessionFromFollowedRow(t *testing.T) {
+	base := `{"follow":true,"tmuxServer":"1.1","staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120,"sessions":[%s]}`
+	manual := `{"id":"seat","host":"h","cli":"Claude Code","pane":"%1","session":"seat","tmux":"1.1","log":"/old"}`
+	followed := `{"id":"generated","host":"h","cli":"Codex","pane":"%2","name":"seat","followed":true}`
+	panes := []livePane{{id: "%2", session: "seat", command: "codex", active: true}}
+	for _, rows := range []string{manual + "," + followed, followed + "," + manual} {
+		in := []byte(fmt.Sprintf(base, rows))
+		out, err := followInventory(in, "dev", "1.1", panes, "h")
+		if err != nil || out == nil {
+			t.Fatalf("reclaim failed: %v", err)
+		}
+		c, err := parseInventory(out)
+		if err != nil || len(c.Seats) != 1 || c.Seats[0].ID != "seat" || c.Seats[0].Pane != "%2" || c.Seats[0].Log != "/old" {
+			t.Fatalf("wrong reclaim: %+v %v", c.Seats, err)
+		}
+		if again, err := followInventory(out, "dev", "1.1", panes, "h"); err != nil || again != nil {
+			t.Fatalf("reclaim did not settle: %s %v", again, err)
+		}
+	}
+	other := `{"id":"other","host":"h","cli":"Codex","pane":"%3","session":"seat","tmux":"1.1"}`
+	in := []byte(fmt.Sprintf(base, manual+","+other+","+followed))
+	out, err := followInventory(in, "dev", "1.1", panes, "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		out = in
+	}
+	c, err := parseInventory(out)
+	if err != nil || len(c.Seats) != 3 {
+		t.Fatalf("ambiguous rows merged: %+v %v", c.Seats, err)
+	}
+}
+
 // The name is the only thing following adds to the wire, and only when there is
 // one to send.
 func TestFollowedNameOnTheWire(t *testing.T) {
