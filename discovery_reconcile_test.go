@@ -240,6 +240,49 @@ func TestMovedInventoryCanBeRecreatedByLateWriter(t *testing.T) {
 	}
 }
 
+// Moving a directory also moves its lock file. Recreating the old directory
+// permits a different lock while the original lock is still held.
+func TestDirectoryMoveSplitsHeldInventoryLock(t *testing.T) {
+	root := t.TempDir()
+	old, moved := filepath.Join(root, "old"), filepath.Join(root, "moved")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(filepath.Join(old, "sessions.json.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	if err := os.Rename(old, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	if err := editInventory(filepath.Join(old, "sessions.json"), func(b []byte) ([]byte, error) {
+		called = true
+		return nil, nil
+	}); err != nil || !called {
+		t.Fatalf("recreated path did not accept edit: called=%v err=%v", called, err)
+	}
+	other, err := os.OpenFile(filepath.Join(moved, "sessions.json.lock"), os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := syscall.Flock(int(other.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+		syscall.Flock(int(other.Fd()), syscall.LOCK_UN)
+		t.Fatal("original lock was not held after directory move")
+	} else if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+		t.Fatalf("unexpected lock error: %v", err)
+	}
+}
+
 func TestReconcileConfirmedLockedRejectsChangedAndUnverified(t *testing.T) {
 	const inventory = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[{"id":"seat","cli":"Codex","host":"h","pane":"%1","session":"seat"}],"discovered":[{"id":"other","cli":"Codex","host":"h","pane":"%2","session":"seat","tmux":"s"}]}`
 	path := filepath.Join(t.TempDir(), "sessions.json")
