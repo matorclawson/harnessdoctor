@@ -45,3 +45,52 @@ func TestValidatedAgyCaptureRejectsChangesAndMissingConsent(t *testing.T) {
 		t.Fatal("accepted unjoined capture")
 	}
 }
+
+type fakeAgyWatch struct {
+	valid  bool
+	closed bool
+}
+
+func (w *fakeAgyWatch) unchanged() bool { return w.valid }
+func (w *fakeAgyWatch) close()          { w.closed = true }
+
+func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
+	identity := agyCaptureIdentity{Server: "123.456", Pane: "%1", PaneProcess: processIdentity{PID: 10, StartA: 10, ExecutablePathTarget: fileID{device: 1, inode: 10}, Name: "sh"}, Runner: processIdentity{PID: 11, StartA: 11, ExecutablePathTarget: fileID{device: 1, inode: 11}, Name: "agy"}, RunnerCLI: "agy", ExecutionGeneration: "generation", GenerationObservedAt: 90, ExecutionVerified: true}
+	consent := "consent"
+	captures := 0
+	watch := &fakeAgyWatch{valid: true}
+	source := agyCaptureSource{
+		consent:  func() string { return consent },
+		identity: func() (agyCaptureIdentity, error) { return identity, nil },
+		watch:    func(processIdentity) (agyLocalWatch, error) { return watch, nil },
+		capture: func() ([]byte, bool, int64, error) {
+			captures++
+			return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
+		},
+		now: func() int64 { return 100 },
+	}
+	consent = ""
+	if _, ok := captureAgyLocal(source); ok || captures != 0 {
+		t.Fatal("capture without consent")
+	}
+	consent = "consent"
+	if got, ok := captureAgyLocal(source); !ok || got.Count != 2 || !watch.closed {
+		t.Fatal("stable capture failed", got)
+	}
+	watch = &fakeAgyWatch{valid: true}
+	source.capture = func() ([]byte, bool, int64, error) {
+		watch.valid = false
+		return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
+	}
+	if _, ok := captureAgyLocal(source); ok || !watch.closed {
+		t.Fatal("accepted execution change")
+	}
+	watch = &fakeAgyWatch{valid: true}
+	source.capture = func() ([]byte, bool, int64, error) {
+		consent = "withdrawn"
+		return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
+	}
+	if _, ok := captureAgyLocal(source); ok || !watch.closed {
+		t.Fatal("accepted withdrawal")
+	}
+}
