@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,54 +10,63 @@ import (
 	"time"
 )
 
+func taskStart(call, id, stamp string) string {
+	return fmt.Sprintf("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":%q,\"name\":\"Bash\"}]}}\n", call) + fmt.Sprintf("{\"type\":\"user\",\"timestamp\":%q,\"toolUseResult\":{\"backgroundTaskId\":%q},\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":%q}]}}\n", stamp, id, call)
+}
+func taskNote(id, status string) string {
+	return fmt.Sprintf("<task-notification><task-id>%s</task-id><status>%s</status></task-notification>", id, status)
+}
+func taskAttachment(text string) string {
+	data, _ := json.Marshal(map[string]any{"type": "attachment", "attachment": map[string]any{"type": "queued_command", "commandMode": "task-notification", "rowSource": "recorded", "origin": map[string]string{"kind": "task-notification", "producer": "session-task"}, "prompt": text}})
+	return string(data) + "\n"
+}
 func TestClaudeBackgroundCountRequiresCompleteMatchedEvidence(t *testing.T) {
-	start := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-one","name":"Bash"}]}}` + "\n" + `{"type":"user","toolUseResult":{"backgroundTaskId":"task-one"},"message":{"content":[{"type":"tool_result","tool_use_id":"call-one"}]}}` + "\n"
-	start2 := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-two","name":"Bash"}]}}` + "\n" + `{"type":"user","toolUseResult":{"backgroundTaskId":"task-two"},"message":{"content":[{"type":"tool_result","tool_use_id":"call-two"}]}}` + "\n"
-	notification := func(id, status string) string {
-		return fmt.Sprintf("{\"type\":\"user\",\"message\":{\"content\":\"<task-notification><task-id>%s</task-id><status>%s</status></task-notification>\"}}\n", id, status)
-	}
+	start := taskStart("call-one", "task-one", "")
+	start2 := taskStart("call-two", "task-two", "")
 	for _, tc := range []struct {
 		data  string
 		count int
-	}{{start + start2, 2}, {start + start2 + notification("task-one", "completed"), 1}, {start + notification("other", "completed"), 1}, {start + notification("task-one", "running"), 1}, {start + notification("task-one", "failed"), 0}} {
+	}{{start + start2, 2}, {start + start2 + taskAttachment(taskNote("task-one", "completed")), 1}, {start + taskAttachment(taskNote("other", "completed")), 1}, {start + taskAttachment(taskNote("task-one", "running")), 1}, {start + taskAttachment(taskNote("task-one", "failed")), 0}, {start + start2 + taskAttachment("</task-notification>"+taskNote("task-one", "completed")+taskNote("task-two", "completed")), 0}} {
 		got, err := claudeBackgroundCount(strings.NewReader(tc.data))
 		if err != nil || got != tc.count {
 			t.Fatalf("count=%d want=%d err=%v", got, tc.count, err)
 		}
 	}
-	for _, bad := range []string{strings.TrimSuffix(start, "\n"), "not-json\n", start + `{"type":"user","message":{"content":"<task-notification><task-id>broken</task-notification>"}}` + "\n"} {
+	for _, bad := range []string{strings.TrimSuffix(start, "\n"), "not-json\n", start + taskAttachment("<task-notification>broken")} {
 		if _, err := claudeBackgroundCount(strings.NewReader(bad)); err == nil {
-			t.Fatalf("accepted incomplete data %q", bad)
+			t.Fatal("accepted incomplete data")
 		}
 	}
 }
-
-func TestClaudeBackgroundCountUsesQueuedCompletionBeforeDelivery(t *testing.T) {
-	start := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call-one","name":"Bash"}]}}` + "\n" + `{"type":"user","toolUseResult":{"backgroundTaskId":"task-one"},"message":{"content":[{"type":"tool_result","tool_use_id":"call-one"}]}}` + "\n"
-	enqueued := `{"type":"queue-operation","operation":"enqueue","content":"<task-notification><task-id>task-one</task-id><status>completed</status></task-notification>"}` + "\n"
-	removed := strings.Replace(enqueued, `"enqueue"`, `"remove"`, 1)
-	for _, tc := range []struct {
-		data string
-		want int
-	}{{start + enqueued, 0}, {start + removed, 1}, {start + enqueued + start, 0}} {
-		got, err := claudeBackgroundCount(strings.NewReader(tc.data))
-		if err != nil || got != tc.want {
-			t.Fatalf("got %d want %d: %v", got, tc.want, err)
+func TestClaudeBackgroundCountRequiresProvenance(t *testing.T) {
+	start := taskStart("call", "task", "")
+	note := taskNote("task", "completed")
+	queued, _ := json.Marshal(map[string]any{"type": "queue-operation", "operation": "enqueue", "content": note})
+	quoted, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []map[string]string{{"type": "text", "text": note}}}})
+	for _, event := range []string{string(queued) + "\n", string(quoted) + "\n"} {
+		if _, err := claudeBackgroundCount(strings.NewReader(start + event)); err == nil {
+			t.Fatal("unverified completion treated as fact")
 		}
 	}
+	if n, err := claudeBackgroundCount(strings.NewReader(start + string(queued) + "\n" + taskAttachment(note))); err != nil || n != 0 {
+		t.Fatalf("verified completion: %d %v", n, err)
+	}
 }
-
 func TestClaudeBackgroundCountRequiresBashAttribution(t *testing.T) {
-	assistant := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call","name":"Agent"}]}}` + "\n"
-	result := `{"type":"user","toolUseResult":{"backgroundTaskId":"task"},"message":{"content":[{"type":"tool_result","tool_use_id":"call"}]}}` + "\n"
-	if n, err := claudeBackgroundCount(strings.NewReader(assistant + result)); err != nil || n != 0 {
+	start := taskStart("call", "task", "")
+	other := strings.Replace(start, `"name":"Bash"`, `"name":"Agent"`, 1)
+	if n, err := claudeBackgroundCount(strings.NewReader(other)); err != nil || n != 0 {
 		t.Fatalf("other tool: %d %v", n, err)
 	}
+	_, result, _ := strings.Cut(start, "\n")
 	if _, err := claudeBackgroundCount(strings.NewReader(result)); err == nil {
-		t.Fatal("unattributed task treated as a known shell")
+		t.Fatal("unattributed task accepted")
+	}
+	multi := strings.Replace(start, `"tool_use_id":"call"}`, `"tool_use_id":"call"},{"type":"tool_result","tool_use_id":"call"}`, 1)
+	if _, err := claudeBackgroundCount(strings.NewReader(multi)); err == nil {
+		t.Fatal("multiple tool results accepted")
 	}
 }
-
 func TestClaudeTaskCacheRequiresStableCurrentTranscript(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".claude", "projects", "one")
@@ -64,7 +74,8 @@ func TestClaudeTaskCacheRequiresStableCurrentTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "log.jsonl")
-	start := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"call","name":"Bash"}]}}` + "\n" + `{"type":"user","toolUseResult":{"backgroundTaskId":"task"},"message":{"content":[{"type":"tool_result","tool_use_id":"call"}]}}` + "\n"
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	start := taskStart("call", "task", stamp)
 	if err := os.WriteFile(path, []byte(start), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -80,19 +91,55 @@ func TestClaudeTaskCacheRequiresStableCurrentTranscript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.WriteString(`{"type":"queue-operation","operation":"enqueue","content":"<task-notification><task-id>task</task-id><status>completed</status></task-notification>"}` + "\n")
+	_, err = f.WriteString(taskAttachment(taskNote("task", "completed")))
 	f.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := cache.count(log, at.Add(time.Second)); ok {
-		t.Fatal("returned a stale count after file changed")
+		t.Fatal("returned stale count")
 	}
 	if n, ok := cache.count(log, at.Add(16*time.Second)); !ok || n != 0 {
 		t.Fatalf("updated %d %v", n, ok)
 	}
 	log.file = fileID{device: 1, inode: 1}
 	if _, ok := cache.count(log, at.Add(time.Minute)); ok {
-		t.Fatal("accepted a different file identity")
+		t.Fatal("accepted different file")
+	}
+}
+func TestClaudeBackgroundCountRejectsPriorRunnerTask(t *testing.T) {
+	prior := taskStart("old", "old-task", time.Unix(10, 0).UTC().Format(time.RFC3339))
+	if _, err := claudeBackgroundCountSince(strings.NewReader(prior), 20); err == nil {
+		t.Fatal("accepted task from previous runner")
+	}
+}
+
+func TestClaudeTaskCacheThrottlesFailedReads(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".claude", "projects", "one")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "log.jsonl")
+	if err := os.WriteFile(path, []byte("bad\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(path)
+	id, _ := identity(info)
+	log := transcript{path: path, home: home, cli: "Claude Code", started: 1, file: id}
+	at := time.Now()
+	var cache claudeTaskCache
+	if _, ok := cache.count(log, at); ok {
+		t.Fatal("accepted malformed transcript")
+	}
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	if err := os.WriteFile(path, []byte(taskStart("call", "task", stamp)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cache.count(log, at.Add(time.Second)); ok {
+		t.Fatal("failure retry was not throttled")
+	}
+	if n, ok := cache.count(log, at.Add(16*time.Second)); !ok || n != 1 {
+		t.Fatalf("retry %d %v", n, ok)
 	}
 }
