@@ -162,6 +162,53 @@ func TestInventoryFileSymlinkDoesNotRedirectWrites(t *testing.T) {
 	}
 }
 
+// A directory alias resolves the lock and rename to the same directory. This
+// only characterizes an already-established alias, not a safe cutover to it.
+func TestInventoryDirectorySymlinkSharesLockAndWrites(t *testing.T) {
+	root := t.TempDir()
+	dir, alias := filepath.Join(root, "real"), filepath.Join(root, "alias")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	path, aliasPath := filepath.Join(dir, "sessions.json"), filepath.Join(alias, "sessions.json")
+	if err := os.WriteFile(path, emptyInventory, 0600); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	other, err := os.OpenFile(aliasPath+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := syscall.Flock(int(other.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+		syscall.Flock(int(other.Fd()), syscall.LOCK_UN)
+		t.Fatal("directory alias acquired an already-held inventory lock")
+	} else if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+		t.Fatalf("unexpected lock error: %v", err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	updated := append(append([]byte(nil), emptyInventory...), '\n')
+	if err := editInventory(aliasPath, func([]byte) ([]byte, error) { return updated, nil }); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != string(updated) {
+		t.Fatalf("directory alias did not update inventory: %q, %v", got, err)
+	}
+}
+
 func TestReconcileConfirmedLockedRejectsChangedAndUnverified(t *testing.T) {
 	const inventory = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[{"id":"seat","cli":"Codex","host":"h","pane":"%1","session":"seat"}],"discovered":[{"id":"other","cli":"Codex","host":"h","pane":"%2","session":"seat","tmux":"s"}]}`
 	path := filepath.Join(t.TempDir(), "sessions.json")
