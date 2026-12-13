@@ -131,7 +131,7 @@ function Meter({ s }: {
     </b>
   </span>;
 }
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;rosterConfigured?:boolean;rosterExportAt?:number;rosterUnavailable?:boolean;rosterHistoryIncomplete?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;preAgyCollector?:boolean;rosterConfigured?:boolean;rosterExportAt?:number;rosterUnavailable?:boolean;rosterHistoryIncomplete?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
@@ -296,6 +296,7 @@ export default function Board({initial}:{initial:PageData}) {
         </div>
         {!focus && health.rosterConfigured && <p role={health.rosterUnavailable ? "alert" : undefined}>{health.rosterUnavailable ? 'Enrollment export could not be refreshed or saved; showing available names and retaining the last valid copy if one exists.' : 'Enrollment export loaded.'}{health.rosterExportAt ? ' Export file updated '+new Date(health.rosterExportAt*1000).toLocaleString()+'.' : ''}</p>}
         {!focus && health.rosterHistoryIncomplete && <p role="alert">Some last-seen history could not be retained; missing details are unknown.</p>}
+        {!focus && health.preAgyCollector && <section className="panel setting" role="alert"><h2>Collector upgrade needed for agy</h2><p>Collector build 92adcf2 predates agy support. Older collectors can show agy sessions as Codex or without a model; upgrade them to report agy accurately.</p></section>}
         {focus && health.recovery && <p role="alert">{health.recovery}</p>}
         {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
         {focus && health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}
