@@ -323,9 +323,7 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 		keepPlace(row, t, p.session, server)
 		setField(row, "pane", pane)
 		setField(row, "name", displayName(t.ID, p.session))
-		// A recognizable foreground harness can replace a previous harness in
-		// the same pane. Unrecognized commands do not erase a registration.
-		if cli := paneHarness(p.command); cli != "none" && cli != t.CLI {
+		if cli := paneHarness(p.command); t.CLI == "none" && cli != "none" {
 			setField(row, "cli", cli)
 		}
 		next = append(next, row)
