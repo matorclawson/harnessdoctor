@@ -4,6 +4,7 @@ import { AdvisoryLifecycle } from './advisory-lifecycle.ts';
 
 test('advisory lifecycle fences withdrawal, reordered responses and uncertain clocks', () => {
   const life = new AdvisoryLifecycle<string>();
+  assert.equal(life.authorize(1), true);
   const first = life.begin(1000);
   assert.equal(life.accept(first, { epoch: 1, revision: 1, remainingMs: 30000, value: 'first' }, 2000), true);
   assert.deepEqual(life.display(2000), { value: 'first', ageUpperBoundSeconds: 1 });
@@ -28,4 +29,20 @@ test('advisory lifecycle fences withdrawal, reordered responses and uncertain cl
   const beforeSuspend = life.begin(18000);
   life.invalidate();
   assert.equal(life.accept(beforeSuspend, { epoch: 3, revision: 3, remainingMs: 30000, value: 'suspended' }, 19000), false);
+
+  const beforeSample = new AdvisoryLifecycle<string>();
+  assert.equal(beforeSample.authorize(4), true);
+  const pending = beforeSample.begin(100);
+  beforeSample.withdraw();
+  assert.equal(beforeSample.authorize(4), false);
+  assert.equal(beforeSample.accept(pending, { epoch: 4, revision: 1, remainingMs: 30000, value: 'withdrawn' }, 200), false);
+  assert.equal(beforeSample.authorize(5), true);
+  const old = beforeSample.begin(300);
+  assert.equal(beforeSample.accept(old, { epoch: 5, revision: 1, remainingMs: 30000, value: 'visible' }, 400), true);
+  const inFlight = beforeSample.begin(500);
+  assert.equal(beforeSample.authorize(6), true);
+  assert.equal(beforeSample.display(600), null);
+  assert.equal(beforeSample.accept(inFlight, { epoch: 6, revision: 1, remainingMs: 30000, value: 'late' }, 600), false);
+  assert.equal(beforeSample.tombstone(5, 2), false);
+  assert.equal(beforeSample.authorize(6), false);
 });
