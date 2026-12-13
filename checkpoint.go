@@ -11,10 +11,12 @@ import (
 // A checkpoint accelerates the application projection. The journal remains authoritative.
 // Floor keeps a degraded recovery visible after later restarts.
 type projection struct {
-	Next   int64
-	Anchor [32]byte
-	Seats  map[string]*Detail
-	Floor  int64
+	Next                    int64
+	Anchor                  [32]byte
+	Seats                   map[string]*Detail
+	Floor                   int64
+	RosterLast              map[string]rosterLastSeen `json:",omitempty"`
+	RosterHistoryIncomplete bool                      `json:",omitempty"`
 }
 
 func (e *Engine) saveCheckpoint() error {
@@ -28,7 +30,7 @@ func (e *Engine) saveCheckpoint() error {
 	record, err := e.node.Read(context.Background(), part, e.next-1, false)
 	var data []byte
 	if err == nil {
-		data, err = json.Marshal(projection{e.next, sha256.Sum256(record.Value), e.seats, e.floor})
+		data, err = json.Marshal(projection{Next: e.next, Anchor: sha256.Sum256(record.Value), Seats: e.seats, Floor: e.floor, RosterLast: e.rosterLast, RosterHistoryIncomplete: e.rosterHistoryIncomplete})
 	}
 	e.mu.RUnlock()
 	if err != nil {
@@ -67,6 +69,35 @@ func (e *Engine) restoreCheckpoint() {
 	for id, d := range p.Seats {
 		if d == nil || id != d.Seat.ID || len(d.Points) > 96 || len(d.History) > 96 {
 			return
+		}
+	}
+	if e.roster.path != "" && len(p.RosterLast) <= rosterHistoryLimit {
+		if p.RosterLast == nil {
+			e.rosterHistoryIncomplete = true
+		}
+		valid := true
+		for name, seen := range p.RosterLast {
+			if !validID(name) || seen.At <= 0 || (!seen.Ambiguous && !validID(seen.SourceID)) {
+				valid = false
+				break
+			}
+		}
+		if valid && p.RosterLast != nil {
+			e.rosterLast = p.RosterLast
+			e.rosterHistoryIncomplete = p.RosterHistoryIncomplete
+		} else if !valid {
+			e.rosterHistoryIncomplete = true
+		}
+	} else if e.roster.path != "" && len(p.RosterLast) > rosterHistoryLimit {
+		e.rosterHistoryIncomplete = true
+	}
+	if e.roster.path != "" {
+		// The existing projection may predate roster history. Its current
+		// rows are still valid evidence even when older history is unknown.
+		for _, detail := range p.Seats {
+			if rememberRosterSeat(e.rosterLast, detail.Seat) {
+				e.rosterHistoryIncomplete = true
+			}
 		}
 	}
 	e.seats = p.Seats

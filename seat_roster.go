@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -20,7 +22,7 @@ type enrollmentRoster struct {
 
 // readEnrollmentRoster reads an explicit one-name-per-line export. It rejects
 // duplicates, invalid identities, empty exports and oversized input rather than
-// presenting a partial file as the complete enrollment list.
+// silently dropping malformed lines. It cannot establish export completeness.
 func readEnrollmentRoster(path string) (*enrollmentRoster, error) {
 	if path == "" {
 		return nil, nil
@@ -51,6 +53,9 @@ func readEnrollmentRoster(path string) (*enrollmentRoster, error) {
 		}
 		seen[name] = true
 		names = append(names, name)
+		if len(names) > rosterHistoryLimit {
+			return nil, errors.New("enrollment roster exceeds supported size")
+		}
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
@@ -138,4 +143,167 @@ func reconcileEnrollmentRoster(names []string, current []Seat, history map[strin
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+// rosterCache keeps the last valid export across transient read/parse errors.
+// A failed refresh is exposed separately; it never means every seat vanished.
+type rosterCache struct {
+	sync.Mutex
+	path, cachePath        string
+	latest                 *enrollmentRoster
+	loaded, problem, dirty bool
+}
+type storedEnrollmentRoster struct {
+	Schema     int
+	Source     string
+	Names      []string
+	ExportedAt time.Time
+}
+
+func readCachedEnrollmentRoster(path, source string) *enrollmentRoster {
+	if path == "" {
+		return nil
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil
+	}
+	info, statErr := f.Stat()
+	data, readErr := io.ReadAll(io.LimitReader(f, (4<<20)+1))
+	closeErr := f.Close()
+	if errors.Join(statErr, readErr, closeErr) != nil || !info.Mode().IsRegular() || len(data) > 4<<20 {
+		return nil
+	}
+	var stored storedEnrollmentRoster
+	if strict(data, &stored) != nil || stored.Schema != 1 || stored.Source != source || len(stored.Names) == 0 || len(stored.Names) > rosterHistoryLimit || stored.ExportedAt.IsZero() {
+		return nil
+	}
+	for i, name := range stored.Names {
+		if !validID(name) || (i > 0 && stored.Names[i-1] >= name) {
+			return nil
+		}
+	}
+	return &enrollmentRoster{Names: stored.Names, ExportedAt: stored.ExportedAt}
+}
+func (c *rosterCache) snapshot() (*enrollmentRoster, bool) {
+	c.Lock()
+	defer c.Unlock()
+	if c.path == "" {
+		return nil, false
+	}
+	if !c.loaded {
+		c.latest = readCachedEnrollmentRoster(c.cachePath, c.path)
+		c.loaded = true
+	}
+	current, err := readEnrollmentRoster(c.path)
+	c.problem = err != nil
+	if err == nil {
+		changed := c.latest == nil || !slices.Equal(c.latest.Names, current.Names) || !c.latest.ExportedAt.Equal(current.ExportedAt)
+		if (changed || c.dirty) && c.cachePath != "" {
+			c.dirty = true
+			if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: current.Names, ExportedAt: current.ExportedAt}); err != nil {
+				c.problem = true
+			} else {
+				c.dirty = false
+			}
+		}
+		c.latest = current
+	} else if c.dirty && c.latest != nil && c.cachePath != "" {
+		if err := atomicJSON(c.cachePath, storedEnrollmentRoster{Schema: 1, Source: c.path, Names: c.latest.Names, ExportedAt: c.latest.ExportedAt}); err == nil {
+			c.dirty = false
+		}
+	}
+	if c.latest == nil {
+		return nil, c.problem
+	}
+	copy := *c.latest
+	copy.Names = append([]string(nil), c.latest.Names...)
+	return &copy, c.problem
+}
+
+// addUnobservedEnrollments leaves all actual observations intact and adds an
+// explicitly unknown row for each enrolled name that has no observation.
+func addUnobservedEnrollments(rows []Seat, roster *enrollmentRoster, history map[string]rosterLastSeen) []Seat {
+	if roster == nil {
+		return rows
+	}
+	present := make(map[string]bool, len(rows)*2)
+	for _, row := range rows {
+		present[row.ID] = true
+		if row.Name != "" {
+			present[row.Name] = true
+		}
+	}
+	for _, name := range roster.Names {
+		if !present[name] {
+			row := Seat{ID: name, CLI: "unknown", Host: "unknown", State: "unknown", Rule: "roster.unobserved"}
+			if last, ok := history[name]; ok {
+				row.At = last.At
+				if last.Ambiguous {
+					row.Rule = "roster.ambiguous"
+				} else {
+					row.Host, row.CLI, row.Rule = last.Host, last.Harness, "roster.not-current"
+				}
+				if row.Host == "" {
+					row.Host = "unknown"
+				}
+				if row.CLI == "" {
+					row.CLI = "unknown"
+				}
+			}
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+const rosterHistoryLimit = 10000
+
+type rosterLastSeen struct {
+	SourceID  string
+	Host      string
+	Harness   string
+	At        int64
+	Ambiguous bool
+}
+
+// rememberRosterSeat retains only last-seen metadata, not screen contents or
+// mail. Distinct source identities sharing a name stay ambiguous rather than
+// assigning one seat another seat's host or harness.
+func rememberRosterSeat(history map[string]rosterLastSeen, s Seat) bool {
+	switch s.State {
+	case "retired", "offline", "gone", "no-runner", "unknown", "collector-stale", "collector-revoked":
+		return false
+	}
+	if !validID(s.ID) || s.At <= 0 || s.Host == "" || s.Host == "unknown" || s.CLI == "" || s.CLI == "none" || s.CLI == "unknown" {
+		return false
+	}
+	if s.At > now()+180 {
+		return true
+	}
+	keys := []string{s.ID}
+	if s.Name != "" && s.Name != s.ID && validID(s.Name) {
+		keys = append(keys, s.Name)
+	}
+	incomplete := false
+	for _, name := range keys {
+		prior, exists := history[name]
+		if !exists && len(history) >= rosterHistoryLimit {
+			incomplete = true
+			continue
+		}
+		if exists && prior.SourceID != s.ID {
+			history[name] = rosterLastSeen{At: max(prior.At, s.At), Ambiguous: true}
+			continue
+		}
+		if prior.Ambiguous {
+			prior.At = max(prior.At, s.At)
+			history[name] = prior
+			continue
+		}
+		if !exists || s.At >= prior.At {
+			history[name] = rosterLastSeen{SourceID: s.ID, Host: s.Host, Harness: s.CLI, At: s.At}
+		}
+	}
+	return incomplete
 }

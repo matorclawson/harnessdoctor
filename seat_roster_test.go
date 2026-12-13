@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -81,5 +82,275 @@ func TestEnrollmentRosterReconcilesWithoutInventingEvidence(t *testing.T) {
 	rows, err = reconcileEnrollmentRoster([]string{"equal"}, []Seat{{ID: "equal", State: "working", At: 150}}, nil, map[string]stopRecord{"equal": {StoppedAt: "1970-01-01T00:02:30Z"}})
 	if err != nil || rows[0].State != "offline" {
 		t.Fatalf("equal timestamps: rows=%+v err=%v", rows, err)
+	}
+}
+
+func TestBoardShowsEnrollmentAndKeepsLastValidExport(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "roster.txt")
+	if err := os.WriteFile(path, []byte("live\nnever\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := open(filepath.Join(dir, "engine"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	e.roster.path = path
+	if err := e.put(ctx, session("live")); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.board()
+	if len(rows) != 2 {
+		t.Fatalf("rows=%+v", rows)
+	}
+	var missing *Seat
+	for i := range rows {
+		if rows[i].ID == "never" {
+			missing = &rows[i]
+		}
+	}
+	if missing == nil || missing.State != "unknown" || missing.Rule != "roster.unobserved" || missing.At != 0 {
+		t.Fatalf("unobserved=%+v", missing)
+	}
+	if d := e.detailCopy("never"); d == nil || d.Session.Rule != "roster.unobserved" {
+		t.Fatalf("detail=%+v", d)
+	}
+	if err := os.WriteFile(path, []byte("bad name\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = e.board()
+	if len(rows) != 2 {
+		t.Fatalf("failed refresh lost roster: %+v", rows)
+	}
+	health := e.health(false)
+	if health["rosterUnavailable"] != true || health["rosterExportAt"] == nil {
+		t.Fatalf("health=%+v", health)
+	}
+	if err := os.WriteFile(path, []byte("live\nnew\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = e.board()
+	if len(rows) != 2 {
+		t.Fatalf("new roster=%+v", rows)
+	}
+	for _, row := range rows {
+		if row.ID == "never" {
+			t.Fatal("removed enrollment persisted after valid refresh")
+		}
+	}
+	if e.health(false)["rosterUnavailable"] != nil {
+		t.Fatal("refresh still marked unavailable")
+	}
+}
+
+func TestEnrollmentRosterCacheSurvivesRestartAndRetriesPersistence(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "enrolled.txt")
+	cache := filepath.Join(dir, "state", "roster.json")
+	if err := os.WriteFile(source, []byte("one\ntwo\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := &rosterCache{path: source, cachePath: cache}
+	if got, problem := c.snapshot(); got == nil || !problem {
+		t.Fatalf("first persist got=%+v problem=%v", got, problem)
+	}
+	if err := os.Mkdir(filepath.Dir(cache), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, problem := c.snapshot(); problem {
+		t.Fatal("did not retry roster persistence")
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	reopened := &rosterCache{path: source, cachePath: cache}
+	got, problem := reopened.snapshot()
+	if !problem || got == nil || !reflect.DeepEqual(got.Names, []string{"one", "two"}) {
+		t.Fatalf("cached roster=%+v problem=%v", got, problem)
+	}
+	other := &rosterCache{path: source + "-different", cachePath: cache}
+	if got, _ := other.snapshot(); got != nil {
+		t.Fatal("used another source's cached roster")
+	}
+}
+
+func TestRosterHistoryPreservesEvidenceAndMarksConflicts(t *testing.T) {
+	h := map[string]rosterLastSeen{}
+	rememberRosterSeat(h, Seat{ID: "pane-one", Name: "seat", Host: "host-a", CLI: "agy", State: "working", At: 100})
+	rememberRosterSeat(h, Seat{ID: "pane-one", Name: "seat", Host: "host-b", CLI: "Codex", State: "idle-ok", At: 90})
+	if got := h["seat"]; got.Host != "host-a" || got.At != 100 || got.Ambiguous {
+		t.Fatalf("older evidence replaced current: %+v", got)
+	}
+	rememberRosterSeat(h, Seat{ID: "pane-two", Name: "seat", Host: "host-c", CLI: "Codex", State: "working", At: 110})
+	if got := h["seat"]; !got.Ambiguous || got.Host != "" || got.Harness != "" || got.At != 110 {
+		t.Fatalf("collision attributed: %+v", got)
+	}
+	rememberRosterSeat(h, Seat{ID: "pane-one", Name: "seat", State: "retired", At: 120})
+	if h["seat"].At != 110 {
+		t.Fatal("retirement invented a last seen observation")
+	}
+}
+
+func TestEnrollmentRosterRetainsLastSeenAfterRetirementAndRestart(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "roster.txt")
+	if err := os.WriteFile(source, []byte("seat-one\nnever\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "engine")
+	e, err := openWithRoster(path, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := session("seat-one")
+	live.Host = "host-a"
+	live.CLI = "agy"
+	live.At = 100
+	if err := e.put(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.put(ctx, Seat{ID: "seat-one", State: "retired", At: 110}); err != nil {
+		t.Fatal(err)
+	}
+	// Persist the valid export before simulating its disappearance on restart.
+	if rows, _ := e.board(); len(rows) != 2 {
+		t.Fatalf("initial roster=%+v", rows)
+	}
+	if err := e.saveCheckpoint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	e, err = openWithRoster(path, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	if e.health(false)["rosterUnavailable"] != true {
+		t.Fatal("missing source not reported")
+	}
+	rows, _ := e.board()
+	byID := map[string]Seat{}
+	for _, row := range rows {
+		byID[row.ID] = row
+	}
+	if row := byID["seat-one"]; row.State != "unknown" || row.Rule != "roster.not-current" || row.Host != "host-a" || row.CLI != "agy" || row.At != 100 {
+		t.Fatalf("last seen=%+v", row)
+	}
+	if row := byID["never"]; row.Rule != "roster.unobserved" || row.At != 0 || row.Host != "unknown" {
+		t.Fatalf("never=%+v", row)
+	}
+	if got := e.detailCopy("seat-one"); got == nil || got.Session.At != 100 {
+		t.Fatalf("detail=%+v", got)
+	}
+}
+
+func TestEnrollmentRosterMarksHistoryBeforeOptInUnknown(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "engine")
+	source := filepath.Join(dir, "roster.txt")
+	if err := os.WriteFile(source, []byte("old\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.put(ctx, session("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.put(ctx, Seat{ID: "old", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.saveCheckpoint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	e, err = openWithRoster(path, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	if e.health(false)["rosterHistoryIncomplete"] != true {
+		t.Fatal("pre-opt-in history was presented as complete")
+	}
+	rows, _ := e.board()
+	if len(rows) != 1 || rows[0].Rule != "roster.unobserved" || rows[0].At != 0 {
+		t.Fatalf("rows=%+v", rows)
+	}
+}
+
+func TestEnrollmentRosterRetriesCacheAfterSourceDisappears(t *testing.T) {
+	dir := t.TempDir()
+	source := filepath.Join(dir, "enrolled.txt")
+	cache := filepath.Join(dir, "state", "roster.json")
+	if err := os.WriteFile(source, []byte("one\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	c := &rosterCache{path: source, cachePath: cache}
+	if _, problem := c.snapshot(); !problem {
+		t.Fatal("expected initial cache failure")
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Dir(cache), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, problem := c.snapshot(); !problem {
+		t.Fatal("missing source should remain visible")
+	}
+	reopened := &rosterCache{path: source, cachePath: cache}
+	if got, problem := reopened.snapshot(); !problem || got == nil || len(got.Names) != 1 {
+		t.Fatalf("cache after retry=%+v problem=%v", got, problem)
+	}
+}
+
+func TestEnrollmentRosterSeedsLastSeenFromExistingProjection(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "engine")
+	source := filepath.Join(dir, "roster.txt")
+	if err := os.WriteFile(source, []byte("seat-one\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e, err := open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := session("seat-one")
+	live.Host = "host-a"
+	live.CLI = "agy"
+	live.At = 100
+	if err := e.put(ctx, live); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.saveCheckpoint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	e, err = openWithRoster(path, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	if err := e.put(ctx, Seat{ID: "seat-one", State: "retired", At: 110}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := e.board()
+	if len(rows) != 1 || rows[0].Host != "host-a" || rows[0].CLI != "agy" || rows[0].At != 100 {
+		t.Fatalf("rows=%+v", rows)
 	}
 }

@@ -86,7 +86,7 @@ const reasons: Record<string, string> = {
   "screen.unrecognized": "The terminal did not match a configured rule."
 };
 // Why a state could not be told, and what to try.
-const unknownWhy:Record<string,[string,string]>={'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'processes.unavailable':['Processes not readable','The collector could not run ps on that machine.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'pane.ambiguous':['Several panes in this session','Its recorded pane is gone and the session has more than one. Register the pane to watch.'],'tmux.timeout':['tmux did not answer in time','The collector is degraded. See its log on that machine.'],'tmux.missing':['tmux not found','Check the PATH of the collector service.'],'tmux.failed':['tmux reported an error','The collector log on that machine has the message.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
+const unknownWhy:Record<string,[string,string]>={'roster.unobserved':['No live observation','This enrolled seat has not been observed by a collector. Host, harness and last seen are unknown.'],'roster.not-current':['No current observation','The last observed host, harness and time are shown; the seat’s current state is unknown.'],'roster.ambiguous':['Multiple seat identities','The last host and harness cannot be attributed safely.'],'screen.unrecognized':['Screen not recognized','The state rules may be older than this harness. Upgrading the collector brings newer rules.'],'processes.unavailable':['Processes not readable','The collector could not run ps on that machine.'],'pane.unavailable':['Pane not readable','Check that the collector runs in the account that owns the tmux server.'],'capture.unavailable':['Pane not readable','tmux listed the pane but its screen could not be captured.'],'pane.ambiguous':['Several panes in this session','Its recorded pane is gone and the session has more than one. Register the pane to watch.'],'tmux.timeout':['tmux did not answer in time','The collector is degraded. See its log on that machine.'],'tmux.missing':['tmux not found','Check the PATH of the collector service.'],'tmux.failed':['tmux reported an error','The collector log on that machine has the message.'],'mail.unavailable':['Message service not answering','The session is at its prompt; whether messages wait is unknown.'],'collector.heartbeat':['Collector offline','No report for over a minute. Check the collector on its machine.']};
 const why=(s:{State:string;Rule:string})=>s.State==='unknown'||s.State==='collector-stale'?unknownWhy[s.Rule]:undefined;
 const noContext='Not available: no usage log is configured for this session.';
 const noMail='Not available: no message service is configured.';
@@ -131,7 +131,7 @@ function Meter({ s }: {
     </b>
   </span>;
 }
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;rosterConfigured?:boolean;rosterExportAt?:number;rosterUnavailable?:boolean;rosterHistoryIncomplete?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
@@ -177,7 +177,7 @@ export default function Board({initial}:{initial:PageData}) {
     const c = new AbortController(); async function run() {
       let refreshed=0; let cursor: number | undefined=initial.cursor; while (!c.signal.aborted) {
         try {
-          if (cursor === undefined || (initial.health.split && Date.now()-refreshed>=10000)) {
+          if (cursor === undefined || ((initial.health.split || initial.health.rosterConfigured) && Date.now()-refreshed>=10000)) {
             setHealth(await get('/api/health', c.signal)); refreshed=Date.now();
             const b = await get('/api/sessions', c.signal);
             setSessions(b.sessions);
@@ -221,7 +221,7 @@ export default function Board({initial}:{initial:PageData}) {
           setDetailError(true);
       }); return () => c.abort();
   }, [selected, current?.At, current?.State, status]);
-  const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host)), stuck = sessions.filter(s => s.State === 'unknown' && s.Rule === 'screen.unrecognized' && t - s.Since > 180);
+  const attention = sessions.filter(s => band(s.State) === 'attention'), active = sessions.filter(s => s.State === 'working'), idle = sessions.filter(s => s.State === 'idle-ok'), hosts = new Set(sessions.map(s => s.Host).filter(host => host && host !== 'unknown')), stuck = sessions.filter(s => s.State === 'unknown' && s.Rule === 'screen.unrecognized' && t - s.Since > 180);
   const focus = route === 'attention';
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
   const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
@@ -294,6 +294,8 @@ export default function Board({initial}:{initial:PageData}) {
           <span className="host">
             <Monitor size={15} />{hosts.size} {hosts.size === 1 ? 'host' : 'hosts'}</span>
         </div>
+        {!focus && health.rosterConfigured && <p role={health.rosterUnavailable ? "alert" : undefined}>{health.rosterUnavailable ? 'Enrollment export could not be refreshed or saved; showing available names and retaining the last valid copy if one exists.' : 'Enrollment export loaded.'}{health.rosterExportAt ? ' Export file updated '+new Date(health.rosterExportAt*1000).toLocaleString()+'.' : ''}</p>}
+        {!focus && health.rosterHistoryIncomplete && <p role="alert">Some last-seen history could not be retained; missing details are unknown.</p>}
         {focus && health.recovery && <p role="alert">{health.recovery}</p>}
         {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
         {focus && health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}

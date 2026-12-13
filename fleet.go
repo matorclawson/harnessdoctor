@@ -445,6 +445,22 @@ func (e *Engine) health(demo bool) map[string]any {
 		recovery = fmt.Sprintf("Recovery started at offset %d; history before it is missing.", e.floor)
 	}
 	report := map[string]any{"demo": demo, "version": version, "split": e.split, "stale": stale, "conflicts": conflicts, "recovery": recovery}
+	if e.roster.path != "" {
+		roster, problem := e.roster.snapshot()
+		report["rosterConfigured"] = true
+		if roster != nil {
+			report["rosterExportAt"] = roster.ExportedAt.Unix()
+		}
+		if problem {
+			report["rosterUnavailable"] = true
+		}
+		e.mu.RLock()
+		incomplete := e.rosterHistoryIncomplete
+		e.mu.RUnlock()
+		if incomplete {
+			report["rosterHistoryIncomplete"] = true
+		}
+	}
 	report["release"], report["upgraded"] = e.release, e.upgraded
 	if e.ghProblem != "" {
 		report["github"] = e.ghProblem

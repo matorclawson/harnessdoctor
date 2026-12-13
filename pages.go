@@ -244,6 +244,12 @@ func (e *Engine) detailCopy(id string) *sessionDocument {
 	d := e.seats[id]
 	if d == nil {
 		e.mu.RUnlock()
+		rows, _ := e.board()
+		for _, row := range rows {
+			if row.ID == id && strings.HasPrefix(row.Rule, "roster.") {
+				return &sessionDocument{Session: row}
+			}
+		}
 		return nil
 	}
 	v := sessionDocument{Session: d.Seat}

@@ -280,36 +280,43 @@ func owing(s Seat) int64 {
 var part = d.Partition{Topic: "seat-observations"}
 
 type Engine struct {
-	unread       holds
-	rewritten    int64 // the journal's size after the last trim; used by trim alone
-	activity     activityHeld
-	checkpointMu sync.Mutex
-	fleet        *fleet
-	split        bool
-	repoFrame    repoFrame
-	repository   RepoBoard
-	repoChanged  chan struct{} // closed at the next published board
-	worked       workedMemory
-	owners       ownerCatalog
-	ownerSignIn  bool // reading owners' repositories needs it
-	ghProblem    string
-	census       census
-	floor        int64 // nonzero when history before this offset is missing
-	release      string
-	upgraded     string
-	dir          string
-	mu           sync.RWMutex
-	node         *d.Node
-	seats        map[string]*Detail
-	next         int64
+	unread                  holds
+	rewritten               int64 // the journal's size after the last trim; used by trim alone
+	activity                activityHeld
+	checkpointMu            sync.Mutex
+	fleet                   *fleet
+	split                   bool
+	repoFrame               repoFrame
+	repository              RepoBoard
+	repoChanged             chan struct{} // closed at the next published board
+	worked                  workedMemory
+	owners                  ownerCatalog
+	ownerSignIn             bool // reading owners' repositories needs it
+	ghProblem               string
+	census                  census
+	roster                  rosterCache
+	rosterLast              map[string]rosterLastSeen
+	rosterHistoryIncomplete bool
+	floor                   int64 // nonzero when history before this offset is missing
+	release                 string
+	upgraded                string
+	dir                     string
+	mu                      sync.RWMutex
+	node                    *d.Node
+	seats                   map[string]*Detail
+	next                    int64
 }
 
-func open(dir string) (*Engine, error) {
+func open(dir string) (*Engine, error) { return openWithRoster(dir, "") }
+
+func openWithRoster(dir, rosterPath string) (*Engine, error) {
 	n, e := d.Open(dir, d.Config{Node: "doctor", Nodes: []string{"doctor"}, Topics: map[string]int{part.Topic: 1, "seat-alerts": 1, repoPartition.Topic: 1}})
 	if e != nil {
 		return nil, e
 	}
-	en := &Engine{dir: dir, node: n, seats: map[string]*Detail{}}
+	en := &Engine{dir: dir, node: n, seats: map[string]*Detail{}, rosterLast: map[string]rosterLastSeen{}}
+	en.roster.path = rosterPath
+	en.roster.cachePath = filepath.Join(dir, "enrollment-roster-cache.json")
 	en.unread.path = filepath.Join(dir, "held.json")
 	en.restoreCheckpoint()
 	if en.next == 0 {
@@ -330,6 +337,9 @@ func open(dir string) (*Engine, error) {
 		}
 		en.next = floor
 		en.floor = floor
+		if rosterPath != "" && floor > 0 {
+			en.rosterHistoryIncomplete = true
+		}
 	}
 	if err := en.restoreRepos(); err != nil {
 		n.Close()
@@ -353,6 +363,9 @@ func open(dir string) (*Engine, error) {
 	}
 }
 func (e *Engine) apply(s Seat, off int64) {
+	if e.roster.path != "" && rememberRosterSeat(e.rosterLast, s) {
+		e.rosterHistoryIncomplete = true
+	}
 	if s.State == "retired" {
 		delete(e.seats, s.ID)
 		e.next = off + 1
@@ -404,7 +417,14 @@ func (e *Engine) board() ([]Seat, int64) {
 	for _, v := range e.seats {
 		a = append(a, v.Seat)
 	}
+	history := make(map[string]rosterLastSeen, len(e.rosterLast))
+	for name, seen := range e.rosterLast {
+		history[name] = seen
+	}
 	e.mu.RUnlock()
+	if roster, _ := e.roster.snapshot(); roster != nil {
+		a = addUnobservedEnrollments(a, roster, history)
+	}
 	e.showCollectorState(a)
 	sort.Slice(a, func(i, j int) bool {
 		if rank(a[i].State) != rank(a[j].State) {

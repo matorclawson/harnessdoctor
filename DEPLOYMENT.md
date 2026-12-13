@@ -183,6 +183,12 @@ harnessdoctor collector start
 
 If the server has revoked or forgotten the stored credential, `collector pair` renames it to `collector.json.revoked-TIME` and pairs again; the signed-in owner still approves.
 
+## Show an exported enrollment roster
+
+A server can read a periodically refreshed, one-seat-name-per-line export from the inbox enrollment list using `-enrollment-roster /absolute/path/to/enrolled-seats.txt`. The server reads names only; it does not read an inbox credential. The Sessions page shows an unknown row for an enrolled seat with no current observation and dates the export by the file's modification time. Write a complete replacement atomically: invalid, duplicate or empty files are rejected, the last valid snapshot is retained, and the page reports that refresh is unavailable. The export's source must actually be the inbox enrollment list; this option does not verify its completeness or refresh it.
+
+For observations made while this option is enabled, the server retains last-seen host and harness through retirement and restart. It cannot reconstruct facts that were already lost before the option was enabled or journal history that was trimmed; those fields remain unknown. Stop reasons and background-task counts require separate evidence and are not supplied by the export.
+
 ## Install the server so it can be upgraded
 
 Keep releases as `/opt/harnessdoctor/releases/VERSION` with `/opt/harnessdoctor/current` linking to the one served, and point the service file at `/opt/harnessdoctor/current/run server ...`. Set `HARNESSDOCTOR_DATA`, `HARNESSDOCTOR_CONFIG` and `HARNESSDOCTOR_SERVICE` in `/etc/harnessdoctor/upgrade.env`, owned by root and not writable by others. The upgrade refuses a service file that does not run `current`. On Linux it also needs `flock`, from util-linux, and refuses to start without it.

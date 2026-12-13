@@ -327,6 +327,7 @@ func main() {
 	addr := flag.String("listen", "127.0.0.1:8812", "HTTP listen address")
 	web := flag.String("web", "web/out", "static Next.js export")
 	conf := flag.String("config", "", "session inventory (default config/sessions.json)")
+	rosterPath := flag.String("enrollment-roster", "", "dated one-seat-per-line inbox enrollment export")
 	rp := flag.String("rules", "config/rules.json", "versioned rules")
 	board := flag.String("board", "", "terminal board daemon URL")
 	boardSort := flag.String("sort", "priority", "terminal sort: priority, context, age or name")
@@ -337,6 +338,9 @@ func main() {
 	cert := flag.String("tls-cert", "", "PEM certificate chain for direct HTTPS")
 	key := flag.String("tls-key", "", "PEM private key for direct HTTPS")
 	flag.Parse()
+	if *rosterPath != "" && !filepath.IsAbs(*rosterPath) {
+		must(errors.New("enrollment roster path must be absolute"))
+	}
 	if (*cert == "") != (*key == "") {
 		must(errors.New("supply both -tls-cert and -tls-key"))
 	}
@@ -419,7 +423,7 @@ func main() {
 	must(err)
 	defer lock.Close()
 	must(syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB))
-	e, err := open(*dir)
+	e, err := openWithRoster(*dir, *rosterPath)
 	must(err)
 	defer e.node.Close()
 	defer func() {
