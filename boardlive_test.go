@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"testing"
 )
@@ -43,6 +44,41 @@ func TestARowFollowsItsHarnessAndLeavesWithItsSession(t *testing.T) {
 	look("beta", "zsh")
 	if rows, _ := e.board(); len(rows) != 0 {
 		t.Fatalf("a closed session is still listed: %+v", rows)
+	}
+}
+
+// Reclaiming a followed pane retains the canonical ID while the process-table
+// observation, not the old registration, determines the live harness.
+func TestReclaimedSeatObservesHarnessReplacement(t *testing.T) {
+	generated := followedID("dev", "1.1", "%2")
+	in := []byte(fmt.Sprintf(`{"follow":true,"tmuxServer":"1.1","staleSeconds":300,"contextFraction":0.85,"loopSamples":6,"alertSeconds":120,"sessions":[{"id":"seat","host":"h","cli":"Claude Code","pane":"%%1","session":"seat","tmux":"1.1","log":"/old","window":1234},{"id":%q,"host":"h","cli":"Codex","pane":"%%2","name":"seat","followed":true}]}`, generated))
+	out, err := followInventory(in, "dev", "1.1", []livePane{{id: "%2", session: "seat", command: "codex", active: true}}, "h")
+	if err != nil || out == nil {
+		t.Fatalf("follow: %v", err)
+	}
+	c, err := parseInventory(out)
+	if err != nil || len(c.Seats) != 1 {
+		t.Fatalf("inventory: %+v %v", c.Seats, err)
+	}
+	row := c.Seats[0]
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	if err := e.put(context.Background(), Seat{ID: "seat", CLI: "Claude Code", At: now(), Window: 1234, Usage: Usage{Tokens: 900}}); err != nil {
+		t.Fatal(err)
+	}
+	pid := os.Getpid()
+	sample := paneSample{available: true, server: "1.1", panes: map[string]*sampledPane{"%2": {pid: pid, sessions: []string{"seat"}, state: "working", rule: "screen"}}}
+	sample.places = locate(c.Seats, "1.1", sample.panes)
+	sample.judge(c.Seats, []censusProcess{{pid, 1, "codex", []string{"codex"}, false}})
+	if err := collect(context.WithValue(context.Background(), paneKey{}, sample), row, Config{LoopSamples: 3}, Rules{}, e); err != nil {
+		t.Fatal(err)
+	}
+	got := e.prior("seat")
+	if got.CLI != "Codex" || got.Window != 0 || got.Usage.Tokens != 0 || got.ID != "seat" {
+		t.Fatalf("replacement observation: %+v", got)
 	}
 }
 
