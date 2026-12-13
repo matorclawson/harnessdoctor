@@ -117,6 +117,7 @@ The list of sessions is fixed at registration. A collector can instead [follow i
 
 - Registration needs a tmux pane. A plain shell works inside tmux.
 - Token usage is read from Codex and Claude Code logs. A session without a readable token log can show as unknown.
+- The ENG-UK verification gate covers cooperating host-lock jobs and accidental writes; it does not protect its source, scratch or receipts from unrelated processes running as the same account. Separate macOS users per seat (item 9) are the intended boundary against hostile code in another seat; the gate does not establish that separation.
 
 ## License
 
