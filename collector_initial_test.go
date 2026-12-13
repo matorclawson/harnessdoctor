@@ -173,18 +173,18 @@ func TestStartupOperationsPhysicalFullDisk(t *testing.T) {
 
 func TestCollectorInitialPhysicalPressureRecovery(t *testing.T) {
 	for _, tc := range []struct {
-		name                          string
-		necessary, full, open, marker bool
+		name                                      string
+		necessary, full, open, marker, regenerate bool
 	}{
-		{"status-only", false, false, false, false}, {"retirement", true, false, false, false}, {"full-disk", false, true, false, false}, {"full-outbox-open", false, true, true, false}, {"full-opt-out", false, true, false, true},
+		{"status-only", false, false, false, false, false}, {"retirement", true, false, false, false, false}, {"full-disk", false, true, false, false, false}, {"full-outbox-open", false, true, true, false, false}, {"full-opt-out", false, true, false, true, false}, {"regenerate-retirement", false, false, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			collectorInitialPhysicalPressureRecovery(t, tc.necessary, tc.full, tc.open, tc.marker)
+			collectorInitialPhysicalPressureRecovery(t, tc.necessary, tc.full, tc.open, tc.marker, tc.regenerate)
 		})
 	}
 }
 
-func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, open, marker bool) {
+func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, open, marker, regenerate bool) {
 	t.Helper()
 	volume := os.Getenv("HD_PRESSURE_VOLUME")
 	if volume == "" {
@@ -198,7 +198,8 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, ope
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(dir)
-	_, fleet, profile := collectorServer(t)
+	e, fleet, profile := collectorServer(t)
+	originalProfile := profile
 	requests := make(chan envelope, 8)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/collector/batch" {
@@ -267,8 +268,21 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, ope
 	}
 	old := session("old")
 	old.At = time.Now().Add(-time.Hour).Unix()
+	if regenerate {
+		old.At = now()
+	}
 	if err = q.put(context.Background(), old); err != nil {
 		t.Fatal(err)
+	}
+	if regenerate {
+		drain(t, originalProfile, q, always)
+		if e.prior("old").ID != "old" {
+			t.Fatal("server did not accept initial session")
+		}
+		q.free = func() int64 { return 0 }
+		if err = q.put(context.Background(), Seat{ID: "old", State: "retired", At: now()}); !errors.Is(err, errDiskPressure) {
+			t.Fatalf("retirement refusal: %v", err)
+		}
 	}
 	if necessary {
 		if err = q.put(context.Background(), Seat{ID: "gone", State: "retired", At: now()}); err != nil {
@@ -379,7 +393,7 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, ope
 		if marker && (offSince(dir) <= 0 || offSince(dir) == int64(^uint64(0)>>1)) {
 			t.Fatal("opt-out marker missing after retry")
 		}
-		fresh := false
+		fresh, retired := false, false
 		for _, event := range batch.Events {
 			if event.Session != nil && event.Session.ID == "old" && event.Session.State != "retired" {
 				t.Fatal("old status was delivered")
@@ -387,9 +401,15 @@ func collectorInitialPhysicalPressureRecovery(t *testing.T, necessary, full, ope
 			if event.Session != nil && event.Session.ID == "fresh" {
 				fresh = true
 			}
+			if event.Session != nil && event.Session.ID == "old" && event.Session.State == "retired" {
+				retired = true
+			}
 		}
 		if !fresh {
 			t.Fatalf("fresh observation missing: %+v", batch)
+		}
+		if regenerate && (!retired || e.prior("old").ID != "") {
+			t.Fatalf("retirement not regenerated: %+v", batch)
 		}
 	case <-time.After(10 * time.Second):
 		log, _ := os.ReadFile(output.Name())
