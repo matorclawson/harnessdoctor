@@ -579,3 +579,31 @@ func TestProposedOAINestingBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestProposedOAIRosterFreshness(t *testing.T) {
+	now := time.Date(2026, 12, 13, 20, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name          string
+		at            time.Time
+		stale, future time.Duration
+		want          string
+	}{
+		{"fresh empty snapshot", now, 15 * time.Minute, 2 * time.Minute, "fresh"},
+		{"stale boundary", now.Add(-15 * time.Minute), 15 * time.Minute, 2 * time.Minute, "fresh"},
+		{"stale beyond boundary", now.Add(-15*time.Minute - time.Nanosecond), 15 * time.Minute, 2 * time.Minute, "stale"},
+		{"future boundary", now.Add(2 * time.Minute), 15 * time.Minute, 2 * time.Minute, "fresh"},
+		{"future beyond boundary", now.Add(2*time.Minute + time.Nanosecond), 15 * time.Minute, 2 * time.Minute, "unavailable"},
+		{"missing generation", time.Time{}, 15 * time.Minute, 2 * time.Minute, "unavailable"},
+		{"invalid stale threshold", now, 0, 2 * time.Minute, "unavailable"},
+		{"invalid future tolerance", now, 15 * time.Minute, -1, "unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := oaiRosterFreshness(tc.at, now, tc.stale, tc.future); got != tc.want {
+				t.Fatalf("got %s want %s", got, tc.want)
+			}
+		})
+	}
+	if got := oaiRosterFreshness(now, time.Time{}, time.Minute, 0); got != "unavailable" {
+		t.Fatalf("zero now: %s", got)
+	}
+}

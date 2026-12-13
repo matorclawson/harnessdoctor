@@ -43,6 +43,23 @@ type oaiRosterEntry struct {
 // established, so the parser must remain unwired until the contract is agreed.
 var oaiRosterName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
+// oaiRosterFreshness is only a wall-clock assessment of the export, not a
+// liveness signal. Callers must supply a trusted clock and deployment limits.
+func oaiRosterFreshness(exportedAt, now time.Time, staleAfter, futureTolerance time.Duration) string {
+	if exportedAt.IsZero() || now.IsZero() || staleAfter <= 0 || futureTolerance < 0 {
+		return "unavailable"
+	}
+	// Strip monotonic readings: exportedAt came from a serialized wall clock.
+	age := now.Round(0).Sub(exportedAt.Round(0))
+	if age < -futureTolerance {
+		return "unavailable"
+	}
+	if age > staleAfter {
+		return "stale"
+	}
+	return "fresh"
+}
+
 // validateOAIJSON rejects duplicate members at every depth, including in
 // extensions that the consumer otherwise ignores. Limit nesting as well as
 // bytes so untrusted extensions cannot exhaust the stack.
