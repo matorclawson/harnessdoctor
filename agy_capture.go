@@ -164,7 +164,7 @@ const agyPaneIdentityFormat = "#{pid}.#{start_time}\t#{pane_id}\t#{pane_pid}\t#{
 // hold the relevant watches. In particular a pane ID can be reused by a new
 // tmux server, so both server and pane must match the authorized target.
 func agyPanePID(ctx context.Context, server, pane string) (int, bool) {
-	if !validID(server) || !exactPane.MatchString(pane) {
+	if !validAgyServerID(server) || !exactPane.MatchString(pane) {
 		return 0, false
 	}
 	data, err := tmux(ctx, "display-message", "-p", "-t", pane, agyPaneIdentityFormat)
@@ -174,8 +174,22 @@ func agyPanePID(ctx context.Context, server, pane string) (int, bool) {
 	return parseAgyPanePID(data, server, pane)
 }
 
+func validAgyServerID(server string) bool {
+	parts := strings.Split(server, ".")
+	if len(parts) != 2 {
+		return false
+	}
+	for _, part := range parts {
+		n, err := strconv.ParseUint(part, 10, 64)
+		if err != nil || n == 0 || strconv.FormatUint(n, 10) != part {
+			return false
+		}
+	}
+	return true
+}
+
 func parseAgyPanePID(data []byte, server, pane string) (int, bool) {
-	if !validID(server) || !exactPane.MatchString(pane) || len(data) > 1024 {
+	if !validAgyServerID(server) || !exactPane.MatchString(pane) || len(data) > 1024 {
 		return 0, false
 	}
 	fields := strings.Split(strings.TrimSuffix(string(data), "\n"), "\t")

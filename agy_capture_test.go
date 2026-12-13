@@ -171,4 +171,9 @@ func TestParseAgyPanePIDRequiresMatchingLiveTarget(t *testing.T) {
 	if _, ok := parseAgyPanePID([]byte("123.456\t%1\t42\t0\n"), "123.456", "%bad"); ok {
 		t.Fatal("accepted invalid pane")
 	}
+	for _, server := range []string{"123.", ".456", "123", "0.456", "123.0", "01.456", "123.+456", "123.456.7", "18446744073709551616.1"} {
+		if _, ok := parseAgyPanePID([]byte(server+"\t%1\t42\t0\n"), server, "%1"); ok {
+			t.Fatalf("accepted invalid server identity %q", server)
+		}
+	}
 }
