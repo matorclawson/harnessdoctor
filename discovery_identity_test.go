@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestDiscoveryIdentityCandidate(t *testing.T) {
 	panes := map[string]*sampledPane{"%1": {pid: 10, sessions: []string{"seat"}}}
@@ -107,4 +110,13 @@ func TestObserveDiscoveryIdentityRejectsChangedEvidence(t *testing.T) {
 		t.Fatal("changed runner classification accepted")
 	}
 
+}
+
+func TestObserveDiscoveryIdentityRejectsInvalidTarget(t *testing.T) {
+	if _, ok := observeDiscoveryIdentity(context.Background(), "", "seat", "%1"); ok {
+		t.Fatal("missing server accepted")
+	}
+	if _, ok := observeDiscoveryIdentity(context.Background(), "1.1", "seat", "bad"); ok {
+		t.Fatal("invalid pane accepted")
+	}
 }

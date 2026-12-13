@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"context"
+	"slices"
+)
 
 // discoveryIdentityCandidate selects evidence from one complete tmux/process
 // snapshot. It is not proof of identity continuity or process-table
@@ -191,4 +194,27 @@ func observeDiscoveryIdentityWith(session, pane string, panes map[string]*sample
 		return discoveryIdentityObservation{}, false
 	}
 	return out, true
+}
+
+// observeDiscoveryIdentity samples live metadata without changing inventory.
+// This observation is not authority to reconcile: process arguments and tmux
+// membership are not held stable through an inventory write.
+func observeDiscoveryIdentity(ctx context.Context, server, session, pane string) (discoveryIdentityObservation, bool) {
+	if !validAgyServerID(server) || !validID(session) || !exactPane.MatchString(pane) {
+		return discoveryIdentityObservation{}, false
+	}
+	listing, err := tmux(ctx, "list-panes", "-a", "-F", sweepFormat)
+	if err != nil {
+		return discoveryIdentityObservation{}, false
+	}
+	observedServer, panes := parseSweep(listing)
+	if observedServer != server {
+		return discoveryIdentityObservation{}, false
+	}
+	processes, err := processTable(ctx)
+	if err != nil {
+		return discoveryIdentityObservation{}, false
+	}
+	return observeDiscoveryIdentityWith(session, pane, panes, processes,
+		func() (int, bool) { return agyPanePID(ctx, server, pane) }, processGeneration, agyRunnerDescendsFrom)
 }
