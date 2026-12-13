@@ -431,13 +431,31 @@ func TestStopReportDoesNotAttributeRosterPlaceholders(t *testing.T) {
 	f.state.Devices[p.ID].Stops = map[string]stopSummary{"seat-a": {Seat: "seat-a", Kind: "self_closed", At: now() - 1, Reason: "old session"}}
 	f.Unlock()
 	for _, rule := range []string{"roster.unobserved", "roster.not-current", "roster.ambiguous", "roster.prior-export"} {
-		rows := e.showStops([]Seat{{ID: "seat-a", State: "unknown", Rule: rule}})
+		rows := e.showStops([]Seat{{ID: "seat-a", State: "unknown", Rule: rule}}, 0)
 		if rows[0].State != "unknown" || rows[0].StopReason != "" {
 			t.Fatalf("%s attributed: %+v", rule, rows[0])
 		}
 	}
-	rows := e.showStops([]Seat{{ID: "seat-a", State: "unknown", Rule: "observed"}})
+	rows := e.showStops([]Seat{{ID: "seat-a", State: "unknown", Rule: "observed"}}, 1)
 	if rows[0].State != "offline" || rows[0].StopReason != "old session" {
 		t.Fatalf("owned observation lost: %+v", rows[0])
+	}
+}
+
+func TestStopReportBoardKeepsPlaceholderProvenance(t *testing.T) {
+	e, f, p := collectorServer(t)
+	source := filepath.Join(t.TempDir(), "roster")
+	if err := os.WriteFile(source, []byte("seat-a\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e.roster.path = source
+	f.Lock()
+	f.state.Owners["seat-a"] = p.ID
+	f.state.Devices[p.ID].Last = now()
+	f.state.Devices[p.ID].Stops = map[string]stopSummary{"seat-a": {Seat: "seat-a", Kind: "self_closed", At: now() - 1, Reason: "old session"}}
+	f.Unlock()
+	rows, _ := e.board()
+	if len(rows) != 1 || rows[0].Rule != "observation.stale" || rows[0].State != "unknown" || rows[0].StopReason != "" {
+		t.Fatalf("placeholder attributed after collector projection: %+v", rows)
 	}
 }

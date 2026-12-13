@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 )
@@ -176,7 +175,7 @@ func (s *stopSharer) step(ctx context.Context, p profile, root string, at time.T
 
 // showStops adds only evidence from approved collectors. Conflicting evidence
 // at the same timestamp or multiple rows sharing a name stays unknown.
-func (e *Engine) showStops(rows []Seat) []Seat {
+func (e *Engine) showStops(rows []Seat, observedCount int) []Seat {
 	if e.fleet == nil {
 		return rows
 	}
@@ -196,7 +195,7 @@ func (e *Engine) showStops(rows []Seat) []Seat {
 	for i := range rows {
 		row := &rows[i]
 		// A roster placeholder is a name, not proof of a session identity.
-		if strings.HasPrefix(row.Rule, "roster.") {
+		if i >= observedCount {
 			continue
 		}
 		owner := f.state.Owners[row.ID]

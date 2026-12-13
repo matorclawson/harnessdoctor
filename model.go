@@ -444,11 +444,12 @@ func (e *Engine) board() ([]Seat, int64) {
 		history[name] = seen
 	}
 	e.mu.RUnlock()
+	observedCount := len(a)
 	if roster, _ := e.roster.snapshot(); roster != nil {
 		a = addUnobservedEnrollments(a, roster, history)
 	}
 	e.showCollectorState(a)
-	a = e.showStops(a)
+	a = e.showStops(a, observedCount)
 	sort.Slice(a, func(i, j int) bool {
 		if rank(a[i].State) != rank(a[j].State) {
 			return rank(a[i].State) < rank(a[j].State)
