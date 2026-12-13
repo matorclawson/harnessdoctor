@@ -3,6 +3,8 @@
 # caches and receipts stay under that host's ZEO_ROOT. Go, Rust and Node test
 # direct filesystem writes are sandboxed; indirect effects are outside scope.
 set -eu
+unset MAKEFLAGS MFLAGS MAKEOVERRIDES GNUMAKEFLAGS MAKEFILES MAKELEVEL MAKE_RESTARTS MAKE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 root=/Users/Shared/zeo
 case "$(hostname -s)" in ENG-UK*) ;; *) echo 'This gate runs on ENG-UK.' >&2; exit 2;; esac
 [ "${ZEO_ROOT:-}" = "$root" ] || { echo 'ZEO_ROOT must be /Users/Shared/zeo.' >&2; exit 2; }
@@ -14,7 +16,8 @@ source_dir=$(pwd -P)
 case "$source_dir" in "$root"/work/harnessdoctor-maintainer/*) ;; *) echo 'Run from the maintainer worktree under ZEO_ROOT.' >&2; exit 2;; esac
 [ -x "$root/bin/dt" ] && [ -d "$root/tmp" ] && [ -d "$root/jobs" ] || { echo 'Gate prerequisites unavailable.' >&2; exit 2; }
 [ "$(git rev-parse HEAD)" = "$expected" ] || { echo 'Checked-out commit does not match.' >&2; exit 2; }
-[ -z "$(git status --porcelain)" ] || { echo 'Worktree has uncommitted changes.' >&2; exit 2; }
+status=$(git status --porcelain) || { echo 'Cannot inspect worktree.' >&2; exit 2; }
+[ -z "$status" ] || { echo 'Worktree has uncommitted changes.' >&2; exit 2; }
 job=$(mktemp -d "$root/jobs/harnessdoctor-maintainer-gate.XXXXXXXX")
 scratch=$(mktemp -d "$root/tmp/harnessdoctor-maintainer-gate.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
@@ -34,13 +37,16 @@ export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 
 } > "$job/receipt.txt"
 printf 'Gate job: %s\n' "$job"
 if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- /bin/sh -c '
- [ "$(git rev-parse HEAD)" = "$1" ] && [ -z "$(git status --porcelain)" ] || exit 2
+ actual=$(git rev-parse HEAD) || exit 2
+ status=$(git status --porcelain) || exit 2
+ [ "$actual" = "$1" ] && [ -z "$status" ] || exit 2
  exec make verify
 ' gate "$expected" > "$job/verify.log" 2>&1 &&
    awk '/^PASS [0-9]+ guarded tests; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS [0-9]+ guarded Rust tests; ignored [0-9]+; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS [0-9]+ guarded Node tests; logs:/ {n++} END {exit n!=1}' "$job/verify.log" &&
-   [ "$(git rev-parse HEAD)" = "$expected" ] && [ -z "$(git status --porcelain)" ]; then
+   actual=$(git rev-parse HEAD) && [ "$actual" = "$expected" ] &&
+   status=$(git status --porcelain) && [ -z "$status" ]; then
  printf 'VERIFY PASSED (Go, Rust and Node direct test writes sandboxed)\n' >> "$job/receipt.txt"
  shasum -a 256 "$job/verify.log" >> "$job/receipt.txt"
  date -u +%FT%TZ >> "$job/receipt.txt"
