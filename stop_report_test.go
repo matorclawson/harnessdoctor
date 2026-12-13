@@ -421,3 +421,23 @@ func TestStopHealthReportsIncompleteHistoryWhenEvidenceExists(t *testing.T) {
 		t.Fatal("missing incomplete stop history warning")
 	}
 }
+
+// A previously owned session ID can collide with a name-only roster row.
+// Its old stop evidence must not assign that name a reason.
+func TestStopReportDoesNotAttributeRosterPlaceholders(t *testing.T) {
+	e, f, p := collectorServer(t)
+	f.Lock()
+	f.state.Owners["seat-a"] = p.ID
+	f.state.Devices[p.ID].Stops = map[string]stopSummary{"seat-a": {Seat: "seat-a", Kind: "self_closed", At: now() - 1, Reason: "old session"}}
+	f.Unlock()
+	for _, rule := range []string{"roster.unobserved", "roster.not-current", "roster.ambiguous", "roster.prior-export"} {
+		rows := e.showStops([]Seat{{ID: "seat-a", State: "unknown", Rule: rule}})
+		if rows[0].State != "unknown" || rows[0].StopReason != "" {
+			t.Fatalf("%s attributed: %+v", rule, rows[0])
+		}
+	}
+	rows := e.showStops([]Seat{{ID: "seat-a", State: "unknown", Rule: "observed"}})
+	if rows[0].State != "offline" || rows[0].StopReason != "old session" {
+		t.Fatalf("owned observation lost: %+v", rows[0])
+	}
+}

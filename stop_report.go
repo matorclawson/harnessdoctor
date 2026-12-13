@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -194,6 +195,10 @@ func (e *Engine) showStops(rows []Seat) []Seat {
 	// Unowned and name-only records remain unknown until identity is established.
 	for i := range rows {
 		row := &rows[i]
+		// A roster placeholder is a name, not proof of a session identity.
+		if strings.HasPrefix(row.Rule, "roster.") {
+			continue
+		}
 		owner := f.state.Owners[row.ID]
 		d := f.state.Devices[owner]
 		if owner == "" || d == nil || d.Status != "approved" || d.Owner {
