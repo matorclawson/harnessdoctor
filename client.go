@@ -392,7 +392,7 @@ func collectorCommand(args []string) error {
 				// A store that cannot take more is not the end of the collector:
 				// delivery goes on, and so frees the room.
 				note("collector: observations not saved:", err)
-				checkpointPressure = errors.Is(err, errCheckpointCapacity)
+				checkpointPressure = errors.Is(err, errCheckpointCapacity) || errors.Is(err, errOutboxCapacity)
 				pressure = errors.Is(err, errDiskPressure) || checkpointPressure
 				saved = false
 				break
@@ -401,7 +401,7 @@ func collectorCommand(args []string) error {
 		if saved {
 			if err = listOffline(sweep, c, sample, active, host, q); err != nil {
 				note("collector: observations not saved:", err)
-				checkpointPressure = errors.Is(err, errCheckpointCapacity)
+				checkpointPressure = errors.Is(err, errCheckpointCapacity) || errors.Is(err, errOutboxCapacity)
 				pressure = errors.Is(err, errDiskPressure) || checkpointPressure
 				saved = false
 			}
@@ -425,7 +425,8 @@ func collectorCommand(args []string) error {
 					return err
 				}
 				note("collector: observations not saved:", err)
-				pressure = errors.Is(err, errDiskPressure)
+				checkpointPressure = errors.Is(err, errOutboxCapacity)
+				pressure = errors.Is(err, errDiskPressure) || checkpointPressure
 				saved = false
 				break
 			}
@@ -478,7 +479,7 @@ func collectorCommand(args []string) error {
 // Capacity pressure is independent of free disk space. Try one necessary fact
 // after coalescing; pressureBatch never sends stale session snapshots.
 func recoverInitialCheckpointCapacity(ctx context.Context, p profile, q *outbox, share func(int64) bool, cleared func(int64)) error {
-	if err := q.compactInitial(ctx, time.Now()); err != nil && !errors.Is(err, d.ErrLimit) {
+	if err := q.compactInitial(ctx, time.Now()); err != nil && !errors.Is(err, d.ErrLimit) && !errors.Is(err, errOutboxCapacity) {
 		return err
 	}
 	return deliverPressure(ctx, p, q, share, cleared)
@@ -513,7 +514,7 @@ func recoverInitialPressure(ctx context.Context, p profile, q *outbox, share fun
 	if err := q.compactInitial(ctx, time.Now()); err != nil {
 		// A checkpoint that is too large to compact can still be reduced by a
 		// retirement at the head. pressureBatch will not send old snapshots.
-		if errors.Is(err, d.ErrLimit) && q.free() < q.reserve {
+		if (errors.Is(err, d.ErrLimit) || errors.Is(err, errOutboxCapacity)) && q.free() < q.reserve {
 			return deliverPressure(ctx, p, q, share, cleared)
 		}
 		return err

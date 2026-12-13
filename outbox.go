@@ -6,6 +6,10 @@ import (
 	"errors"
 	d "github.com/rodriveracom/dostoevsky"
 	"log"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -62,11 +66,18 @@ func frameBytes(r d.Record) int64 {
 	return int64(len(b)) + 20
 }
 
+// recordBound includes slack for timestamp formatting and offset growth between
+// planning a copy and publishing it. The outbox lock serializes the writes.
+func recordBound(value []byte, offset int64) int64 {
+	return frameBytes(d.Record{Partition: outPart, Message: d.Message{Value: value}, Offset: offset, Time: time.Now().UTC()}) + 64
+}
+
 // diskReserve is what the disk holding the outbox must keep free.
 const diskReserve = 64 << 20
 
 var errDiskPressure = errors.New("the disk is nearly full: observation not stored")
 var errCheckpointCapacity = errors.New("checkpoint capacity reached: observation not stored")
+var errOutboxCapacity = errors.New("outbox capacity reached: observation not stored")
 var errInvalidObservation = errors.New("observation contains invalid data and was not stored")
 
 func freeBytes(path string) int64 {
@@ -96,6 +107,7 @@ type outbox struct {
 	last, base               map[string]Seat
 	budget                   *checkpointBudget // under q's lock; nil means rebuild
 	checkpointLimit          int               // engine's maximum state; overridable in legacy fixtures
+	capacity                 int64             // maximum retained observation frames
 	retainPending            bool              // committed floor has not yet been retained
 	census                   census
 }
@@ -108,10 +120,13 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 	if err != nil {
 		return nil, err
 	}
-	q := &outbox{node: n, limit: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}, path: path, reserve: diskReserve, checkpointLimit: d.MaxValue}
+	q := &outbox{node: n, limit: limit, capacity: limit, age: age, last: map[string]Seat{}, base: map[string]Seat{}, path: path, reserve: diskReserve, checkpointLimit: d.MaxValue}
 	q.free = func() int64 { return freeBytes(path) }
 	q.unread.path = path + "-held.json"
 	fail := func(err error) (*outbox, error) { n.Close(); return nil, err }
+	if err := cleanupRetentionTemps(path); err != nil {
+		return fail(err)
+	}
 	pos, err := n.Position(ctx, outPart, outGroup)
 	if err != nil {
 		return fail(err)
@@ -169,6 +184,44 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 		}
 	}
 	return q, nil
+}
+
+// The storage engine opens and locks the valid journal before this runs. A
+// retention temp left by a dead process was never installed; removing it only
+// after successful recovery avoids discarding a possible recovery candidate
+// when opening the journal fails.
+func cleanupRetentionTemps(path string) error {
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return err
+	}
+	removed := false
+	for _, entry := range entries {
+		name := entry.Name()
+		suffix, ok := strings.CutPrefix(name, ".retention-")
+		if !ok || suffix == "" {
+			continue
+		}
+		if _, err := strconv.ParseUint(suffix, 10, 32); err != nil {
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			return errors.New("unexpected retention temporary file type")
+		}
+		if err := os.Remove(filepath.Join(path, name)); err != nil {
+			return err
+		}
+		removed = true
+	}
+	if !removed {
+		return nil
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
 }
 func applyLocal(m map[string]Seat, v entry) {
 	if v.Event.Session == nil {
@@ -267,6 +320,17 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 	}
 	if err := q.retryRetain(ctx); err != nil {
 		return err
+	}
+	// Leave part of the queue for facts that cannot be regenerated as ordinary
+	// snapshots. A refused retirement or clear remains an obligation upstream.
+	capacity := q.capacity
+	critical := v.Event.Session != nil && v.Event.Session.State == "retired" || v.Event.Repository != nil && len(v.Event.Repository.Repos) == 0
+	if !critical {
+		capacity -= min(capacity/4, int64(2<<20))
+	}
+	prospective := recordBound(b, q.end)
+	if q.bytes > capacity || prospective > capacity-q.bytes {
+		return errOutboxCapacity
 	}
 	if q.budget == nil {
 		q.budget, err = q.checkpointBudgetForQueue(ctx)

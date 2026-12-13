@@ -32,12 +32,14 @@ func TestContractOutboxRetention(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var refused int64
 		for i := 0; i < c.Puts; i++ {
-			if err = q.put(ctx, seatFixture(i)); err != nil {
+			if err = q.put(ctx, seatFixture(i)); err == errOutboxCapacity {
+				refused++
+			} else if err != nil {
 				t.Fatal(err)
 			}
 		}
-		var refused int64
 		q.free = func() int64 { return 0 } // the disk is nearly full
 		for i := 0; i < c.PressedPuts; i++ {
 			if err = q.put(ctx, seatFixture(100+i)); err == errDiskPressure {

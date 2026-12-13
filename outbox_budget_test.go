@@ -65,6 +65,48 @@ func TestCheckpointAdmissionRefusesBeforeEngineLimit(t *testing.T) {
 	}
 }
 
+func TestQueueAdmissionReservesRoomForClearAndRetirement(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 8192, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ {
+		if i > 100 {
+			t.Fatal("queue did not reach capacity")
+		}
+		err := q.put(ctx, session(fmt.Sprintf("seat-%04d", i)))
+		if errors.Is(err, errOutboxCapacity) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := q.end
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if err := q.put(ctx, Seat{ID: "seat-0000", State: "retired", At: now()}); err != nil {
+		t.Fatalf("retirement: %v", err)
+	}
+	if q.bytes > q.capacity || q.end != end+2 {
+		t.Fatalf("bytes=%d capacity=%d end=%d", q.bytes, q.capacity, q.end)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 8192, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if q.end != end+2 || q.prior("seat-0000").ID != "" {
+		t.Fatalf("reopened end=%d", q.end)
+	}
+}
+
 func TestCheckpointBudgetBoundsEveryPrefix(t *testing.T) {
 	budget := newCheckpointBudget()
 	seats := map[string]Seat{}

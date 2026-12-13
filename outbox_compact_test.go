@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -1007,6 +1008,63 @@ func TestRetentionRetryFailureRefusesNextWrite(t *testing.T) {
 	}
 }
 
+func TestOpenRemovesOnlyInterruptedRetentionTemps(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("a")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	temp := filepath.Join(path, ".retention-123456")
+	other := filepath.Join(path, ".retention-not-an-engine-temp")
+	if err := os.WriteFile(temp, []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if _, err := os.Stat(temp); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("temp remains: %v", err)
+	}
+	if data, err := os.ReadFile(other); err != nil || string(data) != "keep" {
+		t.Fatalf("unrelated file: %q, %v", data, err)
+	}
+	if q.prior("a").ID != "a" {
+		t.Fatal("journal record lost")
+	}
+}
+
+func TestOpenKeepsRetentionTempWhenJournalRecoveryFails(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir()
+	if err := os.WriteFile(filepath.Join(path, "journal.v1"), bytes.Repeat([]byte("x"), 32), 0600); err != nil {
+		t.Fatal(err)
+	}
+	temp := filepath.Join(path, ".retention-123456")
+	if err := os.WriteFile(temp, []byte("candidate"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err == nil {
+		q.node.Close()
+		t.Fatal("corrupt journal opened")
+	}
+	if data, err := os.ReadFile(temp); err != nil || string(data) != "candidate" {
+		t.Fatalf("candidate: %q, %v", data, err)
+	}
+}
+
 func TestInitialCompactionCoalescesEvenWithinBudget(t *testing.T) {
 	ctx := context.Background()
 	q := testOutbox(t)
@@ -1081,6 +1139,43 @@ func TestCompactionRejectsOversizedCheckpointBeforeCopying(t *testing.T) {
 		if !errors.Is(err, d.ErrLimit) || q.first != first || q.end != end || q.bytes != size {
 			t.Fatalf("attempt %d: error=%v first=%d end=%d bytes=%d", i, err, q.first, q.end, q.bytes)
 		}
+	}
+}
+
+func TestCompactionLimitsCopiesAfterPartialFailure(t *testing.T) {
+	ctx := context.Background()
+	q := testOutbox(t)
+	for _, id := range []string{"a", "b"} {
+		s := session(id)
+		s.Config = "~/" + strings.Repeat("x", 300)
+		if err := q.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q.capacity = q.bytes + 300
+	writes := 0
+	q.Lock()
+	err := q.compactUsing(ctx, time.Time{}, false, func(ctx context.Context, topic string, msg d.Message) (d.Record, error) {
+		writes++
+		if writes == 2 {
+			return d.Record{}, syscall.ENOSPC
+		}
+		return q.node.Publish(ctx, topic, msg)
+	})
+	q.Unlock()
+	if !errors.Is(err, syscall.ENOSPC) || writes != 2 {
+		t.Fatalf("partial copy: writes=%d error=%v", writes, err)
+	}
+	end, size := q.end, q.bytes
+	q.Lock()
+	err = q.compact(ctx, time.Time{}, false)
+	q.Unlock()
+	if !errors.Is(err, errOutboxCapacity) || q.end != end || q.bytes != size {
+		t.Fatalf("retry: error=%v end=%d bytes=%d", err, q.end, q.bytes)
+	}
+	batch, err := q.batch(ctx, 8)
+	if err != nil || batch.First != 0 || len(batch.Events) != 3 {
+		t.Fatalf("queue after failure: %+v, %v", batch, err)
 	}
 }
 

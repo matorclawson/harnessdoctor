@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"sort"
 	"time"
 
@@ -72,6 +73,36 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 	// every delivery retry consumes disk without reducing the queue.
 	if skipUnchanged && int64(kept) == end-q.first {
 		return nil
+	}
+	// Copies coexist with their originals until the checkpoint is durable.
+	// Bound all planned copies together, including after a previous partial copy.
+	ceiling := int64(math.MaxInt64)
+	if q.capacity <= math.MaxInt64/2 {
+		ceiling = 2 * q.capacity
+	}
+	if q.bytes > ceiling {
+		return errOutboxCapacity
+	}
+	available := ceiling - q.bytes
+	for _, id := range ids {
+		b, err := json.Marshal(latest[id])
+		if err != nil {
+			return err
+		}
+		cost := recordBound(b, math.MaxInt64)
+		if cost > available {
+			return errOutboxCapacity
+		}
+		available -= cost
+	}
+	if repo != nil {
+		b, err := json.Marshal(*repo)
+		if err != nil {
+			return err
+		}
+		if recordBound(b, math.MaxInt64) > available {
+			return errOutboxCapacity
+		}
 	}
 	// A failed checkpoint after copying would leave those copies in the journal.
 	// Reject a checkpoint that the engine cannot store before writing any copies,
