@@ -719,6 +719,22 @@ const sweepPatience = 3 * time.Minute
 // plainFor is how long the newer fields are left out after a refusal.
 const plainFor = 10 * time.Minute
 
+func acknowledgeDelivery(ctx context.Context, q *outbox, batch envelope, next int64, cleared func(int64)) error {
+	q.Lock()
+	err := q.advance(ctx, next, false)
+	committed := q.first >= next
+	q.Unlock()
+	if !committed {
+		return err
+	}
+	for _, event := range batch.Events[:next-batch.First] {
+		if r := event.Repository; r != nil && len(r.Repos) == 0 {
+			cleared(r.At)
+		}
+	}
+	return err
+}
+
 // deliver sends the queue in order. A request the server can never take is
 // split, and a single such observation dropped, so the rest always gets through.
 func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64) bool, cleared func(int64)) {
@@ -783,14 +799,7 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 		case err != nil:
 			state = err.Error()
 		case res.Status == "live" && res.Next >= batch.First && res.Next <= batch.First+int64(len(batch.Events)):
-			for _, event := range batch.Events[:res.Next-batch.First] {
-				if r := event.Repository; r != nil && len(r.Repos) == 0 {
-					cleared(r.At)
-				}
-			}
-			q.Lock()
-			err = q.advance(ctx, res.Next, false)
-			q.Unlock()
+			err = acknowledgeDelivery(ctx, q, batch, res.Next, cleared)
 			if err != nil {
 				state = err.Error()
 			} else if len(batch.Events) == limit {
