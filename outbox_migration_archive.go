@@ -170,6 +170,13 @@ func resumeFrozenArchive(source, archive string, lock, journal *os.File, resolve
 // removed automatically. Only journal.v1 and its optional held-state file are
 // copied; credentials and owner files are not read.
 func freezeLegacyArchive(source, archive string) (_ *legacyFreeze, err error) {
+	info, err := os.Lstat(source)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("migration source must be a real directory")
+	}
 	gate, err := lockMigration(source)
 	if err != nil {
 		return nil, err
@@ -475,4 +482,40 @@ func lockMigration(path string) (*os.File, error) {
 		return nil, errors.New("collector migration or journal open in progress")
 	}
 	return f, nil
+}
+
+// legacyMigrationIntent fences collector startup before replay can advance the
+// server. It identifies the frozen source, not a credential or owner secret.
+type legacyMigrationIntent struct {
+	Schema      int    `json:"schema"`
+	Source      string `json:"source"`
+	Archive     string `json:"archive"`
+	JournalHash string `json:"journal_sha256"`
+}
+
+func (f *legacyFreeze) beginMigration() error {
+	archive, err := filepath.EvalSymlinks(f.archive)
+	if err != nil {
+		return err
+	}
+	intent := legacyMigrationIntent{Schema: 1, Source: f.source, Archive: archive, JournalHash: f.journalHash}
+	name := f.source + ".migration.json"
+	existing, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err == nil {
+		info, statErr := existing.Stat()
+		data, readErr := io.ReadAll(io.LimitReader(existing, 4097))
+		closeErr := existing.Close()
+		if err := errors.Join(statErr, readErr, closeErr); err != nil {
+			return err
+		}
+		var prior legacyMigrationIntent
+		if !info.Mode().IsRegular() || len(data) > 4096 || strict(data, &prior) != nil || prior != intent {
+			return errors.New("migration intent does not match frozen source")
+		}
+		return syncDirectory(filepath.Dir(name))
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return atomicJSON(name, intent)
 }

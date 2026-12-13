@@ -433,3 +433,50 @@ func TestLegacyBaselineTransfersCursorsAndFailsClosedOnChange(t *testing.T) {
 		t.Fatal("changed baseline accepted")
 	}
 }
+
+func TestLegacyMigrationIntentFencesBeforeReplayAndRetries(t *testing.T) {
+	ctx := context.Background()
+	parent := t.TempDir()
+	source := filepath.Join(parent, "outbox")
+	q, err := openOutbox(ctx, source, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	frozen, err := freezeLegacyArchive(source, filepath.Join(parent, "archive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := frozen.beginMigration(); err != nil {
+		t.Fatal(err)
+	}
+	if err := frozen.beginMigration(); err != nil {
+		t.Fatal(err)
+	}
+	if err := frozen.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := openOutbox(ctx, source, 1<<20, time.Hour); err == nil {
+		q.node.Close()
+		t.Fatal("opened during migration")
+	}
+	frozen, err = freezeLegacyArchive(source, filepath.Join(parent, "archive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer frozen.Close()
+	if err := frozen.beginMigration(); err != nil {
+		t.Fatalf("resume intent: %v", err)
+	}
+	if err := os.WriteFile(source+".migration.json", []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := frozen.beginMigration(); err == nil {
+		t.Fatal("accepted changed intent")
+	}
+}
