@@ -1,0 +1,31 @@
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { AdvisoryLifecycle } from './advisory-lifecycle.ts';
+
+test('advisory lifecycle fences withdrawal, reordered responses and uncertain clocks', () => {
+  const life = new AdvisoryLifecycle<string>();
+  const first = life.begin(1000);
+  assert.equal(life.accept(first, { epoch: 1, revision: 1, remainingMs: 30000, value: 'first' }, 2000), true);
+  assert.deepEqual(life.display(2000), { value: 'first', ageUpperBoundSeconds: 1 });
+  const delayed = life.begin(2100);
+  life.withdraw();
+  assert.equal(life.display(2200), null);
+  assert.equal(life.accept(delayed, { epoch: 1, revision: 2, remainingMs: 30000, value: 'old' }, 2300), false);
+  assert.equal(life.accept(life.begin(2300), { epoch: 1, revision: 3, remainingMs: 30000, value: 'old' }, 2400), false);
+  assert.equal(life.authorize(1), false);
+  assert.equal(life.authorize(2), true);
+  const next = life.begin(3000);
+  assert.equal(life.accept(next, { epoch: 2, revision: 1, remainingMs: 10000, value: 'next' }, 4000), true);
+  assert.equal(life.accept(next, { epoch: 2, revision: 1, remainingMs: 30000, value: 'duplicate' }, 4100), false);
+  assert.equal(life.tombstone(2, 2), true);
+  assert.equal(life.accept(next, { epoch: 2, revision: 3, remainingMs: 30000, value: 'late' }, 4200), false);
+  assert.equal(life.display(4200), null);
+  assert.equal(life.authorize(3), true);
+  const resumed = life.begin(5000);
+  assert.equal(life.accept(resumed, { epoch: 3, revision: 1, remainingMs: 10000, value: 'fresh' }, 6000), true);
+  assert.equal(life.display(15000), null);
+  assert.equal(life.accept(life.begin(16000), { epoch: 3, revision: 2, remainingMs: 1000, value: 'expired' }, 17000), false);
+  const beforeSuspend = life.begin(18000);
+  life.invalidate();
+  assert.equal(life.accept(beforeSuspend, { epoch: 3, revision: 3, remainingMs: 30000, value: 'suspended' }, 19000), false);
+});
