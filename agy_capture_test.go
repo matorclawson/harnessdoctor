@@ -74,6 +74,23 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 		t.Fatal("capture without consent")
 	}
 	consent = "consent"
+	invalid := []agyCaptureIdentity{identity, identity, identity, identity, identity, identity, identity, identity}
+	invalid[0].Server = ""
+	invalid[1].Pane = "%bad"
+	invalid[2].PaneProcess = processIdentity{}
+	invalid[3].Runner = processIdentity{}
+	invalid[4].GenerationObservedAt = 0
+	invalid[5].GenerationObservedAt = 101
+	invalid[6].ExecutionGeneration = ""
+	invalid[7].RunnerCLI = "other"
+	validIdentity := identity
+	for _, bad := range invalid {
+		identity = bad
+		if _, ok := captureAgyLocal(source); ok || captures != 0 || watch.closed {
+			t.Fatal("invalid target was read or watched")
+		}
+	}
+	identity = validIdentity
 	if got, ok := captureAgyLocal(source); !ok || got.Count != 2 || !watch.closed {
 		t.Fatal("stable capture failed", got)
 	}

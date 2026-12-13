@@ -23,8 +23,12 @@ type agyCaptureResult struct {
 	RenderedAt int64
 }
 
+func validAgyCaptureIdentity(identity agyCaptureIdentity) bool {
+	return identity.ExecutionVerified && validID(identity.ExecutionGeneration) && identity.GenerationObservedAt > 0 && validID(identity.Server) && exactPane.MatchString(identity.Pane) && identity.RunnerCLI == "agy" && identity.PaneProcess.PID > 0 && identity.PaneProcess.StartA != 0 && identity.PaneProcess.ExecutablePathTarget != (fileID{}) && identity.PaneProcess.Name != "" && identity.Runner.PID > 0 && identity.Runner.StartA != 0 && identity.Runner.ExecutablePathTarget != (fileID{}) && identity.Runner.Name != ""
+}
+
 func validatedAgyCapture(consentBefore, consentAfter string, before, after agyCaptureIdentity, joined bool, screen []byte, capturedAt, now int64) (agyCaptureResult, bool) {
-	if !validID(consentBefore) || consentBefore != consentAfter || !before.ExecutionVerified || !validID(before.ExecutionGeneration) || before.GenerationObservedAt <= 0 || before != after || !validID(before.Server) || !exactPane.MatchString(before.Pane) || before.RunnerCLI != "agy" || before.PaneProcess.PID <= 0 || before.PaneProcess.StartA == 0 || before.PaneProcess.ExecutablePathTarget == (fileID{}) || before.PaneProcess.Name == "" || before.Runner.PID <= 0 || before.Runner.StartA == 0 || before.Runner.ExecutablePathTarget == (fileID{}) || before.Runner.Name == "" {
+	if !validID(consentBefore) || consentBefore != consentAfter || !validAgyCaptureIdentity(before) || before != after {
 		return agyCaptureResult{}, false
 	}
 	count, state, at, ok := parseAgyTaskMarker(screen, now, joined)
@@ -63,7 +67,7 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 		return agyCaptureResult{}, false
 	}
 	before, err := source.identity()
-	if err != nil || !before.ExecutionVerified || before.RunnerCLI != "agy" || !validID(before.ExecutionGeneration) {
+	if err != nil || !validAgyCaptureIdentity(before) || source.now() < before.GenerationObservedAt {
 		return agyCaptureResult{}, false
 	}
 	watch, err := source.watch(before.Runner)
