@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run the exact checked-out commit on ENG-UK under dt's host lock. All work,
-# caches and receipts stay under that host's ZEO_ROOT. Go test writes are guarded.
+# caches and receipts stay under that host's ZEO_ROOT. Go, Rust and Node test
+# direct filesystem writes are sandboxed; indirect effects are outside scope.
 set -eu
 root=/Users/Shared/zeo
 case "$(hostname -s)" in ENG-UK*) ;; *) echo 'This gate runs on ENG-UK.' >&2; exit 2;; esac
@@ -14,10 +15,6 @@ case "$source_dir" in "$root"/work/harnessdoctor-maintainer/*) ;; *) echo 'Run f
 [ -x "$root/bin/dt" ] && [ -d "$root/tmp" ] && [ -d "$root/jobs" ] || { echo 'Gate prerequisites unavailable.' >&2; exit 2; }
 [ "$(git rev-parse HEAD)" = "$expected" ] || { echo 'Checked-out commit does not match.' >&2; exit 2; }
 [ -z "$(git status --porcelain)" ] || { echo 'Worktree has uncommitted changes.' >&2; exit 2; }
-# The verify target also runs Rust and Node tests; do not run it until those
-# invocations have equivalent per-test write isolation.
-echo 'Gate unavailable: Rust and Node test isolation is incomplete.' >&2
-exit 2
 job=$(mktemp -d "$root/jobs/harnessdoctor-maintainer-gate.XXXXXXXX")
 scratch=$(mktemp -d "$root/tmp/harnessdoctor-maintainer-gate.XXXXXXXX")
 trap 'rm -rf "$scratch"' EXIT
@@ -30,15 +27,17 @@ export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 
  date -u +%FT%TZ
  printf 'host=%s\nZEO_ROOT=%s\nsource=%s\n' "$(hostname -s)" "$ZEO_ROOT" "$source_dir"
  git rev-parse HEAD 'HEAD^{tree}'
- printf 'guard=scripts/guarded-go-tests.sh\n'
+ printf 'guards=scripts/guarded-go-tests.sh,scripts/guarded-rust-tests.sh,scripts/guarded-node-tests.sh\n'
  go version
  rustc --version
 } > "$job/receipt.txt"
 printf 'Gate job: %s\n' "$job"
 if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- make verify > "$job/verify.log" 2>&1 &&
    awk '/^PASS [0-9]+ guarded tests; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
+   awk '/^PASS [0-9]+ guarded Rust tests; ignored [0-9]+; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
+   awk '/^PASS [0-9]+ guarded Node tests; logs:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    [ "$(git rev-parse HEAD)" = "$expected" ]; then
- printf 'VERIFY PASSED (Go tests guarded; Rust and Node tests not yet guarded)\n' >> "$job/receipt.txt"
+ printf 'VERIFY PASSED (Go, Rust and Node direct test writes sandboxed)\n' >> "$job/receipt.txt"
  date -u +%FT%TZ >> "$job/receipt.txt"
  cat "$job/receipt.txt"
 else
