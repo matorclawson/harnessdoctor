@@ -183,7 +183,7 @@ func (h *taskAdvisories) runScheduler(wake chan struct{}) {
 		now := time.Now()
 		var earliest time.Time
 		for id, row := range h.rows {
-			if !now.Before(row.deadline) {
+			if advisoryRemaining(row.received, row.deadline, now) <= 0 {
 				delete(h.rows, id)
 				continue
 			}
@@ -220,7 +220,7 @@ func (h *taskAdvisories) expire(now time.Time) {
 	h.Lock()
 	defer h.Unlock()
 	for id, row := range h.rows {
-		if !now.Before(row.deadline) {
+		if advisoryRemaining(row.received, row.deadline, now) <= 0 {
 			delete(h.rows, id)
 		}
 	}
@@ -240,6 +240,10 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 			delete(h.rows, id)
 			continue
 		}
+		// Once any clock has imposed an earlier expiry, later corrections must
+		// never restore the lost lifetime to this sample.
+		row.deadline = tighterAdvisoryDeadline(row.deadline, now, remaining)
+		h.rows[id] = row
 		scope, ok := allowed[id]
 		if ok && scope.device == row.device && scope.runner == row.runner {
 			value := row.taskAdvisory
@@ -251,6 +255,14 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	}
 	h.scheduleLocked(now)
 	return out
+}
+
+func tighterAdvisoryDeadline(deadline, now time.Time, remaining time.Duration) time.Time {
+	candidate := now.Add(remaining)
+	if candidate.Before(deadline) {
+		return candidate
+	}
+	return deadline
 }
 
 // Both clocks must advance consistently. Using the greater elapsed value

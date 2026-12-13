@@ -396,3 +396,20 @@ func TestAdvisoryRemainingFailsClosedOnClockDiscontinuity(t *testing.T) {
 		})
 	}
 }
+
+func TestAdvisorySnapshotDeadlineNeverLoosens(t *testing.T) {
+	base := time.Now()
+	deadline := base.Add(30 * time.Second)
+	first := advisoryRemainingElapsed(30*time.Second, 5*time.Second, 5500*time.Millisecond)
+	deadline = tighterAdvisoryDeadline(deadline, base.Add(5*time.Second), first)
+	if want := base.Add(29500 * time.Millisecond); !deadline.Equal(want) {
+		t.Fatalf("first deadline %v, want %v", deadline, want)
+	}
+	// Wall time corrects within the allowed tolerance. Recomputing from the
+	// original deadline would extend the previously returned sample lifetime.
+	second := advisoryRemainingElapsed(deadline.Sub(base), 5100*time.Millisecond, 5100*time.Millisecond)
+	deadline = tighterAdvisoryDeadline(deadline, base.Add(5100*time.Millisecond), second)
+	if want := base.Add(29500 * time.Millisecond); !deadline.Equal(want) {
+		t.Fatalf("corrected clock extended deadline to %v, want %v", deadline, want)
+	}
+}
