@@ -105,3 +105,22 @@ func reconcileConfirmed(current, snapshot []byte, canonicalID, duplicateID, serv
 	}
 	return out, nil
 }
+
+// reconcileConfirmedLocked serializes the inventory edit and checks the full
+// snapshot before asking the caller to validate live identity. The validator
+// must fail closed unless its proof is current and remains valid through the
+// write. This wrapper does not itself establish or maintain that proof.
+func reconcileConfirmedLocked(path string, snapshot []byte, canonicalID, duplicateID, server, pane string, validate func() error) error {
+	if validate == nil {
+		return errors.New("missing live identity validator")
+	}
+	return editInventory(path, func(current []byte) ([]byte, error) {
+		if !bytes.Equal(current, snapshot) {
+			return nil, errors.New("inventory changed since identity confirmation")
+		}
+		if err := validate(); err != nil {
+			return nil, err
+		}
+		return reconcileConfirmed(current, snapshot, canonicalID, duplicateID, server, pane)
+	})
+}

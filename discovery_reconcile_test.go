@@ -2,6 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -52,5 +55,38 @@ func TestReconcileConfirmed(t *testing.T) {
 				t.Fatal("accepted unsafe mapping")
 			}
 		})
+	}
+}
+
+func TestReconcileConfirmedLockedRejectsChangedAndUnverified(t *testing.T) {
+	const inventory = `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,"sessions":[{"id":"seat","cli":"Codex","host":"h","pane":"%1","session":"seat"}],"discovered":[{"id":"other","cli":"Codex","host":"h","pane":"%2","session":"seat","tmux":"s"}]}`
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	if err := os.WriteFile(path, []byte(inventory), 0600); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	validate := func() error { called = true; return errors.New("identity unavailable") }
+	if err := reconcileConfirmedLocked(path, []byte(inventory+" "), "seat", "other", "s", "%2", validate); err == nil || called {
+		t.Fatal("changed snapshot reached validator or succeeded")
+	}
+	if err := reconcileConfirmedLocked(path, []byte(inventory), "seat", "other", "s", "%2", validate); err == nil || !called {
+		t.Fatal("unverified identity accepted")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != inventory {
+		t.Fatalf("refusal changed inventory: %v", err)
+	}
+	if err := reconcileConfirmedLocked(path, []byte(inventory), "seat", "other", "s", "%2", nil); err == nil {
+		t.Fatal("missing validator accepted")
+	}
+	if err := reconcileConfirmedLocked(path, []byte(inventory), "seat", "other", "s", "%2", func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := parseInventory(got)
+	if err != nil || len(c.Seats) != 1 || c.Seats[0].Pane != "%2" {
+		t.Fatalf("mapping: %+v %v", c.Seats, err)
 	}
 }
