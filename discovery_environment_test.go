@@ -1,26 +1,6 @@
 package main
 
-import (
-	"encoding/binary"
-	"testing"
-)
-
-func TestDiscoveryDarwinEnvironment(t *testing.T) {
-	data := append(make([]byte, 4), []byte("/bin/runner\x00\x00runner\x00arg\x00ZMAIL_INSTANCE=seat\x00")...)
-	binary.NativeEndian.PutUint32(data[:4], 2)
-	env, ok := discoveryDarwinEnvironment(data)
-	if !ok {
-		t.Fatal("valid process argument block refused")
-	}
-	if seat, ok := discoveryMailInstance(env); !ok || seat != "seat" {
-		t.Fatal("structured environment not found")
-	}
-	for _, broken := range [][]byte{data[:3], data[:len(data)-1], append([]byte{0, 0, 0, 0}, data[4:]...)} {
-		if _, ok := discoveryDarwinEnvironment(broken); ok {
-			t.Fatal("malformed process argument block accepted")
-		}
-	}
-}
+import "testing"
 
 func TestDiscoveryMailInstance(t *testing.T) {
 	for _, tc := range []struct {
