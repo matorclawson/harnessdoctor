@@ -12,7 +12,7 @@ import (
 
 // The pinned fixture is proposed interoperability data, not a frozen contract.
 func TestProposedOAIRosterSharedVectors(t *testing.T) {
-	f, err := os.Open("testdata/oai-roster-v1/vectors-f374e92.jsonl.gz")
+	f, err := os.Open("testdata/oai-roster-v1/vectors-5fe24ab.jsonl.gz")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestProposedOAIRosterSharedVectors(t *testing.T) {
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if count != 32 {
+	if count != 33 {
 		t.Fatalf("got %d vectors; fixture incomplete", count)
 	}
 }
