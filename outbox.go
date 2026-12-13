@@ -21,9 +21,10 @@ var outPart = d.Partition{Topic: "outbox"}
 const outGroup = "delivery"
 
 type entry struct {
-	Event  observation
-	Offset int64
-	File   uint64
+	Event        observation
+	Offset       int64
+	File         uint64
+	MigrationKey string `json:",omitempty"`
 }
 type deliveryCheckpoint struct {
 	Seats map[string]Seat
@@ -63,12 +64,12 @@ func encodeDeliveryCheckpoint(seats map[string]Seat, lost int64) ([]byte, error)
 }
 
 func (q *outbox) encodeCheckpoint(seats map[string]Seat, lost int64) ([]byte, error) {
-	return q.encodeCheckpointWithRetired(seats, lost, q.baselineRetired)
+	return q.encodeCheckpointWithRetired(seats, lost, q.baselineRetired, q.repositoryAckAt)
 }
 
-func (q *outbox) encodeCheckpointWithRetired(seats map[string]Seat, lost int64, retired []byte) ([]byte, error) {
+func (q *outbox) encodeCheckpointWithRetired(seats map[string]Seat, lost int64, retired []byte, repositoryAckAt int64) ([]byte, error) {
 	if q.translated {
-		return encodeTranslatedCheckpoint(q.wireBase, q.baselineHash, retired, seats, lost)
+		return encodeTranslatedCheckpoint(q.wireBase, q.baselineHash, retired, repositoryAckAt, seats, lost)
 	}
 	return encodeDeliveryCheckpoint(seats, lost)
 }
@@ -123,8 +124,10 @@ type outbox struct {
 	migrationCeiling         int64             // temporary bound for a preexisting oversized journal
 	wireBase                 int64             // server offset corresponding to local offset zero
 	baselineHash             string            // binds the retained migration baseline
+	baselinePath             string            // archive baseline and pending-fact location
 	baselineIndex            map[string]int    // deterministic indexes into baselineRetired
 	baselineRetired          []byte            // committed baseline retirements
+	repositoryAckAt          int64             // newest acknowledged migrated-era repository report
 	translated               bool              // journal contains the old-reader fence
 	retainPending            bool              // committed floor has not yet been retained
 	census                   census
@@ -152,7 +155,7 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 	if err != nil {
 		return fail(err)
 	}
-	q.wireBase, q.baselineHash = wireState.Base, wireState.BaselineHash
+	q.wireBase, q.baselineHash, q.baselinePath = wireState.Base, wireState.BaselineHash, wireState.BaselinePath
 	pos, err := n.Position(ctx, outPart, outGroup)
 	if err != nil {
 		return fail(err)
@@ -177,6 +180,10 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 		if err := strict(pos.State, &marker); err != nil {
 			return fail(err)
 		}
+		if marker.RepositoryAckAt < 0 {
+			return fail(errors.New("invalid migrated repository acknowledgment"))
+		}
+		q.repositoryAckAt = marker.RepositoryAckAt
 		if len(marker.Retired) != (len(baseline)+7)/8 {
 			return fail(errors.New("invalid migration retirement bitmap"))
 		}
@@ -236,6 +243,9 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 		var v entry
 		if err = json.Unmarshal(r.Value, &v); err != nil {
 			return fail(err)
+		}
+		if v.MigrationKey != "" && (!q.translated || q.baselinePath == "" || !validMigrationKey(v.MigrationKey)) {
+			return fail(errors.New("invalid migration key in queue"))
 		}
 		if s := v.Event.Session; s != nil && !validID(s.ID) {
 			invalidIdentities++
@@ -539,6 +549,8 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	i := q.first
 	size := q.bytes
 	retired := append([]byte(nil), q.baselineRetired...)
+	repositoryAckAt := q.repositoryAckAt
+	var completed []string
 	var base map[string]Seat
 	for i < q.end {
 		r, err := q.node.Read(ctx, outPart, i, false)
@@ -569,6 +581,14 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 				}
 			}
 		}
+		if !lose && q.translated {
+			if v.MigrationKey != "" {
+				completed = append(completed, v.MigrationKey)
+			}
+			if r := v.Event.Repository; r != nil {
+				repositoryAckAt = max(repositoryAckAt, r.At)
+			}
+		}
 		applyLocal(base, v)
 		size -= frameBytes(r)
 		i++
@@ -582,12 +602,17 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	} else {
 		lost = 0
 	}
-	b, err := q.encodeCheckpointWithRetired(base, lost, retired)
+	b, err := q.encodeCheckpointWithRetired(base, lost, retired, repositoryAckAt)
 	if err != nil {
 		return err
 	}
 	if err := q.checkPhysical(0); err != nil {
 		return err
+	}
+	for _, key := range completed {
+		if err := q.markMigrationDone(key, "acknowledged"); err != nil {
+			return err
+		}
 	}
 	if err = q.node.CommitBatch(ctx, outPart, outGroup, q.first, i, b); err != nil {
 		return err
@@ -597,6 +622,7 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 	q.bytes = size
 	q.base = base
 	q.baselineRetired = retired
+	q.repositoryAckAt = repositoryAckAt
 	q.budget = nil
 	q.retainPending = true
 	if err := retain(ctx, map[d.Partition]int64{outPart: i}); err != nil {

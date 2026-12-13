@@ -30,19 +30,20 @@ type wireBaseState struct {
 // A translated checkpoint deliberately cannot be decoded as the old Seats
 // map. This fences older collectors and also binds the sidecar to the journal.
 type translatedCheckpoint struct {
-	Seats        []struct{}
-	WireBase     int64
-	BaselineHash string `json:",omitempty"`
-	Retired      []byte `json:",omitempty"`
-	Snapshot     json.RawMessage
+	Seats           []struct{}
+	WireBase        int64
+	BaselineHash    string `json:",omitempty"`
+	Retired         []byte `json:",omitempty"`
+	RepositoryAckAt int64  `json:",omitempty"`
+	Snapshot        json.RawMessage
 }
 
-func encodeTranslatedCheckpoint(base int64, baselineHash string, retired []byte, seats map[string]Seat, lost int64) ([]byte, error) {
+func encodeTranslatedCheckpoint(base int64, baselineHash string, retired []byte, repositoryAckAt int64, seats map[string]Seat, lost int64) ([]byte, error) {
 	snapshot, err := encodeDeliveryCheckpoint(seats, lost)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(translatedCheckpoint{Seats: []struct{}{}, WireBase: base, BaselineHash: baselineHash, Retired: retired, Snapshot: snapshot})
+	return json.Marshal(translatedCheckpoint{Seats: []struct{}{}, WireBase: base, BaselineHash: baselineHash, Retired: retired, RepositoryAckAt: repositoryAckAt, Snapshot: snapshot})
 }
 
 func decodeOutboxCheckpoint(data []byte, sidecar bool, state wireBaseState) (deliveryCheckpoint, bool, error) {
@@ -222,7 +223,7 @@ func createTranslatedOutboxWithBaseline(ctx context.Context, path string, limit 
 		return nil, errors.New("migration baseline has too many identities")
 	}
 	retired := make([]byte, (len(baseline)+7)/8)
-	state, err := encodeTranslatedCheckpoint(base, baselineHash, retired, map[string]Seat{}, 0)
+	state, err := encodeTranslatedCheckpoint(base, baselineHash, retired, 0, map[string]Seat{}, 0)
 	if err != nil {
 		return nil, err
 	}
