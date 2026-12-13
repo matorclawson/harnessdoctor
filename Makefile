@@ -1,3 +1,9 @@
+ifneq ($(strip $(HD_GATE_SOURCE)),)
+ifeq ($(strip $(ZEO_ROOT)),)
+$(error ZEO_ROOT is required in snapshot mode)
+endif
+endif
+
 GUARD_BUILD = $(if $(HD_GATE_SOURCE),scripts/guarded-build-command.sh,)
 GUARD_CHILD = $(if $(HD_GATE_SOURCE),../scripts/guarded-build-command.sh,)
 

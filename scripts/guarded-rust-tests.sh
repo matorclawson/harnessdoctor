@@ -17,7 +17,7 @@ if [ -n "${HD_GATE_SOURCE:-}" ]; then
  [ "$repo" = "$(cd "$HD_GATE_SOURCE/rust" && pwd -P)" ] || { echo 'Rust guard snapshot mismatch.' >&2; exit 2; }
 fi
 run_build() {
- if [ -n "${HD_GATE_SOURCE:-}" ]; then "$repo/../scripts/guarded-build-command.sh" "$@"; else "$@"; fi
+ if [ -n "${HD_GATE_SOURCE:-}" ]; then HD_GATE_SCRATCH="$build" "$repo/../scripts/guarded-build-command.sh" "$@"; else "$@"; fi
 }
 job=$(mktemp -d "$root/jobs/hdrust.XXXXXXXX")
 build=$(mktemp -d "$root/tmp/hdrb.XXXXXXXX")

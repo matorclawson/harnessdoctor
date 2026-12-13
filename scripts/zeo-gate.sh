@@ -20,12 +20,12 @@ status=$(git status --porcelain) || { echo 'Cannot inspect worktree.' >&2; exit 
 [ -z "$status" ] || { echo 'Worktree has uncommitted changes.' >&2; exit 2; }
 job=$(mktemp -d "$root/jobs/harnessdoctor-maintainer-gate.XXXXXXXX")
 scratch=$(mktemp -d "$root/tmp/harnessdoctor-maintainer-gate.XXXXXXXX")
-trap 'rm -rf "$scratch"' EXIT
+trap '[ ! -d "$scratch/source" ] || chmod -R u+w "$scratch/source"; rm -rf "$scratch"' EXIT
 trap 'exit 130' HUP INT TERM
-mkdir -p "$scratch/tmp" "$scratch/go" "$scratch/gomod" "$scratch/gopath" "$scratch/cargo" "$scratch/target" "$scratch/npm" "$scratch/telemetry" "$scratch/xdg-cache" "$scratch/xdg-config"
+mkdir -p "$scratch/work/tmp" "$scratch/work/go" "$scratch/work/gomod" "$scratch/work/gopath" "$scratch/work/cargo" "$scratch/work/target" "$scratch/work/npm" "$scratch/work/telemetry" "$scratch/work/xdg-cache" "$scratch/work/xdg-config"
 export PATH=/opt/zeo/runtimes/rust-1.100.0/bin:/opt/zeo/runtimes/tmux-3.8-darwin-arm64/bin:/opt/zeo/runtimes/go1.27.0-darwin-arm64/bin:/opt/zeo/runtimes/node-v24.22.3-darwin-arm64/bin:/usr/bin:/bin:/usr/sbin:/sbin
-export TMPDIR="$scratch/tmp" GOCACHE="$scratch/go" GOMODCACHE="$scratch/gomod" GOPATH="$scratch/gopath" CARGO_HOME="$scratch/cargo" CARGO_TARGET_DIR="$scratch/target" TEST_TELEMETRY_DIR="$scratch/telemetry" XDG_CACHE_HOME="$scratch/xdg-cache" XDG_CONFIG_HOME="$scratch/xdg-config"
-export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 NEXT_TELEMETRY_DISABLED=1 npm_config_cache="$scratch/npm" npm_config_userconfig="$scratch/npmrc" npm_config_globalconfig="$scratch/npmrc-global" npm_config_update_notifier=false npm_config_audit=false npm_config_fund=false
+export TMPDIR="$scratch/work/tmp" GOCACHE="$scratch/work/go" GOMODCACHE="$scratch/work/gomod" GOPATH="$scratch/work/gopath" CARGO_HOME="$scratch/work/cargo" CARGO_TARGET_DIR="$scratch/work/target" TEST_TELEMETRY_DIR="$scratch/work/telemetry" XDG_CACHE_HOME="$scratch/work/xdg-cache" XDG_CONFIG_HOME="$scratch/work/xdg-config"
+export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 NEXT_TELEMETRY_DISABLED=1 npm_config_cache="$scratch/work/npm" npm_config_userconfig="$scratch/work/npmrc" npm_config_globalconfig="$scratch/work/npmrc-global" npm_config_update_notifier=false npm_config_audit=false npm_config_fund=false
 {
  date -u +%FT%TZ
  printf 'host=%s\nZEO_ROOT=%s\nsource=%s\n' "$(hostname -s)" "$ZEO_ROOT" "$source_dir"
@@ -40,6 +40,7 @@ if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- /bin/sh -c '
  actual=$(git rev-parse HEAD) || exit 2
  status=$(git status --porcelain) || exit 2
  [ "$actual" = "$1" ] && [ -z "$status" ] || exit 2
+ gitdir=$(git rev-parse --absolute-git-dir) || exit 2
  tree=$(git rev-parse "$1^{tree}") || exit 2
  tracked=$(git ls-tree -r --name-only "$1" -- bin web/out web/.next web/node_modules web/tsconfig.tsbuildinfo) || exit 2
  [ -z "$tracked" ] || { echo "Build output path contains tracked source." >&2; exit 2; }
@@ -50,10 +51,16 @@ if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- /bin/sh -c '
  git checkout-index --all --prefix="$snapshot/" || exit 2
  unset GIT_INDEX_FILE
  mkdir -p "$snapshot/bin" "$snapshot/web/out" "$snapshot/web/.next" "$snapshot/web/node_modules" || exit 2
+ : > "$snapshot/web/tsconfig.tsbuildinfo" || exit 2
+ GIT_INDEX_FILE="$2/index" git --git-dir="$gitdir" --work-tree="$snapshot" diff-files --quiet || exit 2
+ chmod -R a-w "$snapshot" || exit 2
+ chmod u+w "$snapshot/bin" "$snapshot/web" "$snapshot/web/out" "$snapshot/web/.next" "$snapshot/web/node_modules" "$snapshot/web/tsconfig.tsbuildinfo" || exit 2
  printf "snapshot_commit=%s snapshot_tree=%s\n" "$1" "$tree"
  export HD_GATE_SOURCE="$snapshot"
+ export HD_GATE_SCRATCH="$2/work"
  cd "$snapshot" || exit 2
- exec make verify
+ make verify || exit $?
+ GIT_INDEX_FILE="$2/index" git --git-dir="$gitdir" --work-tree="$snapshot" diff-files --quiet || { echo "Snapshot changed during verify." >&2; exit 2; }
 ' gate "$expected" "$scratch" > "$job/verify.log" 2>&1 &&
    awk '/^PASS [0-9]+ guarded tests; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS 1 direct Darwin real-process tests \(not filesystem-sandboxed\)$/ {n++} END {exit n!=1}' "$job/verify.log" &&
