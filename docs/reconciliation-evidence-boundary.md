@@ -21,6 +21,27 @@ listing is complete if an untrusted executable or server can fabricate it.
 `matchesConfirmedPane` checks one snapshot's shape; neither establishes these
 trust properties or a stable observation.
 
+Socket selection also depends on the entry point and inherited environment.
+Pairing (`setup.go`) and `collector start` (`collectorstart.go`) use the
+explicit socket when supplied; otherwise they take the first component of
+`TMUX`. `startService` passes a nonempty value as `--tmux-socket`, but an
+existing service definition may be preserved, so the requested start options
+alone do not prove the active service's arguments. `collectorCommand` sets
+`tmuxSocket` from its flag; `tmux` in `collect.go` adds `-S` only for a
+nonempty value and inherits the rest of the environment. With no explicit
+socket the tmux client makes its own selection, including any effect of its
+inherited `TMUX` and `TMUX_TMPDIR` and its defaults. Census independently
+enumerates sockets using `TMUX_TMPDIR` or its default. Do not assume these
+entry points, a shell and a background service select the same server.
+
+Record the actual long-running process arguments and relevant socket-selection
+environment under the deployment's authorized inspection method, plus the
+running service definition and selected socket identity. Check explicit,
+inherited, unset and conflicting values; a changed environment, preserved old
+service definition or fallback to a different default invalidates the result.
+The `TMUX` value is input to selection, not authentication of its socket. This
+is a source-level checklist, not an observation of the deployed service.
+
 Before any mutation, a deployment-specific authority must identify the actual
 collector account, tmux executable and socket, protect their paths and parent
 directories from substitution for the entire operation, and bind the connected
