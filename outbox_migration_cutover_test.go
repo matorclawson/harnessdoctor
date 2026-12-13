@@ -71,6 +71,10 @@ func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
 			if err := cutoverLegacyUsing(ctx, frozen, stage, 100, 1<<20, time.Hour, rename, sync); !errors.Is(err, syscall.EIO) {
 				t.Fatalf("injected failure: %v", err)
 			}
+			workRoot := source + ".migration-work-" + frozen.buildID
+			if err := os.Mkdir(workRoot, 0700); err != nil {
+				t.Fatal(err)
+			}
 			if err := frozen.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -82,6 +86,9 @@ func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
 			}
 			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err != nil {
 				t.Fatalf("resume: %v", err)
+			}
+			if _, err := os.Stat(workRoot); !os.IsNotExist(err) {
+				t.Fatalf("replay scratch remains after resume: %v", err)
 			}
 			q, err = openOutbox(ctx, source, 1<<20, time.Hour)
 			if err != nil {

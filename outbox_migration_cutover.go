@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -182,7 +183,30 @@ func resumeLegacyCutover(ctx context.Context, source string, base, limit int64, 
 		return errors.New("frozen migration source changed")
 	}
 	f := &legacyFreeze{source: source, archive: intent.Archive, journalHash: intent.JournalHash, lock: lock, journal: journal, gate: gate}
-	return cutoverLegacy(ctx, f, source+".migration-stage", base, limit, age)
+	if err := cutoverLegacy(ctx, f, source+".migration-stage", base, limit, age); err != nil {
+		return err
+	}
+	return cleanupMigrationWork(source, f.buildID)
+}
+
+func cleanupMigrationWork(source, buildID string) error {
+	decoded, err := hex.DecodeString(buildID)
+	if err != nil || len(decoded) != 12 || hex.EncodeToString(decoded) != buildID {
+		return errors.New("invalid migration build identifier")
+	}
+	path := source + ".migration-work-" + buildID
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("invalid migration work directory")
+		}
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return syncDirectory(filepath.Dir(source))
 }
 
 // migrateLegacyCollector is invoked only with the collector service stopped.
@@ -233,17 +257,7 @@ func migrateLegacyCollector(ctx context.Context, p profile, source, archive stri
 		return err
 	}
 	workRoot := source + ".migration-work-" + frozen.buildID
-	if info, err := os.Lstat(workRoot); err == nil {
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("invalid migration work directory")
-		}
-		if err := os.RemoveAll(workRoot); err != nil {
-			return err
-		}
-		if err := syncDirectory(sourceParent); err != nil {
-			return err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	if err := cleanupMigrationWork(source, frozen.buildID); err != nil {
 		return err
 	}
 	if err := os.Mkdir(workRoot, 0700); err != nil {
@@ -253,10 +267,7 @@ func migrateLegacyCollector(ctx context.Context, p profile, source, archive stri
 		return err
 	}
 	defer func() {
-		err := os.RemoveAll(workRoot)
-		if err == nil {
-			err = syncDirectory(sourceParent)
-		}
+		err := cleanupMigrationWork(source, frozen.buildID)
 		if retErr == nil {
 			retErr = err
 		}
