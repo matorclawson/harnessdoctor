@@ -4,10 +4,34 @@ package main
 
 import (
 	"bufio"
+	"os"
 	"os/exec"
+	"syscall"
 	"testing"
 	"time"
 )
+
+func TestExecutionWatchRejectsWrongIdentityAndZeroValue(t *testing.T) {
+	identity, err := processGeneration(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity.StartA++
+	if w, err := watchExecution(identity); err == nil {
+		w.close()
+		t.Fatal("accepted wrong identity")
+	}
+	var zero executionWatch
+	if zero.unchanged() {
+		t.Fatal("zero watch is live")
+	}
+	zero.close()
+	var absent *executionWatch
+	if absent.unchanged() {
+		t.Fatal("nil watch is live")
+	}
+	absent.close()
+}
 
 func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
 	cmd := exec.Command("/bin/sh", "-c", "printf 'ready\\n'; read x; exec /bin/sh -c 'read y'")
@@ -27,7 +51,11 @@ func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
 	if err != nil || line != "ready\n" {
 		t.Fatalf("startup %q %v", line, err)
 	}
-	watch, err := watchExecution(cmd.Process.Pid)
+	identity, err := processGeneration(cmd.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch, err := watchExecution(identity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,5 +72,8 @@ func TestExecutionWatchDetectsSameBinaryExec(t *testing.T) {
 			t.Fatal("same-binary exec not observed")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	if err := syscall.Kill(cmd.Process.Pid, 0); err != nil {
+		t.Fatalf("process exited: %v", err)
 	}
 }

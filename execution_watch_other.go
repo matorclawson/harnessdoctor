@@ -6,7 +6,7 @@ import "errors"
 
 type executionWatch struct{}
 
-func watchExecution(pid int) (*executionWatch, error) {
+func watchExecution(expected processIdentity) (*executionWatch, error) {
 	return nil, errors.New("execution generation unavailable")
 }
 func (w *executionWatch) unchanged() bool { return false }

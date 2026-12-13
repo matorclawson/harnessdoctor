@@ -19,25 +19,37 @@ type executionWatch struct {
 	changed  bool
 }
 
-func watchExecution(pid int) (*executionWatch, error) {
-	if pid <= 0 {
+func watchExecution(expected processIdentity) (*executionWatch, error) {
+	pid := expected.PID
+	if pid <= 0 || int64(pid) > 1<<31-1 {
 		return nil, errors.New("invalid process")
 	}
+	syscall.ForkLock.Lock()
 	fd, err := syscall.Kqueue()
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
+	syscall.ForkLock.Unlock()
 	if err != nil {
 		return nil, err
 	}
 	change := syscall.Kevent_t{Ident: uint64(pid), Filter: syscall.EVFILT_PROC, Flags: syscall.EV_ADD | syscall.EV_ENABLE | syscall.EV_CLEAR, Fflags: syscall.NOTE_EXEC | syscall.NOTE_EXIT}
-	if _, err = syscall.Kevent(fd, []syscall.Kevent_t{change}, nil, nil); err != nil {
-		syscall.Close(fd)
-		return nil, err
+	for {
+		_, err = syscall.Kevent(fd, []syscall.Kevent_t{change}, nil, nil)
+		if err != syscall.EINTR {
+			break
+		}
 	}
-	identity, err := processGeneration(pid)
 	if err != nil {
 		syscall.Close(fd)
 		return nil, err
 	}
-	w := &executionWatch{fd: fd, identity: identity}
+	identity, err := processGeneration(pid)
+	if err != nil || identity != expected {
+		syscall.Close(fd)
+		return nil, errors.New("process identity changed before watch")
+	}
+	w := &executionWatch{fd: fd + 1, identity: identity}
 	if !w.unchanged() {
 		w.close()
 		return nil, errors.New("process generation changed")
@@ -45,34 +57,51 @@ func watchExecution(pid int) (*executionWatch, error) {
 	return w, nil
 }
 func (w *executionWatch) unchanged() bool {
+	if w == nil {
+		return false
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.fd < 0 || w.changed {
+	if w.fd == 0 || w.changed {
 		return false
 	}
 	poll := func() bool {
 		events := make([]syscall.Kevent_t, 1)
 		timeout := syscall.Timespec{}
-		n, err := syscall.Kevent(w.fd, nil, events, &timeout)
+		var n int
+		var err error
+		for {
+			n, err = syscall.Kevent(w.fd-1, nil, events, &timeout)
+			if err != syscall.EINTR {
+				break
+			}
+		}
 		return err == nil && n == 0
 	}
 	if !poll() {
 		w.changed = true
+		syscall.Close(w.fd - 1)
+		w.fd = 0
 		return false
 	}
 	identity, err := processGeneration(w.identity.PID)
 	if err != nil || identity != w.identity || !poll() {
 		w.changed = true
+		syscall.Close(w.fd - 1)
+		w.fd = 0
 		return false
 	}
 	return true
 }
 func (w *executionWatch) close() {
+	if w == nil {
+		return
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.fd >= 0 {
-		syscall.Close(w.fd)
-		w.fd = -1
+	if w.fd != 0 {
+		syscall.Close(w.fd - 1)
+		w.fd = 0
 	}
 	w.changed = true
 }
