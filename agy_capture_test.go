@@ -103,6 +103,7 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 	captures := 0
 	watch := &fakeAgyWatch{valid: true}
 	source := agyCaptureSource{
+		grant:    func() string { return "grant-one" },
 		consent:  func() string { return consent },
 		identity: func() (agyCaptureIdentity, error) { return identity, nil },
 		watch:    func(processIdentity) (agyLocalWatch, error) { return watch, nil },
@@ -141,8 +142,37 @@ func TestCaptureAgyLocalRequiresConsentAndStableWatch(t *testing.T) {
 		}
 		return 100
 	}
-	if got, ok := captureAgyLocal(source); !ok || got.Count != 2 || !watch.closed {
+	if got, ok := captureAgyLocal(source); !ok || got.Count != 2 || got.grant != "grant-one" || !watch.closed {
 		t.Fatal("stable capture failed", got)
+	}
+	grant := "grant-one"
+	source.grant = func() string { return grant }
+	watch = &fakeAgyWatch{valid: true}
+	source.capture = func() ([]byte, bool, int64, error) {
+		grant = "grant-two"
+		return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
+	}
+	if _, ok := captureAgyLocal(source); ok || !watch.closed {
+		t.Fatal("accepted capture across grant replacement")
+	}
+	grant = ""
+	if _, ok := captureAgyLocal(source); ok {
+		t.Fatal("accepted capture without a grant")
+	}
+	grant = "grant-two"
+	watch = &fakeAgyWatch{valid: true}
+	source.now = func() int64 { return 100 }
+	source.capture = func() ([]byte, bool, int64, error) {
+		return []byte("harnessdoctor-agy tasks=2 state=idle at=100\n"), true, 100, nil
+	}
+	if _, ok := captureAgyLocal(source); ok {
+		t.Fatal("accepted an old marker after grant renewal")
+	}
+	source.now = func() int64 {
+		if !watch.closed {
+			return 90
+		}
+		return 100
 	}
 	watch = &fakeAgyWatch{valid: true}
 	source.capture = func() ([]byte, bool, int64, error) {
@@ -176,6 +206,7 @@ func TestCaptureAgyLocalRejectsPaneWatchChange(t *testing.T) {
 	paneWatch, runnerWatch := &fakeAgyWatch{valid: true}, &fakeAgyWatch{valid: true}
 	captured, invalidate := false, false
 	source := agyCaptureSource{
+		grant:    func() string { return "grant-one" },
 		consent:  func() string { return "consent" },
 		identity: func() (agyCaptureIdentity, error) { return identity, nil },
 		watch: func(p processIdentity) (agyLocalWatch, error) {
@@ -213,6 +244,7 @@ func TestCaptureAgyLocalRechecksTargetBeforeReading(t *testing.T) {
 	reads, captures := 0, 0
 	paneWatch, runnerWatch := &fakeAgyWatch{valid: true}, &fakeAgyWatch{valid: true}
 	source := agyCaptureSource{
+		grant:   func() string { return "grant-one" },
 		consent: func() string { return "consent" },
 		identity: func() (agyCaptureIdentity, error) {
 			reads++
@@ -242,6 +274,7 @@ func TestCaptureAgyLocalRechecksWatchesAfterValidation(t *testing.T) {
 	paneWatch, runnerWatch := &fakeAgyWatch{valid: true}, &fakeAgyWatch{valid: true}
 	captured := false
 	source := agyCaptureSource{
+		grant:    func() string { return "grant-one" },
 		consent:  func() string { return "consent" },
 		identity: func() (agyCaptureIdentity, error) { return identity, nil },
 		watch: func(p processIdentity) (agyLocalWatch, error) {

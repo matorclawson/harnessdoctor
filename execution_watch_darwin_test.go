@@ -115,6 +115,7 @@ func TestAgyLocalCaptureWithLiveExecutionWatch(t *testing.T) {
 	var boundary int64
 	clockReads := 0
 	source := agyCaptureSource{
+		grant:    func() string { return "grant-one" },
 		consent:  func() string { return "test-consent" },
 		identity: func() (agyCaptureIdentity, error) { return identity, nil },
 		watch: func(expected processIdentity) (agyLocalWatch, error) {

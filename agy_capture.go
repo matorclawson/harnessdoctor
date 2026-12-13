@@ -22,12 +22,13 @@ type agyCaptureIdentity struct {
 	ExecutionVerified    bool
 }
 
-// agyCaptureResult is advisory screen evidence. It contains no pane text or
-// local process identity and cannot authorize grants or other automation.
+// agyCaptureResult is advisory screen evidence. The unexported grant binds it
+// to the locally observed capability; it is not proof of server admission.
 type agyCaptureResult struct {
 	Count      int
 	State      string
 	RenderedAt int64
+	grant      string // local publication capability; never part of the screen sample
 }
 
 func validAgyCaptureIdentity(identity agyCaptureIdentity) bool {
@@ -54,6 +55,7 @@ type agyLocalWatch interface {
 
 type agyCaptureSource struct {
 	consent  func() string
+	grant    func() string
 	identity func() (agyCaptureIdentity, error)
 	watch    func(processIdentity) (agyLocalWatch, error)
 	capture  func() (screen []byte, joined bool, capturedAt int64, err error)
@@ -64,14 +66,21 @@ type agyCaptureSource struct {
 // process and runner. The
 // source must bind its capture to the identified tmux server and pane and prove
 // the runner generation; this helper does not establish either fact.
-// Its result is local evidence only; publication needs a separate bounded lease
-// and revocation protocol, including a watch held through that protocol.
+// The source must supply an authenticated, unique grant that cannot be reused
+// after withdrawal. The marker must be newer than the boundary sampled after
+// the grant and watches. Clock continuity remains a caller obligation. Its
+// result is local evidence only; publication needs a separate bounded lease and
+// revocation protocol, including a watch held through that protocol.
 func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
-	if source.consent == nil || source.identity == nil || source.watch == nil || source.capture == nil || source.now == nil {
+	if source.consent == nil || source.grant == nil || source.identity == nil || source.watch == nil || source.capture == nil || source.now == nil {
 		return agyCaptureResult{}, false
 	}
 	consent := source.consent()
 	if !validID(consent) {
+		return agyCaptureResult{}, false
+	}
+	grant := source.grant()
+	if !validID(grant) {
 		return agyCaptureResult{}, false
 	}
 	before, err := source.identity()
@@ -89,13 +98,13 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	}
 	defer runnerWatch.close()
 	unchanged := func() bool { return paneWatch.unchanged() && runnerWatch.unchanged() }
-	if !unchanged() || source.consent() != consent {
+	if !unchanged() || source.consent() != consent || source.grant() != grant {
 		return agyCaptureResult{}, false
 	}
 	// Watches protect the processes, not the tmux pane mapping. Revalidate the
 	// target after installing them so a replacement during setup is not read.
 	ready, err := source.identity()
-	if err != nil || ready != before || !unchanged() || source.consent() != consent {
+	if err != nil || ready != before || !unchanged() || source.consent() != consent || source.grant() != grant {
 		return agyCaptureResult{}, false
 	}
 	// A same-binary exec before watch installation may preserve process
@@ -119,9 +128,10 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	before.GenerationObservedAt = boundary
 	after.GenerationObservedAt = boundary
 	result, ok := validatedAgyCapture(consent, source.consent(), before, after, joined, screen, capturedAt, source.now())
-	if !ok || !unchanged() {
+	if !ok || !unchanged() || source.grant() != grant {
 		return agyCaptureResult{}, false
 	}
+	result.grant = grant
 	return result, true
 }
 
