@@ -259,7 +259,12 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 	out := map[string]taskAdvisory{}
 	h.expireGrantsLocked(now)
 	for id, row := range h.rows {
-		remaining := advisoryRowRemaining(row, now)
+		grant, ok := h.grants[id]
+		if !ok || grant.device != row.device || grant.runner != row.runner {
+			delete(h.rows, id)
+			continue
+		}
+		remaining := min(advisoryRowRemaining(row, now), advisoryGrantRemaining(grant, now))
 		if remaining <= 0 {
 			delete(h.rows, id)
 			continue
@@ -271,6 +276,7 @@ func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisory
 		scope, ok := allowed[id]
 		if ok && scope.device == row.device && scope.runner == row.runner {
 			value := row.taskAdvisory
+			value.ExpiresAt = row.ceiling.Unix()
 			value.RemainingMS = remaining.Milliseconds()
 			if value.RemainingMS > 0 {
 				out[id] = value
