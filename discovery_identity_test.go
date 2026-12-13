@@ -68,6 +68,16 @@ func TestDiscoveryIdentityCandidate(t *testing.T) {
 		t.Fatal("runner sibling of listener accepted")
 	}
 
+	// A supervisor-owned listener and a directly launched pane runner are a
+	// real deployment topology, but this snapshot alone cannot bind them.
+	direct := []censusProcess{
+		{PID: 10, Name: "codex", Args: []string{"codex"}},
+		{PID: 20, Parent: 1, Name: "openagentinbox-client", Args: []string{"openagentinbox-client", "--seat", "seat", "notify", "listen"}},
+	}
+	if discoveryIdentityCandidate("seat", "%1", panes, direct) {
+		t.Fatal("independent supervised listener treated as runner identity")
+	}
+
 }
 
 func TestObserveDiscoveryIdentityRejectsChangedEvidence(t *testing.T) {
