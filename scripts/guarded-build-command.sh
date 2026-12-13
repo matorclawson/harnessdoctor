@@ -18,7 +18,7 @@ for output in bin web/out web/.next web/node_modules; do
 done
 if [ "$(uname -s)" = Darwin ]; then
  [ -x /usr/bin/sandbox-exec ] || exit 2
- profile="(version 1)(allow default)(deny file-write* (require-all (subpath \"$source\") (require-not (subpath \"$source/bin\")) (require-not (subpath \"$source/web/out\")) (require-not (subpath \"$source/web/.next\")) (require-not (subpath \"$source/web/node_modules\")) (require-not (literal \"$source/web/tsconfig.tsbuildinfo\"))))"
+ profile="(version 1)(allow default)(deny file-write* (require-all (require-not (subpath \"$root/tmp\")) (require-not (subpath \"$root/jobs\")) (require-not (literal \"/dev/null\")) (require-not (regex #\"^/dev/(ptmx|ttys[0-9]+)$\"))))(deny file-write* (require-all (subpath \"$source\") (require-not (subpath \"$source/bin\")) (require-not (subpath \"$source/web/out\")) (require-not (subpath \"$source/web/.next\")) (require-not (subpath \"$source/web/node_modules\")) (require-not (literal \"$source/web/tsconfig.tsbuildinfo\"))))"
  exec /usr/bin/sandbox-exec -p "$profile" "$@"
 fi
 command -v bwrap >/dev/null 2>&1 || exit 2
