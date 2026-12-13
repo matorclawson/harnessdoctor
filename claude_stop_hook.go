@@ -39,15 +39,17 @@ func claudeStopShellCount(in io.Reader, expectedSession string) (int, error) {
 		return 0, unknown
 	}
 	count := 0
+	seen := make(map[string]bool, len(tasks))
 	for _, task := range tasks {
 		item, err := uniqueJSONObject(task)
 		if err != nil {
 			return 0, unknown
 		}
-		var kind, status string
-		if json.Unmarshal(item["type"], &kind) != nil || kind == "" {
+		var id, kind, status string
+		if json.Unmarshal(item["id"], &id) != nil || !validID(id) || seen[id] || json.Unmarshal(item["type"], &kind) != nil || kind == "" {
 			return 0, unknown
 		}
+		seen[id] = true
 		switch kind {
 		case "subagent", "monitor", "workflow", "teammate", "cloud session", "MCP task":
 			continue
