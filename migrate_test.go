@@ -5,8 +5,46 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
+
+// A duplicate lock file is removed by migrate even if held. After the old
+// directory becomes an alias, an edit can take the other lock concurrently.
+func TestMigrateDuplicateLockDoesNotFenceHeldLegacyLock(t *testing.T) {
+	root := t.TempDir()
+	old, current := filepath.Join(root, "old"), filepath.Join(root, "current")
+	for _, dir := range []string{old, current} {
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "sessions.json.lock"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(old, "sessions.json"), emptyInventory, 0600); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := os.OpenFile(filepath.Join(old, "sessions.json.lock"), os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	if err := migrate(current, old, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	if err := editInventory(filepath.Join(old, "sessions.json"), func([]byte) ([]byte, error) {
+		called = true
+		return nil, nil
+	}); err != nil || !called {
+		t.Fatalf("edit through alias did not proceed: called=%v err=%v", called, err)
+	}
+}
 
 // A collector paired through the full launcher, and an owner-only install, keep
 // their credentials, and the old path becomes a link to the new directory.
