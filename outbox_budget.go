@@ -20,20 +20,35 @@ func newCheckpointBudget() *checkpointBudget {
 	return &checkpointBudget{perID: make(map[string]int), bytes: len(`{"Seats":{},"Lost":-9223372036854775808}`)}
 }
 
-func (b *checkpointBudget) observe(id string, seat Seat) error {
+// projected returns the total and the candidate entry size without changing
+// the budget. The caller commits only after the corresponding publish succeeds.
+func (b *checkpointBudget) projected(id string, seat Seat) (int, int, error) {
 	key, err := json.Marshal(id)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	value, err := json.Marshal(checkpointSeat(seat))
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	size := len(key) + 1 + len(value) + 1 // colon and reserved comma
+	return b.bytes + max(0, size-b.perID[id]), size, nil
+}
+
+func (b *checkpointBudget) commit(id string, size int) {
 	if size > b.perID[id] {
 		b.bytes += size - b.perID[id]
 		b.perID[id] = size
 	}
+
+}
+
+func (b *checkpointBudget) observe(id string, seat Seat) error {
+	_, size, err := b.projected(id, seat)
+	if err != nil {
+		return err
+	}
+	b.commit(id, size)
 	return nil
 }
 

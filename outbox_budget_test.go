@@ -45,6 +45,30 @@ func TestCheckpointBudgetBoundsEveryPrefix(t *testing.T) {
 	}
 }
 
+func TestCheckpointBudgetTentativeReservation(t *testing.T) {
+	b := newCheckpointBudget()
+	seat := session("one")
+	seat.Usage.Offset, seat.Usage.File = 123, 456
+	initial := b.bytes
+	total, size, err := b.projected(seat.ID, seat)
+	if err != nil || total <= initial || b.bytes != initial || len(b.perID) != 0 {
+		t.Fatalf("projection mutated budget: total=%d initial=%d current=%d error=%v", total, initial, b.bytes, err)
+	}
+	// A refused admission or failed publish leaves the reservation untouched.
+	if b.bytes != initial {
+		t.Fatal("refused reservation was committed")
+	}
+	b.commit(seat.ID, size)
+	if b.bytes != total {
+		t.Fatalf("committed=%d projected=%d", b.bytes, total)
+	}
+	seat.Config = strings.Repeat("x", 500)
+	larger, _, err := b.projected(seat.ID, seat)
+	if err != nil || larger <= total || b.bytes != total {
+		t.Fatalf("replacement projection=%d committed=%d error=%v", larger, b.bytes, err)
+	}
+}
+
 func TestCheckpointBudgetRebuildFromQueue(t *testing.T) {
 	ctx := context.Background()
 	path := t.TempDir()
