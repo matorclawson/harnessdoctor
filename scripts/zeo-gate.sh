@@ -40,8 +40,21 @@ if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- /bin/sh -c '
  actual=$(git rev-parse HEAD) || exit 2
  status=$(git status --porcelain) || exit 2
  [ "$actual" = "$1" ] && [ -z "$status" ] || exit 2
+ tree=$(git rev-parse "$1^{tree}") || exit 2
+ tracked=$(git ls-tree -r --name-only "$1" -- bin web/out web/.next web/node_modules web/tsconfig.tsbuildinfo) || exit 2
+ [ -z "$tracked" ] || { echo "Build output path contains tracked source." >&2; exit 2; }
+ snapshot="$2/source"
+ mkdir -p "$snapshot" || exit 2
+ export GIT_INDEX_FILE="$2/index"
+ git read-tree "$1" || exit 2
+ git checkout-index --all --prefix="$snapshot/" || exit 2
+ unset GIT_INDEX_FILE
+ mkdir -p "$snapshot/bin" "$snapshot/web/out" "$snapshot/web/.next" "$snapshot/web/node_modules" || exit 2
+ printf "snapshot_commit=%s snapshot_tree=%s\n" "$1" "$tree"
+ export HD_GATE_SOURCE="$snapshot"
+ cd "$snapshot" || exit 2
  exec make verify
-' gate "$expected" > "$job/verify.log" 2>&1 &&
+' gate "$expected" "$scratch" > "$job/verify.log" 2>&1 &&
    awk '/^PASS [0-9]+ guarded tests; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS [0-9]+ guarded Rust tests; ignored [0-9]+; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS [0-9]+ guarded Node tests; logs:/ {n++} END {exit n!=1}' "$job/verify.log" &&
