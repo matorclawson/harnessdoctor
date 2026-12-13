@@ -25,28 +25,34 @@ type deliveryCheckpoint struct {
 	Lost  int64
 }
 
-// Omit zero-valued top-level seat fields without changing their JSON names or
-// types, so older collectors can still read the checkpoint on rollback.
+// checkpointSeat has the same fields as Seat, with zero values omitted. Go's
+// struct conversion checks that the fields stay in sync as Seat evolves.
+type checkpointSeat struct {
+	ID, CLI, Host, State, Rule, Hash string `json:",omitempty"`
+	Name                             string `json:",omitempty"`
+	Since, Activity, At              int64  `json:",omitempty"`
+	ProcessCount                     int    `json:",omitempty"`
+	CPUTimeMS                        int64  `json:",omitempty"`
+	Window, Repeats, PID             int    `json:",omitempty"`
+	Usage                            Usage
+	Mail                             *Mail  `json:",omitempty"`
+	Config                           string `json:",omitempty"`
+	ConfigEmail                      string `json:",omitempty"`
+	Started                          int64  `json:",omitempty"`
+	Resets                           int64  `json:",omitempty"`
+	Doing                            string `json:",omitempty"`
+	FlagSource                       string `json:",omitempty"`
+	FlagAt                           int64  `json:",omitempty"`
+}
+
+// Keep JSON names and types compatible with older collectors on rollback.
 func encodeDeliveryCheckpoint(seats map[string]Seat, lost int64) ([]byte, error) {
-	compact := make(map[string]map[string]json.RawMessage, len(seats))
+	compact := make(map[string]checkpointSeat, len(seats))
 	for id, seat := range seats {
-		b, err := json.Marshal(seat)
-		if err != nil {
-			return nil, err
-		}
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(b, &fields); err != nil {
-			return nil, err
-		}
-		for name, value := range fields {
-			if string(value) == "0" || string(value) == `""` || string(value) == "null" {
-				delete(fields, name)
-			}
-		}
-		compact[id] = fields
+		compact[id] = checkpointSeat(seat)
 	}
 	return json.Marshal(struct {
-		Seats map[string]map[string]json.RawMessage
+		Seats map[string]checkpointSeat
 		Lost  int64
 	}{compact, lost})
 }
