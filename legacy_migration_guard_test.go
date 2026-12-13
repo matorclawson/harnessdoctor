@@ -56,3 +56,47 @@ func TestRefuseLegacyDirectoryPreservesInputs(t *testing.T) {
 		t.Fatal("unvalidated alias was accepted")
 	}
 }
+
+func TestRefuseLegacyDirectoryRejectsAllAliasesWithoutMutation(t *testing.T) {
+	root := t.TempDir()
+	target := filepath.Join(root, "target")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, linkTarget := range []string{target, "target", "missing", "loop"} {
+		t.Run(linkTarget, func(t *testing.T) {
+			alias := filepath.Join(root, "loop")
+			if err := os.Symlink(linkTarget, alias); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(alias)
+			before, err := os.Lstat(alias)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := refuseLegacyDirectory(alias); err == nil {
+				t.Fatal("alias was accepted without validation")
+			}
+			after, err := os.Lstat(alias)
+			if err != nil || !os.SameFile(before, after) {
+				t.Fatalf("alias inode changed: %v", err)
+			}
+			if got, err := os.Readlink(alias); err != nil || got != linkTarget {
+				t.Fatalf("alias target changed: %q %v", got, err)
+			}
+		})
+	}
+}
+
+func TestLegacyPreflightDoesNotFenceLaterCreation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy")
+	if err := refuseLegacyDirectory(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseLegacyDirectory(path); err == nil {
+		t.Fatal("later-created directory was accepted")
+	}
+}

@@ -73,6 +73,16 @@ cover crash/retry and distinguish an already-established valid alias from an
 unexpected or broken link. No test of a new binary alone proves that an old
 binary or a privileged manual writer is fenced.
 
+An alias check must establish that the legacy directory link resolves to the
+intended current directory, not merely that it resolves to some directory.
+It must reject dangling links, cycles, non-directory targets and mismatched
+directory identity; relative links are interpreted from the link's parent.
+Even matching directory identities at one instant do not prove that the link,
+its ancestors, or the target remain unchanged until use. Admission therefore
+also needs an authority that prevents path replacement for the whole operation;
+otherwise refuse rather than treating a successful `stat` as a fence. The
+unwired refusal prototype accepts no links today, including matching ones.
+
 This boundary must persist after maintenance ends and across reboot, not just
 while the lease is held. For every still-permitted old entry point, the
 deployment must enforce that its writes reach the one authoritative inventory
