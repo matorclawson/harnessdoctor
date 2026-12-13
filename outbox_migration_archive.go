@@ -95,8 +95,9 @@ func resumeFrozenArchive(source, archive string, lock, journal *os.File, resolve
 		return nil, err
 	}
 	b, readErr := io.ReadAll(io.LimitReader(sums, 1025))
+	syncErr := sums.Sync()
 	closeErr := sums.Close()
-	if err := errors.Join(readErr, closeErr); err != nil {
+	if err := errors.Join(readErr, syncErr, closeErr); err != nil {
 		return nil, err
 	}
 	if len(b) > 1024 {
@@ -151,6 +152,15 @@ func resumeFrozenArchive(source, archive string, lock, journal *os.File, resolve
 		if err := errors.Join(verifyErr, closeErr); err != nil {
 			return nil, err
 		}
+	}
+	// A previous attempt may have installed the manifest but failed to sync
+	// its directory (or the archive's parent). Do not report a durable archive
+	// until both directory entries have been persisted on this attempt.
+	if err := syncDirectory(archive); err != nil {
+		return nil, err
+	}
+	if err := syncDirectory(filepath.Dir(archive)); err != nil {
+		return nil, err
 	}
 	return &legacyFreeze{lock: lock, journal: journal, archive: archive, source: resolvedSource, journalHash: hashes["journal.v1"], heldHash: hashes["held.json"]}, nil
 }
