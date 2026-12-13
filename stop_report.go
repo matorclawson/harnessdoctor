@@ -27,20 +27,23 @@ func summarizeStopRecords(records map[string]stopRecord) ([]stopSummary, error) 
 		return nil, errors.New("too many stop records")
 	}
 	out := make([]stopSummary, 0, len(records))
+	var failures []error
 	for seat, r := range records {
 		at, err := time.Parse(time.RFC3339Nano, r.StoppedAt)
 		if err != nil || seat != r.Seat || !validID(seat) || at.Unix() <= 0 || at.Unix() > now()+180 {
-			return nil, errors.New("invalid stop summary")
+			failures = append(failures, errors.New("invalid stop summary"))
+			continue
 		}
 		switch r.Kind {
 		case "self_closed", "context_reset", "killed", "crashed", "unknown":
 		default:
-			return nil, errors.New("invalid stop kind")
+			failures = append(failures, errors.New("invalid stop kind"))
+			continue
 		}
 		out = append(out, stopSummary{Seat: seat, Kind: r.Kind, At: at.Unix(), Reason: activityLine(r.Reason), RestartWhen: activityLine(r.RestartWhen)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Seat < out[j].Seat })
-	return out, nil
+	return out, errors.Join(failures...)
 }
 
 // takeStops merges evidence, rather than replacing it: a failed or partial
@@ -124,8 +127,7 @@ func (s *stopSharer) step(ctx context.Context, p profile, root string, at time.T
 		}
 		summaries, err := summarizeStopRecords(records)
 		if err != nil {
-			note("seat stop summaries:", err)
-			return
+			note("seat stop summaries incomplete:", err)
 		}
 		for len(summaries) > 0 && ctx.Err() == nil {
 			n := min(len(summaries), 512)

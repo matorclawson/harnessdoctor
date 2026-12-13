@@ -197,3 +197,35 @@ func TestStopReportDoesNotGuessBetweenIDAndName(t *testing.T) {
 		t.Fatalf("ambiguous attribution: %+v", rows)
 	}
 }
+
+func TestStopSharerKeepsValidRecordBesideFutureRecord(t *testing.T) {
+	_, f, p := collectorServer(t)
+	root := t.TempDir()
+	for _, entry := range []struct {
+		seat string
+		at   int64
+	}{{"valid", now() - 1}, {"future", now() + 3600}} {
+		dir := filepath.Join(root, entry.seat)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(stopRecord{Schema: 1, Seat: entry.seat, Kind: "self_closed", StoppedAt: time.Unix(entry.at, 0).UTC().Format(time.RFC3339)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "stop.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sharer stopSharer
+	sharer.step(context.Background(), p, root, time.Now())
+	sharer.done.Wait()
+	f.Lock()
+	defer f.Unlock()
+	if _, ok := f.state.Devices[p.ID].Stops["valid"]; !ok {
+		t.Fatal("valid record hidden by future record")
+	}
+	if _, ok := f.state.Devices[p.ID].Stops["future"]; ok {
+		t.Fatal("future record sent")
+	}
+}
