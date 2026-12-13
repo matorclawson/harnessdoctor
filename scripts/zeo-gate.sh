@@ -32,7 +32,9 @@ export GOTELEMETRY=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOENV=off CI=1 
  printf 'host=%s\nZEO_ROOT=%s\nsource=%s\n' "$(hostname -s)" "$ZEO_ROOT" "$source_dir"
  git rev-parse HEAD 'HEAD^{tree}'
  printf 'guards=scripts/guarded-go-tests.sh,scripts/guarded-rust-tests.sh,scripts/guarded-node-tests.sh\n'
+ printf 'gate_scope=cooperating host-lock jobs and accidental writes; excludes unrelated same-account mutation\n'
  printf 'source_integrity=tracked files read-only, generated paths writable, guarded commands and pre/post checks; same-account changes during verify may evade detection\n'
+ printf 'receipt_integrity=job files and scratch are writable by the gate account; not protected from unrelated same-account processes\n'
  go version
  rustc --version
  node --version
