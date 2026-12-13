@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -47,7 +48,11 @@ func TestUnixHookPeerReportsKernelCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	peer, err := unixHookPeer(server)
-	if err != nil || peer.PID != os.Getpid() || peer.UID != uint32(os.Geteuid()) {
+	wantSource := "darwin-socket-last-pid"
+	if runtime.GOOS == "linux" {
+		wantSource = "linux-connection-credentials"
+	}
+	if err != nil || peer.ReportedPID != os.Getpid() || peer.CachedUID != uint32(os.Geteuid()) || peer.PIDProvenance != wantSource {
 		t.Fatalf("unexpected peer: %+v, %v", peer, err)
 	}
 	server.Close()
@@ -75,7 +80,7 @@ func TestUnixHookPeerReportsKernelCredentials(t *testing.T) {
 	}
 	defer fromChild.Close()
 	peer, err = unixHookPeer(fromChild)
-	if err != nil || peer.PID != child.Process.Pid || peer.UID != uint32(os.Geteuid()) {
+	if err != nil || peer.ReportedPID != child.Process.Pid || peer.CachedUID != uint32(os.Geteuid()) || peer.PIDProvenance != wantSource {
 		t.Fatalf("unexpected child peer: %+v, %v", peer, err)
 	}
 	if _, err := fromChild.Write([]byte{1}); err != nil {

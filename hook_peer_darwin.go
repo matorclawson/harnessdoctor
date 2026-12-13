@@ -41,7 +41,7 @@ func unixHookPeer(conn *net.UnixConn) (hookPeer, error) {
 			queryErr = errors.New("peer identity unavailable")
 			return
 		}
-		peer = hookPeer{PID: pid, UID: cred.UID}
+		peer = hookPeer{ReportedPID: pid, CachedUID: cred.UID, PIDProvenance: "darwin-socket-last-pid"}
 	})
 	if err != nil || queryErr != nil {
 		return hookPeer{}, errors.New("peer identity unavailable")
