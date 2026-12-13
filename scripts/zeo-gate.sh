@@ -56,11 +56,12 @@ if "$root/bin/dt" host-lock --job=harnessdoctor-verify -- /bin/sh -c '
  exec make verify
 ' gate "$expected" "$scratch" > "$job/verify.log" 2>&1 &&
    awk '/^PASS [0-9]+ guarded tests; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
+   awk '/^PASS 1 direct Darwin real-process tests \(not filesystem-sandboxed\)$/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS [0-9]+ guarded Rust tests; ignored [0-9]+; package lists:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    awk '/^PASS [0-9]+ guarded Node tests; logs:/ {n++} END {exit n!=1}' "$job/verify.log" &&
    actual=$(git rev-parse HEAD) && [ "$actual" = "$expected" ] &&
    status=$(git status --porcelain) && [ -z "$status" ]; then
- printf 'VERIFY PASSED (Go, Rust and Node direct test writes sandboxed)\n' >> "$job/receipt.txt"
+ printf 'VERIFY PASSED (one Darwin real-process test direct; other Go, Rust and Node tests sandboxed)\n' >> "$job/receipt.txt"
  shasum -a 256 "$job/verify.log" >> "$job/receipt.txt"
  date -u +%FT%TZ >> "$job/receipt.txt"
  cat "$job/receipt.txt"
