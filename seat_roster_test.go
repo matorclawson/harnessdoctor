@@ -51,6 +51,34 @@ func TestProposedOAIRosterPreservesMailboxFlags(t *testing.T) {
 	}
 }
 
+func TestProposedOAIRosterJSONBoundaries(t *testing.T) {
+	base := `{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[],"extension":{"a":1}}`
+	if _, err := parseOAIRoster([]byte(base)); err != nil {
+		t.Fatalf("additive field rejected: %v", err)
+	}
+	for _, data := range [][]byte{
+		[]byte(strings.Replace(base, `"schema":`, `"schema":"openagentinbox.roster/v1","schema":`, 1)),
+		[]byte(strings.Replace(base, `"a":1`, `"a":1,"\u0061":2`, 1)),
+		[]byte(base + ` {}`),
+		append([]byte(base[:len(base)-1]), 0xff, '}'),
+		[]byte(strings.Replace(base, `"a":1`, `"a":`+strings.Repeat(`[`, 130)+`0`+strings.Repeat(`]`, 130), 1)),
+	} {
+		if _, err := parseOAIRoster(data); err == nil {
+			t.Fatal("accepted invalid JSON")
+		}
+	}
+	// Extensions make it possible to test the encoded-byte limit exactly.
+	prefix := `{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[],"padding":"`
+	suffix := `"}`
+	atLimit := prefix + strings.Repeat("x", (4<<20)-len(prefix)-len(suffix)) + suffix
+	if _, err := parseOAIRoster([]byte(atLimit)); err != nil {
+		t.Fatalf("exact byte limit rejected: %v", err)
+	}
+	if _, err := parseOAIRoster([]byte(atLimit + " ")); err == nil {
+		t.Fatal("accepted oversized JSON")
+	}
+}
+
 func TestEnrollmentRosterRejectsIncompleteOrAmbiguousFiles(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "roster.txt")

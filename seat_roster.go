@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // enrollmentRoster is a dated snapshot of inbox-enrolled seat names. The
@@ -36,6 +38,69 @@ type oaiRosterEntry struct {
 	CredentialEnabled bool
 }
 
+// validateOAIJSON rejects duplicate members at every depth, including in
+// extensions that the consumer otherwise ignores. Limit nesting as well as
+// bytes so untrusted extensions cannot exhaust the stack.
+func validateOAIJSON(data []byte) error {
+	if !utf8.Valid(data) {
+		return errors.New("invalid JSON encoding")
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	var value func(int) error
+	value = func(depth int) error {
+		if depth > 128 {
+			return errors.New("JSON nesting limit")
+		}
+		token, err := d.Token()
+		if err != nil {
+			return err
+		}
+		delim, ok := token.(json.Delim)
+		if !ok {
+			return nil
+		}
+		switch delim {
+		case '{':
+			seen := make(map[string]bool)
+			for d.More() {
+				key, err := d.Token()
+				name, ok := key.(string)
+				if err != nil || !ok || seen[name] {
+					return errors.New("invalid or duplicate JSON member")
+				}
+				seen[name] = true
+				if err := value(depth + 1); err != nil {
+					return err
+				}
+			}
+			end, err := d.Token()
+			if err != nil || end != json.Delim('}') {
+				return errors.New("invalid JSON object")
+			}
+		case '[':
+			for d.More() {
+				if err := value(depth + 1); err != nil {
+					return err
+				}
+			}
+			end, err := d.Token()
+			if err != nil || end != json.Delim(']') {
+				return errors.New("invalid JSON array")
+			}
+		default:
+			return errors.New("unexpected JSON delimiter")
+		}
+		return nil
+	}
+	if err := value(0); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return errors.New("invalid trailing data")
+	}
+	return nil
+}
+
 // parseOAIRoster is an unwired parser for the proposed OAI artifact. Mail
 // timestamps are not runner liveness and are deliberately not projected.
 // The producer must establish snapshot completeness and trusted delivery.
@@ -51,7 +116,7 @@ func parseOAIRoster(data []byte) (*oaiRosterSnapshot, error) {
 			LastReceivedAt    json.RawMessage `json:"last_received_at"`
 		} `json:"entries"`
 	}
-	if len(data) > 1<<20 || strict(data, &doc) != nil || doc.Schema != "openagentinbox.roster/v1" || doc.Entries == nil || len(*doc.Entries) > rosterHistoryLimit {
+	if len(data) > 4<<20 || validateOAIJSON(data) != nil || json.Unmarshal(data, &doc) != nil || doc.Schema != "openagentinbox.roster/v1" || doc.Entries == nil || len(*doc.Entries) > rosterHistoryLimit {
 		return nil, errors.New("invalid OAI roster")
 	}
 	parseUTC := func(s string) (time.Time, error) {
