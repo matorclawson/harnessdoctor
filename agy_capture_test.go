@@ -208,6 +208,35 @@ func TestCaptureAgyLocalRejectsPaneWatchChange(t *testing.T) {
 	}
 }
 
+func TestCaptureAgyLocalRechecksTargetBeforeReading(t *testing.T) {
+	identity := agyCaptureIdentity{Server: "123.456", Pane: "%1", PaneProcess: processIdentity{PID: 10, StartA: 10, ExecutablePathTarget: fileID{device: 1, inode: 10}, Name: "sh"}, Runner: processIdentity{PID: 11, StartA: 11, ExecutablePathTarget: fileID{device: 1, inode: 11}, Name: "agy"}, RunnerCLI: "agy", ExecutionGeneration: "generation", GenerationObservedAt: 90, ExecutionVerified: true}
+	reads, captures := 0, 0
+	paneWatch, runnerWatch := &fakeAgyWatch{valid: true}, &fakeAgyWatch{valid: true}
+	source := agyCaptureSource{
+		consent: func() string { return "consent" },
+		identity: func() (agyCaptureIdentity, error) {
+			reads++
+			if reads == 2 {
+				changed := identity
+				changed.PaneProcess.StartA++
+				return changed, nil
+			}
+			return identity, nil
+		},
+		watch: func(p processIdentity) (agyLocalWatch, error) {
+			if p.PID == identity.PaneProcess.PID {
+				return paneWatch, nil
+			}
+			return runnerWatch, nil
+		},
+		capture: func() ([]byte, bool, int64, error) { captures++; return nil, false, 0, nil },
+		now:     func() int64 { return 90 },
+	}
+	if _, ok := captureAgyLocal(source); ok || reads != 2 || captures != 0 || !paneWatch.closed || !runnerWatch.closed {
+		t.Fatal("read a changed target or leaked watches")
+	}
+}
+
 func TestAgyRunnerCandidateFailsClosedOnAmbiguity(t *testing.T) {
 	base := []censusProcess{{PID: 10, Parent: 1, Name: "zsh"}, {PID: 11, Parent: 10, Name: "agy"}}
 	if pid, ok := agyRunnerCandidate(base, 10); !ok || pid != 11 {

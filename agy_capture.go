@@ -92,6 +92,12 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	if !unchanged() || source.consent() != consent {
 		return agyCaptureResult{}, false
 	}
+	// Watches protect the processes, not the tmux pane mapping. Revalidate the
+	// target after installing them so a replacement during setup is not read.
+	ready, err := source.identity()
+	if err != nil || ready != before || !unchanged() || source.consent() != consent {
+		return agyCaptureResult{}, false
+	}
 	// A same-binary exec before watch installation may preserve process
 	// identity. Only markers rendered after both watches were established can
 	// belong to the generation observed by this capture.
