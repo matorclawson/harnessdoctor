@@ -253,7 +253,7 @@ func main() {
 	}
 	must(rootRefusal(os.Getuid(), os.Args[1:]))
 	switch first {
-	case "discover", "server", "claim", "setup", "license", "count-pairings", "repositories", "census":
+	case "discover", "server", "claim", "setup", "license", "count-pairings", "repositories", "census", "agy-statusline":
 	default:
 		// Messages go to stderr so that JSON output stays clean.
 		must(migrateConfig(os.Stderr))
@@ -261,6 +261,12 @@ func main() {
 	remoteMode := false
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
+		case "agy-statusline":
+			if len(os.Args) != 2 {
+				must(errors.New("usage: agy-statusline"))
+			}
+			must(agyStatusLine(os.Stdin, os.Stdout))
+			return
 		case "collector":
 			err := collectorCommand(os.Args[2:])
 			// The running collector's last words go to its log, with the time.
