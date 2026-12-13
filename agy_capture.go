@@ -60,7 +60,8 @@ type agyCaptureSource struct {
 	now      func() int64
 }
 
-// captureAgyLocal reads a pane only after consent and a live runner watch. The
+// captureAgyLocal reads a pane only after consent and live watches on the pane
+// process and runner. The
 // source must bind its capture to the identified tmux server and pane and prove
 // the runner generation; this helper does not establish either fact.
 // Its result is local evidence only; publication needs a separate bounded lease
@@ -77,27 +78,33 @@ func captureAgyLocal(source agyCaptureSource) (agyCaptureResult, bool) {
 	if err != nil || !validAgyCaptureIdentity(before) || source.now() < before.GenerationObservedAt {
 		return agyCaptureResult{}, false
 	}
-	watch, err := source.watch(before.Runner)
-	if err != nil || watch == nil {
+	paneWatch, err := source.watch(before.PaneProcess)
+	if err != nil || paneWatch == nil {
 		return agyCaptureResult{}, false
 	}
-	defer watch.close()
-	if !watch.unchanged() || source.consent() != consent {
+	defer paneWatch.close()
+	runnerWatch, err := source.watch(before.Runner)
+	if err != nil || runnerWatch == nil {
+		return agyCaptureResult{}, false
+	}
+	defer runnerWatch.close()
+	unchanged := func() bool { return paneWatch.unchanged() && runnerWatch.unchanged() }
+	if !unchanged() || source.consent() != consent {
 		return agyCaptureResult{}, false
 	}
 	// A same-binary exec before watch installation may preserve process
-	// identity. Only markers rendered after the watch was established can
+	// identity. Only markers rendered after both watches were established can
 	// belong to the generation observed by this capture.
 	boundary := source.now()
 	if boundary <= 0 || boundary < before.GenerationObservedAt {
 		return agyCaptureResult{}, false
 	}
 	screen, joined, capturedAt, err := source.capture()
-	if err != nil || !watch.unchanged() {
+	if err != nil || !unchanged() {
 		return agyCaptureResult{}, false
 	}
 	after, err := source.identity()
-	if err != nil || !watch.unchanged() {
+	if err != nil || !unchanged() {
 		return agyCaptureResult{}, false
 	}
 	if before != after {
