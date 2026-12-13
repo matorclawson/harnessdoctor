@@ -321,6 +321,11 @@ export default function Board({initial}:{initial:PageData}) {
           {attention.length||stuck.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/attention?q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}{stuck.length>0&&<a href={stuck.length===1?sessionURL(stuck[0].ID):'/?status=unknown'}><CirclePause size={16}/><span>Screen not recognized for 3 minutes or more</span><b>{stuck.length}</b></a>}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
           </section>
         </div>}
+        {!focus && <section className="panel setting" aria-labelledby="offline-seats-heading">
+          <h2 id="offline-seats-heading">Offline seats</h2>
+          <p>Seats with an observed offline state are listed here. This list can be incomplete: records from unconnected collectors and seats without a verified session identity are not included. Closeout paths are not available yet.</p>
+          {sessions.some(s => s.State === 'offline') ? <ul>{sessions.filter(s => s.State === 'offline').sort((a,b) => label(a).localeCompare(label(b))).map(s => <li key={s.ID}><a href={sessionURL(s.ID)}>{label(s)}</a>{' · '}{s.StopReason || 'Stop reason unknown'}{' · '}{s.RestartWhen ? 'Waits on: '+s.RestartWhen : 'What it waits on: unknown'}{' · Closeout path: unavailable'}</li>)}</ul> : <p>No offline seats are currently observed.</p>}
+        </section>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
           <span>{subset.length} session{subset.length===1?'':'s'}</span>
