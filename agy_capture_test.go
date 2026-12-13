@@ -152,3 +152,23 @@ func TestAgyRunnerCandidateFailsClosedOnAmbiguity(t *testing.T) {
 		t.Fatal("accepted missing pane process")
 	}
 }
+
+func TestParseAgyPanePIDRequiresMatchingLiveTarget(t *testing.T) {
+	if pid, ok := parseAgyPanePID([]byte("123.456\t%1\t42\t0\n"), "123.456", "%1"); !ok || pid != 42 {
+		t.Fatalf("valid pane: %d %v", pid, ok)
+	}
+	for _, row := range []string{
+		"124.456\t%1\t42\t0\n", "123.456\t%2\t42\t0\n",
+		"123.456\t%1\t42\t1\n", "123.456\t%1\t0\t0\n",
+		"123.456\t%1\t-1\t0\n", "123.456\t%1\t042\t0\n",
+		"123.456\t%1\t42\t0\n123.456\t%1\t42\t0\n",
+		"123.456\t%1\t999999999999999999999999999999999\t0\n",
+	} {
+		if _, ok := parseAgyPanePID([]byte(row), "123.456", "%1"); ok {
+			t.Fatalf("accepted %q", row)
+		}
+	}
+	if _, ok := parseAgyPanePID([]byte("123.456\t%1\t42\t0\n"), "123.456", "%bad"); ok {
+		t.Fatal("accepted invalid pane")
+	}
+}

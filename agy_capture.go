@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -153,4 +155,36 @@ func agyRunnerCandidate(processes []censusProcess, panePID int) (int, bool) {
 		}
 	}
 	return runner, runner != 0
+}
+
+const agyPaneIdentityFormat = "#{pid}.#{start_time}\t#{pane_id}\t#{pane_pid}\t#{pane_dead}"
+
+// agyPanePID only reads tmux metadata. It establishes neither a stable pane
+// incarnation nor runner ancestry; callers must recheck around capture and
+// hold the relevant watches. In particular a pane ID can be reused by a new
+// tmux server, so both server and pane must match the authorized target.
+func agyPanePID(ctx context.Context, server, pane string) (int, bool) {
+	if !validID(server) || !exactPane.MatchString(pane) {
+		return 0, false
+	}
+	data, err := tmux(ctx, "display-message", "-p", "-t", pane, agyPaneIdentityFormat)
+	if err != nil {
+		return 0, false
+	}
+	return parseAgyPanePID(data, server, pane)
+}
+
+func parseAgyPanePID(data []byte, server, pane string) (int, bool) {
+	if !validID(server) || !exactPane.MatchString(pane) || len(data) > 1024 {
+		return 0, false
+	}
+	fields := strings.Split(strings.TrimSuffix(string(data), "\n"), "\t")
+	if len(fields) != 4 || fields[0] != server || fields[1] != pane || fields[3] != "0" {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(fields[2])
+	if err != nil || pid <= 0 || strconv.Itoa(pid) != fields[2] {
+		return 0, false
+	}
+	return pid, true
 }
