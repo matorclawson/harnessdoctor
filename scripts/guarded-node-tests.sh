@@ -1,5 +1,5 @@
 #!/bin/sh
-# One test case per file; direct outside filesystem writes are denied. This
+# One test case per flat web/app/*.test.ts file; direct outside writes are denied. This
 # does not detect ignored denials or indirect service/network effects.
 set -eu
 root=${ZEO_ROOT:-}
@@ -24,6 +24,7 @@ run_guard() {
 passed=0
 for file in web/app/*.test.ts; do
  [ -f "$file" ] || { echo 'No Node tests.' >&2; exit 1; }
+ printf '%s\n' "$file" >> "$job/list"
  testroot=$(mktemp -d "$root/tmp/hdnt.XXXXXXXX")
  testroot=$(cd "$testroot" && pwd -P)
  profile="(version 1)(allow default)(deny file-write* (require-all (require-not (subpath \"$testroot\")) (require-not (literal \"/dev/null\")) (require-not (regex #\"^/dev/(ptmx|ttys[0-9]+)$\"))))"
@@ -33,7 +34,8 @@ for file in web/app/*.test.ts; do
  if run_guard /bin/sh -c 'printf bad > "$1"' guard "$testroot/escape/guard-symlink" 2>/dev/null || [ -e "$job/guard-symlink" ]; then echo 'Sandbox symlink probe failed.' >&2; exit 1; fi
  rm "$testroot/allowed" "$testroot/escape"
  if ! TMPDIR="$testroot" run_guard node --test --test-reporter=tap "$file" > "$testroot/test.log" 2>&1 ||
-    ! grep -qx '# tests 1' "$testroot/test.log" || ! grep -qx '# pass 1' "$testroot/test.log"; then
+    ! grep -qx '# tests 1' "$testroot/test.log" || ! grep -qx '# pass 1' "$testroot/test.log" ||
+    grep -Fxq "# Subtest: $file" "$testroot/test.log"; then
   cp "$testroot/test.log" "$job/$passed.log"
   echo "FAIL Node $file (one passing test per file required; log: $job/$passed.log)" >&2; exit 1
  fi
