@@ -35,4 +35,17 @@ func TestDiscoveryIdentityCandidate(t *testing.T) {
 	if discoveryIdentityCandidate("seat", "%1", panes, procs[:2]) {
 		t.Fatal("missing runner accepted")
 	}
+	otherListener := append(append([]censusProcess(nil), procs...), censusProcess{PID: 20, Parent: 1, Name: "openagentinbox-client", Args: []string{"openagentinbox-client", "--seat", "seat", "listen"}})
+	if discoveryIdentityCandidate("seat", "%1", panes, otherListener) {
+		t.Fatal("duplicate listener outside pane accepted")
+	}
+	contradiction := append([]censusProcess(nil), procs...)
+	contradiction[1].Name = "codex"
+	if discoveryIdentityCandidate("seat", "%1", panes, contradiction) {
+		t.Fatal("contradictory process roles accepted")
+	}
+	if discoveryIdentityCandidate("seat", "%1", map[string]*sampledPane{"%1": panes["%1"], "%2": nil}, procs) {
+		t.Fatal("nil pane accepted")
+	}
+
 }

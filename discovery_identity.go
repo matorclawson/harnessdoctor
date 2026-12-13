@@ -14,18 +14,25 @@ func discoveryIdentityCandidate(session, pane string, panes map[string]*sampledP
 		return false
 	}
 	for id, other := range panes {
+		if other == nil {
+			return false
+		}
 		if id != pane && slices.Contains(other.sessions, session) {
 			return false
 		}
 	}
 	byPID := map[int]censusProcess{}
 	children := map[int][]int{}
+	totalListeners := 0
 	for _, q := range processes {
 		if q.PID <= 0 {
 			return false
 		}
 		if _, exists := byPID[q.PID]; exists {
 			return false
+		}
+		if listenerSeat(q) == session {
+			totalListeners++
 		}
 		byPID[q.PID] = q
 		children[q.Parent] = append(children[q.Parent], q.PID)
@@ -40,16 +47,21 @@ func discoveryIdentityCandidate(session, pane string, panes map[string]*sampledP
 			return false
 		}
 		seen[id] = true
-		if name := listenerSeat(q); name != "" {
+		name := listenerSeat(q)
+		cli := censusCLI(q.Name, q.Args)
+		if name != "" && cli != "" {
+			return false
+		}
+		if name != "" {
 			if name != session {
 				return false
 			}
 			listeners++
 		}
-		if censusCLI(q.Name, q.Args) != "" {
+		if cli != "" {
 			runners++
 		}
 		stack = append(stack, children[id]...)
 	}
-	return listeners == 1 && runners == 1
+	return totalListeners == 1 && listeners == 1 && runners == 1
 }
