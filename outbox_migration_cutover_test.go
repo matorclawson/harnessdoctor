@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
+	for _, failure := range []string{"first sync", "second rename", "second sync"} {
+		t.Run(failure, func(t *testing.T) {
+			ctx := context.Background()
+			parent := t.TempDir()
+			source := filepath.Join(parent, "outbox")
+			archive := filepath.Join(parent, "archive")
+			q, err := openOutbox(ctx, source, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := q.put(ctx, session("one")); err != nil {
+				t.Fatal(err)
+			}
+			if err := q.node.Close(); err != nil {
+				t.Fatal(err)
+			}
+			frozen, err := freezeLegacyArchive(source, archive)
+			if err != nil {
+				t.Fatal(err)
+			}
+			work, _, err := frozen.openWorkingCopy(ctx, parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			baseline, hash, err := frozen.saveBaseline(work)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := work.node.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := frozen.beginMigration(); err != nil {
+				t.Fatal(err)
+			}
+			stage := source + ".migration-stage"
+			q, err = createTranslatedOutboxWithBaseline(ctx, stage, 1<<20, time.Hour, 100, baseline, hash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := q.node.Close(); err != nil {
+				t.Fatal(err)
+			}
+			renames, syncs := 0, 0
+			rename := func(a, b string) error {
+				renames++
+				if failure == "second rename" && renames == 2 {
+					return syscall.EIO
+				}
+				return os.Rename(a, b)
+			}
+			sync := func(path string) error {
+				syncs++
+				if (failure == "first sync" && syncs == 1) || (failure == "second sync" && syncs == 2) {
+					return syscall.EIO
+				}
+				return syncDirectory(path)
+			}
+			if err := cutoverLegacyUsing(ctx, frozen, stage, 100, 1<<20, time.Hour, rename, sync); !errors.Is(err, syscall.EIO) {
+				t.Fatalf("injected failure: %v", err)
+			}
+			if err := frozen.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if q, err := openOutbox(ctx, source, 1<<20, time.Hour); err == nil {
+				q.node.Close()
+				t.Fatal("opened incomplete cutover")
+			}
+			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err != nil {
+				t.Fatalf("resume: %v", err)
+			}
+			q, err = openOutbox(ctx, source, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer q.node.Close()
+			if !q.translated || q.prior("one").ID != "one" {
+				t.Fatalf("installed translated=%v prior=%+v", q.translated, q.prior("one"))
+			}
+			if _, err := os.Stat(source + ".migration-legacy/journal.v1"); err != nil {
+				t.Fatalf("legacy source missing: %v", err)
+			}
+		})
+	}
+}
+
+func TestMigrateLegacyCollectorEndToEnd(t *testing.T) {
+	ctx := context.Background()
+	e, f, p, original := legacyReplayFixture(t)
+	source := original.path
+	if err := original.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "archive")
+	if err := migrateLegacyCollector(ctx, p, source, archive, 16<<20, time.Hour, always, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	q, err := openOutbox(ctx, source, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if !q.translated || q.prior("unsent").Usage.Offset != 123 || e.prior("gone").ID != "" || e.prior("keep").ID == "" {
+		t.Fatalf("translated=%v unsent=%+v gone=%+v keep=%+v", q.translated, q.prior("unsent"), e.prior("gone"), e.prior("keep"))
+	}
+	next, err := q.wireOffset(q.first)
+	if err != nil || next != f.state.Devices[p.ID].Next {
+		t.Fatalf("wire=%d server=%d err=%v", next, f.state.Devices[p.ID].Next, err)
+	}
+	if _, err := os.Stat(filepath.Join(archive, "journal.v1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(source + ".migration-legacy/journal.v1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrateLegacyCollectorRetriesPartialBuild(t *testing.T) {
+	ctx := context.Background()
+	_, _, p, original := legacyReplayFixture(t)
+	source := original.path
+	if err := original.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(t.TempDir(), "archive")
+	frozen, err := freezeLegacyArchive(source, archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := frozen.beginMigration(); err != nil {
+		t.Fatal(err)
+	}
+	build := source + ".migration-build-" + frozen.buildID
+	if err := os.Mkdir(build, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(build, "partial"), []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := frozen.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateLegacyCollector(ctx, p, source, archive, 16<<20, time.Hour, always, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(build); !os.IsNotExist(err) {
+		t.Fatalf("partial build remains: %v", err)
+	}
+	q, err := openOutbox(ctx, source, 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if !q.translated {
+		t.Fatal("migration did not finish")
+	}
+}

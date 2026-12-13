@@ -137,6 +137,9 @@ func collectorCommand(args []string) error {
 	if len(args) > 0 && args[0] == "pair" {
 		return loginCommand(args[1:], true)
 	}
+	if len(args) > 0 && args[0] == "migrate-outbox" {
+		return collectorMigrateOutbox(args[1:])
+	}
 	path, err := profilePath()
 	if err != nil {
 		return err
@@ -971,4 +974,39 @@ func listOffline(ctx context.Context, c Config, sample paneSample, active map[st
 		}
 	}
 	return nil
+}
+
+// collectorMigrateOutbox is an explicit offline maintenance command; it never
+// stops the collector or reads an owner credential.
+func collectorMigrateOutbox(args []string) error {
+	fs := flag.NewFlagSet("collector migrate-outbox", flag.ContinueOnError)
+	archive := fs.String("archive", "", "directory for the frozen legacy journal")
+	limit := fs.Int64("outbox-bytes", 16<<20, "maximum retained observation frame bytes")
+	age := fs.Duration("outbox-age", 3*time.Minute, "maximum age of queued session snapshots")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *archive == "" || !filepath.IsAbs(*archive) || fs.NArg() != 0 || *limit < 1 || *age <= 0 {
+		return errors.New("usage: collector migrate-outbox --archive ABSOLUTE_PATH")
+	}
+	path, err := profilePath()
+	if err != nil {
+		return err
+	}
+	if err := privateProfile(path); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var p profile
+	if json.Unmarshal(data, &p) != nil || len(p.Key) != ed25519.PrivateKeySize || !serverURL(p.Server) || !validID(p.ID) {
+		return errors.New("invalid collector profile")
+	}
+	dir := filepath.Dir(path)
+	source := filepath.Join(dir, "outbox-"+p.ID)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	return migrateLegacyCollector(ctx, p, source, *archive, *limit, *age, mayShare(dir, func() bool { return scanningOn(dir) }), noteCleared(dir))
 }

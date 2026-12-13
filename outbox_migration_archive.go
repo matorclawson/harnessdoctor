@@ -26,6 +26,7 @@ type legacyFreeze struct {
 	source              string
 	journalHash         string
 	heldHash            string
+	buildID             string
 }
 
 func (f *legacyFreeze) Close() error {
@@ -387,7 +388,7 @@ func (f *legacyFreeze) deferFactUsing(fact legacyFact, write func(string, any) (
 	if err != nil {
 		return err
 	}
-	file, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	file, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err == nil {
 		got, readErr := io.ReadAll(io.LimitReader(file, 4<<20))
 		closeErr := file.Close()
@@ -491,6 +492,7 @@ type legacyMigrationIntent struct {
 	Source      string `json:"source"`
 	Archive     string `json:"archive"`
 	JournalHash string `json:"journal_sha256"`
+	BuildID     string `json:"build_id"`
 }
 
 func (f *legacyFreeze) beginMigration() error {
@@ -509,13 +511,35 @@ func (f *legacyFreeze) beginMigration() error {
 			return err
 		}
 		var prior legacyMigrationIntent
-		if !info.Mode().IsRegular() || len(data) > 4096 || strict(data, &prior) != nil || prior != intent {
+		if !info.Mode().IsRegular() || len(data) > 4096 || strict(data, &prior) != nil || prior.Schema != intent.Schema || prior.Source != intent.Source || prior.Archive != intent.Archive || prior.JournalHash != intent.JournalHash || len(prior.BuildID) != 24 {
 			return errors.New("migration intent does not match frozen source")
 		}
+		decoded, err := hex.DecodeString(prior.BuildID)
+		if err != nil || hex.EncodeToString(decoded) != prior.BuildID {
+			return errors.New("invalid migration build identifier")
+		}
+		f.buildID = prior.BuildID
 		return syncDirectory(filepath.Dir(name))
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return atomicJSON(name, intent)
+	for _, path := range []string{f.source + ".migration-stage", f.source + ".migration-legacy"} {
+		if _, err := os.Lstat(path); err == nil {
+			return errors.New("migration staging or backup path already exists")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	intent.BuildID = secret(12)
+	if _, err := os.Lstat(f.source + ".migration-build-" + intent.BuildID); err == nil {
+		return errors.New("migration build path already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := atomicJSON(name, intent); err != nil {
+		return err
+	}
+	f.buildID = intent.BuildID
+	return nil
 }

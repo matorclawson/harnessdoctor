@@ -99,6 +99,18 @@ func TestTranslatedSnapshotExceedsEngineCheckpointLimit(t *testing.T) {
 			t.Fatalf("seat %d: %v", i, err)
 		}
 	}
+	// Reopen with a smaller configured limit while the oversized admitted
+	// prefix is still pending; it must remain checkpointable and drain.
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q.snapshotCap <= d.MaxValue {
+		t.Fatalf("pending prefix cap=%d", q.snapshotCap)
+	}
 	deliveryCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); deliver(deliveryCtx, profile, q, 128, always, func(int64) {}) }()
@@ -267,5 +279,23 @@ func TestSnapshotRecoveryAllowanceReservesSuccessor(t *testing.T) {
 	}
 	if err := q.checkPhysical(0); err != nil {
 		t.Fatalf("successor reservation: %v", err)
+	}
+}
+
+func TestTranslatedSnapshotFreeSpaceReservesJournalRewrite(t *testing.T) {
+	ctx := context.Background()
+	q, err := openOutbox(ctx, t.TempDir(), 16<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	q.snapshotCap = 1 << 20
+	q.bytes = 5 << 20
+	q.free = func() int64 { return q.reserve + q.snapshotCap + q.bytes - 1 }
+	if err := q.put(ctx, session("one")); !errors.Is(err, errDiskPressure) {
+		t.Fatalf("write with no rewrite room: %v", err)
+	}
+	if q.end != q.first {
+		t.Fatal("accepted observation without recovery reserve")
 	}
 }

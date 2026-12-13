@@ -155,20 +155,28 @@ func openOutbox(ctx context.Context, path string, limit int64, age time.Duration
 // A migration working copy can be replayed without rewriting the copied
 // journal on open. Ordinary collectors retain their committed floor on open.
 func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Duration, retainOnOpen bool) (*outbox, error) {
+	return openOutboxInternal(ctx, path, limit, age, retainOnOpen, false)
+}
+
+// migrationLocked is only for cutover verification while the caller holds the
+// migration gate and the intent deliberately fences ordinary opens.
+func openOutboxInternal(ctx context.Context, path string, limit int64, age time.Duration, retainOnOpen, migrationLocked bool) (*outbox, error) {
 	if limit < 1 || age <= 0 {
 		return nil, errors.New("positive outbox bounds required")
 	}
-	gate, err := lockMigration(path)
-	if err != nil {
-		return nil, err
-	}
-	defer gate.Close()
-	// A cutover can temporarily remove the journal directory. Never create an
-	// empty replacement while a migration intent still exists beside it.
-	if _, err := os.Lstat(path + ".migration.json"); err == nil {
-		return nil, errors.New("collector migration incomplete; resume migration before starting")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+	if !migrationLocked {
+		gate, err := lockMigration(path)
+		if err != nil {
+			return nil, err
+		}
+		defer gate.Close()
+		// A cutover can temporarily remove the journal directory. Never create
+		// an empty replacement while the migration intent is present.
+		if _, err := os.Lstat(path + ".migration.json"); err == nil {
+			return nil, errors.New("collector migration incomplete; resume migration before starting")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
 	}
 	n, err := d.Open(path, d.Config{Node: "collector", Nodes: []string{"collector"}, Topics: map[string]int{"outbox": 1}})
 	if err != nil {
@@ -306,6 +314,18 @@ func openOutboxUsing(ctx context.Context, path string, limit int64, age time.Dur
 		}
 		q.end++
 		q.bytes += frameBytes(r)
+	}
+	if q.snapshotCap > 0 {
+		budget, err := q.checkpointBudgetForQueue(ctx)
+		if err != nil {
+			return fail(err)
+		}
+		if budget.bytes > 256<<20 {
+			return fail(errors.New("queued checkpoint exceeds maximum snapshot size"))
+		}
+		q.budget = budget
+		q.snapshotCap = max(q.snapshotCap, int64(budget.bytes))
+		q.checkpointLimit = int(q.snapshotCap)
 	}
 	if invalidIdentities > 0 {
 		log.Printf("collector: ALERT invalid session identity in local outbox or checkpoint (%d entries); it cannot be retired on the server", invalidIdentities)
@@ -458,12 +478,17 @@ func (q *outbox) appendLocked(ctx context.Context, v entry, b []byte) error {
 	if q.end >= 1<<60-q.wireBase {
 		return errWireOffsetExhausted
 	}
+	prospective := recordBound(b, q.end)
 	reserve := q.reserve
 	if q.snapshotCap > 0 {
-		if reserve > math.MaxInt64-q.snapshotCap {
-			reserve = math.MaxInt64
-		} else {
-			reserve += q.snapshotCap
+		// Leave room for the next snapshot, the retained journal rewrite,
+		// and both the new frame and its rewrite copy.
+		for _, amount := range []int64{q.snapshotCap, q.bytes, prospective, prospective} {
+			if amount < 0 || reserve > math.MaxInt64-amount {
+				reserve = math.MaxInt64
+				break
+			}
+			reserve += amount
 		}
 	}
 	if free := q.free(); free < reserve {
@@ -487,7 +512,6 @@ func (q *outbox) appendLocked(ctx context.Context, v entry, b []byte) error {
 	if !critical {
 		capacity -= min(capacity/4, int64(2<<20))
 	}
-	prospective := recordBound(b, q.end)
 	if q.bytes > capacity || prospective > capacity-q.bytes {
 		return errOutboxCapacity
 	}
