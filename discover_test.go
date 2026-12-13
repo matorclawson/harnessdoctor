@@ -72,3 +72,32 @@ func TestDiscoveredRows(t *testing.T) {
 		t.Fatalf("added while off: %s %v", off, err)
 	}
 }
+
+// These rows mirror the two shapes found in the live collector inventory. They
+// establish why followed-row reclaim alone cannot resolve discovery duplicates.
+func TestDiscoveryAdmitsHistoricalSessionDuplicates(t *testing.T) {
+	inventory := `{"discover":true,"staleSeconds":300,"contextFraction":0.8,"loopSamples":5,"alertSeconds":60,
+		"sessions":[{"id":"org-reviewer-cc","cli":"Claude Code","host":"matormini","pane":"%600","session":"org-reviewer-cc"}],
+		"discovered":[
+			{"id":"dostoevsky-council","cli":"Claude Code","host":"Mac-mini.local","pane":"%585","session":"dostoevsky-council","tmux":"2000.1796131750"},
+			{"id":"dostoevsky-council-new","cli":"Codex","host":"Mac-mini.local","pane":"%602","session":"dostoevsky-council","tmux":"2000.1796131750"},
+			{"id":"org-reviewer-cc-new","cli":"Codex","host":"Mac-mini.local","pane":"%606","session":"org-reviewer-cc","tmux":"2000.1796131750"}]}`
+	c, err := parseInventory([]byte(inventory))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Seats) != 4 {
+		t.Fatalf("current admission changed: got %d rows, want 4", len(c.Seats))
+	}
+	for _, name := range []string{"dostoevsky-council", "org-reviewer-cc"} {
+		n := 0
+		for _, row := range c.Seats {
+			if sessionName(row) == name {
+				n++
+			}
+		}
+		if n != 2 {
+			t.Errorf("%s: got %d admitted rows, want 2", name, n)
+		}
+	}
+}
