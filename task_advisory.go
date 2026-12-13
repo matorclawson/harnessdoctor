@@ -16,26 +16,25 @@ type taskAdvisory struct {
 type heldTaskAdvisory struct {
 	taskAdvisory
 	device, runner string
-	receivedAt     int64
+	deadline       time.Time
 }
 type taskAdvisoryGrant struct {
-	device, runner, token string
-	sequence              int64
-	lastRendered          int64
-	lastCount             int
+	device, runner, token  string
+	sequence, lastRendered int64
 }
+type taskAdvisoryScope struct{ device, runner string }
 type taskAdvisories struct {
 	sync.Mutex
 	rows   map[string]heldTaskAdvisory
 	grants map[string]taskAdvisoryGrant
+	timer  *time.Timer
 }
 
 const taskAdvisoryLimit = 1024
 const taskAdvisoryTTL = 30 * time.Second
 
-// enable must be called by the owner-consent path after it has established a
-// collector-owned session and a server-generated runner generation. Every
-// consent or runner generation receives a new unpredictable token.
+// enable must be called under the caller's authorization lock after it has
+// established a collector-owned session and server-generated runner generation.
 func (h *taskAdvisories) enable(device, id, runner string) (string, error) {
 	if !validID(device) || !validID(id) || !validID(runner) {
 		return "", errors.New("invalid advisory scope")
@@ -51,12 +50,12 @@ func (h *taskAdvisories) enable(device, id, runner string) (string, error) {
 	}
 	h.grants[id] = taskAdvisoryGrant{device: device, runner: runner, token: token}
 	delete(h.rows, id)
+	h.scheduleLocked(time.Now())
 	return token, nil
 }
 
-// put accepts a new sample or a clear. The caller must authenticate the
-// collector and check current ownership, enrollment, consent and generation
-// while holding its own authorization lock through this call.
+// put accepts a new sample or a clear. The caller must hold its authorization
+// lock through this call and check ownership, enrollment, consent and runner.
 func (h *taskAdvisories) put(device, id, runner, token string, sequence int64, sample *taskAdvisory, now time.Time) error {
 	if sequence <= 0 {
 		return errors.New("invalid advisory sequence")
@@ -77,53 +76,100 @@ func (h *taskAdvisories) put(device, id, runner, token string, sequence int64, s
 	h.grants[id] = grant
 	if sample == nil {
 		delete(h.rows, id)
+		h.scheduleLocked(now)
 		return nil
 	}
 	if sample.RenderedAt <= grant.lastRendered {
-		if sample.RenderedAt == grant.lastRendered && sample.Count != grant.lastCount {
-			delete(h.rows, id)
+		if sample.RenderedAt == grant.lastRendered {
+			if old, ok := h.rows[id]; ok && old.Count != sample.Count {
+				delete(h.rows, id)
+				h.scheduleLocked(now)
+			}
 		}
 		return nil
 	}
-	grant.lastRendered, grant.lastCount = sample.RenderedAt, sample.Count
+	grant.lastRendered = sample.RenderedAt
 	h.grants[id] = grant
 	if h.rows == nil {
 		h.rows = map[string]heldTaskAdvisory{}
 	}
-	h.rows[id] = heldTaskAdvisory{taskAdvisory: *sample, device: device, runner: runner, receivedAt: now.Unix()}
-	time.AfterFunc(taskAdvisoryTTL, func() { h.expire(time.Now()) })
+	// Derive a monotonic deadline at receipt; clock changes cannot extend it.
+	remaining := time.Duration(sample.RenderedAt-now.Unix())*time.Second + taskAdvisoryTTL
+	if remaining > taskAdvisoryTTL {
+		remaining = taskAdvisoryTTL
+	}
+	h.rows[id] = heldTaskAdvisory{taskAdvisory: *sample, device: device, runner: runner, deadline: now.Add(remaining)}
+	h.scheduleLocked(now)
 	return nil
 }
-func (h *taskAdvisories) drop(id string) {
+
+// drop is generation-scoped: delayed cleanup must supply the old token and
+// cannot remove a replacement grant. The owner revocation path holds the
+// authorization lock and supplies the token belonging to its current grant.
+func (h *taskAdvisories) drop(id, token string) bool {
 	h.Lock()
 	defer h.Unlock()
+	grant, ok := h.grants[id]
+	if !ok || token == "" || grant.token != token {
+		return false
+	}
 	delete(h.rows, id)
 	delete(h.grants, id)
+	h.scheduleLocked(time.Now())
+	return true
+}
+func (h *taskAdvisories) scheduleLocked(now time.Time) {
+	var earliest time.Time
+	for _, row := range h.rows {
+		if earliest.IsZero() || row.deadline.Before(earliest) {
+			earliest = row.deadline
+		}
+	}
+	if earliest.IsZero() {
+		if h.timer != nil {
+			h.timer.Stop()
+		}
+		return
+	}
+	delay := earliest.Sub(now)
+	if delay < 0 {
+		delay = 0
+	}
+	if h.timer == nil {
+		h.timer = time.AfterFunc(delay, func() { h.expire(time.Now()) })
+	} else {
+		h.timer.Stop()
+		h.timer.Reset(delay)
+	}
 }
 func (h *taskAdvisories) expire(now time.Time) {
 	h.Lock()
 	defer h.Unlock()
 	for id, row := range h.rows {
-		if advisoryExpired(row, now) {
+		if !now.Before(row.deadline) {
 			delete(h.rows, id)
 		}
 	}
+	h.scheduleLocked(now)
 }
-func advisoryExpired(row heldTaskAdvisory, now time.Time) bool {
-	return now.Unix()-row.receivedAt >= int64(taskAdvisoryTTL.Seconds()) || now.Unix()-row.RenderedAt >= int64(taskAdvisoryTTL.Seconds()) || now.Unix() < row.RenderedAt-5
-}
-func (h *taskAdvisories) snapshot(now time.Time, may func(string, string, string) bool) map[string]taskAdvisory {
+
+// snapshot must be called while the caller holds its authorization lock. The
+// supplied scope map is built under that same lock; no callback can invert the
+// authorization/advisory lock order or publish after revocation.
+func (h *taskAdvisories) snapshot(now time.Time, allowed map[string]taskAdvisoryScope) map[string]taskAdvisory {
 	h.Lock()
 	defer h.Unlock()
 	out := map[string]taskAdvisory{}
 	for id, row := range h.rows {
-		if advisoryExpired(row, now) {
+		if !now.Before(row.deadline) {
 			delete(h.rows, id)
 			continue
 		}
-		if may(id, row.device, row.runner) {
+		scope, ok := allowed[id]
+		if ok && scope.device == row.device && scope.runner == row.runner {
 			out[id] = row.taskAdvisory
 		}
 	}
+	h.scheduleLocked(now)
 	return out
 }

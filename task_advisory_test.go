@@ -15,9 +15,7 @@ func TestTaskAdvisoryExpiryAndGenerations(t *testing.T) {
 	put := func(seq int64, s *taskAdvisory, now time.Time) error {
 		return h.put("device", "seat", "runner-one", grant, seq, s, now)
 	}
-	may := func(id, device, runner string) bool {
-		return id == "seat" && device == "device" && runner == "runner-one"
-	}
+	may := map[string]taskAdvisoryScope{"seat": {device: "device", runner: "runner-one"}}
 	sample := taskAdvisory{ID: "seat", Count: 2, RenderedAt: 100}
 	if err := put(1, &sample, at); err != nil {
 		t.Fatal(err)
@@ -51,12 +49,20 @@ func TestTaskAdvisoryExpiryAndGenerations(t *testing.T) {
 		t.Fatal("same render resurrected after clear")
 	}
 
-	h.drop("seat")
+	if !h.drop("seat", grant) {
+		t.Fatal("current grant not removed")
+	}
 	if err := put(6, &sample, at.Add(32*time.Second)); err == nil {
 		t.Fatal("withdrawn grant accepted")
 	}
-	_, err = h.enable("device", "seat", "runner-two")
+	newGrant, err := h.enable("device", "seat", "runner-two")
 	if err != nil {
+		t.Fatal(err)
+	}
+	if h.drop("seat", grant) {
+		t.Fatal("old cleanup removed replacement")
+	}
+	if err := h.put("device", "seat", "runner-two", newGrant, 1, &taskAdvisory{ID: "seat", Count: 1, RenderedAt: 132}, at.Add(32*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if err := put(7, &sample, at.Add(32*time.Second)); err == nil {
