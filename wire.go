@@ -194,7 +194,7 @@ func (b *envelope) withoutDetail() bool {
 		}
 		if r := e.Repository; r != nil {
 			c := *r
-			found = found || len(c.Why) > 0 || c.WalkCut != ""
+			found = found || len(c.Why) > 0 || c.Pending != 0 || c.WalkCut != ""
 			c.Why, c.Pending, c.WalkCut = nil, 0, ""
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {

@@ -1286,6 +1286,41 @@ func TestDeliveryMakesClearProgressWhenCompactionCannotFit(t *testing.T) {
 	}
 }
 
+func TestPressureDoesNotSendRetirementSupersededByReturn(t *testing.T) {
+	ctx := context.Background()
+	e, _, p := collectorServer(t)
+	q := testOutbox(t)
+	s := session("returning")
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, p, q, always)
+	if e.prior(s.ID).ID == "" {
+		t.Fatal("initial session not delivered")
+	}
+	if err := q.put(ctx, Seat{ID: s.ID, State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	s.Usage.Offset, s.Usage.File = 123, 45
+	if err := q.put(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	q.capacity = q.bytes/2 - 1 // model an existing oversized queue
+	if err := deliverPressure(ctx, p, q, always, func(int64) {}); err != nil {
+		t.Fatal(err)
+	}
+	if e.prior(s.ID).ID == "" {
+		t.Fatal("superseded retirement removed the server row")
+	}
+	if got := q.prior(s.ID); got.ID == "" || got.Usage.Offset != 123 || got.Usage.File != 45 {
+		t.Fatalf("return lost: %+v", got)
+	}
+	batch, err := q.batch(ctx, 8)
+	if err != nil || len(batch.Events) != 0 {
+		t.Fatalf("pressure batch: %+v, %v", batch, err)
+	}
+}
+
 func TestInitialPressureDeliversHeadRetirementWhenCompactionCheckpointTooLarge(t *testing.T) {
 	initialPressureOversizedRetirement(t, "")
 }
@@ -2300,6 +2335,161 @@ func TestPressureDeliveryCheckpointFailureRetriesClear(t *testing.T) {
 	}
 	if clears != 1 {
 		t.Fatalf("clear acknowledgments: %d", clears)
+	}
+}
+
+func TestPressureDeliveryRetriesOlderServerWithoutDetail(t *testing.T) {
+	ctx := context.Background()
+	_, f, p := collectorServer(t)
+	q := testOutbox(t)
+	at := now()
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: at, Pending: 3}}}); err != nil {
+		t.Fatal(err)
+	}
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "read", 500)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var batch envelope
+		if err := json.Unmarshal(body, &batch); err != nil {
+			t.Error(err)
+			http.Error(w, "json", 500)
+			return
+		}
+		requests++
+		if batch.Events[0].Repository.Pending != 0 {
+			http.Error(w, "unsupported", 400)
+			return
+		}
+		f.transport(w, r)
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	clears := 0
+	if err := deliverPressure(ctx, p, q, always, func(int64) { clears++ }); err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || clears != 1 || q.first != q.end {
+		t.Fatalf("requests=%d clears=%d first=%d end=%d", requests, clears, q.first, q.end)
+	}
+}
+
+func TestPressureRefusalDefersRetirementAndDeliversClear(t *testing.T) {
+	ctx := context.Background()
+	_, f, p := collectorServer(t)
+	path := t.TempDir()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.append(ctx, entry{Event: observation{Repository: &localReport{At: now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			http.Error(w, "read", 500)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var batch envelope
+		if err := json.Unmarshal(body, &batch); err != nil {
+			t.Error(err)
+			http.Error(w, "json", 500)
+			return
+		}
+		if batch.Events[0].Session != nil {
+			http.Error(w, "refused", 400)
+			return
+		}
+		f.transport(w, r)
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	if err := deliverPressure(ctx, p, q, always, func(int64) {}); err == nil {
+		t.Fatal("expected retirement refusal")
+	}
+	clears := 0
+	if err := deliverPressure(ctx, p, q, always, func(int64) { clears++ }); err != nil {
+		t.Fatal(err)
+	}
+	if clears != 1 {
+		t.Fatalf("clear acknowledgments=%d", clears)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	batch, err := q.batch(ctx, 8)
+	if err != nil || len(batch.Events) != 1 || batch.Events[0].Session == nil || batch.Events[0].Session.ID != "gone" || batch.Events[0].Session.State != "retired" {
+		t.Fatalf("retirement obligation after reopen: %+v, %v", batch, err)
+	}
+}
+
+func TestPressureRefusalDoesNotRequeueRetirementAfterConcurrentReturn(t *testing.T) {
+	ctx := context.Background()
+	_, _, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, Seat{ID: "returning", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	arrived, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(arrived)
+		<-release
+		http.Error(w, "refused", http.StatusBadRequest)
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	done := make(chan error, 1)
+	go func() { done <- deliverPressure(ctx, p, q, always, func(int64) {}) }()
+	<-arrived
+	if err := q.put(ctx, session("returning")); err != nil {
+		close(release)
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-done; err == nil {
+		t.Fatal("expected refusal")
+	}
+	batch, err := q.batch(ctx, 8)
+	if err != nil || len(batch.Events) != 1 || batch.Events[0].Session == nil || batch.Events[0].Session.ID != "returning" || batch.Events[0].Session.State == "retired" {
+		t.Fatalf("return after refusal: %+v, %v", batch, err)
+	}
+}
+
+func TestPressureRefusalKeepsOriginalWhenReplacementCannotFit(t *testing.T) {
+	ctx := context.Background()
+	_, _, p := collectorServer(t)
+	q := testOutbox(t)
+	if err := q.put(ctx, Seat{ID: "gone", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	q.capacity = q.bytes
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "too large", http.StatusRequestEntityTooLarge)
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	if err := deliverPressure(ctx, p, q, always, func(int64) {}); !errors.Is(err, errOutboxCapacity) {
+		t.Fatalf("refusal: %v", err)
+	}
+	batch, err := q.batch(ctx, 8)
+	if err != nil || batch.First != 0 || len(batch.Events) != 1 || batch.Events[0].Session == nil || batch.Events[0].Session.ID != "gone" {
+		t.Fatalf("original retirement lost: %+v, %v", batch, err)
 	}
 }
 

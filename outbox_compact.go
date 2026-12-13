@@ -172,7 +172,10 @@ func (q *outbox) pressureBatch(ctx context.Context) (envelope, error) {
 		if err := json.Unmarshal(r.Value, &next); err != nil {
 			return envelope{}, err
 		}
-		if next.Event.Session == nil || next.Event.Session.State == "retired" && validID(next.Event.Session.ID) {
+		if next.Event.Session == nil {
+			break
+		}
+		if s := next.Event.Session; s.State == "retired" && validID(s.ID) && q.last[s.ID].ID == "" {
 			break
 		}
 	}
@@ -186,6 +189,48 @@ func (q *outbox) pressureBatch(ctx context.Context) (envelope, error) {
 		b.Events = append(b.Events, next.Event)
 	}
 	return b, nil
+}
+
+// deferRefusedPressure advances past a permanently refused head only after a
+// replacement obligation is durable, unless a newer fact already supersedes
+// it. The append and discard are serialized against the sampling goroutine.
+func (q *outbox) deferRefusedPressure(ctx context.Context, first int64, event observation) error {
+	q.Lock()
+	defer q.Unlock()
+	if q.first != first || q.first == q.end {
+		return nil
+	}
+	superseded := event.Session != nil && q.last[event.Session.ID].ID != ""
+	if event.Repository != nil {
+		for i := first + 1; i < q.end; i++ {
+			r, err := q.node.Read(ctx, outPart, i, false)
+			if err != nil {
+				return err
+			}
+			var later entry
+			if err := json.Unmarshal(r.Value, &later); err != nil {
+				return err
+			}
+			if later.Event.Repository != nil {
+				superseded = true
+				break
+			}
+		}
+	}
+	if !superseded {
+		v := entry{Event: event}
+		if !validateEvent(v.Event) {
+			return errInvalidObservation
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		if err := q.appendLocked(ctx, v, b); err != nil {
+			return err
+		}
+	}
+	return q.move(ctx, first+1, false, true)
 }
 
 // compactDue runs only on the delivery goroutine before it builds a batch.

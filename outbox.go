@@ -312,6 +312,12 @@ func (q *outbox) append(ctx context.Context, v entry) error {
 	}
 	q.Lock()
 	defer q.Unlock()
+	return q.appendLocked(ctx, v, b)
+}
+
+// appendLocked writes an already validated and encoded entry with q locked.
+func (q *outbox) appendLocked(ctx context.Context, v entry, b []byte) error {
+	var err error
 	if free := q.free(); free < q.reserve {
 		if !q.pressed {
 			q.pressed = true

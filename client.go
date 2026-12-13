@@ -626,7 +626,29 @@ func deliverPressure(ctx context.Context, p profile, q *outbox, share func(int64
 		Status string
 		Next   int64
 	}
-	if err := send(ctx, p, "/api/collector/batch", b, &res); err != nil {
+	sendOne := func(batch envelope) error {
+		if jsonSize(batch) > wireLimit {
+			return statusError{http.StatusRequestEntityTooLarge}
+		}
+		return send(ctx, p, "/api/collector/batch", batch, &res)
+	}
+	err = sendOne(b)
+	var refused statusError
+	if errors.As(err, &refused) && refused.status == http.StatusBadRequest {
+		plain := b
+		if plain.withoutDetail() {
+			err = sendOne(plain)
+		}
+	}
+	if errors.As(err, &refused) && (refused.status == http.StatusBadRequest || refused.status == http.StatusRequestEntityTooLarge) {
+		if advanceErr := q.deferRefusedPressure(ctx, b.First, b.Events[0]); advanceErr != nil {
+			return advanceErr
+		}
+		// Back off even after moving the head so a permanently refused lone fact
+		// cannot produce a tight retry loop.
+		return err
+	}
+	if err != nil {
 		return err
 	}
 	if res.Status != "live" || res.Next != b.First+1 {
