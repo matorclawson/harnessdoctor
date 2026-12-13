@@ -255,3 +255,41 @@ func TestListOfflineHonoursNamesActivityAndRetirement(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// A queued retirement does not suppress a later closure-log observation,
+// including after the collector reopens its outbox.
+func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "outbox")
+	q, err := openOutbox(ctx, path, 1<<20, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("duplicate")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, Seat{ID: "duplicate", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if got := q.prior("duplicate"); got.ID != "" {
+		t.Fatalf("retired row survived: %+v", got)
+	}
+	log := filepath.Join(dir, "closed.txt")
+	write(t, log, "duplicate 2027-01-02T03:04:05Z lever: closeout\n")
+	sample := paneSample{available: true, panes: map[string]*sampledPane{}}
+	if err := listOffline(ctx, Config{OfflineLog: log}, sample, map[string]bool{}, "h", q); err != nil {
+		t.Fatal(err)
+	}
+	if got := q.prior("duplicate"); got.State != "offline" {
+		t.Fatalf("closure did not recreate row: %+v", got)
+	}
+}
