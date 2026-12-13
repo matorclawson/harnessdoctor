@@ -10,6 +10,10 @@ import (
 	"syscall"
 )
 
+// Migration entries must remain at their original wire offset until replay and
+// compaction can durably account for their completion.
+var errMigrationPending = errors.New("migration fact cannot be discarded or compacted")
+
 func validMigrationKey(key string) bool {
 	if len(key) != 25 || !strings.HasSuffix(key, ".json") {
 		return false

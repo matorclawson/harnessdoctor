@@ -571,6 +571,9 @@ func (q *outbox) moveUsing(ctx context.Context, to int64, expire, lose bool, ret
 		if err = json.Unmarshal(r.Value, &v); err != nil {
 			return err
 		}
+		if lose && v.MigrationKey != "" {
+			return errMigrationPending
+		}
 		if s := v.Event.Session; s != nil {
 			if index, ok := q.baselineIndex[s.ID]; ok {
 				mask := byte(1 << uint(index%8))

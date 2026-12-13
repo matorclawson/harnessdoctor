@@ -46,6 +46,9 @@ func (q *outbox) compactUsing(ctx context.Context, cutoff time.Time, skipUnchang
 		if err := json.Unmarshal(r.Value, &v); err != nil {
 			return err
 		}
+		if v.MigrationKey != "" {
+			return errMigrationPending
+		}
 		applyLocal(base, v)
 		if v.Event.Session != nil {
 			if !validID(v.Event.Session.ID) {
