@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -68,5 +69,49 @@ func TestMigrationFactCannotBeCompactedOrDiscarded(t *testing.T) {
 	}
 	if q.first != first || q.end != end || q.bytes != size {
 		t.Fatalf("queue changed: first=%d end=%d bytes=%d", q.first, q.end, q.bytes)
+	}
+}
+
+func TestNextMigrationFactSkipsQueuedAndCompleted(t *testing.T) {
+	ctx := context.Background()
+	archive := t.TempDir()
+	q, err := openOutbox(ctx, filepath.Join(t.TempDir(), "journal"), 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	q.translated, q.baselinePath = true, filepath.Join(archive, "baseline.json")
+	pending := filepath.Join(archive, "pending")
+	if err := os.Mkdir(pending, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for i := int64(1); i <= 3; i++ {
+		fact := deferredLegacyFact{Offset: i, Event: observation{Session: &Seat{ID: fmt.Sprintf("seat-%d", i), State: "retired", At: now()}}}
+		if err := atomicJSON(filepath.Join(pending, fmt.Sprintf("%020d.json", i)), fact); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := "00000000000000000001.json"
+	if err := q.markMigrationDone(first, "superseded"); err != nil {
+		t.Fatal(err)
+	}
+	s := Seat{ID: "seat-2", State: "retired", At: now()}
+	if err := q.append(ctx, entry{Event: observation{Session: &s}, MigrationKey: "00000000000000000002.json"}); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	key, fact, err := q.nextMigrationFact(ctx)
+	q.Unlock()
+	if err != nil || key != "00000000000000000003.json" || fact.Offset != 3 {
+		t.Fatalf("key=%q fact=%+v err=%v", key, fact, err)
+	}
+	if err := os.WriteFile(filepath.Join(pending, key), []byte(`{}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	q.Lock()
+	_, _, err = q.nextMigrationFact(ctx)
+	q.Unlock()
+	if err == nil {
+		t.Fatal("accepted corrupt pending fact")
 	}
 }
