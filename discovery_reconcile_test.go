@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -73,6 +74,34 @@ func TestReconcileConfirmed(t *testing.T) {
 				t.Fatal("accepted unsafe mapping")
 			}
 		})
+	}
+}
+
+// Locking the source inventory does not fence a collector already using a
+// different destination path. A cutover needs a separate single-writer fence.
+func TestInventoryLocksArePathScoped(t *testing.T) {
+	dir := t.TempDir()
+	source, destination := filepath.Join(dir, "old.json"), filepath.Join(dir, "new.json")
+	for _, path := range []string{source, destination} {
+		if err := os.WriteFile(path, emptyInventory, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock, err := os.OpenFile(source+".lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	called := false
+	if err := editInventory(destination, func(b []byte) ([]byte, error) {
+		called = true
+		return b, nil
+	}); err != nil || !called {
+		t.Fatalf("destination edit did not proceed under source lock: called=%v err=%v", called, err)
 	}
 }
 
