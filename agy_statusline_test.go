@@ -32,9 +32,25 @@ func TestAgyTaskMarkerRequiresOneFreshBottomLine(t *testing.T) {
 		screen string
 		ok     bool
 	}{{"prompt\nharnessdoctor-agy tasks=3 state=idle at=100\n", true}, {"harnessdoctor-agy tasks=0 state=idle at=100\n", true}, {"harnessdoctor-agy tasks=unknown state=idle at=100\n", false}, {"harnessdoctor-agy tasks=3 state=idle at=69\n", false}, {"harnessdoctor-agy tasks=3 state=idle at=106\n", false}, {"harnessdoctor-agy tasks=3 state=idle at=100\nmore", false}, {"harnessdoctor-agy tasks=3 state=idle at=100\nharnessdoctor-agy tasks=3 state=idle at=100", false}, {"harnessdoctor-agy tasks=123456 state=idle at=100", false}} {
-		_, _, _, ok := parseAgyTaskMarker([]byte(tc.screen), 100)
+		_, _, _, ok := parseAgyTaskMarker([]byte(tc.screen), 100, true)
 		if ok != tc.ok {
 			t.Fatalf("screen %q: got %v", tc.screen, ok)
 		}
+	}
+}
+
+func TestAgyTaskMarkerRejectsAmbiguousCapture(t *testing.T) {
+	marker := []byte("harnessdoctor-agy tasks=1 state=idle at=100\n")
+	if _, _, _, ok := parseAgyTaskMarker(marker, 100, false); ok {
+		t.Fatal("accepted unverified wrap boundary")
+	}
+	if _, _, _, ok := parseAgyTaskMarker(append([]byte("wrapped continuation "), marker...), 100, true); ok {
+		t.Fatal("accepted marker on continuation")
+	}
+	if _, _, _, ok := parseAgyTaskMarker(append([]byte(strings.Repeat("x", 64<<10)), marker...), 100, true); ok {
+		t.Fatal("accepted oversized capture")
+	}
+	if _, _, _, ok := parseAgyTaskMarker([]byte("quoted harnessdoctor-agy tasks=1 state=idle at=100\nharnessdoctor-agy tasks=1 state=idle at=100"), 100, true); ok {
+		t.Fatal("accepted echoed marker")
 	}
 }

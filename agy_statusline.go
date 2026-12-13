@@ -57,7 +57,12 @@ func agyStatusLineAt(in io.Reader, out io.Writer, at int64) error {
 // time is accepted. Collection and scoped consent are not wired yet.
 var agyTaskMarker = regexp.MustCompile(`^harnessdoctor-agy tasks=([0-9]{1,5}|unknown) state=(idle|working|tool_use|reviewing|authenticating|initializing|error) at=([0-9]{1,12})$`)
 
-func parseAgyTaskMarker(screen []byte, at int64) (count int, state string, observed int64, ok bool) {
+func parseAgyTaskMarker(screen []byte, at int64, joinedLines bool) (count int, state string, observed int64, ok bool) {
+	// The caller must use a capture that joins wrapped continuation rows (tmux
+	// capture-pane -J); raw terminal rows do not prove a logical line boundary.
+	if !joinedLines || len(screen) > 64<<10 {
+		return 0, "", 0, false
+	}
 	lines := strings.Split(string(screen), "\n")
 	last := ""
 	matches := 0
@@ -66,7 +71,7 @@ func parseAgyTaskMarker(screen []byte, at int64) (count int, state string, obser
 		if line != "" {
 			last = line
 		}
-		if strings.HasPrefix(line, "harnessdoctor-agy ") {
+		if strings.Contains(line, "harnessdoctor-agy ") {
 			matches++
 		}
 	}
