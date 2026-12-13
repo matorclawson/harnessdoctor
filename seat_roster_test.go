@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -728,5 +729,44 @@ func TestProposedOAIRosterCacheReadAfterRestart(t *testing.T) {
 	}
 	if _, err := readOAIRosterCache(path, "source"); err == nil {
 		t.Fatal("accepted oversized cache")
+	}
+}
+
+func TestProposedOAIRosterCacheWrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cache.json")
+	doc := []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:00:00Z","entries":[]}`)
+	installed, err := writeOAIRosterCache(path, "source", doc)
+	if err != nil || !installed {
+		t.Fatalf("installed=%v err=%v", installed, err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := readOAIRosterCache(path, "source")
+	if err != nil || len(got.Entries) != 0 {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	installed, err = writeOAIRosterCache(path, "source", []byte(`{}`))
+	if err == nil || installed {
+		t.Fatalf("invalid input installed=%v err=%v", installed, err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(original, after) {
+		t.Fatal("invalid update changed cache")
+	}
+	newer := []byte(`{"schema":"openagentinbox.roster/v1","generated_at":"2026-12-13T20:01:00Z","entries":[]}`)
+	installed, err = writeOAIRosterCache(path, "source", newer)
+	if err != nil || !installed {
+		t.Fatalf("replace installed=%v err=%v", installed, err)
+	}
+	got, err = readOAIRosterCache(path, "source")
+	if err != nil || !got.ExportedAt.Equal(time.Date(2026, 12, 13, 20, 1, 0, 0, time.UTC)) {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	installed, err = writeOAIRosterCache(filepath.Join(dir, "missing", "cache"), "source", doc)
+	if err == nil || installed {
+		t.Fatalf("missing dir installed=%v err=%v", installed, err)
 	}
 }

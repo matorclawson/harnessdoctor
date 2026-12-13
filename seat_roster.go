@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -144,6 +145,42 @@ func readOAIRosterCache(path, source string) (*oaiRosterSnapshot, error) {
 		return nil, errors.New("invalid OAI cache file")
 	}
 	return decodeOAIRosterCache(data, source)
+}
+
+// writeOAIRosterCache assumes a separately protected parent directory and a
+// serialized writer. installed is true after rename even if directory sync
+// fails; in that case crash durability is uncertain. This is not wired.
+func writeOAIRosterCache(path, source string, data []byte) (installed bool, err error) {
+	if path == "" {
+		return false, errors.New("missing OAI cache path")
+	}
+	encoded, err := encodeOAIRosterCache(source, data)
+	if err != nil {
+		return false, err
+	}
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, ".oai-roster-")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(encoded); err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err = errors.Join(err, closeErr); err != nil {
+		return false, err
+	}
+	if err = os.Rename(f.Name(), path); err != nil {
+		return false, err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return true, err
+	}
+	syncErr := d.Sync()
+	closeErr = d.Close()
+	return true, errors.Join(syncErr, closeErr)
 }
 
 // validateOAIJSON rejects duplicate members at every depth, including in
