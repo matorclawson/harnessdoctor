@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -84,6 +85,63 @@ func TestBatchFleetSaveFailureBeforeAdmission(t *testing.T) {
 		t.Fatal("failed admission persisted")
 	}
 }
+
+// The observation may be committed before the second fleet save fails.
+func TestBatchFleetSaveFailureAfterObservation(t *testing.T) {
+	dir := t.TempDir()
+	e, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := openFleet(dir, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fleet = f
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &device{ID: "sender", Status: "approved", Public: pub, Nonces: map[string]int64{}}
+	f.state.Devices[d.ID] = d
+	if err := atomicJSON(f.path, f.state); err != nil {
+		t.Fatal(err)
+	}
+	saves := 0
+	f.writeState = func(path string, v any) error {
+		saves++
+		if saves == 2 {
+			return errors.New("injected post-observation fleet save failure")
+		}
+		return atomicJSON(path, v)
+	}
+	s := session("seat")
+	body, err := json.Marshal(envelope{Events: []observation{{Session: &s}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, nonce, path := strconv.FormatInt(now(), 10), secret(16), "/api/collector/batch"
+	w := req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
+	if saves != 2 || w.Code != 503 || e.prior("seat").ID == "" {
+		t.Fatalf("saves %d status %d seat %+v", saves, w.Code, e.prior("seat"))
+	}
+	if err := e.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	e2, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e2.node.Close()
+	f2, err := openFleet(dir, e2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e2.prior("seat").ID == "" || f2.state.Devices[d.ID].Next != 0 || f2.state.Owners["seat"] != "" {
+		t.Fatal("unexpected state after reload")
+	}
+}
+
 func TestDefaultIDsAcrossHosts(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\necho %1\n"), 0700)

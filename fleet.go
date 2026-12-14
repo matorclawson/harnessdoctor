@@ -59,6 +59,7 @@ type fleet struct {
 	e          *Engine
 	feed       *feed
 	taskReplay map[string]*advisoryReplay
+	writeState func(string, any) error
 }
 
 func atomicJSON(path string, v any) error {
@@ -132,7 +133,11 @@ func strict(b []byte, v any) error {
 	return nil
 }
 func (f *fleet) save(w http.ResponseWriter) bool {
-	if err := atomicJSON(f.path, f.state); err != nil {
+	write := f.writeState
+	if write == nil {
+		write = atomicJSON
+	}
+	if err := write(f.path, f.state); err != nil {
 		f.failed = true
 		http.Error(w, "persisting collector state failed", 503)
 		return false
