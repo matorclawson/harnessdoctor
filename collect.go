@@ -473,11 +473,14 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	if sample.closed(t) || isJob(sessionName(t)) && (s.State == "gone" || s.State == "no-runner") {
 		// A session the host closed on purpose stays on the board as offline,
 		// with what it last showed, and since when the host closed it.
-		if at, rule := offlineRecord(readOfflineText(c.OfflineLog), sessionName(t)); at > 0 && prev.At > 0 && prev.State != "retired" && prev.Activity <= at && !isJob(sessionName(t)) {
+		if at, rule := offlineRecord(readOfflineText(c.OfflineLog), sessionName(t)); at > 0 && prev.Activity <= at && !isJob(sessionName(t)) {
 			if !force && prev.State == "offline" && prev.Rule == rule && prev.Since == at && now()-prev.At < 15 {
 				return nil
 			}
 			closed := prev
+			if prev.At == 0 || prev.State == "retired" {
+				closed = Seat{ID: t.ID, Name: t.Name, CLI: t.CLI, Host: s.Host}
+			}
 			closed.State, closed.Rule, closed.Since, closed.At = "offline", rule, at, now()
 			closed.ProcessCount, closed.CPUTimeMS, closed.PID, closed.Repeats = 0, 0, 0, 0
 			return e.put(ctx, closed)
