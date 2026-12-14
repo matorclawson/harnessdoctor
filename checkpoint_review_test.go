@@ -97,3 +97,42 @@ func TestDegradedRecoveryIsReported(t *testing.T) {
 		t.Fatal("warning lost after restart")
 	}
 }
+
+func TestTrimCheckpointRenameFailurePreservesJournal(t *testing.T) {
+	dir := t.TempDir()
+	e, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for i := 0; i < 4; i++ {
+		if err = e.put(ctx, seatFixture(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A directory at the destination makes the checkpoint rename fail.
+	if err = os.Mkdir(filepath.Join(dir, "projection.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = e.trim(ctx, 1, time.Nanosecond); err == nil {
+		t.Fatal("trim succeeded despite checkpoint rename failure")
+	}
+	floor, err := firstKept(ctx, e.node, part, e.next)
+	if err != nil || floor != 0 {
+		t.Fatalf("journal floor after failed checkpoint = %d, err %v", floor, err)
+	}
+	if err = e.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(dir, "projection.json")); err != nil {
+		t.Fatal(err)
+	}
+	e, err = open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	if e.floor != 0 || e.next != 4 || e.prior("job").At != 4 {
+		t.Fatalf("unexpected recovery after failed checkpoint: floor=%d next=%d seat=%+v", e.floor, e.next, e.prior("job"))
+	}
+}
