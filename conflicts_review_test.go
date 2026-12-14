@@ -41,6 +41,49 @@ func TestMixedOwnershipBatch(t *testing.T) {
 		t.Fatal("missing attention item")
 	}
 }
+
+// A fleet save failure before batch admission leaves the observation unapplied.
+func TestBatchFleetSaveFailureBeforeAdmission(t *testing.T) {
+	dir := t.TempDir()
+	e, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	f, err := openFleet(dir, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fleet = f
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &device{ID: "sender", Status: "approved", Public: pub, Nonces: map[string]int64{}}
+	f.state.Devices[d.ID] = d
+	if err := atomicJSON(f.path, f.state); err != nil {
+		t.Fatal(err)
+	}
+	good := f.path
+	f.path = filepath.Join(dir, "missing", "collectors.json")
+	s := session("seat")
+	body, err := json.Marshal(envelope{Events: []observation{{Session: &s}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts, nonce, path := strconv.FormatInt(now(), 10), secret(16), "/api/collector/batch"
+	w := req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
+	if w.Code != 503 || e.prior("seat").ID != "" {
+		t.Fatalf("status %d, seat %+v", w.Code, e.prior("seat"))
+	}
+	reopened, err := openFleet(filepath.Dir(good), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.state.Devices[d.ID].Next != 0 || reopened.state.Owners["seat"] != "" {
+		t.Fatal("failed admission persisted")
+	}
+}
 func TestDefaultIDsAcrossHosts(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\necho %1\n"), 0700)
