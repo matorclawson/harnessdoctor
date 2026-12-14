@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -106,8 +107,8 @@ func TestLegacyCutoverResumesAfterRenameOrSyncFailure(t *testing.T) {
 			if err := q.node.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err == nil {
-				t.Fatal("resume accepted journal with new observations")
+			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err == nil || !strings.Contains(err.Error(), "prepared migration journal does not match archive and server") || !strings.Contains(err.Error(), "end=2") {
+				t.Fatalf("resume did not reject the nonempty journal: %v", err)
 			}
 			q, err = openOutbox(ctx, source, 1<<20, time.Hour)
 			if err != nil {
