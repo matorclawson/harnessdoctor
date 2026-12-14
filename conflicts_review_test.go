@@ -202,8 +202,8 @@ func testBatchFleetSaveFailureAfterObservation(t *testing.T, retire, compete boo
 	}
 }
 
-// Kill the batch process before either fleet save and inspect the recovered stores.
-func TestBatchInterruptedBeforeFleetSaves(t *testing.T) {
+// Kill the batch process at fleet save boundaries and inspect the recovered stores.
+func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 	if dir := os.Getenv("HD_INTERRUPTED_BATCH_DIR"); dir != "" {
 		e, err := open(dir)
 		if err != nil {
@@ -232,7 +232,14 @@ func TestBatchInterruptedBeforeFleetSaves(t *testing.T) {
 				}
 				select {}
 			}
-			return atomicJSON(path, v)
+			err := atomicJSON(path, v)
+			if err == nil && saves == 2 && os.Getenv("HD_INTERRUPTED_BATCH_SAVE") == "3" {
+				if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+					t.Fatal(err)
+				}
+				select {}
+			}
+			return err
 		}
 		s := session("seat")
 		body, err := json.Marshal(envelope{Events: []observation{{Session: &s}}})
@@ -243,10 +250,10 @@ func TestBatchInterruptedBeforeFleetSaves(t *testing.T) {
 		req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
 		t.Fatal("batch returned without interruption")
 	}
-	for _, boundary := range []int{1, 2} {
+	for _, boundary := range []int{1, 2, 3} {
 		t.Run(strconv.Itoa(boundary), func(t *testing.T) {
 			dir := t.TempDir()
-			cmd := exec.Command(os.Args[0], "-test.run=^TestBatchInterruptedBeforeFleetSaves$")
+			cmd := exec.Command(os.Args[0], "-test.run=^TestBatchInterruptedAtFleetSaves$")
 			cmd.Env = append(os.Environ(), "HD_INTERRUPTED_BATCH_DIR="+dir, "HD_INTERRUPTED_BATCH_SAVE="+strconv.Itoa(boundary))
 			out, err := cmd.CombinedOutput()
 			if cmd.ProcessState == nil {
@@ -264,7 +271,14 @@ func TestBatchInterruptedBeforeFleetSaves(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (e.prior("seat").ID == "seat") != (boundary == 2) || f.state.Devices["sender"] == nil || f.state.Devices["sender"].Next != 0 || f.state.Owners["seat"] != "" {
+			wantID, wantOwner, wantNext := "", "", int64(0)
+			if boundary >= 2 {
+				wantID = "seat"
+			}
+			if boundary == 3 {
+				wantOwner, wantNext = "sender", 1
+			}
+			if e.prior("seat").ID != wantID || f.state.Devices["sender"] == nil || f.state.Devices["sender"].Next != wantNext || f.state.Owners["seat"] != wantOwner {
 				t.Fatalf("unexpected recovered state: seat %+v, device %+v, owner %q", e.prior("seat"), f.state.Devices["sender"], f.state.Owners["seat"])
 			}
 		})
