@@ -165,3 +165,25 @@ failed state saves and restart, and the relationship between observation-store
 writes and fleet offset persistence. A correct retirement fence must account for
 same-owner later events and authorized ownership transfer; the ownership rule
 alone does not establish the proposed generation ordering.
+
+### Interruption boundary and authority candidate
+
+The batch handler saves fleet state before processing, writes the observation,
+then saves fleet ownership and offsets. A subprocess test kills the handler at
+entry to that final save and reopens both stores: the observation is present
+while the previous owner and offset remain. This is process interruption at one
+boundary on the test host, not a power-loss test or proof of durability. A
+separate injected-save test shows a competing collector can claim that ID before
+the original retry, which is then skipped as a conflict while its offset advances.
+
+A candidate server authority would serialize admission for each ID and commit
+the authenticated owner, incarnation generation, retirement fence, accepted
+event identity and offset with the observation as one recoverable transaction.
+If a single atomic store is unavailable, a durable intent and replay protocol
+must prevent competing admission until recovery has resolved the intent; merely
+writing a journal without an enforced admission barrier is insufficient. Recovery
+must be idempotent and preserve fences across compaction, and must not acknowledge
+an event until its outcome and offset are recoverable together. The trusted source
+and transfer rules for a new generation, transactional storage mechanism, failure
+semantics and availability tradeoffs remain undecided. This is a design constraint,
+not an implemented protocol or permission to retire live rows.
