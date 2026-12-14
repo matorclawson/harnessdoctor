@@ -874,7 +874,7 @@ func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatal("writer did not reach pre-rename point")
+				t.Fatalf("writer did not reach %s interruption point", action)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}
