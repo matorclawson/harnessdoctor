@@ -94,6 +94,47 @@ func session(id string) Seat {
 	return Seat{ID: id, CLI: "Codex", Host: "host", State: "idle-ok", Rule: "prompt.ready", At: now()}
 }
 
+// Ownership transfer does not require evidence of a new session incarnation.
+func TestRetiredSessionOwnershipTransfersAfterRevocation(t *testing.T) {
+	ctx := context.Background()
+	e, f, first := collectorServer(t)
+	public, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := profile{Server: first.Server, ID: secret(12), Key: private}
+	f.state.Devices[second.ID] = &device{ID: second.ID, Status: "approved", Public: public, Nonces: map[string]int64{}}
+	q1, q2 := testOutbox(t), testOutbox(t)
+	if err := q1.put(ctx, session("shared")); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, first, q1, always)
+	if err := q1.put(ctx, Seat{ID: "shared", State: "retired", At: now()}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, first, q1, always)
+	if e.prior("shared").ID != "" {
+		t.Fatal("retirement was not applied")
+	}
+	if err := q2.put(ctx, session("shared")); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, second, q2, always)
+	if e.prior("shared").ID != "" || f.state.Devices[second.ID].Next != 1 {
+		t.Fatal("conflict was not skipped")
+	}
+	f.Lock()
+	f.state.Devices[first.ID].Status = "revoked"
+	f.Unlock()
+	if err := q2.put(ctx, session("shared")); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, second, q2, always)
+	if e.prior("shared").ID == "" || f.state.Owners["shared"] != second.ID {
+		t.Fatal("revoked owner did not transfer")
+	}
+}
+
 func largeReport(branches int) *localReport {
 	yes, none, one := false, 0, 1
 	r := localRepo{ID: "example/widget"}
