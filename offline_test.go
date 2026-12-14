@@ -263,6 +263,8 @@ func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
 	server, _, profile := collectorServer(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "outbox")
+	log := filepath.Join(dir, "closed.txt")
+	write(t, log, "duplicate 2027-01-02T03:04:05Z lever: closeout\n")
 	q, err := openOutbox(ctx, path, 1<<20, time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -295,8 +297,6 @@ func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
 	if got := q.prior("duplicate"); got.ID != "" {
 		t.Fatalf("retired row survived: %+v", got)
 	}
-	log := filepath.Join(dir, "closed.txt")
-	write(t, log, "duplicate 2027-01-02T03:04:05Z lever: closeout\n")
 	sample := paneSample{available: true, panes: map[string]*sampledPane{}}
 	if err := listOffline(ctx, Config{OfflineLog: log}, sample, map[string]bool{}, "h", q); err != nil {
 		t.Fatal(err)
