@@ -61,6 +61,7 @@ function repositories(repos:Repo[],at:number,shown:(id:string)=>string,overall:s
   const before=(r.Worked||[]).filter(id=>!here.includes(id));
   const notes=warnings(r,at),hosts=r.Hosts||[],name=r.Slug||r.Name;
   if(r.Slug&&!r.Remote&&!overall.includes(githubStatus(r)))notes.push('GitHub: '+githubStatus(r));
+  if(r.Remote){notes.push(r.Remote.At?'GitHub read '+scannedAgo(at,r.Remote.At):'GitHub read time unknown');if(r.GitHubStatus&&r.GitHubStatus!=='Current'&&r.GitHubStatus!=='Demo snapshot')notes.push('Latest GitHub read: '+r.GitHubStatus);}
   if(!r.Slug)notes.push(r.Failed?'Its remote has not been read':'No GitHub remote');
   return {hosted:!!r.Slug,key:r.ID,name,href:repositoryURL(r.ID),harnesses:here.length+before.length,now:here,before,hosts,notes,...local(r),...github(r.Remote||undefined),scanned:r.ScannedAt||0,
    words:[name,...here,...before,...here.map(shown),...before.map(shown),...hosts]};
@@ -70,7 +71,7 @@ function repositories(repos:Repo[],at:number,shown:(id:string)=>string,overall:s
   const slug=owner+'/'+(r.Slug.split('/')[1]||r.Name),id=slug.toLowerCase();
   if(read.has(id))continue;
   read.add(id);
-  rows.push({hosted:true,key:id,name:slug,harnesses:0,now:[],before:[],hosts:[],notes:['On GitHub only, no local clone'],...local(undefined),...github(remote),scanned:0,words:[slug]});
+  rows.push({hosted:true,key:id,name:slug,harnesses:0,now:[],before:[],hosts:[],notes:['On GitHub only, no local clone',remote.At?'GitHub read '+scannedAgo(at,remote.At):'GitHub read time unknown'],...local(undefined),...github(remote),scanned:0,words:[slug]});
  }
  return rows;
 }
@@ -88,7 +89,7 @@ const columns:[Key,string,string][]=[
  ['mergedAt','Last merge','Newest merged pull request.'],
  ['copies','Local copies','Clones, on every machine.'],
  ['worktrees','Worktrees','Worktrees of every clone, on every machine.'],
- ['idle','Idle 7+ days','Worktrees with no session whose commit is over seven days old.'],
+ ['idle','No session, commit >7d','Worktrees without a linked session whose checked-out commit is over seven days old. This does not measure worktree or repository activity.'],
  ['scanned','Last update','Age of the newest local scan of this repository.']];
 const isTime=(k:Key):k is Times=>k==='oldest'||k==='pushed'||k==='mergedAt'||k==='scanned';
 const isCount=(k:Key):k is Counts|Remotes=>countKeys.includes(k as Counts)||k==='onGitHub'||k==='open';
@@ -109,9 +110,9 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  const wanted=filter.trim().toLowerCase();
  const repos=board.Repos||[];
  const why=missing(repos),all=repositories(repos,board.At,shown,why);
- // A column no row has a figure for is left out, not shown as a column of dashes.
+ // Keep remote counts visible even before the first successful GitHub read.
  const known=(r:Row,k:Key)=>k==='name'||k==='harnesses'||(isTime(k)?r[k]>0:r[k]!==null);
- const shownColumns=columns.filter(([k])=>all.some(r=>known(r,k))||!all.length);
+ const shownColumns=columns.filter(([k])=>k==='onGitHub'||k==='open'||all.some(r=>known(r,k))||!all.length);
  // A sort on a column that is left out falls back to Harnesses.
  const sortKey:Key=shownColumns.some(([k])=>k===key)?key:'harnesses';
  // A note on every row is said once above the table.
@@ -126,17 +127,18 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?countTotal(rows.map(r=>r[k])):'';
  const named=(label:string,list:string[])=>list.length?label+': '+list.map(shown).join(', '):'';
  return <>
+ <p className="repo-note">GitHub totals cover the repositories in this table, not necessarily every repository in your organizations. Counts are from the last successful GitHub read for each repository; see Notes for its age. Worktrees with no session and an old commit are not necessarily idle.</p>
  <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label></div>
  {!!board.Pending&&<p className="repo-note" role="status">{board.Pending} repositories found and not yet read; totals do not include them.</p>}
  {counted<local.length&&<p className="repo-note" role="status">Local counts have arrived for {counted} of {local.length} repositories.</p>}
  {!!board.WalkCut?.length&&<p className="repo-note" role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}
- {asked<hosted.length&&<p className="repo-note" role="status">{asked?'GitHub figures cover '+asked+' of '+hosted.length+' repositories on GitHub':'No GitHub figures yet'}{why.length?': '+why.join(', '):''}.</p>}
+ {asked<hosted.length&&<p className="repo-note" role="status">Remote totals are incomplete. {asked?'GitHub figures cover '+asked+' of '+hosted.length+' repositories on GitHub':'No GitHub figures yet'}{why.length?': '+why.join(', '):''}.</p>}
  {!!common.length&&<p className="repo-note" role="status">Every repository: {common.join('. ')}.</p>}
  <div className="tablewrap repowrap"><table className="repotable">
  <thead><tr>{shownColumns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===sortKey?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===sortKey?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
- {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{shownColumns.slice(1).map(([k])=><th key={k}>{total(k)}</th>)}<th/></tr>}</thead>
+ {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{shownColumns.slice(1).map(([k])=><th key={k}>{(k==='onGitHub'||k==='open')&&total(k)===''?'Unknown':total(k)}</th>)}<th/></tr>}</thead>
  <tbody>{visible.map(r=>{const who=[named('Works here',r.now),named('Seen before',r.before),r.hosts.length?'On '+r.hosts.join(', '):''].filter(Boolean).join('. ');return <Fragment key={r.key}><tr>
- <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
+ <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{(k==='onGitHub'||k==='open')&&r[k]===null?'Unknown':cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
  {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
  </Fragment>})}{!wanted&&unused.length>0&&unused.length<rows.length&&<tr className="unused"><td colSpan={shownColumns.length+1}><button onClick={()=>setShowUnused(!showUnused)} aria-expanded={showUnused}>{showUnused?'Hide':'Show'} the {plural(unused.length,'repository','repositories')} no session works in</button></td></tr>}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
  </>;
