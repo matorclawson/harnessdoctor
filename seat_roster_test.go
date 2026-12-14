@@ -792,19 +792,30 @@ func TestOAIRosterCacheRestartChild(t *testing.T) {
 			if err != nil || !installed {
 				t.Fatalf("installed=%v err=%v", installed, err)
 			}
-		case "interrupt":
-			_, err := writeOAIRosterCacheBeforeRename(path, source, []byte(strings.Replace(document, "20:00:00Z", "20:01:00Z", 1)), func() {
+		case "interrupt", "interrupt-after":
+			pause := func() {
 				if err := os.WriteFile(path+".ready", []byte("ready"), 0600); err != nil {
 					t.Fatal(err)
 				}
 				for {
 					time.Sleep(time.Hour)
 				}
-			})
+			}
+			var before, after func()
+			if os.Getenv("HD_ROSTER_RESTART_ACTION") == "interrupt" {
+				before = pause
+			} else {
+				after = pause
+			}
+			_, err := writeOAIRosterCacheWithHooks(path, source, []byte(strings.Replace(document, "20:00:00Z", "20:01:00Z", 1)), before, after)
 			t.Fatalf("interrupted writer returned: %v", err)
-		case "read":
+		case "read", "read-new":
 			got, err := readOAIRosterCache(path, source)
-			if err != nil || len(got.Entries) != 0 || !got.ExportedAt.Equal(time.Date(2026, 12, 13, 20, 0, 0, 0, time.UTC)) {
+			minute := 0
+			if os.Getenv("HD_ROSTER_RESTART_ACTION") == "read-new" {
+				minute = 1
+			}
+			if err != nil || len(got.Entries) != 0 || !got.ExportedAt.Equal(time.Date(2026, 12, 13, 20, minute, 0, 0, time.UTC)) {
 				t.Fatalf("got=%+v err=%v", got, err)
 			}
 			if status := oaiRosterFreshness(got.ExportedAt, time.Date(2026, 12, 13, 21, 0, 0, 0, time.UTC), 30*time.Minute, 0); status != "stale" {
@@ -841,40 +852,49 @@ func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
 	run("reject")
 	run("write")
 	run("read")
-	cmd := exec.Command(os.Args[0], "-test.run=^TestOAIRosterCacheRestartChild$")
-	cmd.Env = append(os.Environ(), "HD_ROSTER_RESTART_PATH="+path, "HD_ROSTER_RESTART_ACTION=interrupt")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if cmd.ProcessState == nil {
-			cmd.Process.Kill()
-			cmd.Wait()
+	interrupt := func(action string) {
+		t.Helper()
+		if err := os.Remove(path + ".ready"); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
 		}
-	}()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		if _, err := os.Stat(path + ".ready"); err == nil {
-			break
+		cmd := exec.Command(os.Args[0], "-test.run=^TestOAIRosterCacheRestartChild$")
+		cmd.Env = append(os.Environ(), "HD_ROSTER_RESTART_PATH="+path, "HD_ROSTER_RESTART_ACTION="+action)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("writer did not reach pre-rename point")
+		defer func() {
+			if cmd.ProcessState == nil {
+				cmd.Process.Kill()
+				cmd.Wait()
+			}
+		}()
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			if _, err := os.Stat(path + ".ready"); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("writer did not reach pre-rename point")
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
+		if err := cmd.Process.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		err := cmd.Wait()
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("writer did not exit from SIGKILL: %v", err)
+		}
+		status, ok := exitErr.Sys().(syscall.WaitStatus)
+		if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+			t.Fatalf("writer did not exit from SIGKILL: %v", err)
+		}
 	}
-	if err := cmd.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	err := cmd.Wait()
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
-		t.Fatalf("writer did not exit from SIGKILL: %v", err)
-	}
-	status, ok := exitErr.Sys().(syscall.WaitStatus)
-	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
-		t.Fatalf("writer did not exit from SIGKILL: %v", err)
-	}
+	interrupt("interrupt")
 	run("read")
+	interrupt("interrupt-after")
+	run("read-new")
 	if err := os.WriteFile(path, []byte(`{"schema":`), 0600); err != nil {
 		t.Fatal(err)
 	}

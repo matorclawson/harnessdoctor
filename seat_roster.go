@@ -156,6 +156,11 @@ func writeOAIRosterCache(path, source string, data []byte) (installed bool, err 
 
 // beforeRename permits interruption testing after the temporary file is synced.
 func writeOAIRosterCacheBeforeRename(path, source string, data []byte, beforeRename func()) (installed bool, err error) {
+	return writeOAIRosterCacheWithHooks(path, source, data, beforeRename, nil)
+}
+
+// afterRename permits process-interruption testing before directory sync.
+func writeOAIRosterCacheWithHooks(path, source string, data []byte, beforeRename, afterRename func()) (installed bool, err error) {
 	if path == "" {
 		return false, errors.New("missing OAI cache path")
 	}
@@ -181,6 +186,9 @@ func writeOAIRosterCacheBeforeRename(path, source string, data []byte, beforeRen
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
 		return false, err
+	}
+	if afterRename != nil {
+		afterRename()
 	}
 	d, err := os.Open(dir)
 	if err != nil {
