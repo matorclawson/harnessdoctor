@@ -40,6 +40,14 @@ func TestUnacknowledgedIDsSurviveCompaction(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		changed := seatFixture(1)
+		changed.Name = "changed retry"
+		if err = e.putID(ctx, changed, id+"-1"); err == nil {
+			t.Fatalf("changed payload accepted after trim and restart (failed=%v)", failed)
+		}
+		if e.next != 4 || e.prior("job").At != 4 {
+			t.Fatalf("changed retry altered projection (failed=%v next=%d)", failed, e.next)
+		}
 		if err = e.putID(ctx, seatFixture(1), id+"-1"); err != nil {
 			t.Fatal(err)
 		}
