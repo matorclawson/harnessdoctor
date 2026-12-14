@@ -142,3 +142,25 @@ acknowledgement loss, compaction and restart, stale queued events, rediscovery,
 log replacement, new generation and other producers. Demonstrate both that the
 old generation stays retired and that a separately authorized new generation
 can appear. Existing tests show neither a durable fence nor the latter property.
+
+### Server ownership source trace
+
+In `fleet.go`, the batch handler processes a collector's events by offset under
+fleet state: an ID owned by another non-revoked collector is recorded as a
+conflict and skipped, while the originating collector's next event is accepted.
+A revoked owner permits another collector to take ownership. The handler assigns
+`Owners[sid]` for a retirement as well as for an ordinary session event; it does
+not make retirement an incarnation fence. Thus an accepted retirement followed
+by a newer event from the same collector can recreate the row, as the offline
+regression demonstrates. A different collector's attempted event is not proof
+of a new incarnation merely because it eventually acquires ownership after
+revocation. Conflict skips also advance that collector's offset, so a skipped
+event must not be mistaken for an observation applied to the board.
+
+This is a source trace of the current code, not proof of the deployed server's
+version, ownership state, durable transaction boundaries or behavior after a
+server crash. Before relying on it, test owner revocation and delayed batches,
+failed state saves and restart, and the relationship between observation-store
+writes and fleet offset persistence. A correct retirement fence must account for
+same-owner later events and authorized ownership transfer; the ownership rule
+alone does not establish the proposed generation ordering.
