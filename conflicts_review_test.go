@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	d "github.com/rodriveracom/dostoevsky"
 )
 
 func TestMixedOwnershipBatch(t *testing.T) {
@@ -316,6 +318,31 @@ func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 			}
 			ts, nonce, path := strconv.FormatInt(now(), 10), secret(16), "/api/collector/batch"
 			w := req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": "sender", "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText("sender", "POST", path, ts, nonce, body)))})
+			count := int64(0)
+			for {
+				record, err := e.node.Read(context.Background(), part, count, false)
+				if errors.Is(err, d.ErrEmpty) {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantEventID := "sender-0"
+				if count == 1 && tc.compete {
+					wantEventID = "other-0"
+				}
+				if record.ID != wantEventID {
+					t.Fatalf("record %d ID %q, want %q", count, record.ID, wantEventID)
+				}
+				count++
+			}
+			wantCount := int64(1)
+			if tc.compete {
+				wantCount = 2
+			}
+			if count != wantCount {
+				t.Fatalf("stored observation count %d, want %d", count, wantCount)
+			}
 			if tc.compete {
 				off, ok := f.state.Devices["sender"].Conflicts["seat"]
 				if w.Code != 200 || f.state.Devices["sender"].Next != 1 || f.state.Owners["seat"] != "other" || e.prior("seat").Name != "other" || !ok || off != 0 {
