@@ -123,12 +123,14 @@ func TestRetiredSessionOwnershipTransfersAfterRevocation(t *testing.T) {
 	if e.prior("shared").ID != "" || f.state.Devices[second.ID].Next != 1 {
 		t.Fatal("conflict was not skipped")
 	}
-	f.Lock()
-	f.state.Devices[first.ID].Status = "revoked"
-	f.Unlock()
+	// This observation was formed while the original owner was still active,
+	// but remains queued until after revocation.
 	if err := q2.put(ctx, session("shared")); err != nil {
 		t.Fatal(err)
 	}
+	f.Lock()
+	f.state.Devices[first.ID].Status = "revoked"
+	f.Unlock()
 	drain(t, second, q2, always)
 	if e.prior("shared").ID == "" || f.state.Owners["shared"] != second.ID {
 		t.Fatal("revoked owner did not transfer")
