@@ -139,7 +139,7 @@ func TestRetiredSessionOwnershipTransfersAfterRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reopened.state.Owners["shared"] != second.ID || reopened.state.Devices[second.ID].Next != 2 {
+	if reopened.state.Owners["shared"] != second.ID || reopened.state.Devices[second.ID] == nil || reopened.state.Devices[second.ID].Next != 2 {
 		t.Fatal("ownership transfer or offset was not persisted")
 	}
 }

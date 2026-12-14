@@ -77,11 +77,14 @@ func TestBatchFleetSaveFailureBeforeAdmission(t *testing.T) {
 	if w.Code != 503 || e.prior("seat").ID != "" {
 		t.Fatalf("status %d, seat %+v", w.Code, e.prior("seat"))
 	}
+	if d.Next != 0 || f.state.Owners["seat"] != "" {
+		t.Fatal("failed admission changed live ownership or offset")
+	}
 	reopened, err := openFleet(filepath.Dir(good), e)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reopened.state.Devices[d.ID].Next != 0 || reopened.state.Owners["seat"] != "" {
+	if reopened.state.Devices[d.ID] == nil || reopened.state.Devices[d.ID].Next != 0 || reopened.state.Owners["seat"] != "" {
 		t.Fatal("failed admission persisted")
 	}
 }
@@ -137,8 +140,14 @@ func TestBatchFleetSaveFailureAfterObservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e2.prior("seat").ID == "" || f2.state.Devices[d.ID].Next != 0 || f2.state.Owners["seat"] != "" {
+	if e2.prior("seat").ID == "" || f2.state.Devices[d.ID] == nil || f2.state.Devices[d.ID].Next != 0 || f2.state.Owners["seat"] != "" {
 		t.Fatal("unexpected state after reload")
+	}
+	e2.fleet = f2
+	ts, nonce = strconv.FormatInt(now(), 10), secret(16)
+	w = req(http.HandlerFunc(f2.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
+	if w.Code != 200 || e2.prior("seat").ID == "" || f2.state.Devices[d.ID].Next != 1 || f2.state.Owners["seat"] != d.ID {
+		t.Fatalf("retry status %d, body %s", w.Code, w.Body.String())
 	}
 }
 
