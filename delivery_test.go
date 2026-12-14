@@ -135,6 +135,13 @@ func TestRetiredSessionOwnershipTransfersAfterRevocation(t *testing.T) {
 	if e.prior("shared").ID == "" || f.state.Owners["shared"] != second.ID {
 		t.Fatal("revoked owner did not transfer")
 	}
+	reopened, err := openFleet(filepath.Dir(f.path), e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.state.Owners["shared"] != second.ID || reopened.state.Devices[second.ID].Next != 2 {
+		t.Fatal("ownership transfer or offset was not persisted")
+	}
 }
 
 func largeReport(branches int) *localReport {
