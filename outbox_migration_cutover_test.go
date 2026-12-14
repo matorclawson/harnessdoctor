@@ -114,12 +114,36 @@ func TestLegacyCutoverResumesAfterRenameOrSyncFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer q.node.Close()
 			if q.prior("after").ID != "after" {
 				t.Fatalf("new observation lost: %+v", q.prior("after"))
 			}
+			if err := q.node.Close(); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := os.Stat(source + ".migration-legacy/journal.v1"); err != nil {
 				t.Fatalf("legacy source missing: %v", err)
+			}
+			f, err := os.OpenFile(source+".migration-legacy/journal.v1", os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.Write([]byte("changed")); err != nil {
+				f.Close()
+				t.Fatal(err)
+			}
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err == nil || !strings.Contains(err.Error(), "frozen migration source changed") {
+				t.Fatalf("changed source was not rejected: %v", err)
+			}
+			q, err = openOutbox(ctx, source, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer q.node.Close()
+			if q.prior("after").ID != "after" {
+				t.Fatalf("new observation lost after refused resume: %+v", q.prior("after"))
 			}
 		})
 	}
