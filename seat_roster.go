@@ -151,6 +151,11 @@ func readOAIRosterCache(path, source string) (*oaiRosterSnapshot, error) {
 // serialized writer. installed is true after rename even if directory sync
 // fails; in that case crash durability is uncertain. This is not wired.
 func writeOAIRosterCache(path, source string, data []byte) (installed bool, err error) {
+	return writeOAIRosterCacheBeforeRename(path, source, data, nil)
+}
+
+// beforeRename permits interruption testing after the temporary file is synced.
+func writeOAIRosterCacheBeforeRename(path, source string, data []byte, beforeRename func()) (installed bool, err error) {
 	if path == "" {
 		return false, errors.New("missing OAI cache path")
 	}
@@ -170,6 +175,9 @@ func writeOAIRosterCache(path, source string, data []byte) (installed bool, err 
 	closeErr := f.Close()
 	if err = errors.Join(err, closeErr); err != nil {
 		return false, err
+	}
+	if beforeRename != nil {
+		beforeRename()
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
 		return false, err

@@ -791,6 +791,14 @@ func TestOAIRosterCacheRestartChild(t *testing.T) {
 			if err != nil || !installed {
 				t.Fatalf("installed=%v err=%v", installed, err)
 			}
+		case "interrupt":
+			_, err := writeOAIRosterCacheBeforeRename(path, source, []byte(strings.Replace(document, "20:00:00Z", "20:01:00Z", 1)), func() {
+				if err := os.WriteFile(path+".ready", []byte("ready"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				select {}
+			})
+			t.Fatalf("interrupted writer returned: %v", err)
 		case "read":
 			got, err := readOAIRosterCache(path, source)
 			if err != nil || len(got.Entries) != 0 || !got.ExportedAt.Equal(time.Date(2026, 12, 13, 20, 0, 0, 0, time.UTC)) {
@@ -829,6 +837,34 @@ func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
 	}
 	run("reject")
 	run("write")
+	run("read")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOAIRosterCacheRestartChild$")
+	cmd.Env = append(os.Environ(), "HD_ROSTER_RESTART_PATH="+path, "HD_ROSTER_RESTART_ACTION=interrupt")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(path + ".ready"); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("writer did not reach pre-rename point")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("killed writer exited successfully")
+	}
 	run("read")
 	if err := os.WriteFile(path, []byte(`{"schema":`), 0600); err != nil {
 		t.Fatal(err)
