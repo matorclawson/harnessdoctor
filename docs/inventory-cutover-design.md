@@ -13,6 +13,16 @@ by the inventory writer's rename. A directory symlink shares a lock only once
 the alias is already in place. Therefore the migration must not claim safety
 from those mechanisms alone.
 
+On the current mini, all seats run as the same user. The Architect confirmed
+on 14 December 2026 that no authority currently exists to durably inhibit
+arbitrary same-account processes; the planned separate system user per org is
+after Pomar v0.1.0. Controls within the current account are best effort and
+must be described with that limit. They cannot establish the closed writer set
+required by the transaction below against another same-account process. This
+does not rule out continuing implementation and isolated testing, but no live
+cutover may be described as satisfying that stronger precondition on the
+evidence available today.
+
 The deployment authority must first identify and stop all authorized writers,
 prevent their restart and new invocations, and verify their termination. This
 includes collectors, monitors, registration and discovery clients, and any
