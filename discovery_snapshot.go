@@ -35,6 +35,14 @@ func reconciliationPaneSnapshot(listing []byte, expectedServer string) (map[stri
 		if err != nil || pid <= 0 {
 			return nil, false
 		}
+		activity, err := strconv.ParseInt(f[3], 10, 64)
+		if err != nil || activity < 0 {
+			return nil, false
+		}
+		count, err := strconv.Atoi(f[4])
+		if err != nil || count <= 0 {
+			return nil, false
+		}
 		current := paneFields{f[1], pid}
 		if previous, ok := seen[f[0]]; ok && previous != current {
 			return nil, false
