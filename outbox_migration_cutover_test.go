@@ -97,9 +97,25 @@ func TestLegacyCutoverResumesAfterRenameOrSyncFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer q.node.Close()
 			if !q.translated || q.prior("one").ID != "one" {
 				t.Fatalf("installed translated=%v prior=%+v", q.translated, q.prior("one"))
+			}
+			if err := q.put(ctx, session("after")); err != nil {
+				t.Fatal(err)
+			}
+			if err := q.node.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err == nil {
+				t.Fatal("resume accepted journal with new observations")
+			}
+			q, err = openOutbox(ctx, source, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer q.node.Close()
+			if q.prior("after").ID != "after" {
+				t.Fatalf("new observation lost: %+v", q.prior("after"))
 			}
 			if _, err := os.Stat(source + ".migration-legacy/journal.v1"); err != nil {
 				t.Fatalf("legacy source missing: %v", err)
