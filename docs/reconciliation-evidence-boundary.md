@@ -187,3 +187,41 @@ an event until its outcome and offset are recoverable together. The trusted sour
 and transfer rules for a new generation, transactional storage mechanism, failure
 semantics and availability tradeoffs remain undecided. This is a design constraint,
 not an implemented protocol or permission to retire live rows.
+
+#### Recovery protocol candidate for review
+
+One possible implementation uses a single durable, serialized server authority
+log, with observation publication treated as a recoverable projection:
+
+1. Authenticate the collector and validate its expected offset and the current
+   owner and generation under the authority lock. For an accepted event, append
+   an immutable intent containing the producer, offset, ID, generation, exact
+   observation payload and digest, and the resulting ownership or retirement
+   decision. A conflicting decision must also be recorded with the offset it
+   consumes. The intent must be durably committed before it permits a projection.
+2. Apply the exact intent idempotently to the observation projection, using a
+   stable event identity scoped to producer and offset. Commit completion and
+   the resulting offset in authority state before acknowledging. A retry with the
+   same event identity but different payload is an error, not a second decision.
+3. On restart, recover the authority log before admitting requests or exposing a
+   projection as current. Replay committed incomplete intents in authority order;
+   if the log or projection cannot be verified or repaired, fail closed and make
+   the affected view unavailable or explicitly unknown. Do not let another
+   producer acquire an ID while its prior committed intent is unresolved.
+4. A retirement records the generation's tombstone in the same ordered authority
+   and rejects later old-generation events, including delayed or rediscovered
+   events from the same producer. Reuse requires a separately authenticated grant
+   for a strictly newer generation; ownership revocation alone is not such a grant.
+   The source and lifecycle of those grants remain to be established.
+
+The design must define atomic durable append, replay and checkpoint validation,
+including truncation, corruption, fsync and directory-sync failures, disk full,
+and uncertain success after an I/O error. Checkpoints may discard intents only
+after all materialized effects and tombstones are recoverable from a validated
+snapshot. All mutation entry points and readers must obey the authority barrier;
+the current in-process fleet lock and separate `collectors.json` and observation
+store do not provide it across restart. Prove the protocol with interruption at
+every transition, lost acknowledgement and changed-payload retry, competing and
+revoked producers, retirement and delayed old events, authorized new generation,
+checkpoint/compaction and damaged or unavailable storage. This remains an
+unimplemented candidate, with availability and migration decisions outstanding.
