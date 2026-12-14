@@ -12,13 +12,14 @@ import (
 // has stopped or that it belongs to any particular live pane.
 type historyMetadata struct {
 	ID, CWD string
+	Partial bool // only a prefix was validated; later records may differ
 }
 
 var errIncompleteHistory = errors.New("session metadata incomplete or ambiguous")
 
 // readHistoryMetadata reads a bounded prefix and retains only identity and
 // working directory. Content, paths to transcripts and other fields are never
-// returned. Callers must treat every error as incomplete coverage.
+// returned. Partial evidence never establishes completeness or current cwd.
 func readHistoryMetadata(r io.Reader, harness string) (historyMetadata, error) {
 	const maxPrefix = 1 << 20
 	const maxLine = 256 << 10
@@ -29,6 +30,10 @@ func readHistoryMetadata(r io.Reader, harness string) (historyMetadata, error) {
 	for s.Scan() {
 		read += len(s.Bytes()) + 1
 		if read > maxPrefix {
+			if result.ID != "" {
+				result.Partial = true
+				return result, nil
+			}
 			return historyMetadata{}, errIncompleteHistory
 		}
 		var record struct {
@@ -41,6 +46,10 @@ func readHistoryMetadata(r io.Reader, harness string) (historyMetadata, error) {
 			} `json:"payload"`
 		}
 		if json.Unmarshal(s.Bytes(), &record) != nil {
+			if result.ID != "" {
+				result.Partial = true
+				return result, nil
+			}
 			return historyMetadata{}, errIncompleteHistory
 		}
 		id, cwd := "", ""
@@ -66,7 +75,13 @@ func readHistoryMetadata(r io.Reader, harness string) (historyMetadata, error) {
 		}
 		result = candidate
 	}
-	if s.Err() != nil || read > maxPrefix || result.ID == "" {
+	if s.Err() != nil {
+		if result.ID == "" {
+			return historyMetadata{}, errIncompleteHistory
+		}
+		result.Partial = true
+	}
+	if result.ID == "" {
 		return historyMetadata{}, errIncompleteHistory
 	}
 	return result, nil

@@ -107,15 +107,21 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					out.Complete = false
 					continue
 				}
+				if meta.Partial {
+					out.Complete = false
+				}
 				key := d.harness + ":" + meta.ID
 				if conflicts[key] {
 					continue
 				}
-				if old, exists := out.Sessions[key]; exists && old != meta {
+				if old, exists := out.Sessions[key]; exists && (old.ID != meta.ID || old.CWD != meta.CWD) {
 					delete(out.Sessions, key)
 					conflicts[key] = true
 					out.Complete = false
 					continue
+				}
+				if old, exists := out.Sessions[key]; exists && old.Partial {
+					meta.Partial = true
 				}
 				out.Sessions[key] = meta
 			}

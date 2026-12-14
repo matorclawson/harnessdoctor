@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -16,6 +17,15 @@ func TestScanHistoryCoverage(t *testing.T) {
 		}
 	}
 	write("one.jsonl", "/one")
+	partialRoot := t.TempDir()
+	partial := `{"type":"session_meta","payload":{"id":"partial","cwd":"/repo"}}` + "\n" + strings.Repeat("x", 300<<10)
+	if err := os.WriteFile(filepath.Join(partialRoot, "partial.jsonl"), []byte(partial), 0600); err != nil {
+		t.Fatal(err)
+	}
+	partialScan := scanHistory(context.Background(), []historyRoot{{partialRoot, "codex"}}, historyLimits{Entries: 20, Files: 20, Depth: 3})
+	if partialScan.Complete || !partialScan.Sessions["codex:partial"].Partial {
+		t.Fatalf("partial evidence: %#v", partialScan)
+	}
 	limits := historyLimits{Entries: 20, Files: 20, Depth: 3}
 	scan := func() historyScan { return scanHistory(context.Background(), []historyRoot{{root, "codex"}}, limits) }
 	if got := scan(); !got.Complete || got.Sessions["codex:abc"].CWD != "/one" {
