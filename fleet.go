@@ -160,8 +160,9 @@ func (f *fleet) stuck() bool {
 	b, err := os.ReadFile(f.path)
 	if err == nil {
 		err = json.Unmarshal(b, &fresh)
+	} else if os.IsNotExist(err) {
+		err = nil
 	}
-	// A missing established fleet file is not an empty authority state.
 	if err != nil {
 		return true
 	}
