@@ -87,6 +87,9 @@ func TestLegacyCutoverResumesAfterRenameOrSyncFailure(t *testing.T) {
 			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err != nil {
 				t.Fatalf("resume: %v", err)
 			}
+			if err := resumeLegacyCutover(ctx, source, 100, 1<<20, time.Hour); err != nil {
+				t.Fatalf("repeat resume: %v", err)
+			}
 			if _, err := os.Stat(workRoot); !os.IsNotExist(err) {
 				t.Fatalf("replay scratch remains after resume: %v", err)
 			}
