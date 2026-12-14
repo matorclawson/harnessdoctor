@@ -264,7 +264,9 @@ func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "outbox")
 	log := filepath.Join(dir, "closed.txt")
-	write(t, log, "duplicate 2027-01-02T03:04:05Z lever: closeout\n")
+	retirementAt := now()
+	closedAt := time.Unix(retirementAt-60, 0).UTC().Format(time.RFC3339)
+	write(t, log, "duplicate "+closedAt+" lever: closeout\n")
 	q, err := openOutbox(ctx, path, 1<<20, time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +278,7 @@ func TestOfflineLogRecreatesRetiredIDAfterOutboxReopen(t *testing.T) {
 	if got := server.prior("duplicate"); got.ID == "" {
 		t.Fatal("server did not receive the original row")
 	}
-	if err := q.put(ctx, Seat{ID: "duplicate", State: "retired", At: now()}); err != nil {
+	if err := q.put(ctx, Seat{ID: "duplicate", State: "retired", At: retirementAt}); err != nil {
 		t.Fatal(err)
 	}
 	if err := q.node.Close(); err != nil {
