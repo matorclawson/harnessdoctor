@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -91,6 +92,12 @@ func TestBatchFleetSaveFailureBeforeAdmission(t *testing.T) {
 
 // The observation may be committed before the second fleet save fails.
 func TestBatchFleetSaveFailureAfterObservation(t *testing.T) {
+	for _, retire := range []bool{false, true} {
+		t.Run(strconv.FormatBool(retire), func(t *testing.T) { testBatchFleetSaveFailureAfterObservation(t, retire) })
+	}
+}
+
+func testBatchFleetSaveFailureAfterObservation(t *testing.T, retire bool) {
 	dir := t.TempDir()
 	e, err := open(dir)
 	if err != nil {
@@ -107,6 +114,12 @@ func TestBatchFleetSaveFailureAfterObservation(t *testing.T) {
 	}
 	d := &device{ID: "sender", Status: "approved", Public: pub, Nonces: map[string]int64{}}
 	f.state.Devices[d.ID] = d
+	if retire {
+		if err := e.put(context.Background(), session("seat")); err != nil {
+			t.Fatal(err)
+		}
+		f.state.Owners["seat"] = d.ID
+	}
 	if err := atomicJSON(f.path, f.state); err != nil {
 		t.Fatal(err)
 	}
@@ -119,13 +132,16 @@ func TestBatchFleetSaveFailureAfterObservation(t *testing.T) {
 		return atomicJSON(path, v)
 	}
 	s := session("seat")
+	if retire {
+		s = Seat{ID: "seat", State: "retired", At: now()}
+	}
 	body, err := json.Marshal(envelope{Events: []observation{{Session: &s}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ts, nonce, path := strconv.FormatInt(now(), 10), secret(16), "/api/collector/batch"
 	w := req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
-	if saves != 2 || w.Code != 503 || e.prior("seat").ID == "" {
+	if saves != 2 || w.Code != 503 || (e.prior("seat").ID == "") != retire {
 		t.Fatalf("saves %d status %d seat %+v", saves, w.Code, e.prior("seat"))
 	}
 	if err := e.node.Close(); err != nil {
@@ -140,13 +156,17 @@ func TestBatchFleetSaveFailureAfterObservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e2.prior("seat").ID == "" || f2.state.Devices[d.ID] == nil || f2.state.Devices[d.ID].Next != 0 || f2.state.Owners["seat"] != "" {
+	priorOwner := ""
+	if retire {
+		priorOwner = d.ID
+	}
+	if (e2.prior("seat").ID == "") != retire || f2.state.Devices[d.ID] == nil || f2.state.Devices[d.ID].Next != 0 || f2.state.Owners["seat"] != priorOwner {
 		t.Fatal("unexpected state after reload")
 	}
 	e2.fleet = f2
 	ts, nonce = strconv.FormatInt(now(), 10), secret(16)
 	w = req(http.HandlerFunc(f2.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
-	if w.Code != 200 || e2.prior("seat").ID == "" || f2.state.Devices[d.ID].Next != 1 || f2.state.Owners["seat"] != d.ID {
+	if w.Code != 200 || (e2.prior("seat").ID == "") != retire || f2.state.Devices[d.ID].Next != 1 || f2.state.Owners["seat"] != d.ID {
 		t.Fatalf("retry status %d, body %s", w.Code, w.Body.String())
 	}
 }
