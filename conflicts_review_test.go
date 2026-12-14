@@ -93,11 +93,12 @@ func TestBatchFleetSaveFailureBeforeAdmission(t *testing.T) {
 // The observation may be committed before the second fleet save fails.
 func TestBatchFleetSaveFailureAfterObservation(t *testing.T) {
 	for _, retire := range []bool{false, true} {
-		t.Run(strconv.FormatBool(retire), func(t *testing.T) { testBatchFleetSaveFailureAfterObservation(t, retire) })
+		t.Run(strconv.FormatBool(retire), func(t *testing.T) { testBatchFleetSaveFailureAfterObservation(t, retire, false) })
 	}
+	t.Run("competing-collector", func(t *testing.T) { testBatchFleetSaveFailureAfterObservation(t, false, true) })
 }
 
-func testBatchFleetSaveFailureAfterObservation(t *testing.T, retire bool) {
+func testBatchFleetSaveFailureAfterObservation(t *testing.T, retire, compete bool) {
 	dir := t.TempDir()
 	e, err := open(dir)
 	if err != nil {
@@ -164,8 +165,36 @@ func testBatchFleetSaveFailureAfterObservation(t *testing.T, retire bool) {
 		t.Fatal("unexpected state after reload")
 	}
 	e2.fleet = f2
+	if compete {
+		pub2, key2, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other := &device{ID: "other", Status: "approved", Public: pub2, Nonces: map[string]int64{}}
+		f2.state.Devices[other.ID] = other
+		s2 := session("seat")
+		s2.Name = "other"
+		body2, err := json.Marshal(envelope{Events: []observation{{Session: &s2}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts2, nonce2 := strconv.FormatInt(now(), 10), secret(16)
+		w2 := req(http.HandlerFunc(f2.transport), "POST", path, body2, map[string]string{"HD-Device": other.ID, "HD-Time": ts2, "HD-Nonce": nonce2, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key2, signedText(other.ID, "POST", path, ts2, nonce2, body2)))})
+		if w2.Code != 200 || f2.state.Owners["seat"] != other.ID || e2.prior("seat").Name != "other" {
+			t.Fatalf("competing admission status %d", w2.Code)
+		}
+	}
 	ts, nonce = strconv.FormatInt(now(), 10), secret(16)
 	w = req(http.HandlerFunc(f2.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
+	if compete {
+		if w.Code != 200 || f2.state.Devices[d.ID].Next != 1 || f2.state.Owners["seat"] != "other" || e2.prior("seat").Name != "other" {
+			t.Fatalf("conflicting retry status %d", w.Code)
+		}
+		if _, ok := f2.state.Devices[d.ID].Conflicts["seat"]; !ok {
+			t.Fatal("retry conflict not recorded")
+		}
+		return
+	}
 	if w.Code != 200 || (e2.prior("seat").ID == "") != retire || f2.state.Devices[d.ID].Next != 1 || f2.state.Owners["seat"] != d.ID {
 		t.Fatalf("retry status %d, body %s", w.Code, w.Body.String())
 	}
