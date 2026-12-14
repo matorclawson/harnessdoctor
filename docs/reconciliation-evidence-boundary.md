@@ -113,3 +113,32 @@ Review must include executable/socket/server substitution, incomplete listings,
 server restart, pane replacement and name reuse, grouped panes, same-binary
 exec, mutation concurrent with validation and rename, crash and retry, delayed
 retirement versus new observations, and readback on the signed-in live page.
+
+### Retirement and revival candidate
+
+The `fab2c52` regression places the closure line before the retirement: after
+outbox reopen and delivery of the retirement, `listOffline` still recreates the
+ID. Suppressing all future records by name would hide a legitimate later seat
+with the same name. The log supplies a name and wall time, not an authenticated
+incarnation or a monotonic sequence; a later timestamp alone cannot prove a new
+runner, and a rewritten or truncated log cannot prove the old record disappeared.
+
+A candidate protocol requires a durable, authenticated retirement intent for
+one confirmed registration incarnation and its exact ID and session name. The
+intent and the ordered retirement event need a crash-recoverable commit: a
+restart must not admit a stale offline or discovered observation in between.
+The fence must survive acknowledgement, journal compaction and restart, and
+must be enforced at every source that can emit that ID, not just `listOffline`.
+A fresh incarnation may clear or supersede the fence only with independently
+trusted generation evidence and ordered admission; a matching name, log time,
+or a fresh pane number is insufficient. Pending old events must not overtake
+the retirement or resurrect the row after it. If the server accepts independent
+producers for the same ID, collector-local ordering alone cannot supply that
+property. The authority, cross-producer ordering and commit mechanism remain
+unresolved; this candidate does not authorize a live mutation.
+
+Before implementation, model crash at each fence/event/admission boundary,
+acknowledgement loss, compaction and restart, stale queued events, rediscovery,
+log replacement, new generation and other producers. Demonstrate both that the
+old generation stays retired and that a separately authorized new generation
+can appear. Existing tests show neither a durable fence nor the latter property.
