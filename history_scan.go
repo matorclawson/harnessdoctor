@@ -20,7 +20,8 @@ type historyRoot struct{ Path, Harness string }
 type historyLimits struct{ Entries, Files, Depth int }
 
 // scanHistory only traverses explicitly supplied harness roots. It does not
-// follow symlinks and bounds directory entries, files, depth and cancellation.
+// intentionally follow symlinks and bounds directory entries, files, depth and cancellation.
+// Parent-directory replacement is not fenced; this is not ready for integration.
 // IDs are namespaced by harness; conflicting copies are omitted and make the
 // scan incomplete. Missing roots, inaccessible files and unknown formats are
 // incomplete because they do not establish coverage.
@@ -54,6 +55,12 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 		}
 		f, err := os.Open(d.path)
 		if err != nil {
+			out.Complete = false
+			continue
+		}
+		opened, err := f.Stat()
+		if err != nil || !os.SameFile(info, opened) {
+			f.Close()
 			out.Complete = false
 			continue
 		}
@@ -96,8 +103,8 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					out.Complete = false
 					break
 				}
-				file, err := os.Open(path)
-				if err != nil {
+				file := openOwn(path)
+				if file == nil {
 					out.Complete = false
 					continue
 				}
