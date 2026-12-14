@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
-	for _, failure := range []string{"first sync", "second rename", "second sync", "final sync"} {
+func TestLegacyCutoverResumesAfterRenameOrSyncFailure(t *testing.T) {
+	for _, failure := range []string{"first rename", "first sync", "second rename", "second sync", "completion rename", "final sync"} {
 		t.Run(failure, func(t *testing.T) {
 			ctx := context.Background()
 			parent := t.TempDir()
@@ -56,7 +56,7 @@ func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
 			renames, syncs := 0, 0
 			rename := func(a, b string) error {
 				renames++
-				if failure == "second rename" && renames == 2 {
+				if (failure == "first rename" && renames == 1) || (failure == "second rename" && renames == 2) || (failure == "completion rename" && renames == 3) {
 					return syscall.EIO
 				}
 				return os.Rename(a, b)
