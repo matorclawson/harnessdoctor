@@ -214,10 +214,8 @@ func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.fleet = f
-		pub, key, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
+		key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+		pub := key.Public().(ed25519.PublicKey)
 		d := &device{ID: "sender", Status: "approved", Public: pub, Nonces: map[string]int64{}}
 		f.state.Devices[d.ID] = d
 		if err := atomicJSON(f.path, f.state); err != nil {
@@ -242,6 +240,10 @@ func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 			return err
 		}
 		s := session("seat")
+		s.At, err = strconv.ParseInt(os.Getenv("HD_INTERRUPTED_BATCH_AT"), 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
 		body, err := json.Marshal(envelope{Events: []observation{{Session: &s}}})
 		if err != nil {
 			t.Fatal(err)
@@ -253,8 +255,9 @@ func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 	for _, boundary := range []int{1, 2, 3} {
 		t.Run(strconv.Itoa(boundary), func(t *testing.T) {
 			dir := t.TempDir()
+			at := now()
 			cmd := exec.Command(os.Args[0], "-test.run=^TestBatchInterruptedAtFleetSaves$")
-			cmd.Env = append(os.Environ(), "HD_INTERRUPTED_BATCH_DIR="+dir, "HD_INTERRUPTED_BATCH_SAVE="+strconv.Itoa(boundary))
+			cmd.Env = append(os.Environ(), "HD_INTERRUPTED_BATCH_DIR="+dir, "HD_INTERRUPTED_BATCH_SAVE="+strconv.Itoa(boundary), "HD_INTERRUPTED_BATCH_AT="+strconv.FormatInt(at, 10))
 			out, err := cmd.CombinedOutput()
 			if cmd.ProcessState == nil {
 				t.Fatalf("child did not start: %v, %s", err, out)
@@ -280,6 +283,19 @@ func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 			}
 			if e.prior("seat").ID != wantID || f.state.Devices["sender"] == nil || f.state.Devices["sender"].Next != wantNext || f.state.Owners["seat"] != wantOwner {
 				t.Fatalf("unexpected recovered state: seat %+v, device %+v, owner %q", e.prior("seat"), f.state.Devices["sender"], f.state.Owners["seat"])
+			}
+			e.fleet = f
+			key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+			s := session("seat")
+			s.At = at
+			body, err := json.Marshal(envelope{Events: []observation{{Session: &s}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ts, nonce, path := strconv.FormatInt(now(), 10), secret(16), "/api/collector/batch"
+			w := req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": "sender", "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText("sender", "POST", path, ts, nonce, body)))})
+			if w.Code != 200 || f.state.Devices["sender"].Next != 1 || f.state.Owners["seat"] != "sender" || e.prior("seat").ID != "seat" {
+				t.Fatalf("retry status %d, body %s, seat %+v, device %+v, owner %q", w.Code, w.Body.String(), e.prior("seat"), f.state.Devices["sender"], f.state.Owners["seat"])
 			}
 		})
 	}
