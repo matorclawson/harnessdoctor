@@ -252,8 +252,12 @@ func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 		req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
 		t.Fatal("batch returned without interruption")
 	}
-	for _, boundary := range []int{1, 2, 3} {
-		t.Run(strconv.Itoa(boundary), func(t *testing.T) {
+	for _, tc := range []struct {
+		boundary int
+		compete  bool
+	}{{1, false}, {2, false}, {3, false}, {2, true}} {
+		boundary := tc.boundary
+		t.Run(strconv.Itoa(boundary)+"-"+strconv.FormatBool(tc.compete), func(t *testing.T) {
 			dir := t.TempDir()
 			at := now()
 			cmd := exec.Command(os.Args[0], "-test.run=^TestBatchInterruptedAtFleetSaves$")
@@ -285,6 +289,24 @@ func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 				t.Fatalf("unexpected recovered state: seat %+v, device %+v, owner %q", e.prior("seat"), f.state.Devices["sender"], f.state.Owners["seat"])
 			}
 			e.fleet = f
+			if tc.compete {
+				pub2, key2, err := ed25519.GenerateKey(rand.Reader)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.state.Devices["other"] = &device{ID: "other", Status: "approved", Public: pub2, Nonces: map[string]int64{}}
+				s2 := session("seat")
+				s2.Name = "other"
+				body2, err := json.Marshal(envelope{Events: []observation{{Session: &s2}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				ts2, nonce2, path2 := strconv.FormatInt(now(), 10), secret(16), "/api/collector/batch"
+				w2 := req(http.HandlerFunc(f.transport), "POST", path2, body2, map[string]string{"HD-Device": "other", "HD-Time": ts2, "HD-Nonce": nonce2, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key2, signedText("other", "POST", path2, ts2, nonce2, body2)))})
+				if w2.Code != 200 || f.state.Owners["seat"] != "other" || e.prior("seat").Name != "other" {
+					t.Fatalf("competing admission: status %d, body %s", w2.Code, w2.Body.String())
+				}
+			}
 			key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
 			s := session("seat")
 			s.At = at
@@ -294,6 +316,13 @@ func TestBatchInterruptedAtFleetSaves(t *testing.T) {
 			}
 			ts, nonce, path := strconv.FormatInt(now(), 10), secret(16), "/api/collector/batch"
 			w := req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": "sender", "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText("sender", "POST", path, ts, nonce, body)))})
+			if tc.compete {
+				off, ok := f.state.Devices["sender"].Conflicts["seat"]
+				if w.Code != 200 || f.state.Devices["sender"].Next != 1 || f.state.Owners["seat"] != "other" || e.prior("seat").Name != "other" || !ok || off != 0 {
+					t.Fatalf("conflicting retry: status %d, conflict %d present %v", w.Code, off, ok)
+				}
+				return
+			}
 			if w.Code != 200 || f.state.Devices["sender"].Next != 1 || f.state.Owners["seat"] != "sender" || e.prior("seat").ID != "seat" {
 				t.Fatalf("retry status %d, body %s, seat %+v, device %+v, owner %q", w.Code, w.Body.String(), e.prior("seat"), f.state.Devices["sender"], f.state.Owners["seat"])
 			}
