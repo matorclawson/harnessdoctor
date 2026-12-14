@@ -103,6 +103,38 @@ func TestLegacyPreflightDoesNotFenceLaterCreation(t *testing.T) {
 	}
 }
 
+// An absent-path preflight does not stop an old client from recreating a
+// separate inventory after cutover. This characterizes the missing fence.
+func TestAbsentLegacyPreflightAllowsSplitInventory(t *testing.T) {
+	root := t.TempDir()
+	legacy, current := filepath.Join(root, "legacy"), filepath.Join(root, "current")
+	if err := os.Mkdir(current, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseLegacyDirectory(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registerTarget(filepath.Join(current, "sessions.json"), Target{ID: "new", Host: "mac", CLI: "Codex", Pane: "%1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(legacy, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registerTarget(filepath.Join(legacy, "sessions.json"), Target{ID: "old", Host: "mac", CLI: "Codex", Pane: "%2"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ dir, id string }{{current, "new"}, {legacy, "old"}} {
+		data, err := os.ReadFile(filepath.Join(tc.dir, "sessions.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		inventory, err := parseInventory(data)
+		if err != nil || len(inventory.Seats) != 1 || inventory.Seats[0].ID != tc.id {
+			t.Fatalf("%s: inventory=%+v err=%v", tc.dir, inventory, err)
+		}
+	}
+}
+
 // Refusal must not replace an existing lock while another client holds it.
 // This does not prevent old clients from migrating or replacing the directory.
 func TestConcurrentLegacyRefusalsPreserveHeldLock(t *testing.T) {
