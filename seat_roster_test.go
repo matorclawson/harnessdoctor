@@ -813,6 +813,12 @@ func TestOAIRosterCacheRestartChild(t *testing.T) {
 // The parent always exercises all stages even if helper variables are inherited.
 func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache.json")
+	// A process killed before rename can leave an incomplete temporary file.
+	// It must not become the cache on the next process start.
+	abandoned := filepath.Join(filepath.Dir(path), ".oai-roster-abandoned")
+	if err := os.WriteFile(abandoned, []byte(`{"schema":`), 0600); err != nil {
+		t.Fatal(err)
+	}
 	run := func(action string) {
 		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestOAIRosterCacheRestartChild$")
