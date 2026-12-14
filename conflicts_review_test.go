@@ -202,8 +202,8 @@ func testBatchFleetSaveFailureAfterObservation(t *testing.T, retire, compete boo
 	}
 }
 
-// Kill the batch process after the observation write, before the final fleet save.
-func TestBatchInterruptedBeforeFinalFleetSave(t *testing.T) {
+// Kill the batch process before either fleet save and inspect the recovered stores.
+func TestBatchInterruptedBeforeFleetSaves(t *testing.T) {
 	if dir := os.Getenv("HD_INTERRUPTED_BATCH_DIR"); dir != "" {
 		e, err := open(dir)
 		if err != nil {
@@ -226,7 +226,7 @@ func TestBatchInterruptedBeforeFinalFleetSave(t *testing.T) {
 		saves := 0
 		f.writeState = func(path string, v any) error {
 			saves++
-			if saves == 2 {
+			if strconv.Itoa(saves) == os.Getenv("HD_INTERRUPTED_BATCH_SAVE") {
 				if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
 					t.Fatal(err)
 				}
@@ -243,24 +243,31 @@ func TestBatchInterruptedBeforeFinalFleetSave(t *testing.T) {
 		req(http.HandlerFunc(f.transport), "POST", path, body, map[string]string{"HD-Device": d.ID, "HD-Time": ts, "HD-Nonce": nonce, "HD-Signature": base64.StdEncoding.EncodeToString(ed25519.Sign(key, signedText(d.ID, "POST", path, ts, nonce, body)))})
 		t.Fatal("batch returned without interruption")
 	}
-	dir := t.TempDir()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestBatchInterruptedBeforeFinalFleetSave$")
-	cmd.Env = append(os.Environ(), "HD_INTERRUPTED_BATCH_DIR="+dir)
-	out, err := cmd.CombinedOutput()
-	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); err == nil || !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
-		t.Fatalf("child was not killed at boundary: %v, %s", err, out)
-	}
-	e, err := open(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer e.node.Close()
-	f, err := openFleet(dir, e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.prior("seat").ID != "seat" || f.state.Devices["sender"] == nil || f.state.Devices["sender"].Next != 0 || f.state.Owners["seat"] != "" {
-		t.Fatalf("unexpected recovered state: seat %+v, device %+v, owner %q", e.prior("seat"), f.state.Devices["sender"], f.state.Owners["seat"])
+	for _, boundary := range []int{1, 2} {
+		t.Run(strconv.Itoa(boundary), func(t *testing.T) {
+			dir := t.TempDir()
+			cmd := exec.Command(os.Args[0], "-test.run=^TestBatchInterruptedBeforeFleetSaves$")
+			cmd.Env = append(os.Environ(), "HD_INTERRUPTED_BATCH_DIR="+dir, "HD_INTERRUPTED_BATCH_SAVE="+strconv.Itoa(boundary))
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil {
+				t.Fatalf("child did not start: %v, %s", err, out)
+			}
+			if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); err == nil || !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+				t.Fatalf("child was not killed at boundary: %v, %s", err, out)
+			}
+			e, err := open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer e.node.Close()
+			f, err := openFleet(dir, e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (e.prior("seat").ID == "seat") != (boundary == 2) || f.state.Devices["sender"] == nil || f.state.Devices["sender"].Next != 0 || f.state.Owners["seat"] != "" {
+				t.Fatalf("unexpected recovered state: seat %+v, device %+v, owner %q", e.prior("seat"), f.state.Devices["sender"], f.state.Owners["seat"])
+			}
+		})
 	}
 }
 
