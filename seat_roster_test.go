@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -796,7 +797,9 @@ func TestOAIRosterCacheRestartChild(t *testing.T) {
 				if err := os.WriteFile(path+".ready", []byte("ready"), 0600); err != nil {
 					t.Fatal(err)
 				}
-				select {}
+				for {
+					time.Sleep(time.Hour)
+				}
 			})
 			t.Fatalf("interrupted writer returned: %v", err)
 		case "read":
@@ -862,8 +865,14 @@ func TestProposedOAIRosterCacheProcessRestart(t *testing.T) {
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Wait(); err == nil {
-		t.Fatal("killed writer exited successfully")
+	err := cmd.Wait()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("writer did not exit from SIGKILL: %v", err)
+	}
+	status, ok := exitErr.Sys().(syscall.WaitStatus)
+	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+		t.Fatalf("writer did not exit from SIGKILL: %v", err)
 	}
 	run("read")
 	if err := os.WriteFile(path, []byte(`{"schema":`), 0600); err != nil {
