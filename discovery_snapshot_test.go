@@ -25,6 +25,7 @@ func TestReconciliationPaneSnapshot(t *testing.T) {
 		{"noncanonical server", strings.Replace(row, "\t12.34\t", "\t012.34\t", 1), "012.34", false},
 		{"zero server component", strings.Replace(row, "\t12.34\t", "\t12.0\t", 1), "12.0", false},
 		{"empty output", "", "12.34", false},
+		{"truncated final line", strings.TrimSuffix(row, "\n"), "12.34", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			panes, ok := reconciliationPaneSnapshot([]byte(tc.listing), tc.server)

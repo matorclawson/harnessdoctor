@@ -15,7 +15,7 @@ type reconciliationPane struct {
 // Even success is only one observation; it does not authenticate the server,
 // prove the listing complete, prevent later changes or authorize a write.
 func reconciliationPaneSnapshot(listing []byte, expectedServer string) (map[string]*reconciliationPane, bool) {
-	if !validAgyServerID(expectedServer) || len(listing) == 0 {
+	if !validAgyServerID(expectedServer) || len(listing) == 0 || listing[len(listing)-1] != '\n' {
 		return nil, false
 	}
 	lines := strings.Split(strings.TrimSuffix(string(listing), "\n"), "\n")
