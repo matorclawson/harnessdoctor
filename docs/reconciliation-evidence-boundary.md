@@ -146,9 +146,10 @@ can appear. Existing tests show neither a durable fence nor the latter property.
 ### Server ownership source trace
 
 In `fleet.go`, the batch handler processes a collector's events by offset under
-fleet state: an ID owned by another non-revoked collector is recorded as a
-conflict and skipped, while the originating collector's next event is accepted.
-A revoked owner permits another collector to take ownership. The handler assigns
+fleet state: an ID owned by another collector is recorded as a conflict and
+skipped if the owner device is missing or is not revoked. An event from the
+same collector passes this ownership check, subject to offset validation and
+persistence. A revoked owner permits another collector to take ownership. The handler assigns
 `Owners[sid]` for a retirement as well as for an ordinary session event; it does
 not make retirement an incarnation fence. Thus an accepted retirement followed
 by a newer event from the same collector can recreate the row, as the offline
