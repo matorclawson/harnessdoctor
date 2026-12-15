@@ -3,10 +3,107 @@ package main
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
+
+// This reproduces the current helper's unsafe ordering using disposable state.
+// It is not a regression test for a fence: the unsafe behavior is expected.
+func TestUpgradeHelperRestoresPreSignOutPassword(t *testing.T) {
+	for _, tool := range []string{"sh", "curl", "zip", "python3"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("helper fixture requires %s", tool)
+		}
+	}
+	if _, err := exec.LookPath("sha256sum"); err != nil {
+		if _, err := exec.LookPath("shasum"); err != nil {
+			t.Skip("helper fixture requires sha256sum or shasum")
+		}
+	}
+	s, _ := passwordSite(t)
+	control := t.TempDir()
+	for _, name := range []string{"collectors.json", "owner-password.json"} {
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(s.f.path), name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(control, name), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("sh", "tests/upgrade-restore-synthetic.sh", "interrupt")
+	cmd.Env = append(os.Environ(), "HD_REPRO_CONTROL="+control, "TMPDIR="+t.TempDir())
+	out, err := os.Create(filepath.Join(control, "output"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = out.Close() })
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() })
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(control, "candidate")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			b, _ := os.ReadFile(out.Name())
+			t.Fatalf("candidate did not start: %s", b)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	path, err := os.ReadFile(filepath.Join(control, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(strings.TrimSpace(string(path)), "data")
+	openSite := func(dir string) *site {
+		f, err := openFleet(dir, s.e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := newAccess("127.0.0.1:8812", "", s.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.iterations = 1000
+		server := httptest.NewUnstartedServer(a.wrap(handler(s.e, false, t.TempDir()), f))
+		a.allowed[server.Listener.Addr().String()] = true
+		server.Start()
+		t.Cleanup(server.Close)
+		return &site{t: t, a: a, e: s.e, f: f, url: server.URL, key: s.key}
+	}
+	candidate := openSite(dir)
+	owner := candidate.browser()
+	if code, _ := owner.password("owner", testPassword, ""); code != 303 {
+		t.Fatal("fixture login", code)
+	}
+	_, page := owner.do("GET", "/owner/sessions", nil)
+	if code, _ := owner.do("POST", "/owner/revoke", url.Values{"csrf": {owner.match(page, `name="csrf" value="([^"]+)"`)}}); code != 303 {
+		t.Fatal("fixture sign-out", code)
+	}
+	if code, _ := candidate.browser().password("owner", testPassword, ""); code == 303 {
+		t.Fatal("password accepted after sign-out")
+	}
+	if err := os.WriteFile(filepath.Join(control, "continue"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		b, _ := os.ReadFile(out.Name())
+		t.Fatalf("helper fixture: %v\n%s", err, b)
+	}
+	restored := openSite(control)
+	if code, _ := restored.browser().password("owner", testPassword, ""); code != 303 {
+		t.Fatal("old password did not return after helper restore", code)
+	}
+}
 
 // The stored record and the password file together keep "Sign out everywhere"
 // in effect across a restart, a rollback and an upgrade, so both are given here

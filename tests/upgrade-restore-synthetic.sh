@@ -7,10 +7,15 @@ mode=${1:-interrupt}
 case "$mode" in interrupt|health-timeout|kill) ;; *) echo 'usage: upgrade-restore-synthetic.sh [interrupt|health-timeout|kill]' >&2; exit 2;; esac
 work=$(mktemp -d "${TMPDIR%/}/hdrestore.XXXXXX")
 pid=
-cleanup() { [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; [ -z "$pid" ] || wait "$pid" 2>/dev/null || true; rm -rf "$work"; }
+upgrade=
+cleanup() { [ -z "$upgrade" ] || kill "$upgrade" 2>/dev/null || true; [ -z "$upgrade" ] || wait "$upgrade" 2>/dev/null || true; [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; [ -z "$pid" ] || wait "$pid" 2>/dev/null || true; rm -rf "$work"; }
 trap cleanup EXIT HUP INT TERM
 mkdir -p "$work/base/releases/1.0.0" "$work/data" "$work/config" "$work/etc" "$work/units" "$work/asset/harnessdoctor"
 printf 'old-security-state\n' > "$work/data/security"
+if [ -n "${HD_REPRO_CONTROL:-}" ]; then
+ cp "$HD_REPRO_CONTROL/collectors.json" "$HD_REPRO_CONTROL/owner-password.json" "$work/data/"
+ printf '%s\n' "$work" > "$HD_REPRO_CONTROL/work"
+fi
 printf 'old\n' > "$work/state"
 ln -s releases/1.0.0 "$work/base/current"
 cat > "$work/base/releases/1.0.0/run" <<'RUN'
@@ -79,9 +84,17 @@ while [ ! -e "$work/mutation" ]; do
  i=$((i+1)); if [ "$i" -ge 200 ] || ! kill -0 "$upgrade" 2>/dev/null; then cat "$work/out" >&2; exit 1; fi
  sleep 0.1
 done
+if [ -n "${HD_REPRO_CONTROL:-}" ]; then
+ touch "$HD_REPRO_CONTROL/candidate"
+ i=0
+ while [ ! -e "$HD_REPRO_CONTROL/continue" ]; do
+  i=$((i+1)); [ "$i" -lt 300 ] || { echo 'HTTP fixture timed out' >&2; exit 1; }; sleep 0.1
+ done
+fi
 if [ "$mode" = interrupt ]; then kill -TERM "$upgrade"; fi
 if [ "$mode" = kill ]; then kill -KILL "$upgrade"; fi
 wait "$upgrade" && { echo 'failed upgrade succeeded' >&2; exit 1; }
+upgrade=
 if [ "$mode" = kill ]; then
  [ "$(readlink "$work/base/current")" = releases/2.0.0 ] || { cat "$work/out" >&2; exit 1; }
  [ "$(cat "$work/data/security")" = new-security-state ] || { cat "$work/out" >&2; exit 1; }
@@ -109,4 +122,7 @@ fi
 if [ "$mode" = health-timeout ]; then grep -q 'failed its health check' "$work/out" || { cat "$work/out" >&2; exit 1; }; fi
 grep -q 'Rolled back' "$work/out" || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/data/security")" = old-security-state ] || { cat "$work/out" >&2; exit 1; }
+if [ -n "${HD_REPRO_CONTROL:-}" ]; then
+ cp "$work/data/collectors.json" "$work/data/owner-password.json" "$HD_REPRO_CONTROL/"
+fi
 echo 'Synthetic candidate security mutation was overwritten by helper recovery.'
