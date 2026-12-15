@@ -67,6 +67,21 @@ type envelope struct {
 	Events                []observation
 }
 
+// Older servers can accept Pending and WalkCut but replace their entire
+// inventory anyway. Require the new completeness marker on every partial
+// report, including entries queued by an earlier collector.
+func (b *envelope) markPartial() {
+	events := append([]observation(nil), b.Events...)
+	for i, event := range events {
+		if r := event.Repository; r != nil && !r.Incomplete && (r.Pending > 0 || r.WalkCut != "") {
+			copy := *r
+			copy.Incomplete = true
+			events[i].Repository = &copy
+		}
+	}
+	b.Events = events
+}
+
 var hexID = regexp.MustCompile("^[0-9a-f]+$")
 var branchID = regexp.MustCompile("^[[:alnum:]_./@+-]{1,255}$")
 
@@ -219,8 +234,8 @@ func (b *envelope) withoutDetail() bool {
 		}
 		if r := e.Repository; r != nil {
 			c := *r
-			found = found || len(c.Why) > 0 || c.Pending != 0 || c.WalkCut != "" || c.Incomplete
-			c.Why, c.Pending, c.WalkCut, c.Incomplete = nil, 0, "", false
+			found = found || len(c.Why) > 0
+			c.Why = nil
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {
 				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != "" || c.Repos[j].Retired != ""

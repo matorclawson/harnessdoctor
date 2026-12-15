@@ -148,6 +148,44 @@ func TestPartialInventoryRetainsMissingRepositories(t *testing.T) {
 	}
 }
 
+func TestPartialReportCannotBecomeLegacyClear(t *testing.T) {
+	for _, report := range []*localReport{{Pending: 1}, {WalkCut: "/root"}, {Incomplete: true}} {
+		b := envelope{Events: []observation{{Repository: report}}}
+		b.markPartial()
+		b.withoutDetail()
+		got := b.Events[0].Repository
+		if !got.Incomplete {
+			t.Fatalf("partial marker stripped: %+v", got)
+		}
+		data, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var old struct {
+			First, Floor, Dropped int64
+			Events                []struct {
+				Repository *struct {
+					At       int64
+					Repos    []localRepo
+					Unmapped []string
+					Why      map[string]string
+					Pending  int
+					WalkCut  string
+				} `json:",omitempty"`
+			}
+		}
+		if strict(data, &old) == nil {
+			t.Fatalf("legacy decoder accepted partial report: %s", data)
+		}
+		if report.Incomplete && report.Pending == 0 && report.WalkCut == "" {
+			continue
+		}
+		if report.Incomplete {
+			t.Fatal("queued report mutated")
+		}
+	}
+}
+
 func TestPartialInventoryDeliveryAndClear(t *testing.T) {
 	e, _, p := collectorServer(t)
 	q := testOutbox(t)

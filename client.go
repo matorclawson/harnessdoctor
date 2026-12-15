@@ -701,6 +701,7 @@ func deliverPressure(ctx context.Context, p profile, q *outbox, share func(int64
 	if r := b.Events[0].Repository; r != nil && !share(r.At) {
 		b.Events[0].Repository = &localReport{At: r.At}
 	}
+	b.markPartial()
 	var res struct {
 		Status string
 		Next   int64
@@ -900,7 +901,7 @@ func acknowledgeDeliveryUsing(ctx context.Context, q *outbox, batch envelope, ne
 		return err
 	}
 	for _, event := range batch.Events[:next-batch.First] {
-		if r := event.Repository; r != nil && len(r.Repos) == 0 {
+		if r := event.Repository; r != nil && len(r.Repos) == 0 && !r.Incomplete && r.Pending == 0 && r.WalkCut == "" {
 			cleared(r.At)
 		}
 	}
@@ -975,6 +976,7 @@ func deliverWithWait(ctx context.Context, p profile, q *outbox, n int, share fun
 				batch.Events[i].Repository = &localReport{At: r.At}
 			}
 		}
+		batch.markPartial()
 		var res struct {
 			Status string
 			Next   int64
