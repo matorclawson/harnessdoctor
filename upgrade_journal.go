@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 )
 
 // upgradeJournal is an unwired prototype, not the shared helper protocol.
@@ -13,6 +16,73 @@ type upgradeJournal struct {
 	Schema int          `json:"schema"`
 	Tag    string       `json:"tag"`
 	Phase  upgradePhase `json:"phase"`
+}
+
+// readUpgradeJournal must run under the worker lock in a trusted directory.
+// Missing or malformed state is an error, never an empty job queue.
+func readUpgradeJournal(dir string) (upgradeJournal, error) {
+	path := filepath.Join(dir, "upgrade-journal.json")
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return upgradeJournal{}, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return upgradeJournal{}, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		return upgradeJournal{}, errors.New("invalid upgrade journal file")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 4097))
+	if err != nil {
+		return upgradeJournal{}, err
+	}
+	return parseUpgradeJournal(data)
+}
+
+// parseUpgradeJournal rejects ambiguity and unknown versions before recovery.
+func parseUpgradeJournal(data []byte) (upgradeJournal, error) {
+	var j upgradeJournal
+	bad := errors.New("invalid upgrade journal")
+	if len(data) > 4096 {
+		return j, bad
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	tok, err := d.Token()
+	if err != nil || tok != json.Delim('{') {
+		return j, bad
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		tok, err = d.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok || seen[key] {
+			return j, bad
+		}
+		seen[key] = true
+		switch key {
+		case "schema":
+			err = d.Decode(&j.Schema)
+		case "tag":
+			err = d.Decode(&j.Tag)
+		case "phase":
+			err = d.Decode(&j.Phase)
+		default:
+			return j, bad
+		}
+		if err != nil {
+			return j, bad
+		}
+	}
+	if tok, err = d.Token(); err != nil || tok != json.Delim('}') {
+		return j, bad
+	}
+	if _, err = d.Token(); err != io.EOF || len(seen) != 3 || !j.valid() {
+		return j, bad
+	}
+	return j, nil
 }
 
 func (j upgradeJournal) valid() bool {

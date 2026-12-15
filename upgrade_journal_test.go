@@ -44,3 +44,45 @@ func TestUpgradeJournalWriteAndRejectInvalid(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestUpgradeJournalReadFailsClosed(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "upgrade-journal.json")
+	if _, err := readUpgradeJournal(dir); err == nil {
+		t.Fatal("missing journal accepted")
+	}
+	good := upgradeJournal{1, "v1.2.3", upgradeSwitching}
+	if err := writeUpgradeJournal(dir, good); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readUpgradeJournal(dir); err != nil || got != good {
+		t.Fatalf("read %+v %v", got, err)
+	}
+	for _, raw := range []string{
+		`{"schema":1,"tag":"v1.2.3","phase":"switching","phase":"accepted"}`,
+		`{"schema":1,"tag":"v1.2.3","phase":"switching","extra":1}`,
+		`{"schema":1,"tag":"v1.2.3","phase":"switching"}{}`,
+		`{"schema":1,"tag":"v1.2.3","phase":"unknown"}`,
+		`{"schema":1,"tag":"v1.2.3"}`,
+	} {
+		if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readUpgradeJournal(dir); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readUpgradeJournal(dir); err == nil {
+		t.Fatal("accepted symlink")
+	}
+}
