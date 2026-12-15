@@ -22,15 +22,16 @@ type sessionDocument struct {
 	Points  []Point
 }
 type documentData struct {
-	Route    string           `json:"route"`
-	TreeID   string           `json:"tree"`
-	RepoID   string           `json:"repo"`
-	Title    string           `json:"title"`
-	Sessions []Seat           `json:"sessions"`
-	Cursor   int64            `json:"cursor"`
-	Detail   *sessionDocument `json:"detail"`
-	Repos    RepoBoard        `json:"repos"`
-	Health   map[string]any   `json:"health"`
+	Route        string           `json:"route"`
+	TreeID       string           `json:"tree"`
+	RepoID       string           `json:"repo"`
+	Title        string           `json:"title"`
+	Sessions     []Seat           `json:"sessions"`
+	Cursor       int64            `json:"cursor"`
+	Detail       *sessionDocument `json:"detail"`
+	Repos        RepoBoard        `json:"repos"`
+	Health       map[string]any   `json:"health"`
+	ReleaseCheck *releaseCheck    `json:"releaseCheck,omitempty"`
 }
 type pageView struct {
 	documentData
@@ -274,6 +275,10 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 			v.Title = "Get started"
 		case "settings":
 			v.Title = "Settings"
+			if e.ownerSignIn && !demo {
+				check := e.releaseCheck.check(r.Context(), time.Now(), discoverLatestRelease)
+				v.ReleaseCheck = &check
+			}
 		case "repositories":
 			v.Title = "Repositories"
 			if e.ownerSignIn {

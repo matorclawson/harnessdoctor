@@ -132,7 +132,8 @@ function Meter({ s }: {
     </b>
   </span>;
 }
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;preAgyCollector?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+type ReleaseCheck={Tag:string;SucceededAt:string;CheckedAt:string;Available:boolean};
+export type PageData={releaseCheck?:ReleaseCheck;route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;preAgyCollector?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
@@ -283,6 +284,7 @@ export default function Board({initial}:{initial:PageData}) {
           <p>Version {health.version || '—'}{health.collectorVersion && <> · Newest collector {health.collectorVersion}</>} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
           <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
+          {initial.releaseCheck && (initial.releaseCheck.Available ? <p>Latest release {initial.releaseCheck.Tag} · checked {new Date(initial.releaseCheck.SucceededAt).toLocaleString()}</p> : <p>Latest release check unavailable.{initial.releaseCheck.Tag && <> Last known {initial.releaseCheck.Tag} · checked {new Date(initial.releaseCheck.SucceededAt).toLocaleString()}.</>}</p>)}
         </section>
       </> : selected ? <>
         <a className="back" href="/sessions">

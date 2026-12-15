@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDedicatedDocuments(t *testing.T) {
@@ -65,5 +66,30 @@ func TestDedicatedDocuments(t *testing.T) {
 		if rr.Code != http.StatusPermanentRedirect || rr.Header().Get("Location") != to {
 			t.Fatal(from, rr.Code, rr.Header())
 		}
+	}
+}
+
+func TestSettingsReleaseFreshness(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	e.ownerSignIn = true
+	at := time.Now().UTC().Truncate(time.Second)
+	e.releaseCheck.attempted = true
+	e.releaseCheck.result = releaseCheck{Tag: "v1.2.3", SucceededAt: at, CheckedAt: at, Available: false}
+	web := t.TempDir()
+	if err := os.Mkdir(filepath.Join(web, "settings"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(web, "settings", "index.html"), []byte("<html><head><title>settings</title></head><body><!--HD_DOCUMENT--></body></html>"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := handler(e, false, web)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/settings", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Latest release check unavailable") || !strings.Contains(w.Body.String(), "Last known v1.2.3") {
+		t.Fatalf("status %d body %s", w.Code, w.Body.String())
 	}
 }
