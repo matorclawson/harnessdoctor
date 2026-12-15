@@ -1,0 +1,4 @@
+github.com/rodriveracom/dostoevsky v0.3.1-0.20261125021106-6f35c74be497 h1:jK7SHXz3W4S8cWGXlJOindhK4pMfX9EDdnKz5Qsfl/Q=
+github.com/rodriveracom/dostoevsky v0.3.1-0.20261125021106-6f35c74be497/go.mod h1:Ggemye/XqLzkaiEjSAgp2rHmQFQQ8T5CpCB55/Uvb3k=
+golang.org/x/sys v0.28.0 h1:Fksou7UEQUWlKvIdsqzJmUmCX3cZuD2+P3XyyzwMhlA=
+golang.org/x/sys v0.28.0/go.mod h1:/VUhepiaJMQUp4+oa/7Zr1D23ma6VTLIYjOOTFZPUcA=

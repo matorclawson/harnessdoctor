@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,5 +60,50 @@ func TestScanHistoryCoverage(t *testing.T) {
 	}
 	if got := scanHistory(context.Background(), []historyRoot{{filepath.Join(root, "missing"), "codex"}}, limits); got.Complete {
 		t.Fatal("missing root must signal incomplete coverage")
+	}
+}
+
+func TestHistoryChildStaysWithinOpenedDirectory(t *testing.T) {
+	base := t.TempDir()
+	original := filepath.Join(base, "original")
+	outside := filepath.Join(base, "outside")
+	if err := os.Mkdir(original, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(outside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(original, "entry.jsonl"), []byte("inside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "entry.jsonl"), []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root := openHistoryRoot(original)
+	if root == nil {
+		t.Fatal("open root")
+	}
+	defer root.Close()
+	if err := os.Rename(original, filepath.Join(base, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, original); err != nil {
+		t.Fatal(err)
+	}
+	file := openHistoryChild(root, "entry.jsonl", false)
+	if file == nil {
+		t.Fatal("open child")
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil || string(data) != "inside" {
+		t.Fatalf("read %q: %v", data, err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "entry.jsonl"), filepath.Join(base, "moved", "link.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if f := openHistoryChild(root, "link.jsonl", false); f != nil {
+		f.Close()
+		t.Fatal("followed child symlink")
 	}
 }

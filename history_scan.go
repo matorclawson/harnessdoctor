@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // historyScan is a candidate inventory, not evidence of current state. An
@@ -20,8 +23,8 @@ type historyRoot struct{ Path, Harness string }
 type historyLimits struct{ Entries, Files, Depth int }
 
 // scanHistory only traverses explicitly supplied harness roots. It does not
-// intentionally follow symlinks and bounds directory entries, files, depth and cancellation.
-// Parent-directory replacement is not fenced; this is not ready for integration.
+// follow symlinks and bounds directory entries, files, depth and cancellation.
+// Child opens are relative to already-open directory handles.
 // IDs are namespaced by harness; conflicting copies are omitted and make the
 // scan incomplete. Missing roots, inaccessible files and unknown formats are
 // incomplete because they do not establish coverage.
@@ -32,12 +35,21 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 		return out
 	}
 	type dir struct {
-		path, harness string
-		depth         int
+		f       *os.File
+		harness string
+		depth   int
 	}
 	stack := make([]dir, 0, len(roots))
 	for _, root := range roots {
-		stack = append(stack, dir{root.Path, root.Harness, 0})
+		f := openHistoryRoot(root.Path)
+		if f == nil || (root.Harness != "codex" && root.Harness != "claude-code") {
+			if f != nil {
+				f.Close()
+			}
+			out.Complete = false
+			continue
+		}
+		stack = append(stack, dir{f, root.Harness, 0})
 	}
 	entries, files := 0, 0
 	conflicts := map[string]bool{}
@@ -48,22 +60,7 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 		}
 		d := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		info, err := os.Lstat(d.path)
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || (d.harness != "codex" && d.harness != "claude-code") {
-			out.Complete = false
-			continue
-		}
-		f, err := os.Open(d.path)
-		if err != nil {
-			out.Complete = false
-			continue
-		}
-		opened, err := f.Stat()
-		if err != nil || !os.SameFile(info, opened) {
-			f.Close()
-			out.Complete = false
-			continue
-		}
+		f := d.f
 		for {
 			if ctx.Err() != nil {
 				out.Complete = false
@@ -78,7 +75,6 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					break
 				}
 				ent := batch[0]
-				path := filepath.Join(d.path, ent.Name())
 				if ent.Type()&os.ModeSymlink != 0 {
 					out.Complete = false
 					continue
@@ -87,7 +83,12 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					if d.depth >= limits.Depth {
 						out.Complete = false
 					} else {
-						stack = append(stack, dir{path, d.harness, d.depth + 1})
+						child := openHistoryChild(f, ent.Name(), true)
+						if child == nil {
+							out.Complete = false
+						} else {
+							stack = append(stack, dir{child, d.harness, d.depth + 1})
+						}
 					}
 					continue
 				}
@@ -103,7 +104,7 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					out.Complete = false
 					break
 				}
-				file := openOwn(path)
+				file := openHistoryChild(f, ent.Name(), false)
 				if file == nil {
 					out.Complete = false
 					continue
@@ -147,7 +148,59 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 			break
 		}
 	}
+	for _, d := range stack {
+		d.f.Close()
+	}
 	return out
+}
+
+// openHistoryRoot walks the configured absolute path with no-follow opens.
+// Symlink components are rejected so replacement cannot redirect the scan.
+func openHistoryRoot(path string) *os.File {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil
+	}
+	f, err := os.Open("/")
+	if err != nil {
+		return nil
+	}
+	for _, name := range strings.Split(strings.TrimPrefix(filepath.Clean(path), "/"), "/") {
+		if name == "" {
+			continue
+		}
+		next := openHistoryChild(f, name, true)
+		f.Close()
+		if next == nil {
+			return nil
+		}
+		f = next
+	}
+	return f
+}
+
+// openHistoryChild never follows a final symlink and checks the opened file.
+func openHistoryChild(parent *os.File, name string, directory bool) *os.File {
+	flags := unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
+	if directory {
+		flags |= unix.O_DIRECTORY
+	}
+	fd, err := unix.Openat(int(parent.Fd()), name, flags, 0)
+	if err != nil {
+		return nil
+	}
+	f := os.NewFile(uintptr(fd), name)
+	info, err := f.Stat()
+	if err == nil && ((directory && info.IsDir()) || (!directory && info.Mode().IsRegular())) {
+		if directory {
+			return f
+		}
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) == os.Getuid() {
+			return f
+		}
+	}
+	f.Close()
+	return nil
 }
 
 // historyIDs provides stable ordering for consumers without making directory
