@@ -7,18 +7,28 @@ name=harnessdoctor-${version#v}
 dest=$(pwd)/dist
 mkdir -p "$dest"
 : "${TMPDIR:?Set TMPDIR to a scratch directory under ZEO_ROOT}"
+: "${ZEO_ROOT:?Set ZEO_ROOT to the host artifact root}"
 stage=$(mktemp -d "${TMPDIR%/}/harnessdoctor-package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 git archive --format=zip --prefix=harnessdoctor/ -o "$dest/$name-source.zip" HEAD
 unzip -q "$dest/$name-source.zip" -d "$stage"
 root="$stage/harnessdoctor"
-test -f web/out/start/index.html
+expected_version=${version#v}
+(cd "$root/web" && node -e '
+ const expected = process.argv[1];
+ const pkg = require("./package.json"), lock = require("./package-lock.json");
+ if (pkg.version !== expected || lock.version !== expected || lock.packages?.["" ]?.version !== expected) {
+   console.error("Web package versions do not match the release tag."); process.exit(1);
+ }
+' "$expected_version")
+(cd "$root/web" && npm_config_cache="$ZEO_ROOT/cache/npm" NEXT_TELEMETRY_DISABLED=1 npm ci --ignore-scripts && npm_config_cache="$ZEO_ROOT/cache/npm" NEXT_TELEMETRY_DISABLED=1 npm run build)
+test -f "$root/web/out/start/index.html"
+rm -rf "$root/web/node_modules" "$root/web/.next"
 mkdir -p "$root/bin"
 for platform in linux-amd64 linux-arm64 darwin-arm64; do
  (cd "$root" && CGO_ENABLED=0 GOOS="${platform%-*}" GOARCH="${platform#*-}" go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=${version#v} -X main.buildCommit=$commit" -o "$root/bin/harnessdoctor-$platform" .)
  cp "$root/bin/harnessdoctor-$platform" "$dest/$name-collector-$platform"
 done
-cp -R web/out "$root/web/"
 if [ -d receipts ]; then
  mkdir -p "$root/receipts"
  for receipt in go-test race browser onboarding; do if [ -f "receipts/$receipt.txt" ]; then cp "receipts/$receipt.txt" "$root/receipts/"; fi; done
