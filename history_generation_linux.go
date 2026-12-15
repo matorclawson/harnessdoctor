@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"time"
 )
 
 // historyProcessGeneration reports the process's start tick since boot.
@@ -17,3 +18,7 @@ func historyProcessGeneration(pid int) (historyGeneration, bool) {
 	}
 	return parseHistoryProcStat(pid, string(data))
 }
+
+// Linux generation is boot-relative ticks, not the wall time returned by ps.
+// Do not claim a comparison until the conversion and its uncertainty are known.
+func historyGenerationMatchesStart(g historyGeneration, began time.Time) bool { return false }

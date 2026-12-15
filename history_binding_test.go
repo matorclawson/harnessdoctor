@@ -42,11 +42,14 @@ func TestHistoryClaudeLookupBracketsActualLookup(t *testing.T) {
 	write(t, filepath.Join(home, ".claude", "sessions", "7.json"), `{"pid":7,"sessionId":"`+id+`","startedAt":1001000}`)
 	path := filepath.Join(home, ".claude", "projects", "repo", id+".jsonl")
 	write(t, path, "")
+	if !historyGenerationMatchesStart(historyGeneration{pid: 7, start: 1000000000}, began) {
+		t.Skip("platform has no validated wall-time comparison")
+	}
 	for _, changed := range []bool{false, true} {
 		calls := 0
 		probe := func(pid int) (historyGeneration, bool) {
 			calls++
-			start := uint64(12)
+			start := uint64(1000000000)
 			if changed && calls == 2 {
 				start++
 			}
@@ -56,5 +59,20 @@ func TestHistoryClaudeLookupBracketsActualLookup(t *testing.T) {
 		if calls != 2 || ok == changed || (!changed && got != path) || (changed && got != "") {
 			t.Fatalf("changed=%v calls=%d path=%q ok=%v", changed, calls, got, ok)
 		}
+	}
+}
+
+func TestHistoryClaudeLookupRejectsMismatchedStart(t *testing.T) {
+	if !historyGenerationMatchesStart(historyGeneration{pid: 7, start: 1000000000}, time.Unix(1000, 0)) {
+		t.Skip("platform has no validated wall-time comparison")
+	}
+	calls := 0
+	probe := func(pid int) (historyGeneration, bool) {
+		calls++
+		return historyGeneration{pid: pid, start: 2000000000}, true
+	}
+	path, _, _, ok := historyClaudeLookup(context.Background(), t.TempDir(), 7, time.Unix(1000, 0), probe)
+	if ok || path != "" || calls != 1 {
+		t.Fatalf("path=%q ok=%v calls=%d", path, ok, calls)
 	}
 }

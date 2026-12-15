@@ -24,7 +24,7 @@ func historyClaudeLookup(ctx context.Context, home string, pid int, began time.T
 		return "", "", historyGeneration{}, false
 	}
 	before, beforeOK := probe(pid)
-	if !beforeOK || ctx.Err() != nil {
+	if !beforeOK || !historyGenerationMatchesStart(before, began) || ctx.Err() != nil {
 		return "", "", historyGeneration{}, false
 	}
 	path, config := claudeLog(home, pid, began)
