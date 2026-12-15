@@ -2,9 +2,11 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -411,6 +413,9 @@ func TestUpgradeDirectoryLockAcrossProcesses(t *testing.T) {
 				lock.Close()
 				t.Fatal("child acquired held directory lock")
 			}
+			if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+				t.Fatalf("expected lock contention, got %v", err)
+			}
 			return
 		}
 		if err != nil {
@@ -448,4 +453,51 @@ func TestUpgradeDirectoryLockAcrossProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	child("acquired")
+}
+
+// A directory lock still splits if independently restarted supervisors can
+// open a replacement directory. This deliberately reproduces that failure.
+func TestUpgradeDirectoryLockReplacementSplits(t *testing.T) {
+	parent := t.TempDir()
+	path := filepath.Join(parent, "worker")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	original, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer original.Close()
+	first, err := lockUpgradeWorkerDirectoryAt(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if err := os.Rename(path, path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replacement.Close()
+	second, err := lockUpgradeWorkerDirectoryAt(replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	a, err := first.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := second.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(a, b) {
+		t.Fatal("fixture did not replace directory")
+	}
 }
