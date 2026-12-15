@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 	"time"
@@ -70,5 +72,37 @@ func TestHistoryObservationExpiredBudget(t *testing.T) {
 	gen := func(int) (historyGeneration, bool) { return historyGeneration{}, false }
 	if got := observeHistory(context.Background(), time.Millisecond, sample, scan, gen); len(got) != 0 || scanned {
 		t.Fatalf("expired: matches=%v scanned=%v", got, scanned)
+	}
+}
+
+// This characterization demonstrates a gap, not a safe binding contract. The
+// first sample can describe the old runner while both later probes describe a
+// replacement with the same PID; the coordinator cannot detect that ordering.
+func TestHistoryObservationCharacterizesReplacementBeforeFirstProbe(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".codex", "sessions")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "session.jsonl")
+	if err := os.WriteFile(path, []byte("{\"type\":\"session_meta\",\"payload\":{\"id\":\"abc\",\"cwd\":\"/repo\"}}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fid, ok := identity(info)
+	if !ok {
+		t.Fatal("no file identity")
+	}
+	rows := map[string]transcript{"row": {cli: "Codex", file: fid, path: path, home: home, started: 1, pid: 7}}
+	scan := scanHistory(context.Background(), []historyRoot{{root, "codex"}}, historyLimits{Entries: 10, Files: 10, Depth: 1})
+	// Both samples preserve the same coarse start value; the replacement occurs
+	// before the first generation probe. No OS PID reuse is exercised here.
+	samples, probes := 0, 0
+	got := observeHistory(context.Background(), time.Second, func(context.Context) map[string]transcript { samples++; return rows }, func(context.Context) historyScan { return scan }, func(pid int) (historyGeneration, bool) { probes++; return historyGeneration{pid: pid, start: 2}, true })
+	if samples != 2 || probes != 2 || got["row"] != "codex:abc" {
+		t.Fatalf("samples=%d probes=%d matches=%v", samples, probes, got)
 	}
 }
