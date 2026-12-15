@@ -325,7 +325,41 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string, real
 			t.Fatalf("HTTP process: %v\n%s", err, b)
 		}
 	}
-	restored := openSite(control)
+	var restored *site
+	if realServer {
+		root := filepath.Join(control, "reopened")
+		if err := os.Mkdir(root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(control, filepath.Join(root, "live")); err != nil {
+			t.Fatal(err)
+		}
+		address := strings.TrimPrefix(string(serverURL), "http://")
+		reopened := exec.Command(serverBinary, "server", "-listen", address, "-data", root, "-config", filepath.Join(control, "inventory.json"), "-owner-secret-file", s.key)
+		reopened.Stdout, reopened.Stderr = out, out
+		if err := reopened.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = reopened.Process.Kill(); _ = reopened.Wait() })
+		deadline = time.Now().Add(15 * time.Second)
+		for {
+			client := &http.Client{Timeout: time.Second}
+			if res, err := client.Get(string(serverURL) + "/login"); err == nil {
+				res.Body.Close()
+				if res.StatusCode == 200 {
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				b, _ := os.ReadFile(out.Name())
+				t.Fatalf("restored server did not start: %s", b)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		restored = &site{t: t, url: string(serverURL)}
+	} else {
+		restored = openSite(control)
+	}
 	if code, _ := restored.browser().password("owner", testPassword, ""); code != 303 {
 		t.Fatal("old password did not return after helper restore", code)
 	}
