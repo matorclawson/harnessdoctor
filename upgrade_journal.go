@@ -26,7 +26,7 @@ type upgradeJournal struct {
 // Missing or malformed state is an error, never an empty job queue.
 func readUpgradeJournal(dir string) (upgradeJournal, error) {
 	path := filepath.Join(dir, "upgrade-journal.json")
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return upgradeJournal{}, err
 	}

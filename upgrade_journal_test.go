@@ -1,12 +1,36 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 )
+
+func TestUpgradeJournalRejectsFIFOWithoutBlocking(t *testing.T) {
+	if path := os.Getenv("HD_FIFO_JOURNAL_DIR"); path != "" {
+		if _, err := readUpgradeJournal(path); err == nil {
+			t.Fatal("accepted FIFO")
+		}
+		return
+	}
+	path := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(path, "upgrade-journal.json"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestUpgradeJournalRejectsFIFOWithoutBlocking$")
+	cmd.Env = append(os.Environ(), "HD_FIFO_JOURNAL_DIR="+path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("FIFO reader: %v (context %v): %s", err, ctx.Err(), out)
+	}
+}
 
 func TestUpgradeJournalWriteFailureBoundaries(t *testing.T) {
 	dir := t.TempDir()
