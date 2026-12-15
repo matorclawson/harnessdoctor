@@ -127,3 +127,13 @@ func TestCollectorMonitoredScanReturnsPromptly(t *testing.T) {
 	default:
 	}
 }
+
+func TestCollectorMonitoredScanDoesNotWarnAfterFastCompletion(t *testing.T) {
+	warned := make(chan struct{}, 1)
+	monitoredCollectorScan(context.Background(), 20*time.Millisecond, func() map[string]transcript { return nil }, func() { warned <- struct{}{} })
+	select {
+	case <-warned:
+		t.Fatal("completed scan reported stalled")
+	case <-time.After(80 * time.Millisecond):
+	}
+}

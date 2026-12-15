@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,7 +37,15 @@ func watchCollectorProgress(ctx context.Context, limit time.Duration, progress <
 // It cannot cancel a blocked filesystem call or guarantee process recovery.
 func monitoredCollectorScan(ctx context.Context, limit time.Duration, scan func() map[string]transcript, warn func()) map[string]transcript {
 	stageCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go watchCollectorProgress(stageCtx, limit, nil, warn)
+	var finished atomic.Bool
+	defer func() {
+		finished.Store(true)
+		cancel()
+	}()
+	go watchCollectorProgress(stageCtx, limit, nil, func() {
+		if finished.CompareAndSwap(false, true) {
+			warn()
+		}
+	})
 	return scan()
 }
