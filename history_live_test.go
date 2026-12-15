@@ -30,6 +30,14 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 	if got := historyLiveMatches(scan, live, live); len(got) != 1 || got["row"] != "codex:abc" {
 		t.Fatalf("match: %#v", got)
 	}
+	missingRoot := filepath.Join(home, "missing")
+	partialScan := scanHistory(context.Background(), []historyRoot{{root, "codex"}, {missingRoot, "codex"}}, historyLimits{Entries: 10, Files: 10, Depth: 1})
+	if partialScan.Complete || len(partialScan.Sessions) != 1 {
+		t.Fatalf("expected partial scan retaining the observed session: %#v", partialScan)
+	}
+	if got := historyLiveMatches(partialScan, live, live); len(got) != 0 {
+		t.Fatalf("missing root cannot establish unique identity: %#v", got)
+	}
 	incomplete := scan
 	incomplete.Complete = false
 	if got := historyLiveMatches(incomplete, live, live); len(got) != 0 {
