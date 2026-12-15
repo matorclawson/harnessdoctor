@@ -93,11 +93,16 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					out.Complete = false
 					continue
 				}
+				before, statErr := file.Stat()
 				meta, readErr := readHistoryMetadata(file, harness)
+				after, afterErr := file.Stat()
 				closeErr := file.Close()
-				if readErr != nil || closeErr != nil {
+				if statErr != nil || afterErr != nil || readErr != nil || closeErr != nil {
 					out.Complete = false
 					continue
+				}
+				if !historyFileUnchanged(before, after) {
+					meta.Partial = true
 				}
 				if meta.Partial {
 					out.Complete = false
@@ -143,6 +148,12 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 		walk(f, root.Harness, 0)
 	}
 	return out
+}
+
+// historyFileUnchanged detects ordinary writes during a read; matching file
+// metadata cannot prove a stable snapshot against arbitrary writers.
+func historyFileUnchanged(before, after os.FileInfo) bool {
+	return before != nil && after != nil && os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
 }
 
 // openHistoryRoot walks the configured absolute path with no-follow opens.

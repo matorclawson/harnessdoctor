@@ -139,3 +139,32 @@ func TestHistoryDirectoryBudgetAndSymlinkRoot(t *testing.T) {
 		t.Fatal("symlink root must report incomplete coverage")
 	}
 }
+
+func TestHistoryFileChangeMarksEvidenceUnstable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	if err := os.WriteFile(path, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	before, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("longer content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if historyFileUnchanged(before, after) {
+		t.Fatal("changed file treated as stable")
+	}
+	if !historyFileUnchanged(after, after) {
+		t.Fatal("same stat should match")
+	}
+}
