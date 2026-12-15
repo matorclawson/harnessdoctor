@@ -142,3 +142,54 @@ func TestCollectorReadWorkerBlockedPipeTimesOut(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestCollectContinuesWhileReadWorkerBlocked(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	if err := e.put(context.Background(), Seat{ID: "a", Window: 1000, Usage: Usage{Tokens: 900, At: 50}, At: 100, Since: 100}); err != nil {
+		t.Fatal(err)
+	}
+	var worker collectorReadWorker
+	entered := make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-entered; cancel() }()
+	_, ok := worker.run(ctx, func() Seat { close(entered); var b [1]byte; _, _ = reader.Read(b[:]); return Seat{ID: "stale"} })
+	if ok {
+		t.Fatal("blocked read accepted")
+	}
+	sweep := context.WithValue(context.Background(), collectorReadKey{}, &worker)
+	sweep = context.WithValue(sweep, paneKey{}, paneSample{available: true, places: map[string]placement{}, panes: map[string]*sampledPane{}})
+	target := Target{ID: "a", Pane: "%1"}
+	cfg := Config{LoopSamples: 8, ContextFraction: .85}
+	if err := collect(sweep, target, cfg, Rules{}, e); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.prior("a"); got.Usage.Tokens != 900 || got.Window != 1000 {
+		t.Fatalf("short failure lost usage: %+v", got)
+	}
+	e.unread.unlooked["a"] -= carrySeconds
+	// Age the stored row so the next observation is recorded.
+	old := e.prior("a")
+	old.At -= 60
+	if err := e.put(context.Background(), old); err != nil {
+		t.Fatal(err)
+	}
+	if err := collect(sweep, target, cfg, Rules{}, e); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.prior("a"); got.Usage.Tokens != 0 || got.Window != 0 {
+		t.Fatalf("expired usage remained: %+v", got)
+	}
+	if _, err := writer.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+}
