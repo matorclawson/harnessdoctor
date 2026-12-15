@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 )
@@ -135,5 +136,17 @@ func TestCollectorMonitoredScanDoesNotWarnAfterFastCompletion(t *testing.T) {
 	case <-warned:
 		t.Fatal("completed scan reported stalled")
 	case <-time.After(80 * time.Millisecond):
+	}
+}
+
+func TestCollectorActivityShutdownIsBounded(t *testing.T) {
+	var done sync.WaitGroup
+	done.Add(1)
+	if waitActivityShutdown(&done, 20*time.Millisecond) {
+		t.Fatal("blocked activity worker reported stopped")
+	}
+	done.Done()
+	if !waitActivityShutdown(&done, time.Second) {
+		t.Fatal("finished activity worker did not stop")
 	}
 }

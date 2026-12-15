@@ -272,7 +272,10 @@ func (a *activitySharer) step(ctx context.Context, p profile, targets []Target, 
 		defer a.done.Done()
 		answer, err := post(ctx, p, activityReport{Lines: []sharedLine{}})
 		if err == nil && answer.On && answer.Grant != "" {
-			answer, err = post(ctx, p, activityReport{answer.Grant, activityLines(targets, found)})
+			lines := activityLines(targets, found)
+			if ctx.Err() == nil {
+				answer, err = post(ctx, p, activityReport{answer.Grant, lines})
+			}
 		}
 		a.Lock()
 		defer a.Unlock()
@@ -298,6 +301,22 @@ func (a *activitySharer) step(ctx context.Context, p profile, targets []Target, 
 type heldLine struct {
 	text, device string
 	at           time.Time
+}
+
+// waitActivityShutdown bounds the wait for an activity reader that may be
+// stuck in a filesystem call. It does not cancel that call. The collector
+// cancels its context before waiting, so a late read cannot start a new post.
+func waitActivityShutdown(done *sync.WaitGroup, limit time.Duration) bool {
+	finished := make(chan struct{})
+	go func() { done.Wait(); close(finished) }()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-finished:
+		return true
+	case <-timer.C:
+		return false
+	}
 }
 
 // activityHeld is the server's side: the latest line of each session, in

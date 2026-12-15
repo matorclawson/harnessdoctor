@@ -267,7 +267,12 @@ func collectorCommand(args []string) error {
 	var host string
 	var mail mailCounter
 	sharer := &activitySharer{}
-	defer func() { cancel(); sharer.done.Wait() }()
+	defer func() {
+		cancel()
+		if !waitActivityShutdown(&sharer.done, 2*time.Second) {
+			note("collector: activity reader did not stop")
+		}
+	}()
 	home, _ := os.UserHomeDir()
 	var mailError, discoverError, followError, tmuxError, placeError, captureError string
 	for ctx.Err() == nil {
