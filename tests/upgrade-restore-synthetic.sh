@@ -91,7 +91,15 @@ if [ "$mode" = kill ]; then
  fi
  grep -q 'Another upgrade holds' "$work/retry" || { cat "$work/retry" >&2; exit 1; }
  [ "$(readlink "$work/base/current")" = releases/2.0.0 ] && [ "$(cat "$work/data/security")" = new-security-state ] || exit 1
- echo 'Retry refused the leftover lock; candidate and synthetic mutation remained.'
+ # Remove only this disposable fixture's stale directory to model manual
+ # intervention, then observe whether a retry reconciles the interrupted job.
+ rmdir "$work/base/upgrade.lock"
+ if HARNESSDOCTOR_TEST_PREFIX="$work" sh upgrade.sh "$work/release.zip" > "$work/retry-cleared" 2>&1; then
+  echo 'retry after fixture lock removal unexpectedly succeeded' >&2; exit 1
+ fi
+ grep -q 'NOT serving' "$work/retry-cleared" || { cat "$work/retry-cleared" >&2; exit 1; }
+ [ "$(readlink "$work/base/current")" = releases/2.0.0 ] && [ "$(cat "$work/data/security")" = new-security-state ] || exit 1
+ echo 'Retry refused the fixture lock; after its removal the helper still did not recover the interrupted job.'
  exit 0
 fi
 if [ "$mode" = health-timeout ]; then grep -q 'failed its health check' "$work/out" || { cat "$work/out" >&2; exit 1; }; fi
