@@ -229,6 +229,33 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string, real
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	if realServer {
+		work := filepath.Dir(dir)
+		if err := os.WriteFile(filepath.Join(work, "candidate-url.tmp"), serverURL, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(work, "candidate-url.tmp"), filepath.Join(work, "candidate-url")); err != nil {
+			t.Fatal(err)
+		}
+		deadline = time.Now().Add(5 * time.Second)
+		for {
+			body, err := os.ReadFile(filepath.Join(work, "candidate-probe"))
+			if err == nil {
+				var report struct {
+					Version string `json:"version"`
+					Owned   bool   `json:"owned"`
+				}
+				if err := json.Unmarshal(body, &report); err != nil || report.Version == "" || report.Version == "2.0.0" || !report.Owned {
+					t.Fatalf("unexpected candidate version response: %s (%v)", body, err)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("helper did not probe the built server")
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	candidate := &site{t: t, url: string(serverURL)}
 	owner := candidate.browser()
 	if code, _ := owner.password("owner", testPassword, ""); code != 303 {

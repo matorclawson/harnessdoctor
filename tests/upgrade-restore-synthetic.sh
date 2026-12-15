@@ -36,13 +36,26 @@ if command -v sha256sum >/dev/null; then checksum=sha256sum; else checksum='shas
 (cd "$work/asset" && zip -qr "$work/release.zip" harnessdoctor)
 (cd "$work" && $checksum release.zip > SHA256SUMS)
 cat > "$work/server_fixture.py" <<'PY'
-import http.server, pathlib, sys
+import http.server, pathlib, sys, urllib.request, urllib.error
 root = pathlib.Path(sys.argv[1])
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         state = (root / 'state').read_text().strip()
         if state == 'stopped':
             self.close_connection = True; return
+        candidate = root / 'candidate-url'
+        if state == 'candidate' and candidate.exists():
+            try:
+                with urllib.request.urlopen(candidate.read_text() + self.path, timeout=2) as response:
+                    body, code = response.read(), response.status
+            except urllib.error.HTTPError as response:
+                body, code = response.read(), response.code
+            except OSError:
+                self.close_connection = True; return
+            if self.path == '/api/version':
+                (root / 'candidate-probe.tmp').write_bytes(body)
+                (root / 'candidate-probe.tmp').replace(root / 'candidate-probe')
+            self.send_response(code); self.end_headers(); self.wfile.write(body); return
         self.send_response(200); self.end_headers()
         self.wfile.write(b'{"owned":true}' if self.path == '/api/health' else b'{"version":"1.0.0"}')
     def log_message(self, *args): pass
