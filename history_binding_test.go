@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+)
 
 func TestHistoryLookupGenerationRequiresMatchingBracket(t *testing.T) {
 	good := historyGeneration{pid: 7, start: 12}
@@ -27,5 +32,29 @@ func TestHistoryLookupGenerationRequiresMatchingBracket(t *testing.T) {
 				t.Fatalf("got=%+v ok=%v", got, ok)
 			}
 		})
+	}
+}
+
+func TestHistoryClaudeLookupBracketsActualLookup(t *testing.T) {
+	home := t.TempDir()
+	const id = "0123abcd-0000-4000-8000-000000000001"
+	began := time.Unix(1000, 0)
+	write(t, filepath.Join(home, ".claude", "sessions", "7.json"), `{"pid":7,"sessionId":"`+id+`","startedAt":1001000}`)
+	path := filepath.Join(home, ".claude", "projects", "repo", id+".jsonl")
+	write(t, path, "")
+	for _, changed := range []bool{false, true} {
+		calls := 0
+		probe := func(pid int) (historyGeneration, bool) {
+			calls++
+			start := uint64(12)
+			if changed && calls == 2 {
+				start++
+			}
+			return historyGeneration{pid: pid, start: start}, true
+		}
+		got, _, _, ok := historyClaudeLookup(context.Background(), home, 7, began, probe)
+		if calls != 2 || ok == changed || (!changed && got != path) || (changed && got != "") {
+			t.Fatalf("changed=%v calls=%d path=%q ok=%v", changed, calls, got, ok)
+		}
 	}
 }
