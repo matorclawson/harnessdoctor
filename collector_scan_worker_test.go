@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -126,5 +129,42 @@ func TestCollectorScanTimeoutCarriesUsageOnlyForBoundedPeriod(t *testing.T) {
 		if got.Usage.Tokens != tc.want {
 			t.Fatalf("at %d got %d tokens, want %d", tc.at, got.Usage.Tokens, tc.want)
 		}
+	}
+}
+
+func TestCollectorScanTimeoutDoesNotBypassInventoryAdmission(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	if err := os.WriteFile(path, emptyInventory, 0600); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := readCollectorInventory(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	defer close(release)
+	var worker collectorScanWorker
+	found, complete := worker.run(context.Background(), 20*time.Millisecond, func() map[string]transcript { <-release; return map[string]transcript{"a": {path: "late"}} })
+	if complete {
+		t.Fatal("blocked scan unexpectedly completed")
+	}
+	changed := expected
+	changed.Follow = !expected.Follow
+	data, err := json.Marshal(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	started, err := startInitialDelivery(path, expected, func() { called = true })
+	if err != nil || started || called {
+		t.Fatalf("stale inventory admitted: started=%v called=%v err=%v", started, called, err)
+	}
+	c := Config{FindLogs: true, Seats: []Target{{ID: "a"}}}
+	unknown := collectorScanResult(context.Background(), "", c, paneSample{}, found, complete)
+	if lines := activityLines(c.Seats, unknown); len(lines) != 0 {
+		t.Fatalf("unknown lookup produced activity: %+v", lines)
 	}
 }
