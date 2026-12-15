@@ -93,3 +93,52 @@ func TestCollectorReadWorkerBlockedPipe(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestCollectorReadWorkerBlockedPipeTimesOut(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	var worker collectorReadWorker
+	entered := make(chan struct{})
+	start := time.Now()
+	got, ok := worker.run(context.Background(), func() Seat {
+		close(entered)
+		var b [1]byte
+		_, _ = reader.Read(b[:])
+		return Seat{ID: "stale"}
+	})
+	if ok {
+		t.Fatalf("blocked read accepted: %+v", got)
+	}
+	select {
+	case <-entered:
+	default:
+		t.Fatal("read never started")
+	}
+	if elapsed := time.Since(start); elapsed < 1900*time.Millisecond || elapsed > 10*time.Second {
+		t.Fatalf("timeout took %s", elapsed)
+	}
+	if _, ok := worker.run(context.Background(), func() Seat { return Seat{ID: "unexpected"} }); ok {
+		t.Fatal("second read started while first blocked")
+	}
+	if _, err := writer.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		got, ok = worker.run(context.Background(), func() Seat { return Seat{ID: "fresh"} })
+		if ok {
+			if got.ID != "fresh" {
+				t.Fatalf("accepted stale result: %+v", got)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("worker did not recover")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
