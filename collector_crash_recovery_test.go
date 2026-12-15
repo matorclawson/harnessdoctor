@@ -120,6 +120,113 @@ func TestCollectorCrashAfterServerAcceptanceReplays(t *testing.T) {
 	}
 }
 
+// Model an interrupted append by cutting a completed second frame at selected
+// byte boundaries. This exercises recovery on a real journal; it is not a
+// power-loss or interrupted syscall test.
+func TestCollectorRecoversPartialAppendedFrame(t *testing.T) {
+	for _, cut := range []struct {
+		name string
+		at   func(int64) int64
+	}{
+		{"partial-header", func(_ int64) int64 { return 10 }},
+		{"complete-header", func(_ int64) int64 { return 20 }},
+		{"partial-payload", func(size int64) int64 { return 20 + (size-20)/2 }},
+	} {
+		t.Run(cut.name, func(t *testing.T) {
+			ctx := context.Background()
+			path := filepath.Join(t.TempDir(), "outbox")
+			q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := q.put(ctx, session("before")); err != nil {
+				t.Fatal(err)
+			}
+			journal := filepath.Join(path, "journal.v1")
+			before, err := os.Stat(journal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := q.put(ctx, session("interrupted")); err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.Stat(journal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := q.node.Close(); err != nil {
+				t.Fatal(err)
+			}
+			frameSize := after.Size() - before.Size()
+			if frameSize <= 21 {
+				t.Fatalf("unexpected frame size %d", frameSize)
+			}
+			if err := os.Truncate(journal, before.Size()+cut.at(frameSize)); err != nil {
+				t.Fatal(err)
+			}
+			q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer q.node.Close()
+			batch, err := q.batch(ctx, 64)
+			if err != nil || batch.First != 0 || len(batch.Events) != 1 || batch.Events[0].Session.ID != "before" {
+				t.Fatalf("recovered batch: %+v, %v", batch, err)
+			}
+			if err := q.put(ctx, session("retry")); err != nil {
+				t.Fatal(err)
+			}
+			batch, err = q.batch(ctx, 64)
+			if err != nil || len(batch.Events) != 2 || batch.Events[1].Session.ID != "retry" {
+				t.Fatalf("batch after retry: %+v, %v", batch, err)
+			}
+		})
+	}
+}
+
+func TestCollectorRejectsCorruptCompleteAppendedFrame(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "outbox")
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("before")); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(path, "journal.v1")
+	before, err := os.Stat(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := q.put(ctx, session("corrupt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(journal, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b [1]byte
+	if _, err := f.ReadAt(b[:], before.Size()+20); err != nil {
+		t.Fatal(err)
+	}
+	b[0] ^= 1
+	if _, err := f.WriteAt(b[:], before.Size()+20); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+	if err == nil {
+		q.node.Close()
+		t.Fatal("corrupt complete frame was accepted")
+	}
+}
+
 func TestCollectorCrashDuringCompactionPreservesOriginals(t *testing.T) {
 	if os.Getenv("HD_COMPACTION_CHILD") == "1" {
 		ctx := context.Background()
