@@ -379,12 +379,11 @@ func collectorCommand(args []string) error {
 		}
 		// A blocked filesystem open cannot be canceled by a Go context. Make
 		// this stage visible while leaving admission and the outbox untouched.
-		stageCtx, endStage := context.WithCancel(ctx)
-		go watchCollectorProgress(stageCtx, 2*time.Minute, nil, func() {
+		logs := monitoredCollectorScan(ctx, 2*time.Minute, func() map[string]transcript {
+			return findLogs(ctx, home, c, sample, table)
+		}, func() {
 			note("collector: transcript discovery has not finished for two minutes")
 		})
-		logs := findLogs(ctx, home, c, sample, table)
-		endStage()
 		sweep = context.WithValue(sweep, logKey{}, logs)
 		sweep = context.WithValue(sweep, emailKey{}, c.ConfigEmail)
 		sharer.step(ctx, p, c.Seats, logs, time.Now())

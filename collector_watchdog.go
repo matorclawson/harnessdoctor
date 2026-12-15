@@ -6,8 +6,7 @@ import (
 )
 
 // watchCollectorProgress reports when a stage remains unfinished for limit.
-// It is intentionally unwired: a caller must decide how to recover and must
-// not confuse local progress with an acknowledged server heartbeat.
+// A caller must not confuse local progress with an acknowledged server heartbeat.
 func watchCollectorProgress(ctx context.Context, limit time.Duration, progress <-chan struct{}, stalled func()) {
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
@@ -31,4 +30,13 @@ func watchCollectorProgress(ctx context.Context, limit time.Duration, progress <
 			return
 		}
 	}
+}
+
+// monitoredCollectorScan reports a slow scan without starting another scan.
+// It cannot cancel a blocked filesystem call or guarantee process recovery.
+func monitoredCollectorScan(ctx context.Context, limit time.Duration, scan func() map[string]transcript, warn func()) map[string]transcript {
+	stageCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go watchCollectorProgress(stageCtx, limit, nil, warn)
+	return scan()
 }

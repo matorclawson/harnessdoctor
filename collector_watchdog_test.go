@@ -86,3 +86,44 @@ func TestCollectorWatchdogClosedProgressStops(t *testing.T) {
 	default:
 	}
 }
+
+func TestCollectorMonitoredScanWarnsWithoutReleasingBlockedScan(t *testing.T) {
+	release := make(chan struct{})
+	warned := make(chan struct{}, 1)
+	done := make(chan map[string]transcript, 1)
+	go func() {
+		done <- monitoredCollectorScan(context.Background(), 25*time.Millisecond, func() map[string]transcript { <-release; return map[string]transcript{"a": {}} }, func() { warned <- struct{}{} })
+	}()
+	select {
+	case <-warned:
+	case <-time.After(time.Second):
+		t.Fatal("blocked scan was not reported")
+	}
+	select {
+	case <-done:
+		t.Fatal("returned while scan was blocked")
+	default:
+	}
+	close(release)
+	select {
+	case result := <-done:
+		if _, ok := result["a"]; !ok {
+			t.Fatal("scan result lost")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("scan did not finish")
+	}
+}
+
+func TestCollectorMonitoredScanReturnsPromptly(t *testing.T) {
+	warned := make(chan struct{}, 1)
+	result := monitoredCollectorScan(context.Background(), time.Second, func() map[string]transcript { return map[string]transcript{"a": {}} }, func() { warned <- struct{}{} })
+	if _, ok := result["a"]; !ok {
+		t.Fatal("scan result lost")
+	}
+	select {
+	case <-warned:
+		t.Fatal("fast scan reported stalled")
+	default:
+	}
+}
