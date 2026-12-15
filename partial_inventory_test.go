@@ -7,9 +7,36 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 )
+
+func TestFailedRepoConfigReadIsBounded(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config")
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := newScanner("")
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, ok := s.configSlugWithin(ctx, dir); ok {
+		t.Fatal("blocked config reported complete")
+	}
+	writer, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
+	defer cancel2()
+	if _, ok := s.configSlugWithin(ctx2, dir); !ok {
+		t.Fatal("unblocked config was not recovered")
+	}
+}
 
 func TestMappingBudgetContinuesPastBlockedCheckout(t *testing.T) {
 	dir := t.TempDir()

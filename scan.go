@@ -103,10 +103,36 @@ type scanner struct {
 	pending           int               // and how many repositories have not been read yet
 	mappingNext       int               // resume after a bounded mapping pass
 	mappingIncomplete bool
+	slugPending       map[string]<-chan string
 }
 
 func newScanner(dir string) *scanner {
-	return &scanner{dir: dir, cache: map[string]*cachedRepo{}, now: time.Now}
+	return &scanner{dir: dir, cache: map[string]*cachedRepo{}, now: time.Now, slugPending: map[string]<-chan string{}}
+}
+
+// A stalled Git config must not prevent the rest of the report. Keep at most
+// one outstanding read per repository and do not invent a name on timeout.
+func (s *scanner) configSlugWithin(ctx context.Context, common string) (string, bool) {
+	if ctx.Err() != nil {
+		return "", false
+	}
+	if s.slugPending == nil {
+		s.slugPending = map[string]<-chan string{}
+	}
+	ch := s.slugPending[common]
+	if ch == nil {
+		done := make(chan string, 1)
+		s.slugPending[common] = done
+		ch = done
+		go func() { done <- configSlug(common) }()
+	}
+	select {
+	case slug := <-ch:
+		delete(s.slugPending, common)
+		return slug, true
+	case <-ctx.Done():
+		return "", false
+	}
 }
 
 func readSmall(path string) (string, error) {
@@ -515,6 +541,8 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 	paths := s.dir != "" && pathsOn(s.dir)
 	byID := map[string]*RepoFact{}
 	upstream := map[string]string{} // a fork to the repository it is a copy of
+	configCtx, cancelConfig := context.WithTimeout(ctx, mappingBudget)
+	defer cancelConfig()
 	for _, common := range order {
 		if c := s.cache[common]; c != nil && c.fork != "" && c.slug != "" {
 			upstream[strings.ToLower(c.fork)] = c.slug
@@ -531,7 +559,12 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			// Git process, so that a repository whose scan failed is still
 			// named by its owner and repository, never by a hash.
 			id, name, slug := "local-"+shortID(common), filepath.Base(filepath.Dir(common)), ""
-			if known := configSlug(common); known != "" {
+			known, complete := s.configSlugWithin(configCtx, common)
+			if !complete {
+				s.mappingIncomplete = true
+				continue
+			}
+			if known != "" {
 				// A fork's copy goes under the repository it is a copy of, as a
 				// read copy does.
 				if up := upstream[strings.ToLower(known)]; up != "" {
