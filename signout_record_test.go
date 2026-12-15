@@ -25,6 +25,48 @@ func TestUpgradeHelperHealthTimeoutRestoresPreSignOutPassword(t *testing.T) {
 	testUpgradeHelperRestoresPreSignOutPassword(t, "health-timeout")
 }
 
+// This subprocess serves the real handlers against the helper's disposable
+// data. It is a test process, not the packaged server or the service manager.
+func TestUpgradeSignOutHTTPProcess(t *testing.T) {
+	dir := os.Getenv("HD_REPRO_SERVER_DATA")
+	if dir == "" {
+		t.Skip("subprocess fixture")
+	}
+	control := os.Getenv("HD_REPRO_SERVER_CONTROL")
+	e, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	f, err := openFleet(dir, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fleet, e.split = f, true
+	a, err := newAccess("127.0.0.1:8812", "", os.Getenv("HD_REPRO_SERVER_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.iterations = 1000
+	server := httptest.NewUnstartedServer(a.wrap(handler(e, false, t.TempDir()), f))
+	a.allowed[server.Listener.Addr().String()] = true
+	server.Start()
+	defer server.Close()
+	if err := os.WriteFile(filepath.Join(control, "server-url"), []byte(server.URL), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(25 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(control, "server-stop")); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("server fixture timed out")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 	t.Helper()
 	for _, tool := range []string{"sh", "curl", "zip", "python3"} {
@@ -92,7 +134,31 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 		t.Cleanup(server.Close)
 		return &site{t: t, a: a, e: s.e, f: f, url: server.URL, key: s.key}
 	}
-	candidate := openSite(dir)
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverProcess := exec.Command(executable, "-test.run=^TestUpgradeSignOutHTTPProcess$")
+	serverProcess.Env = append(os.Environ(), "HD_REPRO_SERVER_DATA="+dir, "HD_REPRO_SERVER_CONTROL="+control, "HD_REPRO_SERVER_KEY="+s.key)
+	serverProcess.Stdout, serverProcess.Stderr = out, out
+	if err := serverProcess.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = serverProcess.Process.Kill(); _ = serverProcess.Wait() })
+	var serverURL []byte
+	deadline = time.Now().Add(15 * time.Second)
+	for {
+		serverURL, err = os.ReadFile(filepath.Join(control, "server-url"))
+		if err == nil && len(serverURL) != 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			b, _ := os.ReadFile(out.Name())
+			t.Fatalf("HTTP process did not start: %s", b)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	candidate := &site{t: t, url: string(serverURL)}
 	owner := candidate.browser()
 	if code, _ := owner.password("owner", testPassword, ""); code != 303 {
 		t.Fatal("fixture login", code)
@@ -103,6 +169,13 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 	}
 	if code, _ := candidate.browser().password("owner", testPassword, ""); code == 303 {
 		t.Fatal("password accepted after sign-out")
+	}
+	if err := os.WriteFile(filepath.Join(control, "server-stop"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := serverProcess.Wait(); err != nil {
+		b, _ := os.ReadFile(out.Name())
+		t.Fatalf("HTTP process: %v\n%s", err, b)
 	}
 	if err := os.WriteFile(filepath.Join(control, "continue"), nil, 0600); err != nil {
 		t.Fatal(err)
