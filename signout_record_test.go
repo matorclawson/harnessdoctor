@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -184,7 +185,22 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 	if err := serverProcess.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = serverProcess.Process.Kill(); _ = serverProcess.Wait() })
+	serverDone := make(chan error, 1)
+	serverReaped := make(chan struct{})
+	go func() {
+		defer close(serverReaped)
+		err := serverProcess.Wait()
+		if realServer {
+			_ = os.WriteFile(filepath.Join(filepath.Dir(dir), "candidate-exited"), nil, 0600)
+		}
+		serverDone <- err
+	}()
+	t.Cleanup(func() { _ = serverProcess.Process.Kill(); <-serverReaped })
+	if realServer {
+		if err := os.WriteFile(filepath.Join(filepath.Dir(dir), "candidate-pid"), []byte(strconv.Itoa(serverProcess.Process.Pid)), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	deadline = time.Now().Add(15 * time.Second)
 	for {
 		if realServer {
@@ -219,16 +235,14 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 	if code, _ := candidate.browser().password("owner", testPassword, ""); code == 303 {
 		t.Fatal("password accepted after sign-out")
 	}
-	if realServer {
-		if err := serverProcess.Process.Signal(os.Interrupt); err != nil {
+	if !realServer {
+		if err := os.WriteFile(filepath.Join(control, "server-stop"), nil, 0600); err != nil {
 			t.Fatal(err)
 		}
-	} else if err := os.WriteFile(filepath.Join(control, "server-stop"), nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := serverProcess.Wait(); err != nil {
-		b, _ := os.ReadFile(out.Name())
-		t.Fatalf("HTTP process: %v\n%s", err, b)
+		if err := <-serverDone; err != nil {
+			b, _ := os.ReadFile(out.Name())
+			t.Fatalf("HTTP process: %v\n%s", err, b)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(control, "continue"), nil, 0600); err != nil {
 		t.Fatal(err)
@@ -236,6 +250,12 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 	if err := cmd.Wait(); err != nil {
 		b, _ := os.ReadFile(out.Name())
 		t.Fatalf("helper fixture: %v\n%s", err, b)
+	}
+	if realServer {
+		if err := <-serverDone; err != nil {
+			b, _ := os.ReadFile(out.Name())
+			t.Fatalf("HTTP process: %v\n%s", err, b)
+		}
 	}
 	restored := openSite(control)
 	if code, _ := restored.browser().password("owner", testPassword, ""); code != 303 {

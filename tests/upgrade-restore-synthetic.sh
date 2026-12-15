@@ -56,7 +56,17 @@ while [ ! -s "$work/port" ]; do i=$((i+1)); [ "$i" -lt 100 ] || exit 1; sleep 0.
 url="http://127.0.0.1:$(cat "$work/port")"
 cat > "$work/service" <<SERVICE
 #!/bin/sh
-if [ "\$1" = stop ]; then printf 'stopped\\n' > '$work/state'; exit; fi
+if [ "\$1" = stop ]; then
+ if [ -f '$work/candidate-pid' ]; then
+  kill -TERM "\$(cat '$work/candidate-pid')" || exit 1
+  i=0
+  while [ ! -f '$work/candidate-exited' ]; do
+   i=\$((i+1)); [ "\$i" -lt 100 ] || exit 1; sleep 0.1
+  done
+  rm '$work/candidate-pid'
+ fi
+ printf 'stopped\\n' > '$work/state'; exit
+fi
 if [ "\$(readlink '$work/base/current')" = releases/2.0.0 ]; then
  printf 'new-security-state\\n' > '$work/data/security'
  printf 'candidate\\n' > '$work/state'
