@@ -14,7 +14,7 @@ func observeHistory(ctx context.Context, sample func(context.Context) map[string
 	if ctx.Err() != nil {
 		return empty
 	}
-	beforeGen := historyGenerations(before, generation)
+	beforeGen := historyGenerations(ctx, before, generation)
 	if ctx.Err() != nil {
 		return empty
 	}
@@ -26,17 +26,20 @@ func observeHistory(ctx context.Context, sample func(context.Context) map[string
 	if ctx.Err() != nil {
 		return empty
 	}
-	afterGen := historyGenerations(after, generation)
+	afterGen := historyGenerations(ctx, after, generation)
 	if ctx.Err() != nil {
 		return empty
 	}
 	return historyLiveMatches(history, before, after, beforeGen, afterGen)
 }
 
-func historyGenerations(rows map[string]transcript, generation func(int) (historyGeneration, bool)) map[int]historyGeneration {
+func historyGenerations(ctx context.Context, rows map[string]transcript, generation func(int) (historyGeneration, bool)) map[int]historyGeneration {
 	out := map[int]historyGeneration{}
 	seen := map[int]bool{}
 	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
 		if row.pid <= 0 || seen[row.pid] {
 			continue
 		}
