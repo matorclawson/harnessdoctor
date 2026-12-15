@@ -342,3 +342,23 @@ func TestUpgradeLockAfterSupervisorDeath(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestUpgradePinnedLockRejectsHardLink(t *testing.T) {
+	path := t.TempDir()
+	original := filepath.Join(path, "other")
+	if err := os.WriteFile(original, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(original, filepath.Join(path, "worker.lock")); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if lock, err := lockUpgradeWorkerAt(dir); err == nil {
+		lock.Close()
+		t.Fatal("accepted hard-linked lock")
+	}
+}

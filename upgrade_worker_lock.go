@@ -48,7 +48,14 @@ func lockUpgradeWorkerAt(dir *os.File) (*os.File, error) {
 		f.Close()
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+	dirInfo, err := dir.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	dst, dok := dirInfo.Sys().(*syscall.Stat_t)
+	if !ok || !dok || !dirInfo.IsDir() || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 || st.Uid != dst.Uid || st.Nlink != 1 {
 		f.Close()
 		return nil, errors.New("invalid worker lock file")
 	}
