@@ -30,6 +30,11 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 	if got := historyLiveMatches(scan, live, live); len(got) != 1 || got["row"] != "codex:abc" {
 		t.Fatalf("match: %#v", got)
 	}
+	incomplete := scan
+	incomplete.Complete = false
+	if got := historyLiveMatches(incomplete, live, live); len(got) != 0 {
+		t.Fatalf("incomplete scan cannot establish unique identity: %#v", got)
+	}
 	live["duplicate"] = live["row"]
 	if got := historyLiveMatches(scan, live, live); len(got) != 0 {
 		t.Fatalf("shared file: %#v", got)

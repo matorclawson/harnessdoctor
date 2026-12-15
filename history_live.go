@@ -7,6 +7,10 @@ package main
 // times and matching observations do not prove continuous process identity.
 func historyLiveMatches(scan historyScan, live, after map[string]transcript) map[string]string {
 	candidates := map[string]string{}
+	// Unvisited files may contain another copy of a session ID.
+	if !scan.Complete {
+		return candidates
+	}
 	files := map[fileID]int{}
 	laterFiles := map[fileID]int{}
 	for _, t := range live {
