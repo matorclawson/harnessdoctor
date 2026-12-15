@@ -159,3 +159,53 @@ func TestLockedUpgradeJournalRenameInterruption(t *testing.T) {
 		})
 	}
 }
+
+func TestLockedUpgradeJournalUncertainWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		failRename bool
+		want       upgradePhase
+		action     recoveryAction
+	}{
+		{"rename failure", true, upgradeBackedUp, recoveryAbort},
+		{"directory sync failure", false, upgradeSwitching, recoveryRollback},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := t.TempDir()
+			dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+			if err := writeUpgradeJournalAt(dir, upgradeJournal{1, "v1.2.3", upgradeBackedUp}); err != nil {
+				t.Fatal(err)
+			}
+			lock, err := lockUpgradeWorkerDirectoryAt(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			failure := errors.New("injected write failure")
+			err = writeUpgradeJournalAtUsing(dir, upgradeJournal{1, "v1.2.3", upgradeSwitching}, func(oldfd int, old string, newfd int, new string) error {
+				if tc.failRename {
+					return failure
+				}
+				return unix.Renameat(oldfd, old, newfd, new)
+			}, func(*os.File) error { return failure })
+			if !errors.Is(err, failure) {
+				lock.Close()
+				t.Fatalf("expected injected failure, got %v", err)
+			}
+			if err := lock.Close(); err != nil {
+				t.Fatal(err)
+			}
+			recovered, journal, action, err := inspectLockedUpgradeRecovery(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer recovered.Close()
+			if journal.Phase != tc.want || action != tc.action {
+				t.Fatalf("got %+v %q", journal, action)
+			}
+		})
+	}
+}
