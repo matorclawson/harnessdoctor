@@ -271,7 +271,7 @@ func (a *activitySharer) step(ctx context.Context, p profile, targets []Target, 
 	go func() {
 		defer a.done.Done()
 		answer, err := post(ctx, p, activityReport{Lines: []sharedLine{}})
-		if err == nil && answer.On && answer.Grant != "" {
+		if err == nil && answer.On && answer.Grant != "" && ctx.Err() == nil {
 			lines := activityLines(targets, found)
 			if ctx.Err() == nil {
 				answer, err = post(ctx, p, activityReport{answer.Grant, lines})

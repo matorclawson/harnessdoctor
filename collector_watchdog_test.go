@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -148,5 +149,26 @@ func TestCollectorActivityShutdownIsBounded(t *testing.T) {
 	done.Done()
 	if !waitActivityShutdown(&done, time.Second) {
 		t.Fatal("finished activity worker did not stop")
+	}
+}
+
+func TestCollectorActivityCanceledBeforeGrantDoesNotPostLines(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	requested := make(chan struct{})
+	var calls atomic.Int32
+	sharer := &activitySharer{post: func(ctx context.Context, _ profile, _ activityReport) (activityAnswer, error) {
+		calls.Add(1)
+		close(requested)
+		<-ctx.Done()
+		return activityAnswer{On: true, Grant: "grant"}, nil
+	}}
+	sharer.step(ctx, profile{}, nil, nil, time.Now())
+	<-requested
+	cancel()
+	if !waitActivityShutdown(&sharer.done, time.Second) {
+		t.Fatal("worker did not stop after cancellation")
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("sent %d posts; want only the grant request", got)
 	}
 }
