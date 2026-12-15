@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -38,4 +39,36 @@ func queryLatestRelease(ctx context.Context, transport http.RoundTripper) (strin
 		return "", errors.New("release check unavailable")
 	}
 	return parseLatestRelease(res.Body)
+}
+
+// releaseCheck is advisory. A failed refresh retains the last successful tag
+// with its original timestamp and marks the latest attempt unavailable.
+type releaseCheck struct {
+	Tag                    string
+	SucceededAt, CheckedAt time.Time
+	Available              bool
+}
+
+type releaseCache struct {
+	mu        sync.Mutex
+	result    releaseCheck
+	attempted bool
+}
+
+// check serializes refreshes and rate-limits failures as well as successes.
+// A backward clock invalidates the cache instead of extending freshness.
+func (c *releaseCache) check(ctx context.Context, now time.Time, fetch func(context.Context) (string, error)) releaseCheck {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.attempted && !now.Before(c.result.CheckedAt) && now.Sub(c.result.CheckedAt) < 5*time.Minute {
+		return c.result
+	}
+	tag, err := fetch(ctx)
+	c.attempted = true
+	c.result.CheckedAt = now
+	c.result.Available = err == nil && stableReleaseTag(tag)
+	if c.result.Available {
+		c.result.Tag, c.result.SucceededAt = tag, now
+	}
+	return c.result
 }

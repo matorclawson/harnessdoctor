@@ -6,7 +6,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type releaseRoundTrip func(*http.Request) (*http.Response, error)
@@ -43,5 +46,60 @@ func TestQueryLatestRelease(t *testing.T) {
 				t.Fatalf("got %q, %v, calls %d", got, err, calls)
 			}
 		})
+	}
+}
+
+func TestReleaseCacheFreshnessAndFailure(t *testing.T) {
+	var c releaseCache
+	now := time.Unix(1000, 0)
+	calls := 0
+	fetch := func(context.Context) (string, error) {
+		calls++
+		if calls == 1 {
+			return "v1.2.3", nil
+		}
+		return "", errors.New("unavailable")
+	}
+	first := c.check(context.Background(), now, fetch)
+	if !first.Available || first.Tag != "v1.2.3" || !first.SucceededAt.Equal(now) {
+		t.Fatalf("first: %+v", first)
+	}
+	cached := c.check(context.Background(), now.Add(time.Minute), fetch)
+	if calls != 1 || !cached.Available {
+		t.Fatalf("cache: %+v calls %d", cached, calls)
+	}
+	failed := c.check(context.Background(), now.Add(5*time.Minute), fetch)
+	if calls != 2 || failed.Available || failed.Tag != first.Tag || !failed.SucceededAt.Equal(now) {
+		t.Fatalf("failed refresh: %+v calls %d", failed, calls)
+	}
+	c.check(context.Background(), now.Add(6*time.Minute), fetch)
+	if calls != 2 {
+		t.Fatalf("failure not rate limited: %d", calls)
+	}
+	c.check(context.Background(), now, fetch)
+	if calls != 3 {
+		t.Fatalf("backward clock did not invalidate: %d", calls)
+	}
+}
+
+func TestReleaseCacheConcurrentRefresh(t *testing.T) {
+	var c releaseCache
+	now := time.Unix(1000, 0)
+	var calls atomic.Int32
+	fetch := func(context.Context) (string, error) { calls.Add(1); return "v1.2.3", nil }
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			result := c.check(context.Background(), now, fetch)
+			if !result.Available {
+				t.Error("unavailable")
+			}
+		}()
+	}
+	wg.Wait()
+	if calls.Load() != 1 {
+		t.Fatalf("fetch calls = %d", calls.Load())
 	}
 }
