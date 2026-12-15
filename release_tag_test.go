@@ -36,3 +36,25 @@ func TestParseLatestRelease(t *testing.T) {
 		}
 	}
 }
+
+func TestCompareStableRelease(t *testing.T) {
+	cases := []struct {
+		a, b  string
+		want  int
+		valid bool
+	}{
+		{"v0.6.2", "v0.6.2", 0, true},
+		{"v0.6.10", "v0.6.9", 1, true},
+		{"v1.0.0", "v0.999.999", 1, true},
+		{"v0.6.2", "v0.7.0", -1, true},
+		{"v999999999999999999999.0.0", "v999999999999999999998.0.0", 1, true},
+		{"v01.2.3", "v1.2.3", 0, false},
+		{"v1.0.0-rc1", "v1.0.0", 0, false},
+	}
+	for _, tc := range cases {
+		got, err := compareStableRelease(tc.a, tc.b)
+		if got != tc.want || (err == nil) != tc.valid {
+			t.Errorf("compare(%q,%q) = %d,%v", tc.a, tc.b, got, err)
+		}
+	}
+}

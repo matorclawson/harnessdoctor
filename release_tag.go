@@ -73,3 +73,27 @@ func parseLatestRelease(body io.Reader) (string, error) {
 	}
 	return tag, nil
 }
+
+// compareStableRelease compares canonical tags without integer conversion, so
+// unusually large components cannot overflow. Invalid input fails closed.
+func compareStableRelease(a, b string) (int, error) {
+	if !stableReleaseTag(a) || !stableReleaseTag(b) {
+		return 0, errors.New("invalid stable release tag")
+	}
+	ap, bp := strings.Split(a[1:], "."), strings.Split(b[1:], ".")
+	for i := range ap {
+		if len(ap[i]) < len(bp[i]) {
+			return -1, nil
+		}
+		if len(ap[i]) > len(bp[i]) {
+			return 1, nil
+		}
+		if ap[i] < bp[i] {
+			return -1, nil
+		}
+		if ap[i] > bp[i] {
+			return 1, nil
+		}
+	}
+	return 0, nil
+}
