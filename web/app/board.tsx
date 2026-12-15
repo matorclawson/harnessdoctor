@@ -137,7 +137,16 @@ export type PageData={releaseCheckEnabled?:boolean;releaseCheck?:ReleaseCheck;ro
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const [releaseCheck,setReleaseCheck]=useState<ReleaseCheck|undefined>(initial.releaseCheck), [releaseError,setReleaseError]=useState(false);
-  useEffect(()=>{ if(route!=='settings'||!initial.releaseCheckEnabled) return; const c=new AbortController(); fetch('/api/release-check',{signal:c.signal,cache:'no-store'}).then(r=>{if(!r.ok) throw new Error('unavailable'); return r.json()}).then(setReleaseCheck).catch(()=>{if(!c.signal.aborted){setReleaseError(true);setReleaseCheck(prev=>prev?{...prev,Available:false}:undefined)}}); return ()=>c.abort(); },[route,initial.releaseCheckEnabled]);
+  useEffect(()=>{
+    if(route!=='settings'||!initial.releaseCheckEnabled) return;
+    const c=new AbortController(); let timer:ReturnType<typeof setTimeout>|undefined;
+    async function refresh(){
+      try { const r=await fetch('/api/release-check',{signal:c.signal,cache:'no-store'}); if(!r.ok) throw new Error('unavailable'); const v=await r.json(); if(!c.signal.aborted){setReleaseCheck(v);setReleaseError(false);} }
+      catch { if(!c.signal.aborted){setReleaseError(true);setReleaseCheck(prev=>prev?{...prev,Available:false}:undefined);} }
+      finally { if(!c.signal.aborted) timer=setTimeout(refresh,5*60*1000); }
+    }
+    void refresh(); return ()=>{c.abort(); if(timer)clearTimeout(timer);};
+  },[route,initial.releaseCheckEnabled]);
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
   // The direction each sort starts in. The URL names a direction only when it differs.
   const startDir:Record<string,string>={Priority:'asc','Oldest state':'asc',Context:'desc','Session name':'asc','Last active':'desc'};
@@ -154,6 +163,8 @@ export default function Board({initial}:{initial:PageData}) {
   const sortBy=(next:string)=>{const turned=direction==='asc'?'desc':'asc';setDir(next===sort&&turned!==startDir[next]?turned:'');setSort(next)};
   const [theme,setTheme]=useState('System'),[mobile,setMobile]=useState(false),[t,setTime]=useState(Math.floor(Date.now()/1000));
   const {board:repoBoard,offline:repoOffline}=useRepositories(initial.repos);
+  const checkAge=releaseCheck ? t*1000-Date.parse(releaseCheck.CheckedAt) : NaN;
+  const releaseCurrent=!!releaseCheck?.Available && Number.isFinite(checkAge) && checkAge>=0 && checkAge<5*60*1000;
   useEffect(()=>{if(route!==''&&route!=='attention')return;
    const url=new URL(location.href);
    for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all'],['dir',dir,'']]){
@@ -287,7 +298,7 @@ export default function Board({initial}:{initial:PageData}) {
           <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
           {initial.releaseCheckEnabled && !releaseCheck && <p>{releaseError ? "Latest release check unavailable." : "Checking latest release…"}</p>}
-          {releaseCheck && (releaseCheck.Available ? <p>Latest release {releaseCheck.Tag} · checked {new Date(releaseCheck.SucceededAt).toLocaleString()}</p> : <p>Latest release check unavailable.{releaseCheck.Tag && <> Last known {releaseCheck.Tag} · checked {new Date(releaseCheck.SucceededAt).toLocaleString()}.</>}</p>)}
+          {releaseCheck && (releaseCurrent ? <p>Latest release {releaseCheck.Tag} · checked {new Date(releaseCheck.SucceededAt).toLocaleString()}</p> : <p>Latest release check unavailable or out of date.{releaseCheck.Tag && <> Last known {releaseCheck.Tag} · checked {new Date(releaseCheck.SucceededAt).toLocaleString()}.</>}</p>)}
         </section>
       </> : selected ? <>
         <a className="back" href="/sessions">
