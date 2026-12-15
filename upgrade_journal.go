@@ -113,11 +113,11 @@ func advanceUpgradeJournal(dir string, expected, next upgradeJournal) error {
 func upgradeTransition(from, to upgradePhase) bool {
 	switch from {
 	case upgradeAccepted:
-		return to == upgradeVerified
+		return to == upgradeVerified || to == upgradeAborted
 	case upgradeVerified:
-		return to == upgradeBackedUp
+		return to == upgradeBackedUp || to == upgradeAborted
 	case upgradeBackedUp:
-		return to == upgradeSwitching
+		return to == upgradeSwitching || to == upgradeAborted
 	case upgradeSwitching:
 		return to == upgradeChecking || to == upgradeRollingBack
 	case upgradeChecking:

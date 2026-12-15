@@ -88,11 +88,12 @@ func TestUpgradeJournalReadFailsClosed(t *testing.T) {
 }
 
 func TestUpgradeJournalTransitions(t *testing.T) {
-	phases := []upgradePhase{upgradeAccepted, upgradeVerified, upgradeBackedUp, upgradeSwitching, upgradeChecking, upgradeRollingBack, upgradeSucceeded, upgradeRolledBack, upgradeRollbackFailed}
+	phases := []upgradePhase{upgradeAccepted, upgradeVerified, upgradeBackedUp, upgradeSwitching, upgradeChecking, upgradeRollingBack, upgradeSucceeded, upgradeRolledBack, upgradeRollbackFailed, upgradeAborted}
 	allowed := map[[2]upgradePhase]bool{
 		{upgradeAccepted, upgradeVerified}: true, {upgradeVerified, upgradeBackedUp}: true, {upgradeBackedUp, upgradeSwitching}: true,
 		{upgradeSwitching, upgradeChecking}: true, {upgradeSwitching, upgradeRollingBack}: true, {upgradeChecking, upgradeSucceeded}: true,
 		{upgradeChecking, upgradeRollingBack}: true, {upgradeRollingBack, upgradeRolledBack}: true, {upgradeRollingBack, upgradeRollbackFailed}: true,
+		{upgradeAccepted, upgradeAborted}: true, {upgradeVerified, upgradeAborted}: true, {upgradeBackedUp, upgradeAborted}: true,
 	}
 	for _, from := range phases {
 		for _, to := range phases {
@@ -118,5 +119,15 @@ func TestUpgradeJournalTransitions(t *testing.T) {
 	}
 	if got, err := readUpgradeJournal(dir); err != nil || got != next {
 		t.Fatalf("journal changed: %+v %v", got, err)
+	}
+	aborted := upgradeJournal{1, "v1.2.3", upgradeAborted}
+	if err := advanceUpgradeJournal(dir, next, aborted); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readUpgradeJournal(dir); err != nil || got != aborted {
+		t.Fatalf("aborted record: %+v %v", got, err)
+	}
+	if err := advanceUpgradeJournal(dir, aborted, start); err == nil {
+		t.Fatal("terminal outcome reset")
 	}
 }

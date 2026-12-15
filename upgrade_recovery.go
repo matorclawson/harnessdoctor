@@ -16,6 +16,7 @@ const (
 	upgradeSucceeded      upgradePhase = "succeeded"
 	upgradeRolledBack     upgradePhase = "rolled_back"
 	upgradeRollbackFailed upgradePhase = "rollback_failed"
+	upgradeAborted        upgradePhase = "aborted_before_switch"
 )
 
 type recoveryAction string
@@ -36,7 +37,7 @@ func upgradeRecovery(phase upgradePhase) (recoveryAction, error) {
 		return recoveryAbort, nil
 	case upgradeSwitching, upgradeChecking, upgradeRollingBack:
 		return recoveryRollback, nil
-	case upgradeSucceeded, upgradeRolledBack:
+	case upgradeSucceeded, upgradeRolledBack, upgradeAborted:
 		return recoveryDone, nil
 	case upgradeRollbackFailed:
 		return recoveryManual, nil

@@ -10,6 +10,7 @@ func TestUpgradeRecoveryAfterRestart(t *testing.T) {
 		{upgradeAccepted, recoveryAbort}, {upgradeVerified, recoveryAbort}, {upgradeBackedUp, recoveryAbort},
 		{upgradeSwitching, recoveryRollback}, {upgradeChecking, recoveryRollback}, {upgradeRollingBack, recoveryRollback},
 		{upgradeSucceeded, recoveryDone}, {upgradeRolledBack, recoveryDone}, {upgradeRollbackFailed, recoveryManual},
+		{upgradeAborted, recoveryDone},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.phase), func(t *testing.T) {
