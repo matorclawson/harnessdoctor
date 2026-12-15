@@ -105,3 +105,25 @@ func TestPartialInventoryDeliveryAndClear(t *testing.T) {
 		t.Fatalf("clear: %+v", got)
 	}
 }
+
+func TestPartialInventorySurvivesFleetReopen(t *testing.T) {
+	_, f, p := collectorServer(t)
+	q := testOutbox(t)
+	for _, report := range []*localReport{
+		{At: 1, Repos: []localRepo{{ID: "example/one", ScannedAt: 1}, {ID: "example/two", ScannedAt: 1}}},
+		{At: 2, Incomplete: true, Repos: []localRepo{{ID: "example/one", ScannedAt: 2}}},
+	} {
+		if err := q.append(context.Background(), entry{Event: observation{Repository: report}}); err != nil {
+			t.Fatal(err)
+		}
+		drain(t, p, q, always)
+	}
+	reopened, err := openFleet(filepath.Dir(f.path), f.e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reopened.state.Devices[p.ID].Inventory
+	if got == nil || !got.Incomplete || len(got.Repos) != 2 || got.Repos[0].ScannedAt != 2 || got.Repos[1].ID != "example/two" || got.Repos[1].ScannedAt != 1 {
+		t.Fatalf("reopened partial inventory: %+v", got)
+	}
+}
