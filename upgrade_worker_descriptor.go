@@ -4,6 +4,7 @@ import (
 	"errors"
 	"golang.org/x/sys/unix"
 	"os"
+	"syscall"
 )
 
 // protectInheritedUpgradeLock is an unwired worker-side primitive. Call it
@@ -20,7 +21,9 @@ func protectInheritedUpgradeLock(lock *os.File) error {
 
 // checkInheritedUpgradeDirectory rejects a mismatched lock descriptor and
 // makes it close-on-exec. The supervisor must supply the already-locked open
-// file description: matching inode metadata does not prove the lock is held.
+// file description. Reacquiring the exclusive lock also rejects a separately
+// opened descriptor while another holder owns it; it does not prove provenance
+// or serialize workers sharing the same locked open-file description.
 // This unwired check cannot establish trusted directory provenance.
 func checkInheritedUpgradeDirectory(dir, lock *os.File) error {
 	if dir == nil || lock == nil {
@@ -37,5 +40,8 @@ func checkInheritedUpgradeDirectory(dir, lock *os.File) error {
 	if !d.IsDir() || !l.IsDir() || !os.SameFile(d, l) {
 		return errors.New("mismatched inherited directory descriptor")
 	}
-	return protectInheritedUpgradeLock(lock)
+	if err := protectInheritedUpgradeLock(lock); err != nil {
+		return err
+	}
+	return syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 }

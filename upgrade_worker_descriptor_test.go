@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -76,5 +77,39 @@ func TestInheritedUpgradeDirectoryMismatch(t *testing.T) {
 	flags, err := unix.FcntlInt(lock.Fd(), unix.F_GETFD, 0)
 	if err != nil || flags&unix.FD_CLOEXEC == 0 {
 		t.Fatalf("close-on-exec: %d %v", flags, err)
+	}
+}
+
+func TestInheritedUpgradeDirectoryRequiresExclusion(t *testing.T) {
+	path := t.TempDir()
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	held, err := lockUpgradeWorkerDirectoryAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	separate, err := os.Open(path)
+	if err != nil {
+		held.Close()
+		t.Fatal(err)
+	}
+	defer separate.Close()
+	err = checkInheritedUpgradeDirectory(dir, separate)
+	if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+		held.Close()
+		t.Fatalf("expected contention: %v", err)
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkInheritedUpgradeDirectory(dir, separate); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := lockUpgradeWorkerDirectoryAt(dir); err == nil {
+		lock.Close()
+		t.Fatal("worker check did not hold lock")
 	}
 }
