@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -71,4 +72,59 @@ func TestUpgradeAncestorValidation(t *testing.T) {
 	if _, err := openUpgradeWorkerChain("/../tmp", uid); err == nil {
 		t.Fatal("accepted unclean path")
 	}
+}
+
+// Independent workers reopen the name; pinning one worker's descriptor alone
+// cannot prevent split locks if an attacker can replace that directory entry.
+func TestUpgradePinnedLockDistinctWorkersReplacement(t *testing.T) {
+	if path := os.Getenv("HD_PINNED_CHILD_DIR"); path != "" {
+		dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		lock, err := lockUpgradeWorkerAt(dir)
+		if os.Getenv("HD_PINNED_EXPECT") == "blocked" {
+			if err == nil {
+				lock.Close()
+				t.Fatal("child acquired held lock")
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock.Close()
+		return
+	}
+	parent := t.TempDir()
+	path := filepath.Join(parent, "worker")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	lock, err := lockUpgradeWorkerAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	child := func(expect string) {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestUpgradePinnedLockDistinctWorkersReplacement$")
+		cmd.Env = append(os.Environ(), "HD_PINNED_CHILD_DIR="+path, "HD_PINNED_EXPECT="+expect)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("child: %v: %s", err, out)
+		}
+	}
+	child("blocked")
+	if err := os.Rename(path, path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	child("acquired") // Demonstrates the unresolved split-lock failure.
 }
