@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestHistoryObservationOrderAndCancellation(t *testing.T) {
@@ -15,7 +16,7 @@ func TestHistoryObservationOrderAndCancellation(t *testing.T) {
 		order = append(order, "generation")
 		return historyGeneration{pid: pid, start: 1}, true
 	}
-	observeHistory(context.Background(), sample, scan, gen)
+	observeHistory(context.Background(), time.Second, sample, scan, gen)
 	want := []string{"sample", "generation", "scan", "sample", "generation"}
 	if !reflect.DeepEqual(order, want) {
 		t.Fatalf("order = %v, want %v", order, want)
@@ -23,7 +24,7 @@ func TestHistoryObservationOrderAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	order = nil
 	cancelledScan := func(context.Context) historyScan { order = append(order, "scan"); cancel(); return historyScan{} }
-	if got := observeHistory(ctx, sample, cancelledScan, gen); len(got) != 0 {
+	if got := observeHistory(ctx, time.Second, sample, cancelledScan, gen); len(got) != 0 {
 		t.Fatalf("cancelled match: %v", got)
 	}
 	want = []string{"sample", "generation", "scan"}
@@ -45,7 +46,29 @@ func TestHistoryObservationStopsProbingOnCancellation(t *testing.T) {
 		return historyGeneration{pid: pid, start: 1}, true
 	}
 	scan := func(context.Context) historyScan { scanCalled = true; return historyScan{} }
-	if got := observeHistory(ctx, sample, scan, gen); len(got) != 0 || probes != 1 || scanCalled {
+	if got := observeHistory(ctx, time.Second, sample, scan, gen); len(got) != 0 || probes != 1 || scanCalled {
 		t.Fatalf("matches=%v probes=%d scan=%v", got, probes, scanCalled)
+	}
+}
+
+func TestHistoryObservationRejectsInvalidBudget(t *testing.T) {
+	called := false
+	sample := func(context.Context) map[string]transcript { called = true; return nil }
+	scan := func(context.Context) historyScan { called = true; return historyScan{} }
+	gen := func(int) (historyGeneration, bool) { called = true; return historyGeneration{}, false }
+	for _, budget := range []time.Duration{0, -time.Second} {
+		if got := observeHistory(context.Background(), budget, sample, scan, gen); len(got) != 0 || called {
+			t.Fatalf("budget=%v got=%v called=%v", budget, got, called)
+		}
+	}
+}
+
+func TestHistoryObservationExpiredBudget(t *testing.T) {
+	scanned := false
+	sample := func(ctx context.Context) map[string]transcript { <-ctx.Done(); return nil }
+	scan := func(context.Context) historyScan { scanned = true; return historyScan{} }
+	gen := func(int) (historyGeneration, bool) { return historyGeneration{}, false }
+	if got := observeHistory(context.Background(), time.Millisecond, sample, scan, gen); len(got) != 0 || scanned {
+		t.Fatalf("expired: matches=%v scanned=%v", got, scanned)
 	}
 }

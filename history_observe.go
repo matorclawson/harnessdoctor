@@ -1,12 +1,20 @@
 package main
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // observeHistory orders two supplied live observations around the history scan.
 // The callbacks must perform fresh observations; this does not itself make
 // their process or transcript identities atomic or prove process continuity.
-func observeHistory(ctx context.Context, sample func(context.Context) map[string]transcript, scan func(context.Context) historyScan, generation func(int) (historyGeneration, bool)) map[string]string {
+func observeHistory(ctx context.Context, budget time.Duration, sample func(context.Context) map[string]transcript, scan func(context.Context) historyScan, generation func(int) (historyGeneration, bool)) map[string]string {
 	empty := map[string]string{}
+	if budget <= 0 {
+		return empty
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
 	if ctx.Err() != nil {
 		return empty
 	}
@@ -30,7 +38,11 @@ func observeHistory(ctx context.Context, sample func(context.Context) map[string
 	if ctx.Err() != nil {
 		return empty
 	}
-	return historyLiveMatches(history, before, after, beforeGen, afterGen)
+	result := historyLiveMatches(history, before, after, beforeGen, afterGen)
+	if ctx.Err() != nil {
+		return empty
+	}
+	return result
 }
 
 func historyGenerations(ctx context.Context, rows map[string]transcript, generation func(int) (historyGeneration, bool)) map[int]historyGeneration {
