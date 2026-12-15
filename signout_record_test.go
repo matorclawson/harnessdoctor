@@ -79,6 +79,17 @@ func TestSignOutOldBackupAllowsPasswordLoginAfterReopen(t *testing.T) {
 	if code, _ := s.browser().password("owner", testPassword, ""); code == 303 {
 		t.Fatal("password sign-in succeeded after sign-out everywhere")
 	}
+	// An old fleet record alone does not recreate the removed password file.
+	if err := os.WriteFile(recordPath, oldRecord, 0600); err != nil {
+		t.Fatal(err)
+	}
+	controlFleet, err := openFleet(filepath.Dir(recordPath), s.e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := usablePassword(controlFleet); err != nil || p != nil {
+		t.Fatalf("fleet-only restore revived password: %v, %v", p != nil, err)
+	}
 	// Restore the two files from the synthetic snapshot and reopen the fleet.
 	for path, data := range map[string][]byte{recordPath: oldRecord, passwordPath: oldPassword} {
 		if err := os.WriteFile(path, data, 0600); err != nil {
