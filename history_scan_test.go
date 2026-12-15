@@ -33,6 +33,22 @@ func TestScanHistoryCoverage(t *testing.T) {
 	if got := scan(); !got.Complete || got.Sessions["codex:abc"].CWD != "/one" {
 		t.Fatalf("complete scan: %#v", got)
 	}
+	write("two.jsonl", "/one")
+	if got := scan(); got.Complete || len(got.Sessions) != 0 || len(got.Files) != 0 {
+		t.Fatalf("distinct files with the same session ID: %#v", got)
+	}
+	if err := os.Remove(filepath.Join(root, "two.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(root, "one.jsonl"), filepath.Join(root, "two.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if got := scan(); !got.Complete || len(got.Sessions) != 1 || len(got.Files) != 1 {
+		t.Fatalf("same file through two names: %#v", got)
+	}
+	if err := os.Remove(filepath.Join(root, "two.jsonl")); err != nil {
+		t.Fatal(err)
+	}
 	write("two.jsonl", "/two")
 	if got := scan(); got.Complete || len(got.Sessions) != 0 {
 		t.Fatalf("conflicting copies: %#v", got)

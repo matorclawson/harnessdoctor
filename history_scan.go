@@ -36,6 +36,7 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 	}
 	entries, files := 0, 0
 	conflicts := map[string]bool{}
+	keyFiles := map[string]fileID{}
 	badFiles := map[fileID]bool{}
 	stopped := false
 	var walk func(*os.File, string, int)
@@ -111,6 +112,21 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 				}
 				key := harness + ":" + meta.ID
 				if conflicts[key] {
+					continue
+				}
+				fid, identified := identity(before)
+				if identified {
+					if previous, exists := keyFiles[key]; exists && previous != fid {
+						delete(out.Sessions, key)
+						conflicts[key] = true
+						out.Complete = false
+						continue
+					}
+					keyFiles[key] = fid
+				} else {
+					delete(out.Sessions, key)
+					conflicts[key] = true
+					out.Complete = false
 					continue
 				}
 				if old, exists := out.Sessions[key]; exists && (old.ID != meta.ID || old.CWD != meta.CWD) {
