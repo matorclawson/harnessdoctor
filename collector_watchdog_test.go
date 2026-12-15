@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -191,5 +193,50 @@ func TestCollectorRejectsFIFOProfileWithoutOpening(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("collector blocked opening FIFO profile")
+	}
+}
+
+func TestCollectorStartupProgressWarningDuringBlockedIO(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	entered := make(chan struct{})
+	warned := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	stop := errors.New("fixture stopped")
+	go func() {
+		done <- collectorCommandWatch([]string{"--repositories", "off"}, 30*time.Millisecond, func(string) error {
+			close(entered)
+			var b [1]byte
+			_, _ = reader.Read(b[:])
+			return stop
+		}, func() { warned <- struct{}{} })
+	}()
+	<-entered
+	select {
+	case <-warned:
+	case <-time.After(time.Second):
+		t.Fatal("blocked startup not reported")
+	}
+	select {
+	case <-done:
+		t.Fatal("blocked startup unexpectedly completed")
+	default:
+	}
+	if _, err := writer.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if !errors.Is(err, stop) {
+			t.Fatalf("startup result: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("startup did not exit after release")
 	}
 }

@@ -128,6 +128,14 @@ func privateProfile(path string) error {
 	return nil
 }
 func collectorCommand(args []string) error {
+	return collectorCommandWatch(args, 0, privateProfile, func() {
+		note("collector: startup or local sweep has not progressed for over two minutes")
+	})
+}
+
+// collectorCommandWatch permits exercising a stalled startup without changing
+// the process-wide environment or the production watchdog deadline.
+func collectorCommandWatch(args []string, watchLimit time.Duration, checkProfile func(string) error, stalled func()) error {
 	// log.Print lines carry the time already; keep them in the same zone.
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	// collector pair enrolls a credential that only sends observations.
@@ -169,10 +177,11 @@ func collectorCommand(args []string) error {
 	// Include the configured sleep so a deliberately slow polling interval is
 	// not itself mistaken for a stalled sweep.
 	progress := make(chan struct{}, 1)
-	go watchCollectorProgress(ctx, 2*time.Minute+*interval, progress, func() {
-		note("collector: startup or local sweep has not progressed for over two minutes")
-	})
-	if err = privateProfile(path); err != nil {
+	if watchLimit <= 0 {
+		watchLimit = 2*time.Minute + *interval
+	}
+	go watchCollectorProgress(ctx, watchLimit, progress, stalled)
+	if err = checkProfile(path); err != nil {
 		return err
 	}
 	f, err := openConfiguredLog(path)
