@@ -42,6 +42,13 @@ func TestUpgradeHelperRealServerHealthTimeoutRestoresPreSignOutPassword(t *testi
 	testUpgradeHelperRestoresPreSignOutPassword(t, "health-timeout", true)
 }
 
+func TestUpgradeHelperRealServerHealthReadFailure(t *testing.T) {
+	if os.Getenv("HD_RUN_REAL_SERVER_UPGRADE_TEST") != "1" || os.Getenv("HD_RUN_SLOW_UPGRADE_TEST") != "1" {
+		t.Skip("set HD_RUN_REAL_SERVER_UPGRADE_TEST=1 and HD_RUN_SLOW_UPGRADE_TEST=1")
+	}
+	testUpgradeHelperRestoresPreSignOutPassword(t, "health-timeout", true)
+}
+
 // This subprocess serves the real handlers against the helper's disposable
 // data. It is a test process, not the packaged server or the service manager.
 func TestUpgradeSignOutHTTPProcess(t *testing.T) {
@@ -98,9 +105,15 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string, real
 	}
 	s, _ := passwordSite(t)
 	control := t.TempDir()
+	dropHealth := t.Name() == "TestUpgradeHelperRealServerHealthReadFailure"
 	serverBinary := filepath.Join(control, "server")
 	if realServer {
-		build := exec.Command("go", "build", "-o", serverBinary, ".")
+		args := []string{"build", "-o", serverBinary}
+		if dropHealth {
+			args = append(args, "-ldflags=-X=main.version=2.0.0")
+		}
+		args = append(args, ".")
+		build := exec.Command("go", args...)
 		if output, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build server: %v\n%s", err, output)
 		}
@@ -123,6 +136,9 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string, real
 	}
 	cmd := exec.Command("sh", "tests/upgrade-restore-synthetic.sh", mode)
 	cmd.Env = append(os.Environ(), "HD_REPRO_CONTROL="+control, "TMPDIR="+t.TempDir())
+	if dropHealth {
+		cmd.Env = append(cmd.Env, "HD_REPRO_DROP_HEALTH=1")
+	}
 	out, err := os.Create(filepath.Join(control, "output"))
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +261,7 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string, real
 					Version string `json:"version"`
 					Owned   bool   `json:"owned"`
 				}
-				if err := json.Unmarshal(body, &report); err != nil || report.Version == "" || report.Version == "2.0.0" || !report.Owned {
+				if err := json.Unmarshal(body, &report); err != nil || report.Version == "" || (report.Version == "2.0.0") != dropHealth || !report.Owned {
 					t.Fatalf("unexpected candidate version response: %s (%v)", body, err)
 				}
 				break
@@ -254,6 +270,25 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string, real
 				t.Fatal("helper did not probe the built server")
 			}
 			time.Sleep(50 * time.Millisecond)
+		}
+		if dropHealth {
+			deadline = time.Now().Add(5 * time.Second)
+			for {
+				body, err := os.ReadFile(filepath.Join(work, "candidate-health"))
+				if err == nil {
+					var report struct {
+						Owned bool `json:"owned"`
+					}
+					if err := json.Unmarshal(body, &report); err != nil || !report.Owned {
+						t.Fatalf("unexpected candidate health: %s (%v)", body, err)
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("helper did not probe candidate health")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
 		}
 	}
 	candidate := &site{t: t, url: string(serverURL)}

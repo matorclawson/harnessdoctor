@@ -55,6 +55,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.path == '/api/version':
                 (root / 'candidate-probe.tmp').write_bytes(body)
                 (root / 'candidate-probe.tmp').replace(root / 'candidate-probe')
+            if self.path == '/api/health' and (root / 'drop-candidate-health').exists():
+                (root / 'candidate-health.tmp').write_bytes(body)
+                (root / 'candidate-health.tmp').replace(root / 'candidate-health')
+                self.close_connection = True; return
             self.send_response(code); self.end_headers(); self.wfile.write(body); return
         self.send_response(200); self.end_headers()
         self.wfile.write(b'{"owned":true}' if self.path == '/api/health' else b'{"version":"1.0.0"}')
@@ -63,6 +67,7 @@ server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
 (root / 'port').write_text(str(server.server_port))
 server.serve_forever()
 PY
+if [ "${HD_REPRO_DROP_HEALTH:-}" = 1 ]; then touch "$work/drop-candidate-health"; fi
 python3 "$work/server_fixture.py" "$work" & pid=$!
 i=0
 while [ ! -s "$work/port" ]; do i=$((i+1)); [ "$i" -lt 100 ] || exit 1; sleep 0.1; done
