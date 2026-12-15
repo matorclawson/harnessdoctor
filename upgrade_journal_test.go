@@ -113,6 +113,34 @@ func TestUpgradeJournalReadFailsClosed(t *testing.T) {
 	}
 }
 
+func TestUpgradeJournalRejectsSpecialModeBits(t *testing.T) {
+	path := t.TempDir()
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := writeUpgradeJournalAt(dir, upgradeJournal{1, "v1.2.3", upgradeSwitching}); err != nil {
+		t.Fatal(err)
+	}
+	journal := filepath.Join(path, "upgrade-journal.json")
+	for _, bit := range []os.FileMode{os.ModeSetuid, os.ModeSetgid, os.ModeSticky} {
+		if err := os.Chmod(journal, 0600|bit); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(journal)
+		if err != nil || info.Mode()&bit == 0 {
+			t.Fatalf("fixture did not set %v: %v %v", bit, info, err)
+		}
+		if _, err := readUpgradeJournal(path); err == nil {
+			t.Fatalf("path reader accepted %v", bit)
+		}
+		if _, err := readUpgradeJournalAt(dir); err == nil {
+			t.Fatalf("descriptor reader accepted %v", bit)
+		}
+	}
+}
+
 func TestUpgradeJournalTransitions(t *testing.T) {
 	phases := []upgradePhase{upgradeAccepted, upgradeVerified, upgradeBackedUp, upgradeSwitching, upgradeChecking, upgradeRollingBack, upgradeSucceeded, upgradeRolledBack, upgradeRollbackFailed, upgradeAborted}
 	allowed := map[[2]upgradePhase]bool{

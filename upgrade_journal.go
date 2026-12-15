@@ -36,7 +36,7 @@ func readUpgradeJournal(dir string) (upgradeJournal, error) {
 	if err != nil {
 		return upgradeJournal{}, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
 		return upgradeJournal{}, errors.New("invalid upgrade journal file")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 4097))
@@ -187,7 +187,7 @@ func readUpgradeJournalAt(dir *os.File) (upgradeJournal, error) {
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	dst, dok := dirInfo.Sys().(*syscall.Stat_t)
-	if !ok || !dok || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || st.Uid != dst.Uid || st.Nlink != 1 {
+	if !ok || !dok || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 || st.Uid != dst.Uid || st.Nlink != 1 {
 		return upgradeJournal{}, errors.New("invalid upgrade journal file")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 4097))
