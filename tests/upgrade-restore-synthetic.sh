@@ -1,0 +1,84 @@
+#!/bin/sh
+# Isolated demonstration of current helper rollback ordering. No real server,
+# account or credentials are used; the candidate's security change is simulated.
+set -eu
+: "${TMPDIR:?Set TMPDIR to an approved scratch directory}"
+work=$(mktemp -d "${TMPDIR%/}/hdrestore.XXXXXX")
+pid=
+cleanup() { [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; [ -z "$pid" ] || wait "$pid" 2>/dev/null || true; rm -rf "$work"; }
+trap cleanup EXIT HUP INT TERM
+mkdir -p "$work/base/releases/1.0.0" "$work/data" "$work/config" "$work/etc" "$work/units" "$work/asset/harnessdoctor"
+printf 'old-security-state\n' > "$work/data/security"
+printf 'old\n' > "$work/state"
+ln -s releases/1.0.0 "$work/base/current"
+cat > "$work/base/releases/1.0.0/run" <<'RUN'
+#!/bin/sh
+[ "$1" != discover ] || { echo '{"version":"1.0.0","count_pairings":true}'; exit; }
+[ "$1" != count-pairings ] || { echo 0; exit; }
+exit 1
+RUN
+cat > "$work/asset/harnessdoctor/run" <<'RUN'
+#!/bin/sh
+[ "$1" != discover ] || { echo '{"version":"2.0.0","count_pairings":true}'; exit; }
+[ "$1" != count-pairings ] || { echo 0; exit; }
+exit 1
+RUN
+chmod 755 "$work/base/releases/1.0.0/run" "$work/asset/harnessdoctor/run"
+if command -v sha256sum >/dev/null; then checksum=sha256sum; else checksum='shasum -a 256'; fi
+(cd "$work/asset/harnessdoctor" && $checksum run > SHA256SUMS)
+(cd "$work/asset" && zip -qr "$work/release.zip" harnessdoctor)
+(cd "$work" && $checksum release.zip > SHA256SUMS)
+cat > "$work/server_fixture.py" <<'PY'
+import http.server, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        state = (root / 'state').read_text().strip()
+        if state == 'stopped':
+            self.close_connection = True; return
+        self.send_response(200); self.end_headers()
+        self.wfile.write(b'{"owned":true}' if self.path == '/api/health' else b'{"version":"1.0.0"}')
+    def log_message(self, *args): pass
+server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+(root / 'port').write_text(str(server.server_port))
+server.serve_forever()
+PY
+python3 "$work/server_fixture.py" "$work" & pid=$!
+i=0
+while [ ! -s "$work/port" ]; do i=$((i+1)); [ "$i" -lt 100 ] || exit 1; sleep 0.1; done
+url="http://127.0.0.1:$(cat "$work/port")"
+cat > "$work/service" <<SERVICE
+#!/bin/sh
+if [ "\$1" = stop ]; then printf 'stopped\\n' > '$work/state'; exit; fi
+if [ "\$(readlink '$work/base/current')" = releases/2.0.0 ]; then
+ printf 'new-security-state\\n' > '$work/data/security'
+ printf 'candidate\\n' > '$work/state'
+ touch '$work/mutation'
+else
+ printf 'old\\n' > '$work/state'
+fi
+SERVICE
+chmod 755 "$work/service"
+printf '%s/current/run server\n' "$work/base" > "$work/units/service"
+cat > "$work/etc/upgrade.env" <<SETTINGS
+HARNESSDOCTOR_BASE="$work/base"
+HARNESSDOCTOR_DATA="$work/data"
+HARNESSDOCTOR_CONFIG="$work/config"
+HARNESSDOCTOR_HEALTH="$url"
+HARNESSDOCTOR_SERVICE_CMD="$work/service"
+HARNESSDOCTOR_UNIT="$work/units/service"
+SETTINGS
+chmod 600 "$work/etc/upgrade.env"
+# The candidate deliberately reports the wrong version; send TERM after its
+# simulated mutation to trigger the real helper's interruption recovery path.
+HARNESSDOCTOR_TEST_PREFIX="$work" sh upgrade.sh "$work/release.zip" > "$work/out" 2>&1 & upgrade=$!
+i=0
+while [ ! -e "$work/mutation" ]; do
+ i=$((i+1)); if [ "$i" -ge 200 ] || ! kill -0 "$upgrade" 2>/dev/null; then cat "$work/out" >&2; exit 1; fi
+ sleep 0.1
+done
+kill -TERM "$upgrade"
+wait "$upgrade" && { echo 'interrupted upgrade succeeded' >&2; exit 1; }
+grep -q 'Rolled back' "$work/out" || { cat "$work/out" >&2; exit 1; }
+[ "$(cat "$work/data/security")" = old-security-state ] || { cat "$work/out" >&2; exit 1; }
+echo 'Synthetic candidate security mutation was overwritten by helper recovery.'
