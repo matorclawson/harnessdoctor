@@ -55,6 +55,7 @@ func parseBoundUpgradeState(b []byte) (boundUpgradeState, error) {
 		return s, bad
 	}
 	seen := map[string]bool{}
+	version := 0
 	for d.More() {
 		tok, err = d.Token()
 		k, ok := tok.(string)
@@ -62,6 +63,12 @@ func parseBoundUpgradeState(b []byte) (boundUpgradeState, error) {
 			return s, bad
 		}
 		seen[k] = true
+		if k == "schema" {
+			if d.Decode(&version) != nil {
+				return s, bad
+			}
+			continue
+		}
 		var dst *string
 		switch k {
 		case "job_id":
@@ -87,7 +94,7 @@ func parseBoundUpgradeState(b []byte) (boundUpgradeState, error) {
 	if err != nil || tok != json.Delim('}') {
 		return s, bad
 	}
-	if _, err = d.Token(); err != io.EOF || len(seen) != 6 || !s.valid() {
+	if _, err = d.Token(); err != io.EOF || len(seen) != 7 || version != 1 || !s.valid() {
 		return s, bad
 	}
 	return s, nil
@@ -98,13 +105,14 @@ func writeBoundUpgradeState(dir *os.File, s boundUpgradeState, rename func(int, 
 		return errors.New("invalid bound journal")
 	}
 	data, err := json.Marshal(struct {
+		Schema               int    `json:"schema"`
 		JobID                string `json:"job_id"`
 		Tag                  string `json:"tag"`
 		Phase                string `json:"phase"`
 		PreviousRelease      string `json:"previous_release"`
 		BackupID             string `json:"backup_id"`
 		BackupManifestSHA256 string `json:"backup_manifest_sha256"`
-	}{s.JobID, s.Tag, s.Phase, s.PreviousRelease, s.BackupID, s.BackupManifestSHA256})
+	}{1, s.JobID, s.Tag, s.Phase, s.PreviousRelease, s.BackupID, s.BackupManifestSHA256})
 	if err != nil {
 		return err
 	}

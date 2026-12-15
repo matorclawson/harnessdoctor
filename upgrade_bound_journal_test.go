@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -47,5 +48,40 @@ func TestBoundJournalRejectsAmbiguity(t *testing.T) {
 		if _, err := parseBoundUpgradeState([]byte(s)); err == nil {
 			t.Fatalf("accepted %q", s)
 		}
+	}
+}
+
+func TestBoundJournalRejectsUnknownVersion(t *testing.T) {
+	dir, err := os.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	s := boundUpgradeState{JobID: strings.Repeat("a", 32), Tag: "v1.2.4", PreviousRelease: "v1.2.3", Phase: "pending"}
+	if err := writeBoundUpgradeState(dir, s, unix.Renameat, func(d *os.File) error { return d.Sync() }); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(dir.Name() + "/bound-upgrade.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(b, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []any{nil, float64(2), "1"} {
+		fields["schema"] = value
+		b, err = json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = parseBoundUpgradeState(b); err == nil {
+			t.Fatalf("accepted schema %v", value)
+		}
+	}
+	delete(fields, "schema")
+	b, _ = json.Marshal(fields)
+	if _, err = parseBoundUpgradeState(b); err == nil {
+		t.Fatal("accepted missing schema")
 	}
 }
