@@ -257,6 +257,8 @@ func collectorCommand(args []string) error {
 		}, scope)
 	}()
 	defer func() { cancel(); <-scanned }()
+	var scanWorker collectorScanWorker
+	var scanUnavailable bool
 	var meter usageMeter
 	loaded := false
 	deliveryStarted := false
@@ -377,13 +379,22 @@ func collectorCommand(args []string) error {
 		if c.FindLogs {
 			table = readProcesses(ctx)
 		}
-		// A blocked filesystem open cannot be canceled by a Go context. Make
-		// this stage visible while leaving admission and the outbox untouched.
-		logs := monitoredCollectorScan(ctx, 2*time.Minute, func() map[string]transcript {
-			return findLogs(ctx, home, c, sample, table)
-		}, func() {
-			note("collector: transcript discovery has not finished for two minutes")
+		// One blocked filesystem open must not stop the sweep, and no late
+		// lookup may be mistaken for the current inventory. The worker owns
+		// detached inputs and a missing result is an unknown lookup.
+		scanConfig, scanSample, scanTable := snapshotCollectorScan(c, sample, table)
+		logs, scanOK := scanWorker.run(ctx, 2*time.Second, func() map[string]transcript {
+			return findLogs(ctx, home, scanConfig, scanSample, scanTable)
 		})
+		if !scanOK != scanUnavailable && ctx.Err() == nil {
+			if scanOK {
+				note("collector: transcript discovery is answering again")
+			} else {
+				note("collector: transcript discovery unavailable; usage is unknown")
+			}
+			scanUnavailable = !scanOK
+		}
+		logs = collectorScanResult(ctx, home, c, sample, logs, scanOK)
 		sweep = context.WithValue(sweep, logKey{}, logs)
 		sweep = context.WithValue(sweep, emailKey{}, c.ConfigEmail)
 		sharer.step(ctx, p, c.Seats, logs, time.Now())
