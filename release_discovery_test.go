@@ -168,3 +168,19 @@ func TestReleaseCheckAccessMiddleware(t *testing.T) {
 		t.Fatalf("owner: %d calls %d", result.Code, calls)
 	}
 }
+
+func TestReleaseCheckStandaloneMiddleware(t *testing.T) {
+	a, err := newAccess("127.0.0.1:8812", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	var cache releaseCache
+	h := a.wrap(releaseCheckHandler(false, &cache, func(context.Context) (string, error) { calls++; return "v1.2.3", nil }), nil)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8812/api/release-check", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden || calls != 0 {
+		t.Fatalf("standalone status %d calls %d", w.Code, calls)
+	}
+}

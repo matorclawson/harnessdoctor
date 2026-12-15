@@ -142,7 +142,7 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	}
 	// It is worth nothing anywhere else.
 	var any map[string]any
-	for _, other := range []string{"/api/collector/batch", "/api/collector/status", activityPath} {
+	for _, other := range []string{"/api/collector/batch", "/api/collector/status", activityPath, "/api/release-check"} {
 		if send(ctx, p, other, struct{}{}, &any) == nil {
 			t.Fatal("a read-only key was accepted at", other)
 		}
