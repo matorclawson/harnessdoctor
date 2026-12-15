@@ -147,6 +147,25 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 			t.Fatal("a read-only key was accepted at", other)
 		}
 	}
+	// A correctly signed GET must not turn a reader into an owner either.
+	const releasePath = "/api/release-check"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.Server+releasePath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp, nonce := strconv.FormatInt(now(), 10), secret(16)
+	req.Header.Set("HD-Device", p.ID)
+	req.Header.Set("HD-Time", stamp)
+	req.Header.Set("HD-Nonce", nonce)
+	req.Header.Set("HD-Signature", base64.StdEncoding.EncodeToString(ed25519.Sign(p.Key, signedText(p.ID, http.MethodGet, releasePath, stamp, nonce, nil))))
+	res, err := clientHTTP.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("reader-signed release GET: got %d, want 401", res.StatusCode)
+	}
 	if code := s.signedStart(p); code == 200 {
 		t.Fatal("a read-only key began a sign-in")
 	}
