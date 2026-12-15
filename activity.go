@@ -224,7 +224,7 @@ func activityLines(targets []Target, found map[string]transcript) []sharedLine {
 		var f *os.File
 		cli := t.CLI
 		if t.Log != "" {
-			f, _ = os.Open(t.Log)
+			f, _ = openConfiguredLog(t.Log)
 		} else if log := found[t.ID]; log.path != "" {
 			f, cli = openTranscript(log), log.cli
 		}

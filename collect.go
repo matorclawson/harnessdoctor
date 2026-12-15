@@ -131,8 +131,27 @@ func modelName(v string) string {
 const tailWindow = 4 << 20 // bytes of a transcript read in one sweep
 
 // Commit offsets only at whole lines. Oversized lines are drained without retaining their contents.
+// openConfiguredLog permits an explicitly configured symlink, but does not
+// wait for a FIFO writer and never treats a device or directory as a log.
+func openConfiguredLog(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, errors.New("configured log is not a regular file")
+	}
+	return f, nil
+}
+
 func tail(path, cli string, u Usage, window *int) (Usage, error) {
-	f, e := os.Open(path)
+	f, e := openConfiguredLog(path)
 	if e != nil {
 		return u, e
 	}
