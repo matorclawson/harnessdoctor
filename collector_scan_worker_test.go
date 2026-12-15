@@ -80,3 +80,51 @@ func TestCollectorScanSnapshotDetachesInputs(t *testing.T) {
 		t.Fatal("snapshot shared mutable inputs")
 	}
 }
+
+func TestCollectorScanSnapshotSurvivesWorkerTimeout(t *testing.T) {
+	c := Config{FindLogs: true, Seats: []Target{{ID: "original"}}}
+	p := paneSample{panes: map[string]*sampledPane{"%1": {sessions: []string{"first"}}}}
+	table := []censusProcess{{Args: []string{"before"}}}
+	snapC, snapP, snapTable := snapshotCollectorScan(c, p, table)
+	release := make(chan struct{})
+	observed := make(chan bool, 1)
+	var worker collectorScanWorker
+	_, complete := worker.run(context.Background(), 20*time.Millisecond, func() map[string]transcript {
+		<-release
+		observed <- snapC.Seats[0].ID == "original" && snapP.panes["%1"].sessions[0] == "first" && snapTable[0].Args[0] == "before"
+		return nil
+	})
+	if complete {
+		t.Fatal("blocked worker unexpectedly completed")
+	}
+	c.Seats[0].ID = "new"
+	p.panes["%1"].sessions[0] = "new"
+	table[0].Args[0] = "new"
+	close(release)
+	select {
+	case ok := <-observed:
+		if !ok {
+			t.Fatal("late worker saw later mutations")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("worker did not resume")
+	}
+}
+
+func TestCollectorScanTimeoutCarriesUsageOnlyForBoundedPeriod(t *testing.T) {
+	c := Config{FindLogs: true, Seats: []Target{{ID: "a"}}}
+	found := collectorScanResult(context.Background(), "", c, paneSample{}, nil, false)
+	prev := Seat{ID: "a", Window: 1000, Usage: Usage{Tokens: 900, At: 50}}
+	var h holds
+	for _, tc := range []struct {
+		at   int64
+		want int
+	}{{1000, 900}, {1000 + carrySeconds - 1, 900}, {1000 + carrySeconds, 0}} {
+		var got Seat
+		carried := h.carried("a", found["a"].unknown, prev, tc.at)
+		readFound(context.WithValue(context.Background(), logKey{}, found), c.Seats[0], carried, &got)
+		if got.Usage.Tokens != tc.want {
+			t.Fatalf("at %d got %d tokens, want %d", tc.at, got.Usage.Tokens, tc.want)
+		}
+	}
+}
