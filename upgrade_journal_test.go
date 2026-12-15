@@ -148,6 +148,11 @@ func TestUpgradeJournalRejectsSpecialModeBits(t *testing.T) {
 		t.Fatal(err)
 	}
 	journal := filepath.Join(path, "upgrade-journal.json")
+	// Some test volumes inherit a group the test user does not belong to;
+	// kernels may then silently clear setgid during chmod.
+	if err := os.Chown(journal, -1, os.Getgid()); err != nil {
+		t.Fatal(err)
+	}
 	for _, bit := range []os.FileMode{os.ModeSetuid, os.ModeSetgid, os.ModeSticky} {
 		if err := os.Chmod(journal, 0600|bit); err != nil {
 			t.Fatal(err)
