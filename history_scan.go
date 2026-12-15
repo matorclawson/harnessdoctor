@@ -192,9 +192,13 @@ func historyFileUnchanged(before, after os.FileInfo) bool {
 // openHistoryRoot walks the configured absolute path with no-follow opens.
 // Symlink components are rejected so replacement cannot redirect the scan.
 func openHistoryRoot(path string) *os.File {
-	path, err := filepath.Abs(path)
-	if err != nil {
+	if !filepath.IsAbs(path) {
 		return nil
+	}
+	for _, name := range strings.Split(path, "/") {
+		if name == ".." {
+			return nil
+		}
 	}
 	f, err := os.Open("/")
 	if err != nil {

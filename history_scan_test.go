@@ -80,6 +80,19 @@ func TestScanHistoryCoverage(t *testing.T) {
 	}
 }
 
+func TestHistoryRootRequiresExplicitAbsolutePath(t *testing.T) {
+	root := t.TempDir()
+	limits := historyLimits{Entries: 10, Files: 10, Depth: 1}
+	for _, path := range []string{"", ".", "relative/path", root + "/../" + filepath.Base(root)} {
+		if got := scanHistory(context.Background(), []historyRoot{{path, "codex"}}, limits); got.Complete {
+			t.Fatalf("root %q unexpectedly complete: %#v", path, got)
+		}
+	}
+	if got := scanHistory(context.Background(), []historyRoot{{root, "codex"}}, limits); !got.Complete {
+		t.Fatalf("absolute root not accepted: %#v", got)
+	}
+}
+
 func TestHistoryChildStaysWithinOpenedDirectory(t *testing.T) {
 	base := t.TempDir()
 	original := filepath.Join(base, "original")
