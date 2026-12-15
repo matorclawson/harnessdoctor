@@ -16,6 +16,7 @@ import (
 // incomplete scan must never be used to infer absence or retire prior rows.
 type historyScan struct {
 	Sessions map[string]historyMetadata
+	Files    map[fileID]string // only stable, unambiguous file evidence
 	Complete bool
 }
 
@@ -28,13 +29,14 @@ const maxHistoryOpenDirs = 32
 // scanHistory reads only explicitly configured roots. Errors, exhausted
 // budgets and unvisited directories always make coverage incomplete.
 func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits) historyScan {
-	out := historyScan{Sessions: map[string]historyMetadata{}, Complete: true}
+	out := historyScan{Sessions: map[string]historyMetadata{}, Files: map[fileID]string{}, Complete: true}
 	if limits.Entries <= 0 || limits.Files <= 0 || limits.Depth < 0 || len(roots) == 0 {
 		out.Complete = false
 		return out
 	}
 	entries, files := 0, 0
 	conflicts := map[string]bool{}
+	badFiles := map[fileID]bool{}
 	stopped := false
 	var walk func(*os.File, string, int)
 	walk = func(f *os.File, harness string, depth int) {
@@ -121,6 +123,15 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					meta.Partial = true
 				}
 				out.Sessions[key] = meta
+				if fid, ok := identity(before); ok && !meta.Partial && !badFiles[fid] {
+					if previous, exists := out.Files[fid]; exists && previous != key {
+						delete(out.Files, fid)
+						badFiles[fid] = true
+						out.Complete = false
+					} else {
+						out.Files[fid] = key
+					}
+				}
 			}
 			if err == io.EOF {
 				return
@@ -146,6 +157,12 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 			continue
 		}
 		walk(f, root.Harness, 0)
+	}
+	for fid, key := range out.Files {
+		meta, ok := out.Sessions[key]
+		if !ok || meta.Partial {
+			delete(out.Files, fid)
+		}
 	}
 	return out
 }
