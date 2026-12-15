@@ -202,3 +202,109 @@ func TestCollectorCrashDuringCompactionPreservesOriginals(t *testing.T) {
 		t.Fatalf("after recovery: %+v, %v", after, err)
 	}
 }
+
+func TestCollectorCrashAfterCheckpointBeforeRetain(t *testing.T) {
+	if os.Getenv("HD_CHECKPOINT_CHILD") == "1" {
+		raw, err := base64.StdEncoding.DecodeString(os.Getenv("HD_CRASH_PROFILE"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var p profile
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.Background()
+		q, err := openOutbox(ctx, os.Getenv("HD_CRASH_OUTBOX"), 1<<20, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"a", "b"} {
+			if err := q.put(ctx, session(id)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		batch, err := q.batch(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var res struct {
+			Status string
+			Next   int64
+		}
+		if err := send(ctx, p, "/api/collector/batch", batch, &res); err != nil || res.Status != "live" || res.Next != batch.First+1 {
+			t.Fatalf("server acceptance: %+v %v", res, err)
+		}
+		q.Lock()
+		err = q.moveUsing(ctx, res.Next, false, false, func(context.Context, map[d.Partition]int64) error {
+			fmt.Fprintln(os.Stdout, "checkpointed")
+			var b [1]byte
+			_, _ = os.Stdin.Read(b[:])
+			return nil
+		})
+		q.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	e, fleet, p := collectorServer(t)
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "outbox")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestCollectorCrashAfterCheckpointBeforeRetain$")
+	cmd.Env = append(os.Environ(), "HD_CHECKPOINT_CHILD=1", "HD_CRASH_OUTBOX="+path, "HD_CRASH_PROFILE="+base64.StdEncoding.EncodeToString(raw))
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = input.Close() }()
+	marker := make(chan string, 1)
+	go func() { line, _ := bufio.NewReader(output).ReadString('\n'); marker <- line }()
+	select {
+	case line := <-marker:
+		if line != "checkpointed\n" {
+			t.Fatalf("child marker %q", line)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("child did not checkpoint")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("child was not killed")
+	}
+	ctx := context.Background()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	batch, err := q.batch(ctx, 64)
+	if err != nil || batch.First != 1 || len(batch.Events) != 1 || batch.Events[0].Session.ID != "b" {
+		t.Fatalf("after reopen: %+v, %v", batch, err)
+	}
+	drain(t, p, q, always)
+	if e.prior("a").ID != "a" || e.prior("b").ID != "b" {
+		t.Fatal("server did not retain both observations")
+	}
+	fleet.Lock()
+	next := fleet.state.Devices[p.ID].Next
+	fleet.Unlock()
+	if next != 2 {
+		t.Fatalf("server offset = %d, want 2", next)
+	}
+}
