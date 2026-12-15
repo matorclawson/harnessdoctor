@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -56,6 +57,50 @@ func TestContractSignOutRecord(t *testing.T) {
 			}
 			read()
 		})
+	}
+}
+
+func TestSignOutOldBackupAllowsPasswordLoginAfterReopen(t *testing.T) {
+	s, owner := passwordSite(t)
+	recordPath := s.f.path
+	passwordPath := passwordPath(s.f)
+	oldRecord, err := os.ReadFile(recordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldPassword, err := os.ReadFile(passwordPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := s.browser().password("owner", testPassword, ""); code != 303 {
+		t.Fatal("fixture password sign-in failed", code)
+	}
+	owner.post("/owner/revoke")
+	if code, _ := s.browser().password("owner", testPassword, ""); code == 303 {
+		t.Fatal("password sign-in succeeded after sign-out everywhere")
+	}
+	// Restore the two files from the synthetic snapshot and reopen the fleet.
+	for path, data := range map[string][]byte{recordPath: oldRecord, passwordPath: oldPassword} {
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := openFleet(filepath.Dir(recordPath), s.e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := newAccess("127.0.0.1:8812", "", s.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.e.fleet = f
+	server := httptest.NewUnstartedServer(a.wrap(handler(s.e, false, t.TempDir()), f))
+	a.allowed[server.Listener.Addr().String()] = true
+	server.Start()
+	t.Cleanup(server.Close)
+	restored := &site{t: t, a: a, e: s.e, f: f, url: server.URL, key: s.key}
+	if code, _ := restored.browser().password("owner", testPassword, ""); code != 303 {
+		t.Fatal("old password sign-in did not return after restore", code)
 	}
 }
 
