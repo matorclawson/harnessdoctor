@@ -3,6 +3,8 @@
 # account or credentials are used; the candidate's security change is simulated.
 set -eu
 : "${TMPDIR:?Set TMPDIR to an approved scratch directory}"
+mode=${1:-interrupt}
+case "$mode" in interrupt|health-timeout) ;; *) echo 'usage: upgrade-restore-synthetic.sh [interrupt|health-timeout]' >&2; exit 2;; esac
 work=$(mktemp -d "${TMPDIR%/}/hdrestore.XXXXXX")
 pid=
 cleanup() { [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; [ -z "$pid" ] || wait "$pid" 2>/dev/null || true; rm -rf "$work"; }
@@ -69,16 +71,17 @@ HARNESSDOCTOR_SERVICE_CMD="$work/service"
 HARNESSDOCTOR_UNIT="$work/units/service"
 SETTINGS
 chmod 600 "$work/etc/upgrade.env"
-# The candidate deliberately reports the wrong version; send TERM after its
-# simulated mutation to trigger the real helper's interruption recovery path.
+# The candidate deliberately reports the wrong version. Exercise either TERM
+# after its simulated mutation, or the helper's natural health-check timeout.
 HARNESSDOCTOR_TEST_PREFIX="$work" sh upgrade.sh "$work/release.zip" > "$work/out" 2>&1 & upgrade=$!
 i=0
 while [ ! -e "$work/mutation" ]; do
  i=$((i+1)); if [ "$i" -ge 200 ] || ! kill -0 "$upgrade" 2>/dev/null; then cat "$work/out" >&2; exit 1; fi
  sleep 0.1
 done
-kill -TERM "$upgrade"
-wait "$upgrade" && { echo 'interrupted upgrade succeeded' >&2; exit 1; }
+if [ "$mode" = interrupt ]; then kill -TERM "$upgrade"; fi
+wait "$upgrade" && { echo 'failed upgrade succeeded' >&2; exit 1; }
+if [ "$mode" = health-timeout ]; then grep -q 'failed its health check' "$work/out" || { cat "$work/out" >&2; exit 1; }; fi
 grep -q 'Rolled back' "$work/out" || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/data/security")" = old-security-state ] || { cat "$work/out" >&2; exit 1; }
 echo 'Synthetic candidate security mutation was overwritten by helper recovery.'
