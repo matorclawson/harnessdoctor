@@ -86,6 +86,9 @@ if [ "$mode" = kill ]; then
  [ "$(readlink "$work/base/current")" = releases/2.0.0 ] || { cat "$work/out" >&2; exit 1; }
  [ "$(cat "$work/data/security")" = new-security-state ] || { cat "$work/out" >&2; exit 1; }
  [ -d "$work/base/upgrade.lock" ] || { cat "$work/out" >&2; exit 1; }
+ set -- "$work"/base/backups/*/data/security
+ [ "$#" = 1 ] && [ -f "$1" ] && [ "$(cat "$1")" = old-security-state ] || { echo 'fixture backup missing or changed' >&2; exit 1; }
+ fixture_backup=$1
  if HARNESSDOCTOR_TEST_PREFIX="$work" sh upgrade.sh "$work/release.zip" > "$work/retry" 2>&1; then
   echo 'retry unexpectedly succeeded after helper kill' >&2; exit 1
  fi
@@ -99,7 +102,8 @@ if [ "$mode" = kill ]; then
  fi
  grep -q 'NOT serving' "$work/retry-cleared" || { cat "$work/retry-cleared" >&2; exit 1; }
  [ "$(readlink "$work/base/current")" = releases/2.0.0 ] && [ "$(cat "$work/data/security")" = new-security-state ] || exit 1
- echo 'Retry refused the fixture lock; after its removal the helper still did not recover the interrupted job.'
+ [ -f "$fixture_backup" ] && [ "$(cat "$fixture_backup")" = old-security-state ] || { echo 'retry changed the fixture backup' >&2; exit 1; }
+ echo 'Retries did not recover the interrupted job; the synthetic backup remained intact.'
  exit 0
 fi
 if [ "$mode" = health-timeout ]; then grep -q 'failed its health check' "$work/out" || { cat "$work/out" >&2; exit 1; }; fi
