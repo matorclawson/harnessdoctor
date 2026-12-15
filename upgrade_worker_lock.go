@@ -65,3 +65,20 @@ func lockUpgradeWorkerAt(dir *os.File) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// lockUpgradeWorkerDirectoryAt is an unwired experiment. It locks the pinned
+// directory inode, eliminating a separately replaceable lock-file entry. The
+// caller must establish stable directory identity and trusted supervisor
+// admission across restarts; this function does not establish either.
+func lockUpgradeWorkerDirectoryAt(dir *os.File) (*os.File, error) {
+	fd, err := unix.Openat(int(dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	lock := os.NewFile(uintptr(fd), "upgrade-worker-directory-lock")
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		return nil, err
+	}
+	return lock, nil
+}

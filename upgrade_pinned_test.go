@@ -397,3 +397,55 @@ func TestUpgradePinnedLockFileReplacementSplitsLock(t *testing.T) {
 		t.Fatal("fixture did not replace lock inode")
 	}
 }
+
+func TestUpgradeDirectoryLockAcrossProcesses(t *testing.T) {
+	if path := os.Getenv("HD_DIRECTORY_LOCK_TEST"); path != "" {
+		dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		lock, err := lockUpgradeWorkerDirectoryAt(dir)
+		if os.Getenv("HD_DIRECTORY_LOCK_EXPECT") == "blocked" {
+			if err == nil {
+				lock.Close()
+				t.Fatal("child acquired held directory lock")
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock.Close()
+		return
+	}
+	path := t.TempDir()
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	lock, err := lockUpgradeWorkerDirectoryAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := func(expect string) {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestUpgradeDirectoryLockAcrossProcesses$")
+		cmd.Env = append(os.Environ(), "HD_DIRECTORY_LOCK_TEST="+path, "HD_DIRECTORY_LOCK_EXPECT="+expect)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("child: %v: %s", err, out)
+		}
+	}
+	file := filepath.Join(path, "worker.lock")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	child("blocked")
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	child("acquired")
+}
