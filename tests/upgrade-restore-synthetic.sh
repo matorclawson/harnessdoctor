@@ -12,6 +12,8 @@ cleanup() { [ -z "$upgrade" ] || kill "$upgrade" 2>/dev/null || true; [ -z "$upg
 trap cleanup EXIT HUP INT TERM
 mkdir -p "$work/base/releases/1.0.0" "$work/data" "$work/config" "$work/etc" "$work/units" "$work/asset/harnessdoctor"
 printf 'old-security-state\n' > "$work/data/security"
+mkdir "$work/data/fixture-extra"
+printf 'retained-fixture-data\n' > "$work/data/fixture-extra/value"
 if [ -n "${HD_REPRO_CONTROL:-}" ]; then
  cp "$HD_REPRO_CONTROL/collectors.json" "$HD_REPRO_CONTROL/owner-password.json" "$work/data/"
  printf '%s\n' "$work" > "$HD_REPRO_CONTROL/work"
@@ -152,5 +154,6 @@ grep -q 'Rolled back' "$work/out" || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/data/security")" = old-security-state ] || { cat "$work/out" >&2; exit 1; }
 if [ -n "${HD_REPRO_CONTROL:-}" ]; then
  cp "$work/data/collectors.json" "$work/data/owner-password.json" "$HD_REPRO_CONTROL/"
+ cp -Rp "$work/data" "$HD_REPRO_CONTROL/restored-data"
 fi
 echo 'Synthetic candidate security mutation was overwritten by helper recovery.'

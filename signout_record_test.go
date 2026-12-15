@@ -327,11 +327,15 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string, real
 	}
 	var restored *site
 	if realServer {
+		extra, err := os.ReadFile(filepath.Join(control, "restored-data", "fixture-extra", "value"))
+		if err != nil || string(extra) != "retained-fixture-data\n" {
+			t.Fatalf("restored fixture data: %q (%v)", extra, err)
+		}
 		root := filepath.Join(control, "reopened")
 		if err := os.Mkdir(root, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(control, filepath.Join(root, "live")); err != nil {
+		if err := os.Symlink(filepath.Join(control, "restored-data"), filepath.Join(root, "live")); err != nil {
 			t.Fatal(err)
 		}
 		address := strings.TrimPrefix(string(serverURL), "http://")
