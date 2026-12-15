@@ -2,14 +2,24 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
+
+func TestMissingRepositoryRootIsIncomplete(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "missing")
+	found, cut := findRepositories(context.Background(), []string{root}, nil)
+	if len(found) != 0 || cut != root {
+		t.Fatalf("missing root was treated as complete: %v %q", found, cut)
+	}
+}
 
 func TestPartialInventoryRetainsMissingRepositories(t *testing.T) {
 	old := &localReport{At: 1, Repos: []localRepo{{ID: "one", ScannedAt: 1}, {ID: "two", ScannedAt: 1}}}
 	for _, partial := range []localReport{
 		{At: 2, Pending: 1, Repos: []localRepo{{ID: "one", ScannedAt: 2}}},
 		{At: 2, WalkCut: "/root", Repos: []localRepo{{ID: "one", ScannedAt: 2}}},
+		{At: 2, Incomplete: true, Repos: []localRepo{{ID: "one", ScannedAt: 2}}},
 	} {
 		got := retainPartialInventory(old, &partial)
 		if len(got.Repos) != 2 || got.Repos[0].ScannedAt != 2 || got.Repos[1].ID != "two" || got.Repos[1].ScannedAt != 1 {
@@ -43,6 +53,10 @@ func TestPartialInventoryDeliveryAndClear(t *testing.T) {
 	send(&localReport{At: now(), Pending: 1, Repos: []localRepo{{ID: "example/one"}}})
 	if got := e.repoSnapshot(); len(got.Repos) != 2 || got.Pending != 1 {
 		t.Fatalf("partial delivery: %+v", got)
+	}
+	send(&localReport{At: now(), Incomplete: true})
+	if got := e.repoSnapshot(); len(got.Repos) != 2 || !got.Incomplete {
+		t.Fatalf("incomplete source: %+v", got)
 	}
 	send(&localReport{At: now()})
 	if got := e.repoSnapshot(); len(got.Repos) != 0 {

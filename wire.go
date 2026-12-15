@@ -26,12 +26,13 @@ type localRepo struct {
 	Retired   string       `json:",omitempty"`
 }
 type localReport struct {
-	At       int64
-	Repos    []localRepo
-	Unmapped []string
-	Why      map[string]string `json:",omitempty"`
-	Pending  int               `json:",omitempty"`
-	WalkCut  string            `json:",omitempty"` // the root the folder search stopped in
+	At         int64
+	Repos      []localRepo
+	Unmapped   []string
+	Why        map[string]string `json:",omitempty"`
+	Pending    int               `json:",omitempty"`
+	WalkCut    string            `json:",omitempty"` // the root the folder search stopped in
+	Incomplete bool              `json:",omitempty"` // a configured source was unavailable or still being read
 }
 type observation struct {
 	Session    *Seat        `json:",omitempty"`
@@ -42,7 +43,7 @@ type observation struct {
 // repository disappeared. An unmarked empty report remains an opt-out clear.
 // Retained facts keep their own observation timestamps.
 func retainPartialInventory(previous, current *localReport) *localReport {
-	if previous == nil || current == nil || current.Pending == 0 && current.WalkCut == "" {
+	if previous == nil || current == nil || !current.Incomplete && current.Pending == 0 && current.WalkCut == "" {
 		return current
 	}
 	kept := *current
@@ -218,8 +219,8 @@ func (b *envelope) withoutDetail() bool {
 		}
 		if r := e.Repository; r != nil {
 			c := *r
-			found = found || len(c.Why) > 0 || c.Pending != 0 || c.WalkCut != ""
-			c.Why, c.Pending, c.WalkCut = nil, 0, ""
+			found = found || len(c.Why) > 0 || c.Pending != 0 || c.WalkCut != "" || c.Incomplete
+			c.Why, c.Pending, c.WalkCut, c.Incomplete = nil, 0, "", false
 			c.Repos = append([]localRepo(nil), r.Repos...)
 			for j := range c.Repos {
 				found = found || c.Repos[j].Summary != nil || len(c.Repos[j].Owners) > 0 || c.Repos[j].Failed != "" || c.Repos[j].Retired != ""
@@ -259,6 +260,7 @@ func (f *fleet) merged(at int64) RepoBoard {
 		report := reports[k]
 		b.Unmapped = append(b.Unmapped, report.Unmapped...)
 		b.Pending += report.Pending
+		b.Incomplete = b.Incomplete || report.Incomplete
 		if host := f.state.Devices[k].Host; report.WalkCut != "" && host != "" {
 			b.WalkCut = addOwner(b.WalkCut, report.WalkCut+" on "+host)
 		}

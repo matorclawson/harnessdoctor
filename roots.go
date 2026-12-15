@@ -51,7 +51,13 @@ func findRepositories(ctx context.Context, roots, authors []string) ([]string, s
 			if ctx.Err() != nil {
 				return filepath.SkipAll
 			}
-			if err != nil || !d.IsDir() {
+			if err != nil {
+				if cut == "" {
+					cut = root
+				}
+				return nil
+			}
+			if !d.IsDir() {
 				return nil
 			}
 			if seen >= rootFolders {
@@ -116,9 +122,10 @@ func committed(ctx context.Context, path string, authors []string) bool {
 // rootFinder walks apart from the sweep, so that a folder the system holds back
 // delays only newly found repositories.
 type rootFinder struct {
-	found   []string
-	at      time.Time
-	pending chan walked
+	found    []string
+	at       time.Time
+	pending  chan walked
+	complete bool
 }
 
 type walked struct {
@@ -131,6 +138,7 @@ type walked struct {
 func (r *rootFinder) targets(ctx context.Context, roots, authors []string) []Target {
 	if len(roots) == 0 {
 		r.found = nil
+		r.complete = true
 		walkCut.Store("")
 		return nil
 	}
@@ -145,6 +153,10 @@ func (r *rootFinder) targets(ctx context.Context, roots, authors []string) []Tar
 		select {
 		case w := <-r.pending:
 			r.found, r.pending = w.found, nil
+			r.complete = w.cut == "" && ctx.Err() == nil
+			if !r.complete {
+				r.at = time.Now().Add(-rootEvery + 15*time.Minute)
+			}
 			walkCut.Store(w.cut)
 		case <-time.After(checkoutPatience):
 		}

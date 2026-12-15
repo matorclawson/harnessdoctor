@@ -266,6 +266,7 @@ func collectorCommandWatchScan(args []string, watchLimit time.Duration, checkPro
 		chart := fileReader[[]chartSeat]{what: "the org chart", load: readChart}
 		retired := fileReader[map[string]string]{what: "the retired list", load: readRetired}
 		var below rootFinder
+		incomplete := false
 		reportRepositories(ctx, q, dir, scanning, func() []Target {
 			watched.Lock()
 			targets, path := slices.Clone(watched.targets), watched.chart
@@ -284,8 +285,10 @@ func collectorCommandWatchScan(args []string, watchLimit time.Duration, checkPro
 			if path != "" {
 				targets = withChart(targets, chart.read(path))
 			}
-			return append(targets, below.targets(ctx, roots, authors)...)
-		}, scope)
+			rootTargets := below.targets(ctx, roots, authors)
+			incomplete = path != "" && chart.problem != "" || len(roots) > 0 && (!below.complete || below.pending != nil)
+			return append(targets, rootTargets...)
+		}, scope, func() bool { return incomplete })
 	}()
 	defer func() { cancel(); <-scanned }()
 	var scanWorker collectorScanWorker
@@ -739,7 +742,7 @@ type reportQueue interface {
 
 // reportRepositories sends repository facts when they change, and now and then
 // when they do not. One sweep runs at a time.
-func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning func() bool, targets func() []Target, scope *followScope) {
+func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning func() bool, targets func() []Target, scope *followScope, sourceIncomplete func() bool) {
 	local := newScanner(dir)
 	var scanned int // the scope mark that local and sent belong to
 	var sent string
@@ -814,7 +817,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		}
 		wait = sooner(wait, local.pending)
 		// Dated from the sweep's start, so a later opt-out always covers it.
-		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending}
+		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending, Incomplete: sourceIncomplete != nil && sourceIncomplete()}
 		if root := cutRoot(); root != "" {
 			// A path is sent only where paths were agreed to.
 			report.WalkCut = "a search root"
@@ -825,7 +828,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		for _, r := range repos {
 			report.Repos = append(report.Repos, localRepo{r.ID, r.Trees, r.LocalHead, r.Branches, r.Base, r.ScannedAt, r.Truncated, r.Summary, r.Owners, r.Failed, retiredAs(r.ID)})
 		}
-		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending, report.WalkCut})
+		facts, err := json.Marshal([]any{report.Repos, report.Unmapped, report.Why, report.Pending, report.WalkCut, report.Incomplete})
 		if err != nil || string(facts) == sent && time.Since(sentAt) < 15*time.Minute {
 			continue
 		}

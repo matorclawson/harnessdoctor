@@ -364,7 +364,7 @@ func TestOptOutClearIsOwedAcrossRestarts(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reportRepositories(running, q, dir, scanning, func() []Target { return nil }, nil)
+		reportRepositories(running, q, dir, scanning, func() []Target { return nil }, nil, nil)
 	}()
 	defer func() { cancel(); <-done }()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
@@ -465,7 +465,7 @@ func TestFailedClearStaysAhead(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reportRepositories(ctx, q, dir, func() bool { return scanningOn(dir) }, func() []Target { return []Target{{ID: "a", Checkout: repo}} }, nil)
+		reportRepositories(ctx, q, dir, func() bool { return scanningOn(dir) }, func() []Target { return []Target{{ID: "a", Checkout: repo}} }, nil, nil)
 	}()
 	defer func() { cancel(); <-done }()
 	for deadline := time.Now().Add(45 * time.Second); ; time.Sleep(100 * time.Millisecond) {
@@ -515,7 +515,7 @@ func TestFollowOffDuringSweep(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		reportRepositories(ctx, q, dir, func() bool { return scanningOn(dir) }, targets, scope)
+		reportRepositories(ctx, q, dir, func() bool { return scanningOn(dir) }, targets, scope, nil)
 	}()
 	defer func() { cancel(); <-done }()
 	select {

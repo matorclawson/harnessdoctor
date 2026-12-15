@@ -89,13 +89,14 @@ type RepoChange struct {
 	Device       string `json:",omitempty"` // the collector whose report showed it
 }
 type RepoBoard struct {
-	At       int64
-	Version  int64 `json:",omitempty"` // goes up each time the server publishes a board
-	Repos    []RepoFact
-	Unmapped []string
-	Why      map[string]string `json:",omitempty"` // why a seat in Unmapped has no repository
-	Pending  int               `json:",omitempty"` // repositories found and not read yet
-	History  []RepoChange
+	At         int64
+	Version    int64 `json:",omitempty"` // goes up each time the server publishes a board
+	Repos      []RepoFact
+	Unmapped   []string
+	Why        map[string]string `json:",omitempty"` // why a seat in Unmapped has no repository
+	Pending    int               `json:",omitempty"` // repositories found and not read yet
+	Incomplete bool              `json:",omitempty"` // a collector's configured sources are incomplete
+	History    []RepoChange
 	// WalkCut names where a folder search stopped at its limit: root and host.
 	WalkCut []string `json:",omitempty"`
 	// Off names the hosts whose repository scanning is off. Filled when read.

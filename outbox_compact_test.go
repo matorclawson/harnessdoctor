@@ -2201,7 +2201,7 @@ func TestPressureOptOutDuringAcceptedRequestWithLostReply(t *testing.T) {
 	reporterDone := make(chan struct{})
 	go func() {
 		defer close(reporterDone)
-		reportRepositories(running, q, dir, func() bool { return scanningOn(dir) }, func() []Target { return nil }, nil)
+		reportRepositories(running, q, dir, func() bool { return scanningOn(dir) }, func() []Target { return nil }, nil, nil)
 	}()
 	defer func() { cancel(); <-reporterDone }()
 	select {
