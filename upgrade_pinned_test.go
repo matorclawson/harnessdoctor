@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestPinnedJournalSurvivesPathReplacement(t *testing.T) {
@@ -250,4 +251,94 @@ func TestUpgradeInheritedLockOutlivesSupervisorCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	other.Close()
+}
+
+// The fixture kills only its own test supervisor. The orphan retains the lock
+// until its control pipe closes; the tested directory is never replaced.
+func TestUpgradeLockAfterSupervisorDeath(t *testing.T) {
+	switch os.Getenv("HD_DEATH_ROLE") {
+	case "worker":
+		lock := os.NewFile(3, "worker-lock")
+		defer lock.Close()
+		if _, err := os.Stdout.Write([]byte("ready\n")); err != nil {
+			t.Fatal(err)
+		}
+		var b [1]byte
+		os.Stdin.Read(b[:])
+		return
+	case "supervisor":
+		dir, err := openUpgradeWorkerDir(os.Getenv("HD_DEATH_DIR"), uint32(os.Getuid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		lock, err := lockUpgradeWorkerAt(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		worker := exec.Command(os.Args[0], "-test.run=^TestUpgradeLockAfterSupervisorDeath$")
+		worker.Env = append(os.Environ(), "HD_DEATH_ROLE=worker")
+		worker.ExtraFiles = []*os.File{lock}
+		worker.Stdin = os.Stdin
+		worker.Stdout = os.Stdout
+		worker.Stderr = os.Stderr
+		if err := worker.Start(); err != nil {
+			t.Fatal(err)
+		}
+		worker.Wait()
+		return
+	}
+	path := t.TempDir()
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	controlR, controlW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controlW.Close()
+	readyR, readyW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer readyR.Close()
+	supervisor := exec.Command(os.Args[0], "-test.run=^TestUpgradeLockAfterSupervisorDeath$")
+	supervisor.Env = append(os.Environ(), "HD_DEATH_ROLE=supervisor", "HD_DEATH_DIR="+path)
+	supervisor.Stdin = controlR
+	supervisor.Stdout = readyW
+	supervisor.Stderr = os.Stderr
+	if err := supervisor.Start(); err != nil {
+		t.Fatal(err)
+	}
+	controlR.Close()
+	readyW.Close()
+	defer func() { controlW.Close(); supervisor.Process.Kill(); supervisor.Wait() }()
+	line, err := bufio.NewReader(readyR).ReadString('\n')
+	if err != nil || line != "ready\n" {
+		t.Fatalf("worker ready: %q %v", line, err)
+	}
+	if err := supervisor.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	supervisor.Wait()
+	if lock, err := lockUpgradeWorkerAt(dir); err == nil {
+		lock.Close()
+		t.Fatal("orphan failed to retain lock")
+	}
+	controlW.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		lock, err := lockUpgradeWorkerAt(dir)
+		if err == nil {
+			lock.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("lock retained after worker exit: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
