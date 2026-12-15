@@ -592,3 +592,103 @@ func TestUpgradeDirectoryLockAfterSupervisorDeath(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// Deliberately leaking a lock descriptor must block later recovery.
+func TestUpgradeDirectoryLockLeakedDescendant(t *testing.T) {
+	switch os.Getenv("HD_LEAK_ROLE") {
+	case "worker":
+		lock := os.NewFile(3, "worker-lock")
+		defer lock.Close()
+		if _, err := os.Stdout.Write([]byte("ready\n")); err != nil {
+			t.Fatal(err)
+		}
+		var b [1]byte
+		os.Stdin.Read(b[:])
+		return
+	case "supervisor":
+		dir, err := openUpgradeWorkerDir(os.Getenv("HD_LEAK_DIR"), uint32(os.Getuid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer dir.Close()
+		lock, err := lockUpgradeWorkerDirectoryAt(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer lock.Close()
+		worker := exec.Command(os.Args[0], "-test.run=^TestUpgradeDirectoryLockLeakedDescendant$")
+		worker.Env = append(os.Environ(), "HD_LEAK_ROLE=worker")
+		worker.ExtraFiles = []*os.File{lock}
+		worker.Stdin = os.Stdin
+		worker.Stdout = os.Stdout
+		worker.Stderr = os.Stderr
+		if err := worker.Start(); err != nil {
+			t.Fatal(err)
+		}
+		// Simulate a worker that accidentally passes its lock to a child
+		// and exits without waiting for that child.
+		return
+	}
+	path := t.TempDir()
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	controlR, controlW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controlW.Close()
+	readyR, readyW, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer readyR.Close()
+	supervisor := exec.Command(os.Args[0], "-test.run=^TestUpgradeDirectoryLockLeakedDescendant$")
+	supervisor.Env = append(os.Environ(), "HD_LEAK_ROLE=supervisor", "HD_LEAK_DIR="+path)
+	supervisor.Stdin = controlR
+	supervisor.Stdout = readyW
+	supervisor.Stderr = os.Stderr
+	if err := supervisor.Start(); err != nil {
+		t.Fatal(err)
+	}
+	controlR.Close()
+	readyW.Close()
+	defer func() { controlW.Close(); supervisor.Process.Kill(); supervisor.Wait() }()
+	reader := bufio.NewReader(readyR)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("descendant ready: %q %v", line, err)
+		}
+		if line == "ready\n" {
+			break
+		}
+		if line != "PASS\n" {
+			t.Fatalf("unexpected fixture output: %q", line)
+		}
+	}
+	if err := supervisor.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := lockUpgradeWorkerDirectoryAt(dir); err == nil {
+		lock.Close()
+		t.Fatal("descendant failed to retain lock")
+	} else if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+		t.Fatalf("expected lock contention, got %v", err)
+	}
+	controlW.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		lock, err := lockUpgradeWorkerDirectoryAt(dir)
+		if err == nil {
+			lock.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("lock retained after worker exit: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
