@@ -179,7 +179,7 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	req.Header.Set("HD-Signature", base64.StdEncoding.EncodeToString(ed25519.Sign(p.Key, signedText(p.ID, http.MethodPost, upgradePath, stamp, nonce, []byte(form)))))
 	var cache releaseCache
 	called := false
-	h := s.a.wrap(s.a.upgradeAdmission(&cache, "v1.2.2", func(string) error { called = true; return nil }), s.f)
+	h := s.a.wrap(s.a.upgradeAdmission(&cache, "v1.2.2", func() bool { return true }, func(string) error { called = true; return nil }), s.f)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusUnauthorized || called {

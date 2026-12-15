@@ -20,7 +20,7 @@ func TestUpgradeAdmissionPrototype(t *testing.T) {
 	var cache releaseCache
 	cache.check(context.Background(), time.Now(), func(context.Context) (string, error) { return "v1.2.3", nil })
 	calls := 0
-	h := a.wrap(a.upgradeAdmission(&cache, "v1.2.2", func(tag string) error {
+	h := a.wrap(a.upgradeAdmission(&cache, "v1.2.2", func() bool { return true }, func(tag string) error {
 		calls++
 		if tag != "v1.2.3" {
 			t.Fatal(tag)
@@ -99,7 +99,7 @@ func TestUpgradeAdmissionWorkerFailure(t *testing.T) {
 	value := a.cookie(httptest.NewRecorder(), httptest.NewRequest("GET", "http://127.0.0.1:8812/", nil), "owner")
 	form := url.Values{"csrf": {a.mac(value)}, "tag": {"v1.2.3"}, "confirm": {"upgrade"}}
 	for _, submit := range []func(string) error{nil, func(string) error { return errors.New("worker failed") }} {
-		h := a.wrap(a.upgradeAdmission(&cache, "v1.2.2", submit), nil)
+		h := a.wrap(a.upgradeAdmission(&cache, "v1.2.2", func() bool { return true }, submit), nil)
 		req := httptest.NewRequest("POST", "http://127.0.0.1:8812/upgrade", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(&http.Cookie{Name: "hd_owner", Value: value})
@@ -107,6 +107,30 @@ func TestUpgradeAdmissionWorkerFailure(t *testing.T) {
 		h.ServeHTTP(w, req)
 		if w.Code != http.StatusServiceUnavailable {
 			t.Fatalf("worker failure: %d", w.Code)
+		}
+	}
+}
+
+func TestUpgradeAdmissionRequiresRollbackSafety(t *testing.T) {
+	a, err := newAccess("127.0.0.1:8812", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.enabled = true
+	var cache releaseCache
+	cache.check(context.Background(), time.Now(), func(context.Context) (string, error) { return "v1.2.3", nil })
+	value := a.cookie(httptest.NewRecorder(), httptest.NewRequest("GET", "http://127.0.0.1:8812/", nil), "owner")
+	form := url.Values{"csrf": {a.mac(value)}, "tag": {"v1.2.3"}, "confirm": {"upgrade"}}
+	for _, safe := range []func() bool{nil, func() bool { return false }} {
+		called := false
+		h := a.wrap(a.upgradeAdmission(&cache, "v1.2.2", safe, func(string) error { called = true; return nil }), nil)
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8812/upgrade", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "hd_owner", Value: value})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusServiceUnavailable || called {
+			t.Fatalf("unsafe rollback: status %d, called %v", w.Code, called)
 		}
 	}
 }

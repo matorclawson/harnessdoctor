@@ -8,7 +8,7 @@ import (
 
 // upgradeAdmission is a prototype only: it is not registered on the server.
 // A future worker must independently verify the target and serialize jobs.
-func (a *access) upgradeAdmission(cache *releaseCache, installed string, submit func(string) error) http.HandlerFunc {
+func (a *access) upgradeAdmission(cache *releaseCache, installed string, rollbackSafe func() bool, submit func(string) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token := a.session(r, "owner")
 		if !a.enabled || token == "" {
@@ -29,6 +29,12 @@ func (a *access) upgradeAdmission(cache *releaseCache, installed string, submit 
 		order, err := compareStableRelease(tag, installed)
 		if !ok || !latest.Available || tag != latest.Tag || err != nil || order <= 0 {
 			http.Error(w, "release is unavailable or changed", http.StatusConflict)
+			return
+		}
+		// Until rollback preservation is established, no request can reach the
+		// worker. The worker must independently revalidate this under its fence.
+		if rollbackSafe == nil || !rollbackSafe() {
+			http.Error(w, "safe rollback unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		if submit == nil || submit(tag) != nil {
