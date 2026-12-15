@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // lockUpgradeWorker is an unwired primitive. Its directory must already be
@@ -31,4 +33,28 @@ func lockUpgradeWorker(dir string) (*os.File, error) {
 		return nil, err
 	}
 	return f, nil // close releases the lock; never unlink the lock file
+}
+
+// lockUpgradeWorkerAt uses the pinned directory, not its replaceable name.
+// The caller must separately establish and retain a trusted ancestor chain.
+func lockUpgradeWorkerAt(dir *os.File) (*os.File, error) {
+	fd, err := unix.Openat(int(dir.Fd()), "worker.lock", unix.O_CREAT|unix.O_RDWR|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), "worker.lock")
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		f.Close()
+		return nil, errors.New("invalid worker lock file")
+	}
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
 }

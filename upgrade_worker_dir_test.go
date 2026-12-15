@@ -81,3 +81,31 @@ func TestUpgradeWorkerPathReplacementSplitsLock(t *testing.T) {
 		t.Fatal("fixture did not replace directory")
 	}
 }
+
+func TestUpgradeWorkerPinnedLockSurvivesPathReplacement(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "worker")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := openUpgradeWorkerDir(dir, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pinned.Close()
+	first, err := lockUpgradeWorkerAt(pinned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if err := os.Rename(dir, filepath.Join(parent, "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if second, err := lockUpgradeWorkerAt(pinned); err == nil {
+		second.Close()
+		t.Fatal("pinned lock acquired twice")
+	}
+}
