@@ -295,6 +295,7 @@ type Engine struct {
 	ghProblem    string
 	census       census
 	floor        int64 // nonzero when history before this offset is missing
+	releaseCheck releaseCache
 	release      string
 	upgraded     string
 	dir          string

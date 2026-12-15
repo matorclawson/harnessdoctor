@@ -60,6 +60,7 @@ func handler(e *Engine, demo bool, web string) http.Handler {
 		}
 		jsonOut(w, inventory)
 	})
+	m.HandleFunc("GET /api/release-check", releaseCheckHandler(e.ownerSignIn, &e.releaseCheck, discoverLatestRelease))
 	m.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, e.health(demo))
 	})

@@ -72,3 +72,16 @@ func (c *releaseCache) check(ctx context.Context, now time.Time, fetch func(cont
 	}
 	return c.result
 }
+
+// releaseCheckHandler only exposes advisory metadata when owner authentication
+// is configured. The outer access middleware authenticates each request.
+func releaseCheckHandler(ownerSignIn bool, cache *releaseCache, fetch func(context.Context) (string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !ownerSignIn {
+			http.Error(w, "owner sign-in required", http.StatusForbidden)
+			return
+		}
+		result := cache.check(r.Context(), time.Now(), fetch)
+		jsonOut(w, result)
+	}
+}

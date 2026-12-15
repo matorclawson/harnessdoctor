@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,5 +102,22 @@ func TestReleaseCacheConcurrentRefresh(t *testing.T) {
 	wg.Wait()
 	if calls.Load() != 1 {
 		t.Fatalf("fetch calls = %d", calls.Load())
+	}
+}
+
+func TestReleaseCheckHandlerRequiresOwnerMode(t *testing.T) {
+	var c releaseCache
+	calls := 0
+	fetch := func(context.Context) (string, error) { calls++; return "v1.2.3", nil }
+	request := httptest.NewRequest(http.MethodGet, "/api/release-check", nil)
+	denied := httptest.NewRecorder()
+	releaseCheckHandler(false, &c, fetch)(denied, request)
+	if denied.Code != http.StatusForbidden || calls != 0 {
+		t.Fatalf("unprotected: %d calls %d", denied.Code, calls)
+	}
+	allowed := httptest.NewRecorder()
+	releaseCheckHandler(true, &c, fetch)(allowed, request)
+	if allowed.Code != http.StatusOK || calls != 1 || !strings.Contains(allowed.Body.String(), `"Tag":"v1.2.3"`) {
+		t.Fatalf("owner mode: %d %s calls %d", allowed.Code, allowed.Body, calls)
 	}
 }
