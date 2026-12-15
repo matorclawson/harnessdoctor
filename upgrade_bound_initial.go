@@ -17,6 +17,10 @@ import (
 // is an uncertain outcome and requires locked inspection, not a new request.
 // This unwired primitive does not implement provisioning or retry retention.
 func createInitialBoundState(dir *os.File, s boundUpgradeState) error {
+	return createInitialBoundStateUsing(dir, s, unix.Linkat, unix.Unlinkat, func(d *os.File) error { return d.Sync() })
+}
+
+func createInitialBoundStateUsing(dir *os.File, s boundUpgradeState, link func(int, string, int, string, int) error, unlink func(int, string, int) error, syncDir func(*os.File) error) error {
 	if !s.valid() || s.Phase != "pending" {
 		return errors.New("invalid initial upgrade state")
 	}
@@ -53,12 +57,12 @@ func createInitialBoundState(dir *os.File, s boundUpgradeState) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = unix.Linkat(int(dir.Fd()), name, int(dir.Fd()), "bound-upgrade.json", 0); err != nil {
+	if err = link(int(dir.Fd()), name, int(dir.Fd()), "bound-upgrade.json", 0); err != nil {
 		return err
 	}
 	// Remove the temporary link before readers validate the single-link record.
-	if err = unix.Unlinkat(int(dir.Fd()), name, 0); err != nil {
+	if err = unlink(int(dir.Fd()), name, 0); err != nil {
 		return err
 	}
-	return dir.Sync()
+	return syncDir(dir)
 }
