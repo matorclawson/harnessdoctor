@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"os"
+	"os/exec"
+	"runtime"
 	"syscall"
 	"testing"
 )
@@ -49,4 +51,47 @@ func TestLockedUpgradeRecoveryInspection(t *testing.T) {
 		t.Fatal(err)
 	}
 	next.Close()
+}
+
+func TestLockedUpgradeInspectionAfterWriterExit(t *testing.T) {
+	if path := os.Getenv("HD_LOCKED_RECOVERY_CHILD"); path != "" {
+		dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock, err := lockUpgradeWorkerDirectoryAt(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Retain the lock through the synchronized write.
+		if err := writeUpgradeJournalAt(dir, upgradeJournal{1, "v1.2.3", upgradeSwitching}); err != nil {
+			t.Fatal(err)
+		}
+		runtime.KeepAlive(lock)
+		os.Exit(77)
+	}
+	path := t.TempDir()
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	if err := writeUpgradeJournalAt(dir, upgradeJournal{1, "v1.2.3", upgradeBackedUp}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestLockedUpgradeInspectionAfterWriterExit$")
+	cmd.Env = append(os.Environ(), "HD_LOCKED_RECOVERY_CHILD="+path)
+	out, err := cmd.CombinedOutput()
+	exit, ok := err.(*exec.ExitError)
+	if !ok || exit.ExitCode() != 77 {
+		t.Fatalf("writer exit: %v: %s", err, out)
+	}
+	lock, journal, action, err := inspectLockedUpgradeRecovery(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if journal.Phase != upgradeSwitching || action != recoveryRollback {
+		t.Fatalf("got %+v %q", journal, action)
+	}
 }
