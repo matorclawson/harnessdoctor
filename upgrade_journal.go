@@ -214,6 +214,10 @@ func advanceUpgradeJournalAt(dir *os.File, expected, next upgradeJournal) error 
 // After rename, an error represents an uncertain commit. Recovery must read
 // the journal under the same lock rather than retry the installation.
 func writeUpgradeJournalAt(dir *os.File, j upgradeJournal) error {
+	return writeUpgradeJournalAtUsing(dir, j, unix.Renameat, func(dir *os.File) error { return dir.Sync() })
+}
+
+func writeUpgradeJournalAtUsing(dir *os.File, j upgradeJournal, rename func(int, string, int, string) error, syncDir func(*os.File) error) error {
 	if !j.valid() {
 		return errors.New("invalid upgrade journal")
 	}
@@ -242,8 +246,8 @@ func writeUpgradeJournalAt(dir *os.File, j upgradeJournal) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = unix.Renameat(int(dir.Fd()), name, int(dir.Fd()), "upgrade-journal.json"); err != nil {
+	if err = rename(int(dir.Fd()), name, int(dir.Fd()), "upgrade-journal.json"); err != nil {
 		return err
 	}
-	return dir.Sync()
+	return syncDir(dir)
 }

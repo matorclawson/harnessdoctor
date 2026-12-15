@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+
+	"golang.org/x/sys/unix"
 )
 
 func TestLockedUpgradeRecoveryInspection(t *testing.T) {
@@ -93,5 +95,67 @@ func TestLockedUpgradeInspectionAfterWriterExit(t *testing.T) {
 	defer lock.Close()
 	if journal.Phase != upgradeSwitching || action != recoveryRollback {
 		t.Fatalf("got %+v %q", journal, action)
+	}
+}
+
+func TestLockedUpgradeJournalRenameInterruption(t *testing.T) {
+	if path := os.Getenv("HD_AT_CRASH_DIR"); path != "" {
+		dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock, err := lockUpgradeWorkerDirectoryAt(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		point := os.Getenv("HD_AT_CRASH_POINT")
+		err = writeUpgradeJournalAtUsing(dir, upgradeJournal{1, "v1.2.3", upgradeSwitching}, func(oldfd int, old string, newfd int, new string) error {
+			if point == "before" {
+				os.Exit(77)
+			}
+			if err := unix.Renameat(oldfd, old, newfd, new); err != nil {
+				return err
+			}
+			if point == "after" {
+				os.Exit(77)
+			}
+			return nil
+		}, func(f *os.File) error { return f.Sync() })
+		runtime.KeepAlive(lock)
+		t.Fatalf("writer unexpectedly returned: %v", err)
+	}
+	for _, tc := range []struct {
+		point  string
+		phase  upgradePhase
+		action recoveryAction
+	}{
+		{"before", upgradeBackedUp, recoveryAbort}, {"after", upgradeSwitching, recoveryRollback},
+	} {
+		t.Run(tc.point, func(t *testing.T) {
+			path := t.TempDir()
+			dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer dir.Close()
+			if err := writeUpgradeJournalAt(dir, upgradeJournal{1, "v1.2.3", upgradeBackedUp}); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(os.Args[0], "-test.run=^TestLockedUpgradeJournalRenameInterruption$")
+			cmd.Env = append(os.Environ(), "HD_AT_CRASH_DIR="+path, "HD_AT_CRASH_POINT="+tc.point)
+			out, err := cmd.CombinedOutput()
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 77 {
+				t.Fatalf("writer: %v: %s", err, out)
+			}
+			lock, journal, action, err := inspectLockedUpgradeRecovery(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.Close()
+			if journal.Phase != tc.phase || action != tc.action {
+				t.Fatalf("got %+v %q", journal, action)
+			}
+		})
 	}
 }
