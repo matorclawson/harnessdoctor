@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -238,5 +242,73 @@ func TestCollectorStartupProgressWarningDuringBlockedIO(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("startup did not exit after release")
+	}
+}
+
+func TestCollectorBlockedStartupSignalNeedsIORelease(t *testing.T) {
+	if os.Getenv("HD_WATCHDOG_CHILD") == "1" {
+		stop := errors.New("released")
+		err := collectorCommandWatch([]string{"--repositories", "off"}, 30*time.Millisecond, func(string) error {
+			var b [1]byte
+			_, _ = os.Stdin.Read(b[:])
+			return stop
+		}, func() { fmt.Fprintln(os.Stdout, "warning") })
+		if !errors.Is(err, stop) {
+			t.Fatalf("unexpected result: %v", err)
+		}
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestCollectorBlockedStartupSignalNeedsIORelease$")
+	cmd.Env = append(os.Environ(), "HD_WATCHDOG_CHILD=1", "HARNESSDOCTOR_CONFIG_DIR="+t.TempDir())
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = input.Close() }()
+	warned := make(chan string, 1)
+	go func() { line, _ := bufio.NewReader(output).ReadString('\n'); warned <- line }()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case line := <-warned:
+		if line != "warning\n" {
+			t.Fatalf("warning = %q", line)
+		}
+	case err := <-done:
+		t.Fatalf("child exited before warning: %v, %s", err, stderr.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("child did not warn")
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("child exited while read blocked: %v", err)
+	case <-time.After(150 * time.Millisecond):
+	}
+	if _, err := input.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("child after release: %v, %s", err, stderr.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("child did not exit after release")
 	}
 }
