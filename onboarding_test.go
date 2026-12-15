@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +11,43 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestAgyAdvertisedInDiscoveryAndOnboarding(t *testing.T) {
+	check := func(label string, data []byte) {
+		t.Helper()
+		var result struct {
+			Supported []string `json:"supported_harnesses"`
+		}
+		if err := json.Unmarshal(data, &result); err != nil {
+			t.Fatalf("%s: %v", label, err)
+		}
+		for _, name := range result.Supported {
+			if name == "agy" {
+				return
+			}
+		}
+		t.Fatalf("%s does not advertise agy: %v", label, result.Supported)
+	}
+	cli, err := onboardingCommand("discover", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("CLI discovery", data)
+	s := newSite(t)
+	if code, page := s.browser().do("GET", "/start", nil); code != 200 || !strings.Contains(page, "claude-code, agy") {
+		t.Fatal("onboarding omits agy", code)
+	}
+	owner := s.owner()
+	if code, body := owner.do("GET", "/api/discovery", nil); code != 200 {
+		t.Fatal("HTTP discovery", code)
+	} else {
+		check("HTTP discovery", []byte(body))
+	}
+}
 
 func TestRegisterConcurrentAndLegacy(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.json")

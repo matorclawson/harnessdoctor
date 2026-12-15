@@ -226,7 +226,7 @@ func registerTarget(path string, t Target) (string, error) {
 	return state, err
 }
 func discovery() map[string]any {
-	return map[string]any{"product": "harnessdoctor", "version": version, "count_pairings": true, "schema_version": 1, "supported_harnesses": []string{"codex", "claude-code", "none"}, "other_harnesses": "any identifier", "onboarding_scope": onboardingScope, "onboarding": onboardingSteps("https://SERVER"), "commands": map[string]string{"start": "./run", "register": "./run register --harness none", "status": "./run status --id SESSION_ID"}, "http": map[string]string{"onboarding": "/start", "discovery": "/api/discovery", "health": "/api/health", "sessions": "/api/sessions", "session": "/api/sessions/{id}", "watch": "/api/watch?cursor={cursor}", "repositories": "/api/repositories"}, "registration": "local CLI on the host that owns the tmux server"}
+	return map[string]any{"product": "harnessdoctor", "version": version, "count_pairings": true, "schema_version": 1, "supported_harnesses": []string{"codex", "claude-code", "agy", "none"}, "other_harnesses": "any identifier", "onboarding_scope": onboardingScope, "onboarding": onboardingSteps("https://SERVER"), "commands": map[string]string{"start": "./run", "register": "./run register --harness none", "status": "./run status --id SESSION_ID"}, "http": map[string]string{"onboarding": "/start", "discovery": "/api/discovery", "health": "/api/health", "sessions": "/api/sessions", "session": "/api/sessions/{id}", "watch": "/api/watch?cursor={cursor}", "repositories": "/api/repositories"}, "registration": "local CLI on the host that owns the tmux server"}
 }
 
 func onboardingCommand(command string, args []string) (any, error) {
@@ -239,7 +239,7 @@ func onboardingCommand(command string, args []string) (any, error) {
 		}
 		return discovery(), nil
 	case "register":
-		harness := fs.String("harness", "none", "codex, claude-code, another name or none")
+		harness := fs.String("harness", "none", "codex, claude-code, agy, another name or none")
 		pane := fs.String("pane", os.Getenv("TMUX_PANE"), "tmux pane ID")
 		id := fs.String("id", "", "session ID")
 		host := fs.String("host", "", "host label")

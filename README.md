@@ -101,7 +101,7 @@ Sign in to your server (with your username and password once you have chosen the
    ```
 2. Choose what you are adding and **run the command shown**.
 3. **Paste the terminal's code** on the page, then the page's code into the terminal.
-4. A collector command then registers your running tmux sessions and starts the collector in the background. Add a later session in its pane, replacing `none` with `codex`, `claude-code` or your own:
+4. A collector command then registers your running tmux sessions and starts the collector in the background. Add a later session in its pane, replacing `none` with `codex`, `claude-code`, `agy` or your own:
 
 The list of sessions is fixed at registration. A collector can instead [follow its tmux server](docs/using.md#keep-the-session-list-current), which also sends tmux session names, so it is off unless you switch it on.
 
