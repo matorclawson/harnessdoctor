@@ -2,9 +2,30 @@ package main
 
 import (
 	"context"
+	"os"
 	"sync/atomic"
 	"time"
 )
+
+// collectorStallExit arbitrates a watchdog firing against an intentional stop.
+// The winner owns the transition: after stop returns true, exit cannot begin.
+// The production callback must not wait on the collector or its resources.
+type collectorStallExit struct {
+	state atomic.Uint32 // 0 active, 1 stopped, 2 firing
+	exit  func()
+}
+
+func (w *collectorStallExit) stop() bool { return w.state.CompareAndSwap(0, 1) }
+
+func (w *collectorStallExit) fire() {
+	if w.state.CompareAndSwap(0, 2) {
+		w.exit()
+	}
+}
+
+// Exit directly: logging, deferred cleanup and a blocked filesystem must not
+// prevent a supervisor from restarting a locally stalled collector.
+func exitStalledCollector() { os.Exit(75) }
 
 // watchCollectorProgress reports when a stage remains unfinished for limit.
 // A caller must not confuse local progress with an acknowledged server heartbeat.

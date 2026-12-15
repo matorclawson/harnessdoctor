@@ -29,6 +29,62 @@ func TestCollectorWatchdogDetectsStall(t *testing.T) {
 	}
 }
 
+func TestCollectorStallExitStopAndFire(t *testing.T) {
+	var calls atomic.Int32
+	w := &collectorStallExit{exit: func() { calls.Add(1) }}
+	if !w.stop() {
+		t.Fatal("active watchdog did not stop")
+	}
+	w.fire()
+	if calls.Load() != 0 {
+		t.Fatal("exit began after stop completed")
+	}
+	w = &collectorStallExit{exit: func() { calls.Add(1) }}
+	w.fire()
+	w.fire()
+	if w.stop() || calls.Load() != 1 {
+		t.Fatal("firing must win once and prevent a successful stop")
+	}
+}
+
+func TestCollectorStallExitConcurrentStopAndFire(t *testing.T) {
+	for i := 0; i < 1000; i++ {
+		var calls atomic.Int32
+		w := &collectorStallExit{exit: func() { calls.Add(1) }}
+		start := make(chan struct{})
+		stopped := make(chan bool, 1)
+		done := make(chan struct{})
+		go func() { <-start; stopped <- w.stop() }()
+		go func() { <-start; w.fire(); close(done) }()
+		close(start)
+		won := <-stopped
+		<-done
+		if won && calls.Load() != 0 || !won && calls.Load() != 1 {
+			t.Fatalf("stop won = %v, exit calls = %d", won, calls.Load())
+		}
+	}
+}
+
+func TestCollectorStallExitTerminatesWithoutCleanup(t *testing.T) {
+	if os.Getenv("HD_STALL_EXIT_CHILD") == "1" {
+		defer fmt.Fprintln(os.Stdout, "cleanup")
+		w := &collectorStallExit{exit: exitStalledCollector}
+		w.fire()
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestCollectorStallExitTerminatesWithoutCleanup$")
+	cmd.Env = append(os.Environ(), "HD_STALL_EXIT_CHILD=1")
+	out, err := cmd.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 75 || len(out) != 0 {
+		t.Fatalf("exit = %v, output = %q; want exit 75 without cleanup", err, out)
+	}
+}
+
 func TestCollectorWatchdogStopsOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
