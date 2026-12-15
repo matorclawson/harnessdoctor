@@ -452,19 +452,41 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	if prev.CLI != "" && prev.CLI != t.CLI {
 		s.Usage, s.Window = Usage{}, t.Window // another harness's figures
 	}
-	if t.Log != "" {
-		var err error
-		s.Usage, err = tail(t.Log, t.CLI, s.Usage, &s.Window)
-		if err != nil {
-			s.Usage = prev.Usage
+	base := s
+	readUsage := func() Seat {
+		reading := base
+		if t.Log != "" {
+			var err error
+			reading.Usage, err = tail(t.Log, t.CLI, reading.Usage, &reading.Window)
+			if err != nil {
+				reading.Usage = prev.Usage
+			}
+			if t.Window > 0 && t.CLI == "Claude Code" {
+				reading.Window = t.Window
+			}
+		} else {
+			readFound(ctx, t, prev, &reading)
 		}
-		if t.Window > 0 && t.CLI == "Claude Code" {
-			s.Window = t.Window // a window set by hand outranks the model's
-		}
-	} else {
-		found, _ := ctx.Value(logKey{}).(map[string]transcript)
-		readFound(ctx, t, e.held().carried(t.ID, found[t.ID].unknown, prev, s.At), &s)
+		return reading
 	}
+	found, _ := ctx.Value(logKey{}).(map[string]transcript)
+	worker, _ := ctx.Value(collectorReadKey{}).(*collectorReadWorker)
+	reading, complete := worker.run(ctx, readUsage)
+	unknown := !complete || t.Log == "" && found[t.ID].unknown
+	carried := e.held().carried(t.ID, unknown, prev, s.At)
+	if complete && !unknown {
+		s = reading
+	} else {
+		// A timed-out read is unknown, not a completed absence. Never apply
+		// the result of a read that belongs to an earlier sweep.
+		s.Usage = carried.Usage
+		if carried.Window > 0 {
+			s.Window = carried.Window
+		} else if unknown {
+			s.Window = t.Window
+		}
+	}
+
 	s.Mail = mailOf(ctx, c, t)
 	paneFacts(ctx, t, r, &s)
 	count, cpu, matched, observed := e.processes().sample(ctx, s.PID, t.ProcessName)
