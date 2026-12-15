@@ -22,64 +22,40 @@ type historyScan struct {
 type historyRoot struct{ Path, Harness string }
 type historyLimits struct{ Entries, Files, Depth int }
 
-// Bound queued directory handles independently of caller-supplied entry limits.
-const maxHistoryQueuedDirs = 32
+// Bound simultaneously open directory handles regardless of supplied limits.
+const maxHistoryOpenDirs = 32
 
-// scanHistory only traverses explicitly supplied harness roots. It does not
-// follow symlinks and bounds directory entries, files, depth and cancellation.
-// Child opens are relative to already-open directory handles.
-// IDs are namespaced by harness; conflicting copies are omitted and make the
-// scan incomplete. Missing roots, inaccessible files and unknown formats are
-// incomplete because they do not establish coverage.
+// scanHistory reads only explicitly configured roots. Errors, exhausted
+// budgets and unvisited directories always make coverage incomplete.
 func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits) historyScan {
 	out := historyScan{Sessions: map[string]historyMetadata{}, Complete: true}
 	if limits.Entries <= 0 || limits.Files <= 0 || limits.Depth < 0 || len(roots) == 0 {
 		out.Complete = false
 		return out
 	}
-	type dir struct {
-		f       *os.File
-		harness string
-		depth   int
-	}
-	stack := make([]dir, 0, len(roots))
-	for _, root := range roots {
-		if ctx.Err() != nil || len(stack) >= maxHistoryQueuedDirs {
-			out.Complete = false
-			break
-		}
-		f := openHistoryRoot(root.Path)
-		if f == nil || (root.Harness != "codex" && root.Harness != "claude-code") {
-			if f != nil {
-				f.Close()
-			}
-			out.Complete = false
-			continue
-		}
-		stack = append(stack, dir{f, root.Harness, 0})
-	}
 	entries, files := 0, 0
 	conflicts := map[string]bool{}
-	for len(stack) > 0 {
-		if ctx.Err() != nil {
-			out.Complete = false
-			break
-		}
-		d := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		f := d.f
-		for {
+	stopped := false
+	var walk func(*os.File, string, int)
+	walk = func(f *os.File, harness string, depth int) {
+		defer func() {
+			if f.Close() != nil {
+				out.Complete = false
+			}
+		}()
+		for !stopped {
 			if ctx.Err() != nil {
 				out.Complete = false
-				break
+				stopped = true
+				return
 			}
-			// Read only a small batch, including one extra entry to detect exhaustion.
-			batch, e := f.ReadDir(1)
-			if len(batch) != 0 {
+			batch, err := f.ReadDir(1)
+			if len(batch) > 0 {
 				entries++
 				if entries > limits.Entries {
 					out.Complete = false
-					break
+					stopped = true
+					return
 				}
 				ent := batch[0]
 				if ent.Type()&os.ModeSymlink != 0 {
@@ -87,15 +63,15 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					continue
 				}
 				if ent.IsDir() {
-					if d.depth >= limits.Depth || len(stack) >= maxHistoryQueuedDirs {
+					if depth >= limits.Depth || depth+1 >= maxHistoryOpenDirs {
+						out.Complete = false
+						continue
+					}
+					child := openHistoryChild(f, ent.Name(), true)
+					if child == nil {
 						out.Complete = false
 					} else {
-						child := openHistoryChild(f, ent.Name(), true)
-						if child == nil {
-							out.Complete = false
-						} else {
-							stack = append(stack, dir{child, d.harness, d.depth + 1})
-						}
+						walk(child, harness, depth+1)
 					}
 					continue
 				}
@@ -109,23 +85,24 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 				files++
 				if files > limits.Files {
 					out.Complete = false
-					break
+					stopped = true
+					return
 				}
 				file := openHistoryChild(f, ent.Name(), false)
 				if file == nil {
 					out.Complete = false
 					continue
 				}
-				meta, err := readHistoryMetadata(file, d.harness)
+				meta, readErr := readHistoryMetadata(file, harness)
 				closeErr := file.Close()
-				if err != nil || closeErr != nil {
+				if readErr != nil || closeErr != nil {
 					out.Complete = false
 					continue
 				}
 				if meta.Partial {
 					out.Complete = false
 				}
-				key := d.harness + ":" + meta.ID
+				key := harness + ":" + meta.ID
 				if conflicts[key] {
 					continue
 				}
@@ -140,23 +117,30 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 				}
 				out.Sessions[key] = meta
 			}
-			if e == io.EOF {
-				break
+			if err == io.EOF {
+				return
 			}
-			if e != nil {
+			if err != nil {
 				out.Complete = false
-				break
+				return
 			}
-		}
-		if f.Close() != nil {
-			out.Complete = false
-		}
-		if entries > limits.Entries || files > limits.Files {
-			break
 		}
 	}
-	for _, d := range stack {
-		d.f.Close()
+	for _, root := range roots {
+		if stopped || ctx.Err() != nil {
+			out.Complete = false
+			break
+		}
+		if root.Harness != "codex" && root.Harness != "claude-code" {
+			out.Complete = false
+			continue
+		}
+		f := openHistoryRoot(root.Path)
+		if f == nil {
+			out.Complete = false
+			continue
+		}
+		walk(f, root.Harness, 0)
 	}
 	return out
 }

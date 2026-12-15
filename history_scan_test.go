@@ -111,14 +111,25 @@ func TestHistoryChildStaysWithinOpenedDirectory(t *testing.T) {
 
 func TestHistoryDirectoryBudgetAndSymlinkRoot(t *testing.T) {
 	root := t.TempDir()
-	for i := 0; i <= maxHistoryQueuedDirs; i++ {
+	for i := 0; i <= maxHistoryOpenDirs; i++ {
 		if err := os.Mkdir(filepath.Join(root, fmt.Sprintf("d%03d", i)), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	limits := historyLimits{Entries: 1000, Files: 100, Depth: 2}
-	if got := scanHistory(context.Background(), []historyRoot{{root, "codex"}}, limits); got.Complete {
-		t.Fatal("directory handle budget must report incomplete coverage")
+	limits := historyLimits{Entries: 1000, Files: 100, Depth: 100}
+	if got := scanHistory(context.Background(), []historyRoot{{root, "codex"}}, limits); !got.Complete {
+		t.Fatal("wide shallow tree should fit the handle budget")
+	}
+	deep := t.TempDir()
+	path := deep
+	for i := 0; i < maxHistoryOpenDirs; i++ {
+		path = filepath.Join(path, "d")
+		if err := os.Mkdir(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := scanHistory(context.Background(), []historyRoot{{deep, "codex"}}, limits); got.Complete {
+		t.Fatal("deep tree must report incomplete coverage at handle limit")
 	}
 	link := filepath.Join(t.TempDir(), "link")
 	if err := os.Symlink(root, link); err != nil {
