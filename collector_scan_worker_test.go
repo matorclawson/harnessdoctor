@@ -64,3 +64,19 @@ func TestCollectorScanTimeoutPreservesUnknownLookup(t *testing.T) {
 		t.Fatal("disabled discovery should remain disabled")
 	}
 }
+
+func TestCollectorScanSnapshotDetachesInputs(t *testing.T) {
+	c := Config{FindLogs: true, Seats: []Target{{ID: "a"}}}
+	p := paneSample{running: map[string]string{"a": "codex"}, panes: map[string]*sampledPane{"%1": {pid: 1, sessions: []string{"one"}}}, places: map[string]placement{"a": {pane: "%1"}}}
+	table := []censusProcess{{PID: 1, Args: []string{"original"}}}
+	copyC, copyP, copyTable := snapshotCollectorScan(c, p, table)
+	c.Seats[0].ID = "changed"
+	p.running["a"] = "changed"
+	p.panes["%1"].sessions[0] = "changed"
+	p.panes["%1"].pid = 2
+	p.places["a"] = placement{pane: "%2"}
+	table[0].Args[0] = "changed"
+	if copyC.Seats[0].ID != "a" || copyP.running["a"] != "codex" || copyP.panes["%1"].pid != 1 || copyP.panes["%1"].sessions[0] != "one" || copyP.places["a"].pane != "%1" || copyTable[0].Args[0] != "original" {
+		t.Fatal("snapshot shared mutable inputs")
+	}
+}

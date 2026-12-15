@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -43,4 +45,28 @@ func collectorScanResult(ctx context.Context, home string, c Config, sample pane
 		return found
 	}
 	return findLogs(ctx, home, c, sample, nil)
+}
+
+// snapshotCollectorScan detaches the mutable inputs used by findLogs. The
+// snapshot must be taken before starting its worker and while inputs are idle.
+func snapshotCollectorScan(c Config, sample paneSample, table []censusProcess) (Config, paneSample, []censusProcess) {
+	c = Config{FindLogs: c.FindLogs, Seats: slices.Clone(c.Seats)}
+	sample.listening = maps.Clone(sample.listening)
+	sample.running = maps.Clone(sample.running)
+	sample.exited = maps.Clone(sample.exited)
+	sample.headless = maps.Clone(sample.headless)
+	sample.places = maps.Clone(sample.places)
+	sample.panes = maps.Clone(sample.panes)
+	for key, pane := range sample.panes {
+		if pane != nil {
+			clone := *pane
+			clone.sessions = slices.Clone(pane.sessions)
+			sample.panes[key] = &clone
+		}
+	}
+	table = slices.Clone(table)
+	for i := range table {
+		table[i].Args = slices.Clone(table[i].Args)
+	}
+	return c, sample, table
 }
