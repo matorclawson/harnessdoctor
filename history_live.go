@@ -8,6 +8,17 @@ package main
 func historyLiveMatches(scan historyScan, live, after map[string]transcript) map[string]string {
 	candidates := map[string]string{}
 	files := map[fileID]int{}
+	laterFiles := map[fileID]int{}
+	for _, t := range live {
+		if t.file != (fileID{}) {
+			files[t.file]++
+		}
+	}
+	for _, t := range after {
+		if t.file != (fileID{}) {
+			laterFiles[t.file]++
+		}
+	}
 	keys := map[string]int{}
 	for row, t := range live {
 		harness := ""
@@ -30,11 +41,10 @@ func historyLiveMatches(scan historyScan, live, after map[string]transcript) map
 			continue
 		}
 		candidates[row] = key
-		files[t.file]++
 		keys[key]++
 	}
 	for row, key := range candidates {
-		if files[live[row].file] != 1 || keys[key] != 1 || !historyRevalidateLive(live[row], scan.Sessions[key]) {
+		if files[live[row].file] != 1 || laterFiles[live[row].file] != 1 || keys[key] != 1 || !historyRevalidateLive(live[row], scan.Sessions[key]) {
 			delete(candidates, row)
 		}
 	}

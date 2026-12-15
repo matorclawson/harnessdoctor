@@ -35,6 +35,14 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 		t.Fatalf("shared file: %#v", got)
 	}
 	delete(live, "duplicate")
+	afterShared := map[string]transcript{"row": live["row"], "new-row": live["row"]}
+	if got := historyLiveMatches(scan, live, afterShared); len(got) != 0 {
+		t.Fatalf("file shared only in later observation: %#v", got)
+	}
+	beforeShared := map[string]transcript{"row": live["row"], "departed-row": live["row"]}
+	if got := historyLiveMatches(scan, beforeShared, live); len(got) != 0 {
+		t.Fatalf("file shared only in earlier observation: %#v", got)
+	}
 	other := fileID{device: fid.device, inode: fid.inode + 1}
 	scan.Files[other] = "codex:abc"
 	live["duplicate"] = transcript{cli: "Codex", file: other, pid: 8, started: 1, path: path, home: home}
