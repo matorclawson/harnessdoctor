@@ -227,6 +227,87 @@ func TestCollectorRejectsCorruptCompleteAppendedFrame(t *testing.T) {
 	}
 }
 
+// Truncation models an incomplete checkpoint frame after server acceptance.
+// It does not simulate a process dying inside the filesystem write or sync.
+func TestCollectorPartialAcknowledgementCheckpointReplays(t *testing.T) {
+	for _, cut := range []struct {
+		name string
+		at   func(int64) int64
+	}{
+		{"header", func(int64) int64 { return 10 }},
+		{"payload", func(n int64) int64 { return 20 + (n-20)/2 }},
+	} {
+		t.Run(cut.name, func(t *testing.T) {
+			e, fleet, p := collectorServer(t)
+			ctx := context.Background()
+			path := filepath.Join(t.TempDir(), "outbox")
+			q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := q.put(ctx, session("checkpoint-replay")); err != nil {
+				t.Fatal(err)
+			}
+			batch, err := q.batch(ctx, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var res struct {
+				Status string
+				Next   int64
+			}
+			if err := send(ctx, p, "/api/collector/batch", batch, &res); err != nil || res.Status != "live" || res.Next != 1 {
+				t.Fatalf("server acceptance: %+v %v", res, err)
+			}
+			journal := filepath.Join(path, "journal.v1")
+			before, err := os.Stat(journal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q.Lock()
+			err = q.moveUsing(ctx, res.Next, false, false, func(context.Context, map[d.Partition]int64) error { return nil })
+			q.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := os.Stat(journal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := q.node.Close(); err != nil {
+				t.Fatal(err)
+			}
+			size := after.Size() - before.Size()
+			if size <= 21 {
+				t.Fatalf("unexpected checkpoint frame size %d", size)
+			}
+			if err := os.Truncate(journal, before.Size()+cut.at(size)); err != nil {
+				t.Fatal(err)
+			}
+			q, err = openOutbox(ctx, path, 1<<20, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer q.node.Close()
+			batch, err = q.batch(ctx, 64)
+			if err != nil || batch.First != 0 || len(batch.Events) != 1 || batch.Events[0].Session.ID != "checkpoint-replay" {
+				t.Fatalf("incomplete checkpoint skipped observation: %+v %v", batch, err)
+			}
+			drain(t, p, q, always)
+			fleet.Lock()
+			next := fleet.state.Devices[p.ID].Next
+			fleet.Unlock()
+			if next != 1 || e.prior("checkpoint-replay").ID != "checkpoint-replay" {
+				t.Fatalf("replay changed accepted state: next %d", next)
+			}
+			batch, err = q.batch(ctx, 64)
+			if err != nil || len(batch.Events) != 0 {
+				t.Fatalf("replay not acknowledged: %+v %v", batch, err)
+			}
+		})
+	}
+}
+
 func TestCollectorCrashDuringCompactionPreservesOriginals(t *testing.T) {
 	if os.Getenv("HD_COMPACTION_CHILD") == "1" {
 		ctx := context.Background()
