@@ -864,6 +864,7 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 	// When it refuses a request that carries them, they are left out for a while.
 	var plainUntil time.Time
 	initial := true
+	var retry collectorRetryBackoff
 	for ctx.Err() == nil {
 		var err error
 		if initial {
@@ -944,12 +945,17 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			}
 		case err != nil:
 			state = err.Error()
+			wait = retry.failure()
 		case res.Status == "live" && res.Next >= batch.First && res.Next <= batch.First+int64(len(batch.Events)):
 			err = acknowledgeDelivery(ctx, q, batch, res.Next, cleared)
 			if err != nil {
 				state = err.Error()
-			} else if len(batch.Events) == limit {
-				wait = 0
+				wait = retry.failure()
+			} else {
+				retry.success()
+				if len(batch.Events) == limit {
+					wait = 0
+				}
 			}
 			limit = min(n, 2*limit)
 		}
