@@ -858,6 +858,19 @@ func acknowledgeDeliveryUsing(ctx context.Context, q *outbox, batch envelope, ne
 // deliver sends the queue in order. A request the server can never take is
 // split, and a single such observation dropped, so the rest always gets through.
 func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64) bool, cleared func(int64)) {
+	deliverWithWait(ctx, p, q, n, share, cleared, func(ctx context.Context, delay time.Duration) bool {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		}
+	})
+}
+
+func deliverWithWait(ctx context.Context, p profile, q *outbox, n int, share func(int64) bool, cleared func(int64), pause func(context.Context, time.Duration) bool) {
 	status := ""
 	limit := n
 	// A server of an earlier release refuses the model and the worktree path.
@@ -963,10 +976,8 @@ func deliver(ctx context.Context, p profile, q *outbox, n int, share func(int64)
 			note("collector:", state)
 			status = state
 		}
-		select {
-		case <-ctx.Done():
+		if !pause(ctx, wait) {
 			return
-		case <-time.After(wait):
 		}
 	}
 }
