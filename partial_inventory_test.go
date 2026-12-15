@@ -1,7 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -125,5 +129,66 @@ func TestPartialInventorySurvivesFleetReopen(t *testing.T) {
 	got := reopened.state.Devices[p.ID].Inventory
 	if got == nil || !got.Incomplete || len(got.Repos) != 2 || got.Repos[0].ScannedAt != 2 || got.Repos[1].ID != "example/two" || got.Repos[1].ScannedAt != 1 {
 		t.Fatalf("reopened partial inventory: %+v", got)
+	}
+}
+
+// A separate process reopens the stopped engine and fleet, exercising their
+// normal startup readers without claiming a service-manager restart.
+func TestPartialInventorySurvivesProcessRestart(t *testing.T) {
+	e, f, p := collectorServer(t)
+	q := testOutbox(t)
+	for _, report := range []*localReport{
+		{At: 1, Repos: []localRepo{{ID: "example/one", ScannedAt: 1}, {ID: "example/two", ScannedAt: 1}}},
+		{At: 2, Incomplete: true, Repos: []localRepo{{ID: "example/one", ScannedAt: 2}}},
+	} {
+		if err := q.append(context.Background(), entry{Event: observation{Repository: report}}); err != nil {
+			t.Fatal(err)
+		}
+		drain(t, p, q, always)
+	}
+	if err := e.node.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := json.Marshal([]string{e.dir, filepath.Dir(f.path), p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestPartialInventoryRestartChild$")
+	cmd.Env = append(os.Environ(), "HD_INVENTORY_RESTART_CHILD=1")
+	cmd.Stdin = bytes.NewReader(fixture)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("restart child: %v\n%s", err, out)
+	}
+}
+
+func TestPartialInventoryRestartChild(t *testing.T) {
+	if os.Getenv("HD_INVENTORY_RESTART_CHILD") != "1" {
+		return
+	}
+	var fixture []string
+	if err := json.NewDecoder(os.Stdin).Decode(&fixture); err != nil || len(fixture) != 3 {
+		t.Fatal("invalid fixture", err)
+	}
+	for _, dir := range fixture[:2] {
+		rel, err := filepath.Rel(os.TempDir(), dir)
+		if err != nil || rel == "." || rel == ".." || filepath.IsAbs(rel) || len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator) {
+			t.Fatal("fixture outside temporary root")
+		}
+	}
+	e, err := open(fixture[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	f, err := openFleet(fixture[1], e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := f.state.Devices[fixture[2]]
+	if d == nil || d.Inventory == nil || !d.Inventory.Incomplete || len(d.Inventory.Repos) != 2 || d.Inventory.Repos[0].ScannedAt != 2 || d.Inventory.Repos[1].ScannedAt != 1 {
+		t.Fatalf("fleet after restart: %+v", d)
+	}
+	if board := e.repoSnapshot(); len(board.Repos) != 2 || !board.Incomplete {
+		t.Fatalf("board after restart: %+v", board)
 	}
 }
