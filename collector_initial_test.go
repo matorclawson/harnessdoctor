@@ -23,7 +23,7 @@ import (
 	d "github.com/rodriveracom/dostoevsky"
 )
 
-func TestCollectorAdmittedSweepCanPauseDiscovery(t *testing.T) {
+func TestCollectorStaleSweepStoresUsageAfterSeatRemoval(t *testing.T) {
 	if os.Getenv("HD_ADMITTED_SCAN_CHILD") == "1" {
 		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", os.Getenv("HD_ADMITTED_DIR"))
 		calls := 0
@@ -34,6 +34,12 @@ func TestCollectorAdmittedSweepCanPauseDiscovery(t *testing.T) {
 				var b [1]byte
 				_, _ = os.Stdin.Read(b[:])
 				fmt.Fprintln(os.Stdout, "released")
+				return map[string]transcript{"one": {path: filepath.Join(os.Getenv("HD_ADMITTED_DIR"), ".codex", "sessions", "fixture.jsonl"), cli: "Codex", home: os.Getenv("HD_ADMITTED_DIR")}}
+			}
+			if calls == 3 {
+				fmt.Fprintln(os.Stdout, "next-sweep")
+				var b [1]byte
+				_, _ = os.Stdin.Read(b[:])
 			}
 			return nil
 		})
@@ -82,6 +88,14 @@ func TestCollectorAdmittedSweepCanPauseDiscovery(t *testing.T) {
 	if err := os.WriteFile(inventory, initial, 0600); err != nil {
 		t.Fatal(err)
 	}
+	store := filepath.Join(dir, ".codex", "sessions")
+	if err := os.MkdirAll(store, 0700); err != nil {
+		t.Fatal(err)
+	}
+	log := []byte("{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T10:00:01Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":1234}}}}\n")
+	if err := os.WriteFile(filepath.Join(store, "fixture.jsonl"), log, 0600); err != nil {
+		t.Fatal(err)
+	}
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0700); err != nil {
 		t.Fatal(err)
@@ -91,7 +105,7 @@ func TestCollectorAdmittedSweepCanPauseDiscovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestCollectorAdmittedSweepCanPauseDiscovery$")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCollectorStaleSweepStoresUsageAfterSeatRemoval$")
 	cmd.Env = append(os.Environ(), "HD_ADMITTED_SCAN_CHILD=1", "HD_ADMITTED_DIR="+dir, "PATH="+bin)
 	input, err := cmd.StdinPipe()
 	if err != nil {
@@ -142,6 +156,26 @@ func TestCollectorAdmittedSweepCanPauseDiscovery(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("scan did not resume")
+	}
+	select {
+	case line := <-lines:
+		if line != "next-sweep" {
+			t.Fatalf("scan marker %q", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("following sweep did not start")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	q, err := openOutbox(context.Background(), filepath.Join(dir, "outbox-"+p.ID), 1<<20, 3*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	if got := q.prior("one"); got.Usage.Tokens != 1234 {
+		t.Fatalf("characterization: stale sweep did not store synthetic usage: %+v", got)
 	}
 }
 
