@@ -18,21 +18,28 @@ import (
 // This reproduces the current helper's unsafe ordering using disposable state.
 // It is not a regression test for a fence: the unsafe behavior is expected.
 func TestUpgradeHelperRestoresPreSignOutPassword(t *testing.T) {
-	testUpgradeHelperRestoresPreSignOutPassword(t, "interrupt")
+	testUpgradeHelperRestoresPreSignOutPassword(t, "interrupt", false)
 }
 
 func TestUpgradeHelperHealthTimeoutRestoresPreSignOutPassword(t *testing.T) {
 	if os.Getenv("HD_RUN_SLOW_UPGRADE_TEST") != "1" {
 		t.Skip("set HD_RUN_SLOW_UPGRADE_TEST=1 to exercise the full health timeout")
 	}
-	testUpgradeHelperRestoresPreSignOutPassword(t, "health-timeout")
+	testUpgradeHelperRestoresPreSignOutPassword(t, "health-timeout", false)
 }
 
 func TestUpgradeHelperRealServerRestoresPreSignOutPassword(t *testing.T) {
 	if os.Getenv("HD_RUN_REAL_SERVER_UPGRADE_TEST") != "1" {
 		t.Skip("set HD_RUN_REAL_SERVER_UPGRADE_TEST=1 to build and run the server fixture")
 	}
-	testUpgradeHelperRestoresPreSignOutPassword(t, "interrupt")
+	testUpgradeHelperRestoresPreSignOutPassword(t, "interrupt", true)
+}
+
+func TestUpgradeHelperRealServerHealthTimeoutRestoresPreSignOutPassword(t *testing.T) {
+	if os.Getenv("HD_RUN_REAL_SERVER_UPGRADE_TEST") != "1" || os.Getenv("HD_RUN_SLOW_UPGRADE_TEST") != "1" {
+		t.Skip("set HD_RUN_REAL_SERVER_UPGRADE_TEST=1 and HD_RUN_SLOW_UPGRADE_TEST=1")
+	}
+	testUpgradeHelperRestoresPreSignOutPassword(t, "health-timeout", true)
 }
 
 // This subprocess serves the real handlers against the helper's disposable
@@ -77,7 +84,7 @@ func TestUpgradeSignOutHTTPProcess(t *testing.T) {
 	}
 }
 
-func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
+func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string, realServer bool) {
 	t.Helper()
 	for _, tool := range []string{"sh", "curl", "zip", "python3"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -91,7 +98,6 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 	}
 	s, _ := passwordSite(t)
 	control := t.TempDir()
-	realServer := t.Name() == "TestUpgradeHelperRealServerRestoresPreSignOutPassword"
 	serverBinary := filepath.Join(control, "server")
 	if realServer {
 		build := exec.Command("go", "build", "-o", serverBinary, ".")
