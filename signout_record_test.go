@@ -15,6 +15,18 @@ import (
 // This reproduces the current helper's unsafe ordering using disposable state.
 // It is not a regression test for a fence: the unsafe behavior is expected.
 func TestUpgradeHelperRestoresPreSignOutPassword(t *testing.T) {
+	testUpgradeHelperRestoresPreSignOutPassword(t, "interrupt")
+}
+
+func TestUpgradeHelperHealthTimeoutRestoresPreSignOutPassword(t *testing.T) {
+	if os.Getenv("HD_RUN_SLOW_UPGRADE_TEST") != "1" {
+		t.Skip("set HD_RUN_SLOW_UPGRADE_TEST=1 to exercise the full health timeout")
+	}
+	testUpgradeHelperRestoresPreSignOutPassword(t, "health-timeout")
+}
+
+func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
+	t.Helper()
 	for _, tool := range []string{"sh", "curl", "zip", "python3"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("helper fixture requires %s", tool)
@@ -36,7 +48,7 @@ func TestUpgradeHelperRestoresPreSignOutPassword(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("sh", "tests/upgrade-restore-synthetic.sh", "interrupt")
+	cmd := exec.Command("sh", "tests/upgrade-restore-synthetic.sh", mode)
 	cmd.Env = append(os.Environ(), "HD_REPRO_CONTROL="+control, "TMPDIR="+t.TempDir())
 	out, err := os.Create(filepath.Join(control, "output"))
 	if err != nil {
