@@ -113,3 +113,41 @@ func TestInheritedUpgradeDirectoryRequiresExclusion(t *testing.T) {
 		t.Fatal("worker check did not hold lock")
 	}
 }
+
+// A duplicate shares the lock's open-file description. An explicit unlock
+// through either descriptor releases the fence even while the other is open.
+func TestSharedUpgradeLockExplicitUnlockReleasesFence(t *testing.T) {
+	dir, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	held, err := lockUpgradeWorkerDirectoryAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	fd, err := unix.Dup(int(held.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := os.NewFile(uintptr(fd), "worker-lock")
+	defer worker.Close()
+	if err := checkInheritedUpgradeDirectory(dir, worker); err != nil {
+		t.Fatal(err)
+	}
+	if competing, err := lockUpgradeWorkerDirectoryAt(dir); err == nil {
+		competing.Close()
+		t.Fatal("expected lock contention before unlock")
+	} else if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+		t.Fatalf("expected contention, got %v", err)
+	}
+	if err := syscall.Flock(int(worker.Fd()), syscall.LOCK_UN); err != nil {
+		t.Fatal(err)
+	}
+	competing, err := lockUpgradeWorkerDirectoryAt(dir)
+	if err != nil {
+		t.Fatalf("explicit unlock did not release shared fence: %v", err)
+	}
+	competing.Close()
+}
