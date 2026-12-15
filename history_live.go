@@ -5,9 +5,9 @@ import "os"
 // historyLiveMatches links only process-bound, unshared transcript evidence to
 // the same file observed by a history scan. It says nothing about an unmatched
 // record's state and must not be used to infer that it is offline. The caller
-// must supply separate fresh outputs from findLogs; second-resolution start
-// times and matching observations do not prove continuous process identity.
-func historyLiveMatches(scan historyScan, live, after map[string]transcript) map[string]string {
+// must supply independently sampled findLogs and kernel start observations;
+// matching finite-resolution values do not prove continuous process identity.
+func historyLiveMatches(scan historyScan, live, after map[string]transcript, beforeGen, afterGen map[int]historyGeneration) map[string]string {
 	candidates := map[string]string{}
 	// Unvisited files may contain another copy of a session ID.
 	if !scan.Complete {
@@ -36,6 +36,11 @@ func historyLiveMatches(scan historyScan, live, after map[string]transcript) map
 		}
 		later, ok := after[row]
 		if harness == "" || t.unknown || later.unknown || !ok || t.pid <= 0 || t.started <= 0 || later.pid != t.pid || later.started != t.started || later.cli != t.cli || later.file != t.file || later.path != t.path || later.home != t.home || t.file == (fileID{}) {
+			continue
+		}
+		before, beforeOK := beforeGen[t.pid]
+		after, afterOK := afterGen[t.pid]
+		if !beforeOK || !afterOK || before.pid != t.pid || before.start == 0 || before != after {
 			continue
 		}
 		key, ok := scan.Files[t.file]
