@@ -1,0 +1,36 @@
+package main
+
+import (
+	"context"
+	"time"
+)
+
+// collectorScanWorker bounds in-process scan concurrency to one. Its caller
+// must call it serially and treat false as unknown, never as an empty scan.
+// It cannot interrupt a kernel-blocked call. A late result is discarded.
+type collectorScanWorker struct{ pending <-chan map[string]transcript }
+
+func (w *collectorScanWorker) run(ctx context.Context, limit time.Duration, scan func() map[string]transcript) (map[string]transcript, bool) {
+	if w.pending != nil {
+		select {
+		case <-w.pending:
+			w.pending = nil
+		default:
+			return nil, false
+		}
+	}
+	result := make(chan map[string]transcript, 1)
+	w.pending = result
+	go func() { result <- scan() }()
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case found := <-result:
+		w.pending = nil
+		return found, true
+	case <-ctx.Done():
+		return nil, false
+	case <-timer.C:
+		return nil, false
+	}
+}
