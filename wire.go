@@ -318,6 +318,13 @@ func (f *fleet) merged(at int64) RepoBoard {
 	return b
 }
 
+// projectionMerge retains the latest inventory observation time. Refreshing
+// GitHub or peer data must not make an old inventory look newly collected.
+// The caller holds the fleet lock.
+func (f *fleet) projectionMerge() RepoBoard {
+	return f.merged(f.e.repoSnapshot().At)
+}
+
 // remoteEvery spaces the questions about one repository, so that a hundred of
 // them stay within GitHub's hourly allowance.
 const remoteEvery = 5 * time.Minute
@@ -427,7 +434,7 @@ func (f *fleet) repositories(ctx context.Context, c Config) {
 			facts[id] = r
 		}
 		f.Lock()
-		b := f.merged(now())
+		b := f.projectionMerge()
 		for i, r := range b.Repos {
 			if v, ok := facts[r.ID]; ok {
 				b.Repos[i].Remote = v.Remote
