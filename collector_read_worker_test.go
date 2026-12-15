@@ -193,3 +193,23 @@ func TestCollectContinuesWhileReadWorkerBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCollectorReadStallTracksAndDiscardsLateResult(t *testing.T) {
+	started := time.Now()
+	pending := make(chan Seat, 1)
+	worker := collectorReadWorker{pending: pending, started: started}
+	if worker.stalled(started.Add(2*time.Minute-time.Nanosecond), 2*time.Minute) {
+		t.Fatal("reported before deadline")
+	}
+	if !worker.stalled(started.Add(2*time.Minute), 2*time.Minute) {
+		t.Fatal("missed deadline")
+	}
+	pending <- Seat{ID: "stale"}
+	if worker.stalled(started.Add(3*time.Minute), 2*time.Minute) {
+		t.Fatal("completed read still reported blocked")
+	}
+	got, ok := worker.run(context.Background(), func() Seat { return Seat{ID: "fresh"} })
+	if !ok || got.ID != "fresh" {
+		t.Fatalf("late result was accepted: %+v, %v", got, ok)
+	}
+}

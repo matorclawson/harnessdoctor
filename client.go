@@ -259,7 +259,7 @@ func collectorCommand(args []string) error {
 	defer func() { cancel(); <-scanned }()
 	var scanWorker collectorScanWorker
 	var readWorker collectorReadWorker
-	var scanUnavailable bool
+	var scanUnavailable, readStalled bool
 	var meter usageMeter
 	loaded := false
 	deliveryStarted := false
@@ -426,6 +426,14 @@ func collectorCommand(args []string) error {
 				saved = false
 				break
 			}
+		}
+		if stalled := readWorker.stalled(time.Now(), 2*time.Minute); stalled != readStalled {
+			if stalled {
+				note("collector: transcript read has been blocked for two minutes")
+			} else {
+				note("collector: blocked transcript read finished")
+			}
+			readStalled = stalled
 		}
 		if saved {
 			if err = listOffline(sweep, c, sample, active, host, q); err != nil {
