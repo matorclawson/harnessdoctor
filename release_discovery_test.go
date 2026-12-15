@@ -121,3 +121,50 @@ func TestReleaseCheckHandlerRequiresOwnerMode(t *testing.T) {
 		t.Fatalf("owner mode: %d %s calls %d", allowed.Code, allowed.Body, calls)
 	}
 }
+
+func TestReleaseCheckAccessMiddleware(t *testing.T) {
+	a, err := newAccess("127.0.0.1:8812", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.enabled = true
+	var c releaseCache
+	calls := 0
+	fetch := func(context.Context) (string, error) { calls++; return "v1.2.3", nil }
+	h := a.wrap(releaseCheckHandler(true, &c, fetch), nil)
+	request := func(cookie *http.Cookie, bearer string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8812/api/release-check", nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w
+	}
+	for _, tc := range []struct {
+		name   string
+		cookie *http.Cookie
+		bearer string
+	}{
+		{"anonymous", nil, ""},
+		{"reader bearer", nil, "reader-token"},
+		{"forged cookie", &http.Cookie{Name: "hd_owner", Value: "forged"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := request(tc.cookie, tc.bearer)
+			if w.Code != http.StatusUnauthorized || calls != 0 {
+				t.Fatalf("status %d calls %d", w.Code, calls)
+			}
+		})
+	}
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8812/", nil)
+	value := a.cookie(w, r, "owner")
+	result := request(&http.Cookie{Name: "hd_owner", Value: value}, "")
+	if result.Code != http.StatusOK || calls != 1 {
+		t.Fatalf("owner: %d calls %d", result.Code, calls)
+	}
+}
