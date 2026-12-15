@@ -136,6 +136,12 @@ func collectorCommand(args []string) error {
 // collectorCommandWatch permits exercising a stalled startup without changing
 // the process-wide environment or the production watchdog deadline.
 func collectorCommandWatch(args []string, watchLimit time.Duration, checkProfile func(string) error, stalled func()) error {
+	return collectorCommandWatchScan(args, watchLimit, checkProfile, stalled, findLogs)
+}
+
+// collectorCommandWatchScan allows a controlled discovery call in an isolated
+// collector fixture. Production always supplies findLogs.
+func collectorCommandWatchScan(args []string, watchLimit time.Duration, checkProfile func(string) error, stalled func(), scan func(context.Context, string, Config, paneSample, []censusProcess) map[string]transcript) error {
 	// log.Print lines carry the time already; keep them in the same zone.
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	// collector pair enrolls a credential that only sends observations.
@@ -415,7 +421,7 @@ func collectorCommandWatch(args []string, watchLimit time.Duration, checkProfile
 		// detached inputs and a missing result is an unknown lookup.
 		scanConfig, scanSample, scanTable := snapshotCollectorScan(c, sample, table)
 		logs, scanOK := scanWorker.run(ctx, 2*time.Second, func() map[string]transcript {
-			return findLogs(ctx, home, scanConfig, scanSample, scanTable)
+			return scan(ctx, home, scanConfig, scanSample, scanTable)
 		})
 		if !scanOK != scanUnavailable && ctx.Err() == nil {
 			if scanOK {

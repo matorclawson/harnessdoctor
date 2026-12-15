@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -21,6 +22,128 @@ import (
 
 	d "github.com/rodriveracom/dostoevsky"
 )
+
+func TestCollectorAdmittedSweepCanPauseDiscovery(t *testing.T) {
+	if os.Getenv("HD_ADMITTED_SCAN_CHILD") == "1" {
+		t.Setenv("HARNESSDOCTOR_CONFIG_DIR", os.Getenv("HD_ADMITTED_DIR"))
+		calls := 0
+		err := collectorCommandWatchScan([]string{"--interval", "50ms", "--repositories", "off"}, 0, privateProfile, func() {}, func(_ context.Context, _ string, c Config, _ paneSample, _ []censusProcess) map[string]transcript {
+			calls++
+			if calls == 2 {
+				fmt.Fprintf(os.Stdout, "paused:%d\n", len(c.Seats))
+				var b [1]byte
+				_, _ = os.Stdin.Read(b[:])
+				fmt.Fprintln(os.Stdout, "released")
+			}
+			return nil
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		return
+	}
+	_, _, p := collectorServer(t)
+	upstream, err := url.Parse(p.Server)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan struct{}, 8)
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		response := httptest.NewRecorder()
+		proxy.ServeHTTP(response, r)
+		for key, values := range response.Header() {
+			for _, value := range values {
+				w.Header().Add(key, value)
+			}
+		}
+		w.WriteHeader(response.Code)
+		_, _ = w.Write(response.Body.Bytes())
+		if r.URL.Path == "/api/collector/batch" && response.Code == http.StatusOK {
+			select {
+			case requests <- struct{}{}:
+			default:
+			}
+		}
+	}))
+	defer server.Close()
+	p.Server = server.URL
+	dir := t.TempDir()
+	profileBytes, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "collector.json"), profileBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	inventory := filepath.Join(dir, "sessions.json")
+	initial := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[{"id":"one","host":"host","cli":"none","pane":"%1"}]`), 1)
+	if err := os.WriteFile(inventory, initial, 0600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"tmux", "ps"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestCollectorAdmittedSweepCanPauseDiscovery$")
+	cmd.Env = append(os.Environ(), "HD_ADMITTED_SCAN_CHILD=1", "HD_ADMITTED_DIR="+dir, "PATH="+bin)
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = input.Close(); _ = cmd.Wait() }()
+	lines := make(chan string, 2)
+	go func() {
+		defer close(lines)
+		scanner := bufio.NewScanner(output)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+	}()
+	select {
+	case line := <-lines:
+		if line != "paused:1" {
+			_ = cmd.Wait()
+			t.Fatalf("scan marker %q, stderr %s", line, stderr.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("second discovery did not pause")
+	}
+	select {
+	case <-requests:
+	case <-time.After(10 * time.Second):
+		t.Fatal("first sweep did not reach test server")
+	}
+	if err := editInventory(inventory, func([]byte) ([]byte, error) { return emptyInventory, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := input.Write([]byte{1}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case line := <-lines:
+		if line != "released" {
+			t.Fatalf("scan marker %q", line)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("scan did not resume")
+	}
+}
 
 func TestCollectorInitialDiscoveryAndFollowRetry(t *testing.T) {
 	if os.Getenv("HD_INITIAL_CHILD") == "1" {
