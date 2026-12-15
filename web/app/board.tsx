@@ -55,6 +55,7 @@ const names: Record<string, string> = { 'collector-stale':'Collector stale', 'co
 const reasons: Record<string, string> = {
   'context.tokens': 'The session holds more context than the configured limit.', 'idle.open-work': 'Idle past the configured limit while messages wait for it.',
   "permission.dialog": "The terminal is waiting for an approval decision.",
+  "question.dialog": "The harness asked a question and waits for an answer.",
   "auth.prompt": "The harness is asking someone to sign in.",
   "quota.banner": "The harness reported that its usage limit was reached.",
   "mail.unanswered": "This session is idle with messages waiting beyond the configured time limit.",
