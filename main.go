@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 
 	"sort"
 	"strconv"
@@ -22,7 +23,13 @@ import (
 	"time"
 )
 
-const version = "0.6.2"
+// Release builds must stamp these values from the exact tag and commit.
+var version = "0.6.2"
+var buildCommit = "unknown"
+
+func versionLine() string {
+	return fmt.Sprintf("harnessdoctor v%s (%s, %s/%s)", strings.TrimPrefix(version, "v"), buildCommit, runtime.GOOS, runtime.GOARCH)
+}
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -247,6 +254,10 @@ func watchAlerts(ctx context.Context, e *Engine, c Config) {
 	}
 }
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "version") || len(os.Args) == 3 && (os.Args[1] == "server" || os.Args[1] == "collector") && os.Args[2] == "--version" {
+		fmt.Println(versionLine())
+		return
+	}
 	first := ""
 	if len(os.Args) > 1 {
 		first = os.Args[1]

@@ -1,11 +1,13 @@
 #!/bin/sh
 set -eu
 version=$(git describe --tags --exact-match HEAD)
-case "$version" in v[0-9]*) :;; *) echo 'Check out a version tag first.' >&2; exit 1;; esac
+printf '%s\n' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo 'Check out a stable version tag first.' >&2; exit 1; }
+commit=$(git rev-parse --verify 'HEAD^{commit}')
 name=harnessdoctor-${version#v}
 dest=$(pwd)/dist
 mkdir -p "$dest"
-stage=$(mktemp -d)
+: "${TMPDIR:?Set TMPDIR to a scratch directory under ZEO_ROOT}"
+stage=$(mktemp -d "${TMPDIR%/}/harnessdoctor-package.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 git archive --format=zip --prefix=harnessdoctor/ -o "$dest/$name-source.zip" HEAD
 unzip -q "$dest/$name-source.zip" -d "$stage"
@@ -13,7 +15,7 @@ root="$stage/harnessdoctor"
 test -f web/out/start/index.html
 mkdir -p "$root/bin"
 for platform in linux-amd64 linux-arm64 darwin-arm64; do
- CGO_ENABLED=0 GOOS="${platform%-*}" GOARCH="${platform#*-}" go build -mod=vendor -trimpath -ldflags='-s -w' -o "$root/bin/harnessdoctor-$platform" .
+ (cd "$root" && CGO_ENABLED=0 GOOS="${platform%-*}" GOARCH="${platform#*-}" go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=${version#v} -X main.buildCommit=$commit" -o "$root/bin/harnessdoctor-$platform" .)
  cp "$root/bin/harnessdoctor-$platform" "$dest/$name-collector-$platform"
 done
 cp -R web/out "$root/web/"

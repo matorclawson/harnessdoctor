@@ -35,7 +35,7 @@ func publicRelease(w http.ResponseWriter, r *http.Request, f *fleet) bool {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		io.WriteString(w, installScript)
 	case r.URL.Path == "/api/version":
-		report := map[string]any{"version": version, "min_collector": minCollector}
+		report := map[string]any{"version": version, "commit": buildCommit, "min_collector": minCollector}
 		if f != nil {
 			f.Lock()
 			report["owned"] = f.claimed()

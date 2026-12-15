@@ -6,9 +6,25 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+func TestVersionIdentity(t *testing.T) {
+	oldVersion, oldCommit := version, buildCommit
+	version, buildCommit = "1.2.3", "0123456789abcdef"
+	defer func() { version, buildCommit = oldVersion, oldCommit }()
+	want := "harnessdoctor v1.2.3 (0123456789abcdef, " + runtime.GOOS + "/" + runtime.GOARCH + ")"
+	if got := versionLine(); got != want {
+		t.Fatalf("version = %q, want %q", got, want)
+	}
+	s := newSite(t)
+	code, body := s.browser().do("GET", "/api/version", nil)
+	if code != 200 || !strings.Contains(body, `"version":"1.2.3"`) || !strings.Contains(body, `"commit":"0123456789abcdef"`) {
+		t.Fatalf("version endpoint: %d %s", code, body)
+	}
+}
 
 func TestReleaseRoutesAndVerifiedDownload(t *testing.T) {
 	dir := t.TempDir()
