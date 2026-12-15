@@ -128,3 +128,61 @@ func TestUpgradePinnedLockDistinctWorkersReplacement(t *testing.T) {
 	}
 	child("acquired") // Demonstrates the unresolved split-lock failure.
 }
+
+// A supervisor can pass one pinned directory to multiple worker processes.
+// This test does not establish supervisor singleton or restart safety.
+func TestUpgradeWorkersInheritPinnedDirectory(t *testing.T) {
+	if os.Getenv("HD_INHERITED_DIR_TEST") == "yes" {
+		dir := os.NewFile(3, "supervisor-pinned-directory")
+		defer dir.Close()
+		lock, err := lockUpgradeWorkerAt(dir)
+		if os.Getenv("HD_INHERITED_EXPECT") == "blocked" {
+			if err == nil {
+				lock.Close()
+				t.Fatal("child acquired held lock")
+			}
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock.Close()
+		return
+	}
+	parent := t.TempDir()
+	path := filepath.Join(parent, "worker")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	lock, err := lockUpgradeWorkerAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := func(expect string) {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestUpgradeWorkersInheritPinnedDirectory$")
+		cmd.ExtraFiles = []*os.File{dir}
+		cmd.Env = append(os.Environ(), "HD_INHERITED_DIR_TEST=yes", "HD_INHERITED_EXPECT="+expect)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("child: %v: %s", err, out)
+		}
+	}
+	if err := os.Rename(path, path+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	child("blocked")
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	child("acquired")
+	if _, err := os.Stat(filepath.Join(path, "worker.lock")); !os.IsNotExist(err) {
+		t.Fatalf("replacement directory used: %v", err)
+	}
+}
