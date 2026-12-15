@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -166,5 +167,51 @@ func TestCollectorScanTimeoutDoesNotBypassInventoryAdmission(t *testing.T) {
 	unknown := collectorScanResult(context.Background(), "", c, paneSample{}, found, complete)
 	if lines := activityLines(c.Seats, unknown); len(lines) != 0 {
 		t.Fatalf("unknown lookup produced activity: %+v", lines)
+	}
+}
+
+// A completed worker itself has no inventory generation check. This is a
+// characterization of the worker and initial admission, not a delivery test.
+func TestCollectorScanCompletesAfterInventoryWithdrawal(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	initial := bytes.Replace(emptyInventory, []byte(`"sessions":[]`), []byte(`"sessions":[],"follow":true`), 1)
+	if err := os.WriteFile(path, initial, 0600); err != nil {
+		t.Fatal(err)
+	}
+	expected, err := readCollectorInventory(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !expected.Follow {
+		t.Fatal("follow was not enabled")
+	}
+	entered, release := make(chan struct{}), make(chan struct{})
+	type answer struct {
+		found    map[string]transcript
+		complete bool
+	}
+	done := make(chan answer, 1)
+	var worker collectorScanWorker
+	go func() {
+		found, complete := worker.run(context.Background(), time.Second, func() map[string]transcript {
+			close(entered)
+			<-release
+			return map[string]transcript{"old": {path: "old"}}
+		})
+		done <- answer{found, complete}
+	}()
+	<-entered
+	if err := editInventory(path, func([]byte) ([]byte, error) { return emptyInventory, nil }); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	got := <-done
+	if !got.complete || got.found["old"].path != "old" {
+		t.Fatalf("worker result: %+v", got)
+	}
+	called := false
+	started, err := startInitialDelivery(path, expected, func() { called = true })
+	if err != nil || started || called {
+		t.Fatalf("stale initial admission: started=%v called=%v err=%v", started, called, err)
 	}
 }
