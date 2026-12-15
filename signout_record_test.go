@@ -58,3 +58,46 @@ func TestContractSignOutRecord(t *testing.T) {
 		})
 	}
 }
+
+// A whole-state restore can rewind both sides of the epoch comparison. This
+// exercises synthetic files only; it does not establish a safe restore policy.
+func TestSignOutOldBackupRestoresPasswordEligibility(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, "collectors.json")
+	password := filepath.Join(dir, "owner-password.json")
+	oldRecord := []byte(`{"Claimed":1,"PasswordEpoch":1}`)
+	oldPassword := []byte(`{"User":"owner","Salt":"c2FsdA==","Hash":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","Iterations":1000,"SetBy":"recovery key","Epoch":1}`)
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eligible := func() bool {
+		t.Helper()
+		f, err := openFleet(dir, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := usablePassword(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p != nil
+	}
+	write(record, oldRecord)
+	write(password, oldPassword)
+	if !eligible() {
+		t.Fatal("fixture password should initially be eligible")
+	}
+	write(record, []byte(`{"Claimed":1,"PasswordEpoch":2}`))
+	if eligible() {
+		t.Fatal("newer sign-out epoch should reject old password")
+	}
+	// Model restoring both files from the earlier backup.
+	write(record, oldRecord)
+	write(password, oldPassword)
+	if !eligible() {
+		t.Fatal("old backup did not restore old password eligibility")
+	}
+}
