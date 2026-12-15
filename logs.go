@@ -270,6 +270,7 @@ type transcript struct {
 	file            fileID // the file that was found; none until it has been told
 	config          string // the folder its harness is configured from, if told
 	started         int64  // when the process asked about it began
+	pid             int    // runner observed for this transcript
 	model           string // of an agy process, from its arguments
 	// unknown: the lookup could not be made (the process table or a process's
 	// start time was unreadable), as against made and finding no transcript.
@@ -371,6 +372,7 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	for id, h := range rows {
 		if h.CLI == "agy" {
 			t := agyTranscript(h, tree.byPID[h.PID].Args, open[h.PID])
+			t.pid = h.PID
 			t.started = began[h.PID].Unix()
 			if t.path != "" {
 				found[id] = t
@@ -398,7 +400,7 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 // logOf is the transcript of one harness process, given when processes began and
 // what those of Codex hold open.
 func logOf(home string, h censusHarness, began map[int]time.Time, open map[int][]string) transcript {
-	t := transcript{cli: h.CLI, home: home}
+	t := transcript{cli: h.CLI, home: home, pid: h.PID}
 	start, ok := began[h.PID]
 	if ok {
 		t.started = start.Unix()

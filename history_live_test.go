@@ -26,31 +26,44 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 	if !ok {
 		t.Fatal("file identity unavailable")
 	}
-	live := map[string]transcript{"row": {cli: "Codex", file: fid, path: path, home: home, started: 1}}
-	if got := historyLiveMatches(scan, live); len(got) != 1 || got["row"] != "codex:abc" {
+	live := map[string]transcript{"row": {cli: "Codex", file: fid, path: path, home: home, started: 1, pid: 7}}
+	if got := historyLiveMatches(scan, live, live); len(got) != 1 || got["row"] != "codex:abc" {
 		t.Fatalf("match: %#v", got)
 	}
 	live["duplicate"] = live["row"]
-	if got := historyLiveMatches(scan, live); len(got) != 0 {
+	if got := historyLiveMatches(scan, live, live); len(got) != 0 {
 		t.Fatalf("shared file: %#v", got)
 	}
 	delete(live, "duplicate")
 	other := fileID{device: fid.device, inode: fid.inode + 1}
 	scan.Files[other] = "codex:abc"
-	live["duplicate"] = transcript{cli: "Codex", file: other}
-	if got := historyLiveMatches(scan, live); len(got) != 0 {
+	live["duplicate"] = transcript{cli: "Codex", file: other, pid: 8, started: 1, path: path, home: home}
+	if got := historyLiveMatches(scan, live, live); len(got) != 0 {
 		t.Fatalf("shared history id: %#v", got)
 	}
 	delete(live, "duplicate")
 	live["row"] = transcript{cli: "Claude Code", file: fid}
-	if got := historyLiveMatches(scan, live); len(got) != 0 {
+	if got := historyLiveMatches(scan, live, live); len(got) != 0 {
 		t.Fatalf("wrong harness: %#v", got)
 	}
-	live["row"] = transcript{cli: "Codex", file: fid, path: path, home: home, started: 1}
+	live["row"] = transcript{cli: "Codex", file: fid, path: path, home: home, started: 1, pid: 7}
+	after := map[string]transcript{"row": live["row"]}
+	restarted := after["row"]
+	restarted.pid++
+	after["row"] = restarted
+	if got := historyLiveMatches(scan, live, after); len(got) != 0 {
+		t.Fatalf("changed process: %#v", got)
+	}
+	restarted = live["row"]
+	restarted.started++
+	after["row"] = restarted
+	if got := historyLiveMatches(scan, live, after); len(got) != 0 {
+		t.Fatalf("changed process start: %#v", got)
+	}
 	if err := os.WriteFile(path, []byte(`{"type":"session_meta","payload":{"id":"changed","cwd":"/repo"}}`+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if got := historyLiveMatches(scan, live); len(got) != 0 {
+	if got := historyLiveMatches(scan, live, live); len(got) != 0 {
 		t.Fatalf("changed transcript: %#v", got)
 	}
 	if err := os.WriteFile(path, []byte(`{"type":"session_meta","payload":{"id":"abc","cwd":"/repo"}}`+"\n"), 0600); err != nil {
@@ -59,13 +72,13 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 	noStart := live["row"]
 	noStart.started = 0
 	live["row"] = noStart
-	if got := historyLiveMatches(scan, live); len(got) != 0 {
+	if got := historyLiveMatches(scan, live, live); len(got) != 0 {
 		t.Fatalf("unknown process start: %#v", got)
 	}
 	noStart.started = 1
 	live["row"] = noStart
 	scan.Sessions["codex:abc"] = historyMetadata{ID: "abc", CWD: "/repo", Partial: true}
-	if got := historyLiveMatches(scan, live); len(got) != 0 {
+	if got := historyLiveMatches(scan, live, live); len(got) != 0 {
 		t.Fatalf("partial: %#v", got)
 	}
 }
