@@ -22,6 +22,9 @@ type historyScan struct {
 type historyRoot struct{ Path, Harness string }
 type historyLimits struct{ Entries, Files, Depth int }
 
+// Bound queued directory handles independently of caller-supplied entry limits.
+const maxHistoryQueuedDirs = 32
+
 // scanHistory only traverses explicitly supplied harness roots. It does not
 // follow symlinks and bounds directory entries, files, depth and cancellation.
 // Child opens are relative to already-open directory handles.
@@ -41,6 +44,10 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 	}
 	stack := make([]dir, 0, len(roots))
 	for _, root := range roots {
+		if ctx.Err() != nil || len(stack) >= maxHistoryQueuedDirs {
+			out.Complete = false
+			break
+		}
 		f := openHistoryRoot(root.Path)
 		if f == nil || (root.Harness != "codex" && root.Harness != "claude-code") {
 			if f != nil {
@@ -80,7 +87,7 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 					continue
 				}
 				if ent.IsDir() {
-					if d.depth >= limits.Depth {
+					if d.depth >= limits.Depth || len(stack) >= maxHistoryQueuedDirs {
 						out.Complete = false
 					} else {
 						child := openHistoryChild(f, ent.Name(), true)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -105,5 +106,25 @@ func TestHistoryChildStaysWithinOpenedDirectory(t *testing.T) {
 	if f := openHistoryChild(root, "link.jsonl", false); f != nil {
 		f.Close()
 		t.Fatal("followed child symlink")
+	}
+}
+
+func TestHistoryDirectoryBudgetAndSymlinkRoot(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i <= maxHistoryQueuedDirs; i++ {
+		if err := os.Mkdir(filepath.Join(root, fmt.Sprintf("d%03d", i)), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	limits := historyLimits{Entries: 1000, Files: 100, Depth: 2}
+	if got := scanHistory(context.Background(), []historyRoot{{root, "codex"}}, limits); got.Complete {
+		t.Fatal("directory handle budget must report incomplete coverage")
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	if got := scanHistory(context.Background(), []historyRoot{{link, "codex"}}, limits); got.Complete {
+		t.Fatal("symlink root must report incomplete coverage")
 	}
 }
