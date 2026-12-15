@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,4 +186,68 @@ func TestUpgradeWorkersInheritPinnedDirectory(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(path, "worker.lock")); !os.IsNotExist(err) {
 		t.Fatalf("replacement directory used: %v", err)
 	}
+}
+
+// An inherited lock can remain held by a worker after the supervisor loses
+// its copy. This does not establish that a replacement supervisor finds it.
+func TestUpgradeInheritedLockOutlivesSupervisorCopy(t *testing.T) {
+	if os.Getenv("HD_INHERITED_LOCK_TEST") == "yes" {
+		lock := os.NewFile(3, "inherited-lock")
+		defer lock.Close()
+		if _, err := os.Stdout.Write([]byte("ready\n")); err != nil {
+			t.Fatal(err)
+		}
+		var signal [1]byte
+		if _, err := os.Stdin.Read(signal[:]); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	dir, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	lock, err := lockUpgradeWorkerAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestUpgradeInheritedLockOutlivesSupervisorCopy$")
+	cmd.ExtraFiles = []*os.File{lock}
+	cmd.Env = append(os.Environ(), "HD_INHERITED_LOCK_TEST=yes")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { stdin.Close(); cmd.Process.Kill(); cmd.Wait() }()
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || line != "ready\n" {
+		t.Fatalf("child ready: %q %v", line, err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if other, err := lockUpgradeWorkerAt(dir); err == nil {
+		other.Close()
+		t.Fatal("lock released while worker held descriptor")
+	}
+	if _, err := stdin.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	stdin.Close()
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	other, err := lockUpgradeWorkerAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Close()
 }
