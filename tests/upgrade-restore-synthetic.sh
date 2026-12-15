@@ -86,7 +86,12 @@ if [ "$mode" = kill ]; then
  [ "$(readlink "$work/base/current")" = releases/2.0.0 ] || { cat "$work/out" >&2; exit 1; }
  [ "$(cat "$work/data/security")" = new-security-state ] || { cat "$work/out" >&2; exit 1; }
  [ -d "$work/base/upgrade.lock" ] || { cat "$work/out" >&2; exit 1; }
- echo 'Killed helper left candidate selected, synthetic mutation present and lock directory behind.'
+ if HARNESSDOCTOR_TEST_PREFIX="$work" sh upgrade.sh "$work/release.zip" > "$work/retry" 2>&1; then
+  echo 'retry unexpectedly succeeded after helper kill' >&2; exit 1
+ fi
+ grep -q 'Another upgrade holds' "$work/retry" || { cat "$work/retry" >&2; exit 1; }
+ [ "$(readlink "$work/base/current")" = releases/2.0.0 ] && [ "$(cat "$work/data/security")" = new-security-state ] || exit 1
+ echo 'Retry refused the leftover lock; candidate and synthetic mutation remained.'
  exit 0
 fi
 if [ "$mode" = health-timeout ]; then grep -q 'failed its health check' "$work/out" || { cat "$work/out" >&2; exit 1; }; fi
