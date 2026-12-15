@@ -184,3 +184,27 @@ func TestReleaseCheckStandaloneMiddleware(t *testing.T) {
 		t.Fatalf("standalone status %d calls %d", w.Code, calls)
 	}
 }
+
+func TestReleaseCachePeekDuringRefresh(t *testing.T) {
+	var c releaseCache
+	now := time.Unix(1000, 0)
+	c.check(context.Background(), now, func(context.Context) (string, error) { return "v1.2.3", nil })
+	started, finish, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		c.check(context.Background(), now.Add(5*time.Minute), func(context.Context) (string, error) { close(started); <-finish; return "v1.2.4", nil })
+	}()
+	<-started
+	result := make(chan releaseCheck, 1)
+	go func() { v, _ := c.peek(now.Add(5 * time.Minute)); result <- v }()
+	select {
+	case got := <-result:
+		if got.Available || got.Tag != "v1.2.3" {
+			t.Fatalf("stale peek %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Error("peek blocked on network")
+	}
+	close(finish)
+	<-done
+}

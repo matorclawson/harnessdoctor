@@ -51,6 +51,7 @@ type releaseCheck struct {
 
 type releaseCache struct {
 	mu        sync.Mutex
+	fetchMu   sync.Mutex
 	result    releaseCheck
 	attempted bool
 }
@@ -58,12 +59,18 @@ type releaseCache struct {
 // check serializes refreshes and rate-limits failures as well as successes.
 // A backward clock invalidates the cache instead of extending freshness.
 func (c *releaseCache) check(ctx context.Context, now time.Time, fetch func(context.Context) (string, error)) releaseCheck {
+	c.fetchMu.Lock()
+	defer c.fetchMu.Unlock()
+	c.mu.Lock()
+	if c.attempted && !now.Before(c.result.CheckedAt) && now.Sub(c.result.CheckedAt) < 5*time.Minute {
+		result := c.result
+		c.mu.Unlock()
+		return result
+	}
+	c.mu.Unlock()
+	tag, err := fetch(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.attempted && !now.Before(c.result.CheckedAt) && now.Sub(c.result.CheckedAt) < 5*time.Minute {
-		return c.result
-	}
-	tag, err := fetch(ctx)
 	c.attempted = true
 	c.result.CheckedAt = now
 	c.result.Available = err == nil && stableReleaseTag(tag)
@@ -84,4 +91,18 @@ func releaseCheckHandler(ownerSignIn bool, cache *releaseCache, fetch func(conte
 		result := cache.check(r.Context(), time.Now(), fetch)
 		jsonOut(w, result)
 	}
+}
+
+// peek never waits for the network; an expired result is not reported current.
+func (c *releaseCache) peek(now time.Time) (releaseCheck, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	result := c.result
+	if !c.attempted {
+		return result, false
+	}
+	if now.Before(result.CheckedAt) || now.Sub(result.CheckedAt) >= 5*time.Minute {
+		result.Available = false
+	}
+	return result, true
 }

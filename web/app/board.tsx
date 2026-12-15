@@ -133,9 +133,11 @@ function Meter({ s }: {
   </span>;
 }
 type ReleaseCheck={Tag:string;SucceededAt:string;CheckedAt:string;Available:boolean};
-export type PageData={releaseCheck?:ReleaseCheck;route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;preAgyCollector?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={releaseCheckEnabled?:boolean;releaseCheck?:ReleaseCheck;route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;preAgyCollector?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
+  const [releaseCheck,setReleaseCheck]=useState<ReleaseCheck|undefined>(initial.releaseCheck), [releaseError,setReleaseError]=useState(false);
+  useEffect(()=>{ if(route!=='settings'||!initial.releaseCheckEnabled) return; const c=new AbortController(); fetch('/api/release-check',{signal:c.signal,cache:'no-store'}).then(r=>{if(!r.ok) throw new Error('unavailable'); return r.json()}).then(setReleaseCheck).catch(()=>{if(!c.signal.aborted){setReleaseError(true);setReleaseCheck(prev=>prev?{...prev,Available:false}:undefined)}}); return ()=>c.abort(); },[route,initial.releaseCheckEnabled]);
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
   // The direction each sort starts in. The URL names a direction only when it differs.
   const startDir:Record<string,string>={Priority:'asc','Oldest state':'asc',Context:'desc','Session name':'asc','Last active':'desc'};
@@ -284,7 +286,8 @@ export default function Board({initial}:{initial:PageData}) {
           <p>Version {health.version || '—'}{health.collectorVersion && <> · Newest collector {health.collectorVersion}</>} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
           <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
-          {initial.releaseCheck && (initial.releaseCheck.Available ? <p>Latest release {initial.releaseCheck.Tag} · checked {new Date(initial.releaseCheck.SucceededAt).toLocaleString()}</p> : <p>Latest release check unavailable.{initial.releaseCheck.Tag && <> Last known {initial.releaseCheck.Tag} · checked {new Date(initial.releaseCheck.SucceededAt).toLocaleString()}.</>}</p>)}
+          {initial.releaseCheckEnabled && !releaseCheck && <p>{releaseError ? "Latest release check unavailable." : "Checking latest release…"}</p>}
+          {releaseCheck && (releaseCheck.Available ? <p>Latest release {releaseCheck.Tag} · checked {new Date(releaseCheck.SucceededAt).toLocaleString()}</p> : <p>Latest release check unavailable.{releaseCheck.Tag && <> Last known {releaseCheck.Tag} · checked {new Date(releaseCheck.SucceededAt).toLocaleString()}.</>}</p>)}
         </section>
       </> : selected ? <>
         <a className="back" href="/sessions">
