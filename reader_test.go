@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -165,6 +166,24 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("reader-signed release GET: got %d, want 401", res.StatusCode)
+	}
+	// Exercise the unregistered upgrade prototype with the same paired key.
+	form := url.Values{"csrf": {"reader"}, "tag": {"v1.2.3"}, "confirm": {"upgrade"}}.Encode()
+	const upgradePath = "/upgrade"
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8812"+upgradePath, strings.NewReader(form))
+	stamp, nonce = strconv.FormatInt(now(), 10), secret(16)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HD-Device", p.ID)
+	req.Header.Set("HD-Time", stamp)
+	req.Header.Set("HD-Nonce", nonce)
+	req.Header.Set("HD-Signature", base64.StdEncoding.EncodeToString(ed25519.Sign(p.Key, signedText(p.ID, http.MethodPost, upgradePath, stamp, nonce, []byte(form)))))
+	var cache releaseCache
+	called := false
+	h := s.a.wrap(s.a.upgradeAdmission(&cache, "v1.2.2", func(string) error { called = true; return nil }), s.f)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized || called {
+		t.Fatalf("reader-signed upgrade POST: status %d, submitted %v", w.Code, called)
 	}
 	if code := s.signedStart(p); code == 200 {
 		t.Fatal("a read-only key began a sign-in")

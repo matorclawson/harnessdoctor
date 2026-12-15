@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -64,6 +65,11 @@ func TestUpgradeAdmissionPrototype(t *testing.T) {
 	if got := send(true, bad); got != 400 {
 		t.Fatal("extra field", got)
 	}
+	bad = valid()
+	bad.Add("tag", "v1.2.3")
+	if got := send(true, bad); got != 400 {
+		t.Fatal("duplicate tag", got)
+	}
 	if calls != 0 {
 		t.Fatal("rejected request submitted")
 	}
@@ -79,5 +85,28 @@ func TestUpgradeAdmissionPrototype(t *testing.T) {
 	a.enabled = false
 	if got := send(true, valid()); got != 403 || calls != 1 {
 		t.Fatal("standalone", got, calls)
+	}
+}
+
+func TestUpgradeAdmissionWorkerFailure(t *testing.T) {
+	a, err := newAccess("127.0.0.1:8812", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.enabled = true
+	var cache releaseCache
+	cache.check(context.Background(), time.Now(), func(context.Context) (string, error) { return "v1.2.3", nil })
+	value := a.cookie(httptest.NewRecorder(), httptest.NewRequest("GET", "http://127.0.0.1:8812/", nil), "owner")
+	form := url.Values{"csrf": {a.mac(value)}, "tag": {"v1.2.3"}, "confirm": {"upgrade"}}
+	for _, submit := range []func(string) error{nil, func(string) error { return errors.New("worker failed") }} {
+		h := a.wrap(a.upgradeAdmission(&cache, "v1.2.2", submit), nil)
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8812/upgrade", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "hd_owner", Value: value})
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("worker failure: %d", w.Code)
+		}
 	}
 }
