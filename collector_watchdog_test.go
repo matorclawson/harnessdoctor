@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -170,5 +173,23 @@ func TestCollectorActivityCanceledBeforeGrantDoesNotPostLines(t *testing.T) {
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("sent %d posts; want only the grant request", got)
+	}
+}
+
+func TestCollectorRejectsFIFOProfileWithoutOpening(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", dir)
+	if err := syscall.Mkfifo(filepath.Join(dir, "collector.json"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- collectorCommand([]string{"--repositories", "off"}) }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "regular file") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("collector blocked opening FIFO profile")
 	}
 }

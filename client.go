@@ -119,6 +119,9 @@ func privateProfile(path string) error {
 	if err != nil {
 		return err
 	}
+	if !info.Mode().IsRegular() {
+		return errors.New("collector profile must be a regular file")
+	}
 	if info.Mode().Perm()&0077 != 0 {
 		return errors.New("collector profile requires private file permissions (0600)")
 	}
@@ -145,9 +148,6 @@ func collectorCommand(args []string) error {
 		return err
 	}
 	dir := filepath.Dir(path)
-	if err = privateProfile(path); err != nil {
-		return err
-	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	fs := flag.NewFlagSet("collector", flag.ContinueOnError)
@@ -172,13 +172,22 @@ func collectorCommand(args []string) error {
 	go watchCollectorProgress(ctx, 2*time.Minute+*interval, progress, func() {
 		note("collector: startup or local sweep has not progressed for over two minutes")
 	})
-	b, err := os.ReadFile(path)
+	if err = privateProfile(path); err != nil {
+		return err
+	}
+	f, err := openConfiguredLog(path)
 	if err != nil {
 		return errors.New("pair this machine first: in the browser open Devices, choose Add a device and run the command it shows")
 	}
-	info, err := os.Stat(path)
+	info, err := f.Stat()
 	if err != nil || info.Mode().Perm()&0077 != 0 {
+		f.Close()
 		return errors.New("collector profile requires private file permissions (0600)")
+	}
+	b, err := io.ReadAll(f)
+	f.Close()
+	if err != nil {
+		return errors.New("could not read collector profile")
 	}
 	var p profile
 	if json.Unmarshal(b, &p) != nil || len(p.Key) != ed25519.PrivateKeySize || !serverURL(p.Server) || p.ID == "" {
