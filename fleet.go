@@ -379,11 +379,11 @@ func (f *fleet) transport(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		} else {
-			d.Inventory = event.Repository
+			d.Inventory = retainPartialInventory(d.Inventory, event.Repository)
 			f.e.noteReport(id, event.Repository)
 			b := f.merged(event.Repository.At)
 			b.History = repoChanges(f.e.repoSnapshot(), b, id)
-			if len(event.Repository.Repos) == 0 {
+			if len(event.Repository.Repos) == 0 && event.Repository.Pending == 0 && event.Repository.WalkCut == "" {
 				// A cleared machine takes its branch names out of the history too.
 				b.History = withoutDevice(historyOf(b), id)
 			}

@@ -37,6 +37,30 @@ type observation struct {
 	Session    *Seat        `json:",omitempty"`
 	Repository *localReport `json:",omitempty"`
 }
+
+// A report explicitly marked incomplete cannot establish that an omitted
+// repository disappeared. An unmarked empty report remains an opt-out clear.
+// Retained facts keep their own observation timestamps.
+func retainPartialInventory(previous, current *localReport) *localReport {
+	if previous == nil || current == nil || current.Pending == 0 && current.WalkCut == "" {
+		return current
+	}
+	kept := *current
+	kept.Repos = append([]localRepo(nil), current.Repos...)
+	seen := make(map[string]bool, len(current.Repos))
+	for _, repo := range current.Repos {
+		seen[repo.ID] = true
+	}
+	for _, repo := range previous.Repos {
+		if !seen[repo.ID] {
+			kept.Repos = append(kept.Repos, repo)
+		}
+	}
+	// Repeated partial reports must not grow persistent state without bound.
+	fitReport(&kept)
+	return &kept
+}
+
 type envelope struct {
 	First, Floor, Dropped int64
 	Events                []observation
