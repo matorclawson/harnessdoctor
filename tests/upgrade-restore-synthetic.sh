@@ -4,7 +4,7 @@
 set -eu
 : "${TMPDIR:?Set TMPDIR to an approved scratch directory}"
 mode=${1:-interrupt}
-case "$mode" in interrupt|health-timeout) ;; *) echo 'usage: upgrade-restore-synthetic.sh [interrupt|health-timeout]' >&2; exit 2;; esac
+case "$mode" in interrupt|health-timeout|kill) ;; *) echo 'usage: upgrade-restore-synthetic.sh [interrupt|health-timeout|kill]' >&2; exit 2;; esac
 work=$(mktemp -d "${TMPDIR%/}/hdrestore.XXXXXX")
 pid=
 cleanup() { [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; [ -z "$pid" ] || wait "$pid" 2>/dev/null || true; rm -rf "$work"; }
@@ -80,7 +80,15 @@ while [ ! -e "$work/mutation" ]; do
  sleep 0.1
 done
 if [ "$mode" = interrupt ]; then kill -TERM "$upgrade"; fi
+if [ "$mode" = kill ]; then kill -KILL "$upgrade"; fi
 wait "$upgrade" && { echo 'failed upgrade succeeded' >&2; exit 1; }
+if [ "$mode" = kill ]; then
+ [ "$(readlink "$work/base/current")" = releases/2.0.0 ] || { cat "$work/out" >&2; exit 1; }
+ [ "$(cat "$work/data/security")" = new-security-state ] || { cat "$work/out" >&2; exit 1; }
+ [ -d "$work/base/upgrade.lock" ] || { cat "$work/out" >&2; exit 1; }
+ echo 'Killed helper left candidate selected, synthetic mutation present and lock directory behind.'
+ exit 0
+fi
 if [ "$mode" = health-timeout ]; then grep -q 'failed its health check' "$work/out" || { cat "$work/out" >&2; exit 1; }; fi
 grep -q 'Rolled back' "$work/out" || { cat "$work/out" >&2; exit 1; }
 [ "$(cat "$work/data/security")" = old-security-state ] || { cat "$work/out" >&2; exit 1; }
