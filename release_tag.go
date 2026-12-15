@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
@@ -37,13 +38,38 @@ func parseLatestRelease(body io.Reader) (string, error) {
 	if err != nil || len(b) > 65536 {
 		return "", errors.New("release response unavailable or too large")
 	}
-	var release struct {
-		Tag        string `json:"tag_name"`
-		Draft      *bool  `json:"draft"`
-		Prerelease *bool  `json:"prerelease"`
+	dec := json.NewDecoder(bytes.NewReader(b))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return "", errors.New("invalid release response")
 	}
-	if json.Unmarshal(b, &release) != nil || release.Draft == nil || release.Prerelease == nil || *release.Draft || *release.Prerelease || !stableReleaseTag(release.Tag) {
+	fields := make(map[string]json.RawMessage)
+	for dec.More() {
+		tok, err = dec.Token()
+		key, ok := tok.(string)
+		if err != nil || !ok {
+			return "", errors.New("invalid release response")
+		}
+		lower := strings.ToLower(key)
+		if _, exists := fields[lower]; exists || ((lower == "tag_name" || lower == "draft" || lower == "prerelease") && key != lower) {
+			return "", errors.New("ambiguous release response")
+		}
+		var value json.RawMessage
+		if dec.Decode(&value) != nil {
+			return "", errors.New("invalid release response")
+		}
+		fields[lower] = value
+	}
+	if tok, err = dec.Token(); err != nil || tok != json.Delim('}') {
+		return "", errors.New("invalid release response")
+	}
+	if _, err = dec.Token(); err != io.EOF {
+		return "", errors.New("trailing release response")
+	}
+	var tag string
+	var draft, prerelease *bool
+	if json.Unmarshal(fields["tag_name"], &tag) != nil || json.Unmarshal(fields["draft"], &draft) != nil || json.Unmarshal(fields["prerelease"], &prerelease) != nil || draft == nil || prerelease == nil || *draft || *prerelease || !stableReleaseTag(tag) {
 		return "", errors.New("release response has no stable version")
 	}
-	return release.Tag, nil
+	return tag, nil
 }

@@ -24,6 +24,9 @@ func TestParseLatestRelease(t *testing.T) {
 		{`{"tag_name":"v1.2.3","draft":false,"prerelease":true}`, ""},
 		{`{"tag_name":"v1.2.3-rc1"}`, ""},
 		{`{"tag_name":`, ""},
+		{`{"tag_name":"v1.2.3","tag_name":"v2.0.0","draft":false,"prerelease":false}`, ""},
+		{`{"tag_name":"v1.2.3","Draft":false,"prerelease":false}`, ""},
+		{`{"tag_name":"v1.2.3","draft":false,"prerelease":false} {}`, ""},
 		{strings.Repeat(" ", 65537), ""},
 	}
 	for _, tc := range cases {
