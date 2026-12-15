@@ -31,7 +31,7 @@ func TestInheritedUpgradeLockCloseOnExec(t *testing.T) {
 		err = syscall.Exec("/bin/sh", []string{"sh", "-c", "if test -d /dev/fd/3; then exit 19; else exit 0; fi"}, os.Environ())
 		t.Fatal(err)
 	}
-	dir, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	dir, err := openUpgradeWorkerDir(privateUpgradeTestDir(t), uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,12 +50,12 @@ func TestInheritedUpgradeLockCloseOnExec(t *testing.T) {
 }
 
 func TestInheritedUpgradeDirectoryMismatch(t *testing.T) {
-	first, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	first, err := openUpgradeWorkerDir(privateUpgradeTestDir(t), uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer first.Close()
-	other, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	other, err := openUpgradeWorkerDir(privateUpgradeTestDir(t), uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestInheritedUpgradeDirectoryMismatch(t *testing.T) {
 }
 
 func TestInheritedUpgradeDirectoryRequiresExclusion(t *testing.T) {
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func TestInheritedUpgradeDirectoryRequiresExclusion(t *testing.T) {
 // A duplicate shares the lock's open-file description. An explicit unlock
 // through either descriptor releases the fence even while the other is open.
 func TestSharedUpgradeLockExplicitUnlockReleasesFence(t *testing.T) {
-	dir, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	dir, err := openUpgradeWorkerDir(privateUpgradeTestDir(t), uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
 	}

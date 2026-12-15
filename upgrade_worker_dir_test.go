@@ -6,8 +6,19 @@ import (
 	"testing"
 )
 
+// TempDir's returned subdirectory permissions depend on the Go version and
+// umask. These fixtures exercise a worker directory that must be mode 0700.
+func privateUpgradeTestDir(t *testing.T) string {
+	t.Helper()
+	path := t.TempDir()
+	if err := os.Chmod(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestUpgradeWorkerDirectoryCheck(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateUpgradeTestDir(t)
 	uid := uint32(os.Getuid())
 	f, err := openUpgradeWorkerDir(dir, uid)
 	if err != nil {
@@ -28,7 +39,7 @@ func TestUpgradeWorkerDirectoryCheck(t *testing.T) {
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(t.TempDir(), "link")
+	link := filepath.Join(privateUpgradeTestDir(t), "link")
 	if err := os.Symlink(dir, link); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +52,7 @@ func TestUpgradeWorkerDirectoryCheck(t *testing.T) {
 // This regression fixture documents why the current path-based lock must not
 // be used as a privilege boundary even after checking an open directory.
 func TestUpgradeWorkerPathReplacementSplitsLock(t *testing.T) {
-	parent := t.TempDir()
+	parent := privateUpgradeTestDir(t)
 	dir := filepath.Join(parent, "worker")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -83,7 +94,7 @@ func TestUpgradeWorkerPathReplacementSplitsLock(t *testing.T) {
 }
 
 func TestUpgradeWorkerPinnedLockSurvivesPathReplacement(t *testing.T) {
-	parent := t.TempDir()
+	parent := privateUpgradeTestDir(t)
 	dir := filepath.Join(parent, "worker")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)

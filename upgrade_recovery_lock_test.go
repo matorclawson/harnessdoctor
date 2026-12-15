@@ -12,7 +12,7 @@ import (
 )
 
 func TestLockedUpgradeRecoveryInspection(t *testing.T) {
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestLockedUpgradeInspectionAfterWriterExit(t *testing.T) {
 		runtime.KeepAlive(lock)
 		os.Exit(77)
 	}
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestLockedUpgradeJournalRenameInterruption(t *testing.T) {
 		{"before", upgradeBackedUp, recoveryAbort}, {"after", upgradeSwitching, recoveryRollback},
 	} {
 		t.Run(tc.point, func(t *testing.T) {
-			path := t.TempDir()
+			path := privateUpgradeTestDir(t)
 			dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 			if err != nil {
 				t.Fatal(err)
@@ -171,7 +171,7 @@ func TestLockedUpgradeJournalUncertainWrite(t *testing.T) {
 		{"directory sync failure", false, upgradeSwitching, recoveryRollback},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := t.TempDir()
+			path := privateUpgradeTestDir(t)
 			dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 			if err != nil {
 				t.Fatal(err)

@@ -19,7 +19,7 @@ func TestUpgradeJournalRejectsFIFOWithoutBlocking(t *testing.T) {
 		}
 		return
 	}
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	if err := syscall.Mkfifo(filepath.Join(path, "upgrade-journal.json"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestUpgradeJournalRejectsFIFOWithoutBlocking(t *testing.T) {
 }
 
 func TestUpgradeJournalWriteFailureBoundaries(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateUpgradeTestDir(t)
 	old := upgradeJournal{1, "v1.2.3", upgradeBackedUp}
 	next := upgradeJournal{1, "v1.2.3", upgradeSwitching}
 	if err := writeUpgradeJournal(dir, old); err != nil {
@@ -58,7 +58,7 @@ func TestUpgradeJournalWriteFailureBoundaries(t *testing.T) {
 }
 
 func TestUpgradeJournalWriteAndRejectInvalid(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateUpgradeTestDir(t)
 	path := filepath.Join(dir, "upgrade-journal.json")
 	first := upgradeJournal{1, "v1.2.3", upgradeSwitching}
 	if err := writeUpgradeJournal(dir, first); err != nil {
@@ -96,7 +96,7 @@ func TestUpgradeJournalWriteAndRejectInvalid(t *testing.T) {
 }
 
 func TestUpgradeJournalReadFailsClosed(t *testing.T) {
-	dir := t.TempDir()
+	dir := privateUpgradeTestDir(t)
 	path := filepath.Join(dir, "upgrade-journal.json")
 	if _, err := readUpgradeJournal(dir); err == nil {
 		t.Fatal("missing journal accepted")
@@ -138,7 +138,7 @@ func TestUpgradeJournalReadFailsClosed(t *testing.T) {
 }
 
 func TestUpgradeJournalRejectsSpecialModeBits(t *testing.T) {
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestUpgradeJournalTransitions(t *testing.T) {
 			}
 		}
 	}
-	dir := t.TempDir()
+	dir := privateUpgradeTestDir(t)
 	start := upgradeJournal{1, "v1.2.3", upgradeAccepted}
 	next := upgradeJournal{1, "v1.2.3", upgradeVerified}
 	if err := writeUpgradeJournal(dir, start); err != nil {

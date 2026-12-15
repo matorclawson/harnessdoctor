@@ -12,7 +12,7 @@ import (
 )
 
 func TestPinnedJournalSurvivesPathReplacement(t *testing.T) {
-	parent := t.TempDir()
+	parent := privateUpgradeTestDir(t)
 	path := filepath.Join(parent, "worker")
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestPinnedJournalSurvivesPathReplacement(t *testing.T) {
 }
 
 func TestUpgradeAncestorValidation(t *testing.T) {
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestUpgradePinnedLockDistinctWorkersReplacement(t *testing.T) {
 		lock.Close()
 		return
 	}
-	parent := t.TempDir()
+	parent := privateUpgradeTestDir(t)
 	path := filepath.Join(parent, "worker")
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestUpgradeWorkersInheritPinnedDirectory(t *testing.T) {
 		lock.Close()
 		return
 	}
-	parent := t.TempDir()
+	parent := privateUpgradeTestDir(t)
 	path := filepath.Join(parent, "worker")
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestUpgradeInheritedLockOutlivesSupervisorCopy(t *testing.T) {
 		}
 		return
 	}
-	dir, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	dir, err := openUpgradeWorkerDir(privateUpgradeTestDir(t), uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestUpgradeLockAfterSupervisorDeath(t *testing.T) {
 		worker.Wait()
 		return
 	}
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -346,7 +346,7 @@ func TestUpgradeLockAfterSupervisorDeath(t *testing.T) {
 }
 
 func TestUpgradePinnedLockRejectsHardLink(t *testing.T) {
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	original := filepath.Join(path, "other")
 	if err := os.WriteFile(original, nil, 0600); err != nil {
 		t.Fatal(err)
@@ -368,7 +368,7 @@ func TestUpgradePinnedLockRejectsHardLink(t *testing.T) {
 // This counterexample shows that metadata checks and a pinned directory do
 // not prevent a writer to that directory from replacing the lock inode.
 func TestUpgradePinnedLockFileReplacementSplitsLock(t *testing.T) {
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -424,7 +424,7 @@ func TestUpgradeDirectoryLockAcrossProcesses(t *testing.T) {
 		lock.Close()
 		return
 	}
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -458,7 +458,7 @@ func TestUpgradeDirectoryLockAcrossProcesses(t *testing.T) {
 // A directory lock still splits if independently restarted supervisors can
 // open a replacement directory. This deliberately reproduces that failure.
 func TestUpgradeDirectoryLockReplacementSplits(t *testing.T) {
-	parent := t.TempDir()
+	parent := privateUpgradeTestDir(t)
 	path := filepath.Join(parent, "worker")
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
@@ -537,7 +537,7 @@ func TestUpgradeDirectoryLockAfterSupervisorDeath(t *testing.T) {
 		worker.Wait()
 		return
 	}
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
@@ -629,7 +629,7 @@ func TestUpgradeDirectoryLockLeakedDescendant(t *testing.T) {
 		// and exits without waiting for that child.
 		return
 	}
-	path := t.TempDir()
+	path := privateUpgradeTestDir(t)
 	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
 	if err != nil {
 		t.Fatal(err)
