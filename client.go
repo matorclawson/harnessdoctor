@@ -286,7 +286,7 @@ func collectorCommandWatchScan(args []string, watchLimit time.Duration, checkPro
 				targets = withChart(targets, chart.read(path))
 			}
 			rootTargets := below.targets(ctx, roots, authors)
-			incomplete = path != "" && chart.problem != "" || len(roots) > 0 && (!below.complete || below.pending != nil)
+			incomplete = repositorySourcesIncomplete(path, chart.problem, roots, &below)
 			return append(targets, rootTargets...)
 		}, scope, func() bool { return incomplete })
 	}()
@@ -570,6 +570,12 @@ func collectorCommandWatchScan(args []string, watchLimit time.Duration, checkPro
 		}
 	}
 	return nil
+}
+
+// A source being read again is not evidence that its previous results still
+// cover the current configuration. No configured source is a valid empty set.
+func repositorySourcesIncomplete(chart, chartProblem string, roots []string, finder *rootFinder) bool {
+	return chart != "" && chartProblem != "" || len(roots) > 0 && (!finder.complete || finder.pending != nil)
 }
 
 // Capacity pressure is independent of free disk space. Try one necessary fact

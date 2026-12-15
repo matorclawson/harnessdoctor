@@ -14,6 +14,28 @@ func TestMissingRepositoryRootIsIncomplete(t *testing.T) {
 	}
 }
 
+func TestRepositorySourceCompleteness(t *testing.T) {
+	for _, tc := range []struct {
+		name, chart, problem string
+		roots                []string
+		finder               rootFinder
+		want                 bool
+	}{
+		{name: "no configured sources"},
+		{name: "chart failed", chart: "/chart", problem: "timeout", want: true},
+		{name: "chart recovered", chart: "/chart"},
+		{name: "cold root", roots: []string{"/root"}, want: true},
+		{name: "walk in progress", roots: []string{"/root"}, finder: rootFinder{complete: true, pending: make(chan walked, 1)}, want: true},
+		{name: "completed root", roots: []string{"/root"}, finder: rootFinder{complete: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := repositorySourcesIncomplete(tc.chart, tc.problem, tc.roots, &tc.finder); got != tc.want {
+				t.Fatalf("got %v want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPartialInventoryRetainsMissingRepositories(t *testing.T) {
 	old := &localReport{At: 1, Repos: []localRepo{{ID: "one", ScannedAt: 1}, {ID: "two", ScannedAt: 1}}}
 	for _, partial := range []localReport{
