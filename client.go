@@ -165,6 +165,13 @@ func collectorCommand(args []string) error {
 		return errors.New("usage: collector [--batch 1..128] [--config FILE] [--repositories on|off]")
 	}
 	tmuxSocket = *socket
+	// This observes local startup and completed sweeps, not server delivery.
+	// Include the configured sleep so a deliberately slow polling interval is
+	// not itself mistaken for a stalled sweep.
+	progress := make(chan struct{}, 1)
+	go watchCollectorProgress(ctx, 2*time.Minute+*interval, progress, func() {
+		note("collector: startup or local sweep has not progressed for over two minutes")
+	})
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return errors.New("pair this machine first: in the browser open Devices, choose Add a device and run the command it shows")
@@ -526,6 +533,10 @@ func collectorCommand(args []string) error {
 		}
 		loaded = true
 		meter.sample(scanning(), r.Version)
+		select {
+		case progress <- struct{}{}:
+		default:
+		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(*interval):
