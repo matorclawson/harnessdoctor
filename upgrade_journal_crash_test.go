@@ -13,7 +13,7 @@ func TestUpgradeJournalProcessInterruption(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer lock.Close()
-		next := upgradeJournal{1, "v1.2.3", upgradeSwitching}
+		next := upgradeJournal{1, "v1.2.3", upgradePhase(os.Getenv("HD_TEST_JOURNAL_NEXT_PHASE"))}
 		mode := os.Getenv("HD_TEST_JOURNAL_CRASH_POINT")
 		err = writeUpgradeJournalUsing(dir, next, func(src, dst string) error {
 			if mode == "before_rename" {
@@ -22,24 +22,33 @@ func TestUpgradeJournalProcessInterruption(t *testing.T) {
 			if err := os.Rename(src, dst); err != nil {
 				return err
 			}
+			if mode == "after_rename" {
+				os.Exit(77)
+			}
+			return nil
+		}, func(dir string) error {
+			if err := syncDirectory(dir); err != nil {
+				return err
+			}
 			os.Exit(77)
 			return nil
-		}, syncDirectory)
+		})
 		t.Fatalf("writer returned instead of exiting: %v", err)
 	}
 	for _, tc := range []struct {
-		point  string
-		want   upgradePhase
-		action recoveryAction
-	}{{"before_rename", upgradeBackedUp, recoveryAbort}, {"after_rename", upgradeSwitching, recoveryRollback}} {
+		point     string
+		old, next upgradePhase
+		want      upgradePhase
+		action    recoveryAction
+	}{{"before_rename", upgradeBackedUp, upgradeSwitching, upgradeBackedUp, recoveryAbort}, {"after_rename", upgradeBackedUp, upgradeSwitching, upgradeSwitching, recoveryRollback}, {"after_sync", upgradeBackedUp, upgradeSwitching, upgradeSwitching, recoveryRollback}, {"rollback_after_sync", upgradeChecking, upgradeRollingBack, upgradeRollingBack, recoveryRollback}} {
 		t.Run(tc.point, func(t *testing.T) {
 			dir := t.TempDir()
-			old := upgradeJournal{1, "v1.2.3", upgradeBackedUp}
+			old := upgradeJournal{1, "v1.2.3", tc.old}
 			if err := writeUpgradeJournal(dir, old); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(os.Args[0], "-test.run=^TestUpgradeJournalProcessInterruption$")
-			cmd.Env = append(os.Environ(), "HD_TEST_JOURNAL_CRASH_DIR="+dir, "HD_TEST_JOURNAL_CRASH_POINT="+tc.point)
+			cmd.Env = append(os.Environ(), "HD_TEST_JOURNAL_CRASH_DIR="+dir, "HD_TEST_JOURNAL_CRASH_POINT="+tc.point, "HD_TEST_JOURNAL_NEXT_PHASE="+string(tc.next))
 			err := cmd.Run()
 			exit, ok := err.(*exec.ExitError)
 			if !ok || exit.ExitCode() != 77 {
