@@ -22,14 +22,15 @@ for tool in curl unzip zip tmux; do command -v "$tool" >/dev/null 2>&1 || { echo
 [ $# = 2 ] && [ -f "$1" ] && [ -f "$2" ] || { echo 'usage: upgrade-rollback.sh PREVIOUS.zip CANDIDATE.zip' >&2; exit 2; }
 previous=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 candidate=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
-work=$(mktemp -d)
+: "${TMPDIR:?Set TMPDIR to an approved scratch directory}"
+work=$(mktemp -d "${TMPDIR%/}/hd-upgrade.XXXXXX")
 port=$((20000 + $$ % 20000))
 url=http://127.0.0.1:$port
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$@"; }; else sum() { shasum -a 256 "$@"; }; fi
 fail() { echo "FAIL: $*" >&2; tail -n 20 "$work"/*.log >&2 2>/dev/null || true; exit 1; }
 running=
-# tmux sockets need a short path.
-sockets=$(mktemp -d /tmp/hdt.XXXXXX)
+# tmux socket paths are length-limited; use a short approved TMPDIR.
+sockets=$(mktemp -d "${TMPDIR%/}/hdt.XXXXXX")
 stop_all() { [ -z "$running" ] || kill -CONT "$running" 2>/dev/null || true; [ -z "$running" ] || kill "$running" 2>/dev/null || true; env TMUX_TMPDIR="$sockets" TMUX= tmux kill-server 2>/dev/null || true; [ ! -f "$work/pid" ] || kill "$(cat "$work/pid")" 2>/dev/null || true; rm -rf "$work" "$sockets"; }
 trap stop_all EXIT
 
