@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	d "github.com/rodriveracom/dostoevsky"
 )
 
 func TestCollectorCrashAfterServerAcceptanceReplays(t *testing.T) {
@@ -115,5 +117,88 @@ func TestCollectorCrashAfterServerAcceptanceReplays(t *testing.T) {
 	batch, err = q.batch(context.Background(), 64)
 	if err != nil || len(batch.Events) != 0 {
 		t.Fatalf("replayed batch not acknowledged: %+v, %v", batch, err)
+	}
+}
+
+func TestCollectorCrashDuringCompactionPreservesOriginals(t *testing.T) {
+	if os.Getenv("HD_COMPACTION_CHILD") == "1" {
+		ctx := context.Background()
+		q, err := openOutbox(ctx, os.Getenv("HD_CRASH_OUTBOX"), 1<<20, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"a", "b"} {
+			if err := q.put(ctx, session(id)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		q.Lock()
+		err = q.compactUsing(ctx, time.Now().Add(-time.Hour), false, func(ctx context.Context, topic string, msg d.Message) (d.Record, error) {
+			rec, err := q.node.Publish(ctx, topic, msg)
+			if err != nil {
+				return rec, err
+			}
+			fmt.Fprintln(os.Stdout, "copied")
+			var b [1]byte
+			_, _ = os.Stdin.Read(b[:])
+			return rec, nil
+		})
+		q.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	path := filepath.Join(t.TempDir(), "outbox")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe, "-test.run=^TestCollectorCrashDuringCompactionPreservesOriginals$")
+	cmd.Env = append(os.Environ(), "HD_COMPACTION_CHILD=1", "HD_CRASH_OUTBOX="+path)
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = input.Close() }()
+	marker := make(chan string, 1)
+	go func() { line, _ := bufio.NewReader(output).ReadString('\n'); marker <- line }()
+	select {
+	case line := <-marker:
+		if line != "copied\n" {
+			t.Fatalf("child marker %q", line)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("child did not publish compacted copy")
+	}
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("child was not killed")
+	}
+	ctx := context.Background()
+	q, err := openOutbox(ctx, path, 1<<20, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.node.Close()
+	before, err := q.batch(ctx, 64)
+	if err != nil || before.First != 0 || before.Dropped != 0 || len(before.Events) != 3 {
+		t.Fatalf("originals and copied entry: %+v, %v", before, err)
+	}
+	if err := q.compactInitial(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := q.batch(ctx, 64)
+	if err != nil || len(after.Events) != 2 || after.Events[0].Session.ID != "a" || after.Events[1].Session.ID != "b" {
+		t.Fatalf("after recovery: %+v, %v", after, err)
 	}
 }
