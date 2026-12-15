@@ -8,7 +8,11 @@ import (
 )
 
 func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
-	root := t.TempDir()
+	home := t.TempDir()
+	root := filepath.Join(home, ".codex", "sessions")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(root, "session.jsonl")
 	if err := os.WriteFile(path, []byte(`{"type":"session_meta","payload":{"id":"abc","cwd":"/repo"}}`+"\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -22,7 +26,7 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 	if !ok {
 		t.Fatal("file identity unavailable")
 	}
-	live := map[string]transcript{"row": {cli: "Codex", file: fid}}
+	live := map[string]transcript{"row": {cli: "Codex", file: fid, path: path, home: home, started: 1}}
 	if got := historyLiveMatches(scan, live); len(got) != 1 || got["row"] != "codex:abc" {
 		t.Fatalf("match: %#v", got)
 	}
@@ -42,7 +46,24 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 	if got := historyLiveMatches(scan, live); len(got) != 0 {
 		t.Fatalf("wrong harness: %#v", got)
 	}
-	live["row"] = transcript{cli: "Codex", file: fid}
+	live["row"] = transcript{cli: "Codex", file: fid, path: path, home: home, started: 1}
+	if err := os.WriteFile(path, []byte(`{"type":"session_meta","payload":{"id":"changed","cwd":"/repo"}}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := historyLiveMatches(scan, live); len(got) != 0 {
+		t.Fatalf("changed transcript: %#v", got)
+	}
+	if err := os.WriteFile(path, []byte(`{"type":"session_meta","payload":{"id":"abc","cwd":"/repo"}}`+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	noStart := live["row"]
+	noStart.started = 0
+	live["row"] = noStart
+	if got := historyLiveMatches(scan, live); len(got) != 0 {
+		t.Fatalf("unknown process start: %#v", got)
+	}
+	noStart.started = 1
+	live["row"] = noStart
 	scan.Sessions["codex:abc"] = historyMetadata{ID: "abc", CWD: "/repo", Partial: true}
 	if got := historyLiveMatches(scan, live); len(got) != 0 {
 		t.Fatalf("partial: %#v", got)

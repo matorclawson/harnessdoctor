@@ -32,9 +32,36 @@ func historyLiveMatches(scan historyScan, live map[string]transcript) map[string
 		keys[key]++
 	}
 	for row, key := range candidates {
-		if files[live[row].file] != 1 || keys[key] != 1 {
+		if files[live[row].file] != 1 || keys[key] != 1 || !historyRevalidateLive(live[row], scan.Sessions[key]) {
 			delete(candidates, row)
 		}
 	}
 	return candidates
+}
+
+// historyRevalidateLive narrows stale-file matches by reopening through the
+// existing transcript checks and rereading metadata. It does not prove a
+// process is still the same runner or prevent an arbitrary same-user writer.
+func historyRevalidateLive(t transcript, expected historyMetadata) bool {
+	if t.started <= 0 {
+		return false
+	}
+	harness := ""
+	switch t.cli {
+	case "Codex":
+		harness = "codex"
+	case "Claude Code":
+		harness = "claude-code"
+	default:
+		return false
+	}
+	f := openTranscript(t)
+	if f == nil {
+		return false
+	}
+	before, beforeErr := f.Stat()
+	meta, readErr := readHistoryMetadata(f, harness)
+	after, afterErr := f.Stat()
+	closeErr := f.Close()
+	return beforeErr == nil && readErr == nil && afterErr == nil && closeErr == nil && historyFileUnchanged(before, after) && !meta.Partial && meta == expected
 }
