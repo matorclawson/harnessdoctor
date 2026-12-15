@@ -81,6 +81,19 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 	if got := historyLiveMatches(scan, live, after); len(got) != 0 {
 		t.Fatalf("changed process start: %#v", got)
 	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(`{"type":"other"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := historyLiveMatches(scan, live, live); len(got) != 0 {
+		t.Fatalf("file changed after scan with metadata unchanged: %#v", got)
+	}
 	if err := os.WriteFile(path, []byte(`{"type":"session_meta","payload":{"id":"changed","cwd":"/repo"}}`+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

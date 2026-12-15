@@ -1,5 +1,7 @@
 package main
 
+import "os"
+
 // historyLiveMatches links only process-bound, unshared transcript evidence to
 // the same file observed by a history scan. It says nothing about an unmatched
 // record's state and must not be used to infer that it is offline. The caller
@@ -48,7 +50,7 @@ func historyLiveMatches(scan historyScan, live, after map[string]transcript) map
 		keys[key]++
 	}
 	for row, key := range candidates {
-		if files[live[row].file] != 1 || laterFiles[live[row].file] != 1 || keys[key] != 1 || !historyRevalidateLive(live[row], scan.Sessions[key]) {
+		if files[live[row].file] != 1 || laterFiles[live[row].file] != 1 || keys[key] != 1 || !historyRevalidateLive(live[row], scan.Sessions[key], scan.FileStats[live[row].file]) {
 			delete(candidates, row)
 		}
 	}
@@ -58,7 +60,7 @@ func historyLiveMatches(scan historyScan, live, after map[string]transcript) map
 // historyRevalidateLive narrows stale-file matches by reopening through the
 // existing transcript checks and rereading metadata. It does not prove a
 // process is still the same runner or prevent an arbitrary same-user writer.
-func historyRevalidateLive(t transcript, expected historyMetadata) bool {
+func historyRevalidateLive(t transcript, expected historyMetadata, scanned os.FileInfo) bool {
 	if t.started <= 0 {
 		return false
 	}
@@ -79,5 +81,5 @@ func historyRevalidateLive(t transcript, expected historyMetadata) bool {
 	meta, readErr := readHistoryMetadata(f, harness)
 	after, afterErr := f.Stat()
 	closeErr := f.Close()
-	return beforeErr == nil && readErr == nil && afterErr == nil && closeErr == nil && historyFileUnchanged(before, after) && !meta.Partial && meta == expected
+	return beforeErr == nil && readErr == nil && afterErr == nil && closeErr == nil && historyFileUnchanged(scanned, before) && historyFileUnchanged(before, after) && !meta.Partial && meta == expected
 }

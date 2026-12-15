@@ -15,9 +15,10 @@ import (
 // historyScan is a candidate inventory, not evidence of current state. An
 // incomplete scan must never be used to infer absence or retire prior rows.
 type historyScan struct {
-	Sessions map[string]historyMetadata
-	Files    map[fileID]string // only stable, unambiguous file evidence
-	Complete bool
+	Sessions  map[string]historyMetadata
+	Files     map[fileID]string      // only stable, unambiguous file evidence
+	FileStats map[fileID]os.FileInfo // scan-time file snapshot, internal only
+	Complete  bool
 }
 
 type historyRoot struct{ Path, Harness string }
@@ -29,7 +30,7 @@ const maxHistoryOpenDirs = 32
 // scanHistory reads only explicitly configured roots. Errors, exhausted
 // budgets and unvisited directories always make coverage incomplete.
 func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits) historyScan {
-	out := historyScan{Sessions: map[string]historyMetadata{}, Files: map[fileID]string{}, Complete: true}
+	out := historyScan{Sessions: map[string]historyMetadata{}, Files: map[fileID]string{}, FileStats: map[fileID]os.FileInfo{}, Complete: true}
 	if limits.Entries <= 0 || limits.Files <= 0 || limits.Depth < 0 || len(roots) == 0 {
 		out.Complete = false
 		return out
@@ -142,10 +143,12 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 				if fid, ok := identity(before); ok && !meta.Partial && !badFiles[fid] {
 					if previous, exists := out.Files[fid]; exists && previous != key {
 						delete(out.Files, fid)
+						delete(out.FileStats, fid)
 						badFiles[fid] = true
 						out.Complete = false
 					} else {
 						out.Files[fid] = key
+						out.FileStats[fid] = after
 					}
 				}
 			}
@@ -178,6 +181,7 @@ func scanHistory(ctx context.Context, roots []historyRoot, limits historyLimits)
 		meta, ok := out.Sessions[key]
 		if !ok || meta.Partial {
 			delete(out.Files, fid)
+			delete(out.FileStats, fid)
 		}
 	}
 	return out
