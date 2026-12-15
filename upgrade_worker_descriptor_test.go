@@ -47,3 +47,34 @@ func TestInheritedUpgradeLockCloseOnExec(t *testing.T) {
 		t.Fatalf("worker exec: %v: %s", err, out)
 	}
 }
+
+func TestInheritedUpgradeDirectoryMismatch(t *testing.T) {
+	first, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	other, err := openUpgradeWorkerDir(t.TempDir(), uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	lock, err := lockUpgradeWorkerDirectoryAt(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := checkInheritedUpgradeDirectory(other, lock); err == nil {
+		t.Fatal("accepted lock for another directory")
+	}
+	if err := checkInheritedUpgradeDirectory(nil, lock); err == nil {
+		t.Fatal("accepted missing directory")
+	}
+	if err := checkInheritedUpgradeDirectory(first, lock); err != nil {
+		t.Fatal(err)
+	}
+	flags, err := unix.FcntlInt(lock.Fd(), unix.F_GETFD, 0)
+	if err != nil || flags&unix.FD_CLOEXEC == 0 {
+		t.Fatalf("close-on-exec: %d %v", flags, err)
+	}
+}
