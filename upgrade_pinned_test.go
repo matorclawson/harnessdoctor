@@ -362,3 +362,38 @@ func TestUpgradePinnedLockRejectsHardLink(t *testing.T) {
 		t.Fatal("accepted hard-linked lock")
 	}
 }
+
+// This counterexample shows that metadata checks and a pinned directory do
+// not prevent a writer to that directory from replacing the lock inode.
+func TestUpgradePinnedLockFileReplacementSplitsLock(t *testing.T) {
+	path := t.TempDir()
+	dir, err := openUpgradeWorkerDir(path, uint32(os.Getuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	first, err := lockUpgradeWorkerAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	if err := os.Remove(filepath.Join(path, "worker.lock")); err != nil {
+		t.Fatal(err)
+	}
+	second, err := lockUpgradeWorkerAt(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	firstInfo, err := first.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondInfo, err := second.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(firstInfo, secondInfo) {
+		t.Fatal("fixture did not replace lock inode")
+	}
+}
