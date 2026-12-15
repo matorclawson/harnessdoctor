@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -212,6 +213,10 @@ var (
 // checkoutWithin is findCheckout with a time limit. stuck says that the read
 // has not come back; it is not tried again until it has.
 func checkoutWithin(path string) (root, common string, ok, stuck bool) {
+	return checkoutWithinContext(context.Background(), path)
+}
+
+func checkoutWithinContext(ctx context.Context, path string) (root, common string, ok, stuck bool) {
 	waiting.Lock()
 	if waiting.paths[path] {
 		waiting.Unlock()
@@ -236,6 +241,8 @@ func checkoutWithin(path string) (root, common string, ok, stuck bool) {
 	select {
 	case a := <-done:
 		return a.root, a.common, a.ok, false
+	case <-ctx.Done():
+		return "", "", false, true
 	case <-time.After(checkoutPatience):
 		return "", "", false, true
 	}

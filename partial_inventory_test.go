@@ -8,7 +8,43 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+func TestMappingBudgetContinuesPastBlockedCheckout(t *testing.T) {
+	dir := t.TempDir()
+	setupGit(t, dir, "init", "-b", "main")
+	commit(t, dir, "fixture")
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	release, exited := make(chan struct{}), make(chan struct{})
+	previous, previousBudget := lookCheckout, mappingBudget
+	lookCheckout = func(path string) (string, string, bool) {
+		if path == blocked {
+			<-release
+			close(exited)
+			return "", "", false
+		}
+		return findCheckout(path)
+	}
+	mappingBudget = 50 * time.Millisecond
+	t.Cleanup(func() { close(release); <-exited; lookCheckout, mappingBudget = previous, previousBudget })
+	s := newScanner("")
+	targets := []Target{{ID: "blocked", Checkout: blocked}, {ID: "healthy", Checkout: dir}}
+	start := time.Now()
+	s.sweep(context.Background(), targets)
+	if !s.mappingIncomplete || s.mappingNext != 1 || time.Since(start) > time.Second {
+		t.Fatalf("mapping did not yield: incomplete=%v next=%d", s.mappingIncomplete, s.mappingNext)
+	}
+	rows, _ := s.sweep(context.Background(), targets)
+	if len(rows) != 1 || !s.mappingIncomplete {
+		t.Fatalf("healthy checkout lost or incomplete not marked: %+v", rows)
+	}
+	old := &localReport{Repos: []localRepo{{ID: "previous/repo", ScannedAt: 1}}}
+	partial := &localReport{Incomplete: s.mappingIncomplete, Repos: []localRepo{{ID: "healthy/repo", ScannedAt: 2}}}
+	if got := retainPartialInventory(old, partial); len(got.Repos) != 2 {
+		t.Fatalf("prior inventory lost: %+v", got)
+	}
+}
 
 func TestMissingRepositoryRootIsIncomplete(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "missing")

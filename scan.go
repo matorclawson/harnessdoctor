@@ -33,6 +33,9 @@ const (
 // sweepBudget is the Git run time of one sweep; no command runs past it.
 var sweepBudget = 30 * time.Second
 
+// Limit the total time spent resolving checkout paths, including slow mounts.
+var mappingBudget = 10 * time.Second
+
 type cachedTree struct {
 	path, branch, sha string
 }
@@ -93,11 +96,13 @@ func repositoryNamed(repos map[string]*RepoFact, project string) *RepoFact {
 // ref reads every few minutes and nothing in between. It never reads a working
 // tree: whether one is clean comes from an explicit check.
 type scanner struct {
-	dir     string // profile directory holding the results of explicit checks
-	cache   map[string]*cachedRepo
-	now     func() time.Time
-	why     map[string]string // of the last sweep: why a seat has no repository
-	pending int               // and how many repositories have not been read yet
+	dir               string // profile directory holding the results of explicit checks
+	cache             map[string]*cachedRepo
+	now               func() time.Time
+	why               map[string]string // of the last sweep: why a seat has no repository
+	pending           int               // and how many repositories have not been read yet
+	mappingNext       int               // resume after a bounded mapping pass
+	mappingIncomplete bool
 }
 
 func newScanner(dir string) *scanner {
@@ -334,15 +339,31 @@ func (s *scanner) scan(ctx context.Context, path string, old *cachedRepo) (*cach
 // sweep maps sessions to checkouts and scans the repositories that are due,
 // within the budget. The others keep what was learned before.
 func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []string) {
+	mapping, cancelMapping := context.WithTimeout(ctx, mappingBudget)
+	defer cancelMapping()
+	s.mappingIncomplete = false
+	if len(targets) == 0 {
+		s.mappingNext = 0
+	} else {
+		s.mappingNext %= len(targets)
+	}
+	start := s.mappingNext
 	groups := map[string]map[string][]string{} // common directory, worktree, sessions
 	var unmapped []string
 	s.why = map[string]string{}
 	product := map[string]string{}  // of a session no folder places
 	owners := map[string][]string{} // by common directory
-	for _, t := range targets {
+	for n := 0; n < len(targets); n++ {
+		i := (start + n) % len(targets)
+		if mapping.Err() != nil {
+			s.mappingIncomplete = true
+			s.mappingNext = i
+			break
+		}
+		t := targets[i]
 		path := t.Checkout
 		if path == "" {
-			p, err := tmux(ctx, "display-message", "-p", "-t", t.Pane, "#{pane_current_path}")
+			p, err := tmux(mapping, "display-message", "-p", "-t", t.Pane, "#{pane_current_path}")
 			if err == nil {
 				path = strings.TrimSpace(string(p))
 			}
@@ -355,7 +376,10 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			if !filepath.IsAbs(folder) {
 				continue
 			}
-			r, c, ok, stuck := checkoutWithin(folder)
+			r, c, ok, stuck := checkoutWithinContext(mapping, folder)
+			if stuck {
+				s.mappingIncomplete = true
+			}
 			if ok {
 				root, common, found, seated = r, c, true, i == 0 && !t.ChartOnly
 				break
@@ -365,6 +389,11 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 			} else if why != "unreadable" {
 				why = "not-a-checkout"
 			}
+		}
+		if mapping.Err() != nil {
+			s.mappingIncomplete = true
+			s.mappingNext = (i + 1) % len(targets)
+			break
 		}
 		if !found {
 			if t.Root {
@@ -390,6 +419,9 @@ func (s *scanner) sweep(ctx context.Context, targets []Target) ([]RepoFact, []st
 		} else if groups[common][root] == nil {
 			groups[common][root] = nil
 		}
+	}
+	if !s.mappingIncomplete {
+		s.mappingNext = 0
 	}
 	order := make([]string, 0, len(groups))
 	for common := range groups {

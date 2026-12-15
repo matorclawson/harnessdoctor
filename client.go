@@ -823,7 +823,7 @@ func reportRepositories(ctx context.Context, q reportQueue, dir string, scanning
 		}
 		wait = sooner(wait, local.pending)
 		// Dated from the sweep's start, so a later opt-out always covers it.
-		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending, Incomplete: sourceIncomplete != nil && sourceIncomplete()}
+		report := localReport{At: started, Unmapped: missing, Why: local.why, Pending: local.pending, Incomplete: local.mappingIncomplete || sourceIncomplete != nil && sourceIncomplete()}
 		if root := cutRoot(); root != "" {
 			// A path is sent only where paths were agreed to.
 			report.WalkCut = "a search root"
