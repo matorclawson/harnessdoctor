@@ -44,3 +44,23 @@ func TestCollectorScanWorkerBoundsAndDiscardsLateResult(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestCollectorScanTimeoutPreservesUnknownLookup(t *testing.T) {
+	c := Config{FindLogs: true, Seats: []Target{{ID: "a"}, {ID: "configured", Log: "/configured"}}}
+	result := collectorScanResult(context.Background(), "", c, paneSample{}, nil, false)
+	if !result["a"].unknown {
+		t.Fatal("timed out scan was treated as completed absence")
+	}
+	if _, ok := result["configured"]; ok {
+		t.Fatal("configured log was overridden")
+	}
+	previous := Seat{Window: 1000, Usage: Usage{Tokens: 900, At: 50}}
+	var actual Seat
+	readFound(context.WithValue(context.Background(), logKey{}, result), c.Seats[0], previous, &actual)
+	if actual.Usage.Tokens != previous.Usage.Tokens || actual.Window != previous.Window {
+		t.Fatalf("unknown lookup cleared previous usage: %+v", actual)
+	}
+	if got := collectorScanResult(context.Background(), "", Config{FindLogs: false}, paneSample{}, nil, false); got != nil {
+		t.Fatal("disabled discovery should remain disabled")
+	}
+}

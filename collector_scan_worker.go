@@ -34,3 +34,13 @@ func (w *collectorScanWorker) run(ctx context.Context, limit time.Duration, scan
 		return nil, false
 	}
 }
+
+// collectorScanResult preserves the existing unknown-lookup semantics when
+// discovery did not finish. An empty map would instead mean a completed
+// lookup that found nothing, and would erase previously observed usage.
+func collectorScanResult(ctx context.Context, home string, c Config, sample paneSample, found map[string]transcript, complete bool) map[string]transcript {
+	if complete {
+		return found
+	}
+	return findLogs(ctx, home, c, sample, nil)
+}
