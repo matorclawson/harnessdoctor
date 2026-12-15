@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -23,6 +25,13 @@ func TestUpgradeHelperHealthTimeoutRestoresPreSignOutPassword(t *testing.T) {
 		t.Skip("set HD_RUN_SLOW_UPGRADE_TEST=1 to exercise the full health timeout")
 	}
 	testUpgradeHelperRestoresPreSignOutPassword(t, "health-timeout")
+}
+
+func TestUpgradeHelperRealServerRestoresPreSignOutPassword(t *testing.T) {
+	if os.Getenv("HD_RUN_REAL_SERVER_UPGRADE_TEST") != "1" {
+		t.Skip("set HD_RUN_REAL_SERVER_UPGRADE_TEST=1 to build and run the server fixture")
+	}
+	testUpgradeHelperRestoresPreSignOutPassword(t, "interrupt")
 }
 
 // This subprocess serves the real handlers against the helper's disposable
@@ -81,6 +90,21 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 	}
 	s, _ := passwordSite(t)
 	control := t.TempDir()
+	realServer := t.Name() == "TestUpgradeHelperRealServerRestoresPreSignOutPassword"
+	serverBinary := filepath.Join(control, "server")
+	if realServer {
+		build := exec.Command("go", "build", "-o", serverBinary, ".")
+		if output, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build server: %v\n%s", err, output)
+		}
+		inventory, err := os.ReadFile("config/example.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(control, "inventory.json"), inventory, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, name := range []string{"collectors.json", "owner-password.json"} {
 		b, err := os.ReadFile(filepath.Join(filepath.Dir(s.f.path), name))
 		if err != nil {
@@ -134,23 +158,48 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 		t.Cleanup(server.Close)
 		return &site{t: t, a: a, e: s.e, f: f, url: server.URL, key: s.key}
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+	var serverProcess *exec.Cmd
+	var serverURL []byte
+	if realServer {
+		if err := os.Symlink(dir, filepath.Join(filepath.Dir(dir), "live")); err != nil {
+			t.Fatal(err)
+		}
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		address := listener.Addr().String()
+		_ = listener.Close()
+		serverURL = []byte("http://" + address)
+		serverProcess = exec.Command(serverBinary, "server", "-listen", address, "-data", filepath.Dir(dir), "-config", filepath.Join(control, "inventory.json"), "-owner-secret-file", s.key)
+	} else {
+		executable, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		serverProcess = exec.Command(executable, "-test.run=^TestUpgradeSignOutHTTPProcess$")
+		serverProcess.Env = append(os.Environ(), "HD_REPRO_SERVER_DATA="+dir, "HD_REPRO_SERVER_CONTROL="+control, "HD_REPRO_SERVER_KEY="+s.key)
 	}
-	serverProcess := exec.Command(executable, "-test.run=^TestUpgradeSignOutHTTPProcess$")
-	serverProcess.Env = append(os.Environ(), "HD_REPRO_SERVER_DATA="+dir, "HD_REPRO_SERVER_CONTROL="+control, "HD_REPRO_SERVER_KEY="+s.key)
 	serverProcess.Stdout, serverProcess.Stderr = out, out
 	if err := serverProcess.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = serverProcess.Process.Kill(); _ = serverProcess.Wait() })
-	var serverURL []byte
 	deadline = time.Now().Add(15 * time.Second)
 	for {
-		serverURL, err = os.ReadFile(filepath.Join(control, "server-url"))
-		if err == nil && len(serverURL) != 0 {
-			break
+		if realServer {
+			client := &http.Client{Timeout: time.Second}
+			if res, err := client.Get(string(serverURL) + "/login"); err == nil {
+				res.Body.Close()
+				if res.StatusCode == 200 {
+					break
+				}
+			}
+		} else {
+			serverURL, err = os.ReadFile(filepath.Join(control, "server-url"))
+			if err == nil && len(serverURL) != 0 {
+				break
+			}
 		}
 		if time.Now().After(deadline) {
 			b, _ := os.ReadFile(out.Name())
@@ -170,7 +219,11 @@ func testUpgradeHelperRestoresPreSignOutPassword(t *testing.T, mode string) {
 	if code, _ := candidate.browser().password("owner", testPassword, ""); code == 303 {
 		t.Fatal("password accepted after sign-out")
 	}
-	if err := os.WriteFile(filepath.Join(control, "server-stop"), nil, 0600); err != nil {
+	if realServer {
+		if err := serverProcess.Process.Signal(os.Interrupt); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.WriteFile(filepath.Join(control, "server-stop"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := serverProcess.Wait(); err != nil {
