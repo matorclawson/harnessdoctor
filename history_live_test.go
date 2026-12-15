@@ -28,6 +28,9 @@ func TestHistoryLiveMatchesRequiresUniqueFileAndIdentity(t *testing.T) {
 	}
 	live := map[string]transcript{"row": {cli: "Codex", file: fid, path: path, home: home, started: 1, pid: 7}}
 	gen := map[int]historyGeneration{7: {pid: 7, start: 12}, 8: {pid: 8, start: 13}}
+	if got := observeHistory(context.Background(), func(context.Context) map[string]transcript { return live }, func(context.Context) historyScan { return scan }, func(pid int) (historyGeneration, bool) { g, ok := gen[pid]; return g, ok }); got["row"] != "codex:abc" || len(got) != 1 {
+		t.Fatalf("ordered observation: %#v", got)
+	}
 	if got := historyLiveMatches(scan, live, live, gen, gen); len(got) != 1 || got["row"] != "codex:abc" {
 		t.Fatalf("match: %#v", got)
 	}
