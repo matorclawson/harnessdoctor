@@ -26,6 +26,7 @@ func readHistoryMetadata(r io.Reader, harness string) (historyMetadata, error) {
 	s := bufio.NewScanner(io.LimitReader(r, maxPrefix+1))
 	s.Buffer(make([]byte, 4096), maxLine)
 	var result historyMetadata
+	seenID := ""
 	read := 0
 	for s.Scan() {
 		read += len(s.Bytes()) + 1
@@ -63,10 +64,16 @@ func readHistoryMetadata(r io.Reader, harness string) (historyMetadata, error) {
 		default:
 			return historyMetadata{}, errIncompleteHistory
 		}
+		if id != "" {
+			if !validID(id) || (seenID != "" && seenID != id) {
+				return historyMetadata{}, errIncompleteHistory
+			}
+			seenID = id
+		}
 		if id == "" || cwd == "" {
 			continue
 		}
-		if !validID(id) || !filepath.IsAbs(cwd) {
+		if !filepath.IsAbs(cwd) {
 			return historyMetadata{}, errIncompleteHistory
 		}
 		candidate := historyMetadata{ID: id, CWD: filepath.Clean(cwd)}
