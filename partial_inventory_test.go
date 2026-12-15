@@ -36,6 +36,26 @@ func TestRepositorySourceCompleteness(t *testing.T) {
 	}
 }
 
+func TestRootFinderDiscardsWalkFromOldConfiguration(t *testing.T) {
+	oldResult := make(chan walked, 1)
+	oldResult <- walked{found: []string{"/old/repository"}}
+	finder := rootFinder{roots: []string{"/old"}, authors: []string{"a"}, found: []string{"/old/cached"}, complete: true, pending: oldResult, generation: 1, pendingGeneration: 1}
+	got := finder.targets(context.Background(), []string{"/new"}, []string{"b"})
+	if len(got) != 0 || finder.complete || finder.pending != nil {
+		t.Fatalf("old walk accepted for new sources: %+v, finder %+v", got, finder)
+	}
+	// Removing and restoring the same configuration must not admit a walk
+	// that was cancelled during the intervening removal.
+	oldResult = make(chan walked, 1)
+	oldResult <- walked{found: []string{"/old/repository"}}
+	finder = rootFinder{roots: []string{"/old"}, pending: oldResult, generation: 1, pendingGeneration: 1}
+	finder.targets(context.Background(), nil, nil)
+	got = finder.targets(context.Background(), []string{"/old"}, nil)
+	if len(got) != 0 || finder.complete || finder.pending != nil {
+		t.Fatalf("cancelled walk accepted after restore: %+v, finder %+v", got, finder)
+	}
+}
+
 func TestPartialInventoryRetainsMissingRepositories(t *testing.T) {
 	old := &localReport{At: 1, Repos: []localRepo{{ID: "one", ScannedAt: 1}, {ID: "two", ScannedAt: 1}}}
 	for _, partial := range []localReport{

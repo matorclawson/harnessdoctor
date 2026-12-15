@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -122,10 +123,14 @@ func committed(ctx context.Context, path string, authors []string) bool {
 // rootFinder walks apart from the sweep, so that a folder the system holds back
 // delays only newly found repositories.
 type rootFinder struct {
-	found    []string
-	at       time.Time
-	pending  chan walked
-	complete bool
+	found                         []string
+	at                            time.Time
+	pending                       chan walked
+	complete                      bool
+	roots, authors                []string
+	pendingRoots, pendingAuthors  []string
+	cancel                        context.CancelFunc
+	generation, pendingGeneration uint64
 }
 
 type walked struct {
@@ -136,6 +141,15 @@ type walked struct {
 // targets returns the repositories of the last finished walk, and starts
 // another when it is due.
 func (r *rootFinder) targets(ctx context.Context, roots, authors []string) []Target {
+	if !slices.Equal(r.roots, roots) || !slices.Equal(r.authors, authors) {
+		r.generation++
+		if r.cancel != nil {
+			r.cancel()
+		}
+		r.roots, r.authors = slices.Clone(roots), slices.Clone(authors)
+		r.found, r.at, r.complete = nil, time.Time{}, false
+		walkCut.Store("")
+	}
 	if len(roots) == 0 {
 		r.found = nil
 		r.complete = true
@@ -144,14 +158,26 @@ func (r *rootFinder) targets(ctx context.Context, roots, authors []string) []Tar
 	}
 	if r.pending == nil && time.Since(r.at) >= rootEvery {
 		r.pending, r.at = make(chan walked, 1), time.Now()
-		go func(done chan<- walked) {
-			found, cut := findRepositories(ctx, roots, authors)
+		r.pendingRoots, r.pendingAuthors = slices.Clone(roots), slices.Clone(authors)
+		r.pendingGeneration = r.generation
+		walkCtx, cancel := context.WithCancel(ctx)
+		r.cancel = cancel
+		go func(done chan<- walked, walkRoots, walkAuthors []string) {
+			found, cut := findRepositories(walkCtx, walkRoots, walkAuthors)
 			done <- walked{found, cut}
-		}(r.pending)
+		}(r.pending, r.pendingRoots, r.pendingAuthors)
 	}
 	if r.pending != nil {
 		select {
 		case w := <-r.pending:
+			if r.cancel != nil {
+				r.cancel()
+				r.cancel = nil
+			}
+			if r.pendingGeneration != r.generation {
+				r.pending = nil
+				break
+			}
 			r.found, r.pending = w.found, nil
 			r.complete = w.cut == "" && ctx.Err() == nil
 			if !r.complete {
