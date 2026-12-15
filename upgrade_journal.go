@@ -93,6 +93,42 @@ func (j upgradeJournal) valid() bool {
 	return err == nil
 }
 
+// advanceUpgradeJournal requires the worker lock throughout read and write.
+// Terminal records cannot be reset here; job creation and retention are a
+// separate unresolved protocol. A write error leaves the outcome uncertain.
+func advanceUpgradeJournal(dir string, expected, next upgradeJournal) error {
+	if !expected.valid() || !next.valid() || expected.Schema != next.Schema || expected.Tag != next.Tag || !upgradeTransition(expected.Phase, next.Phase) {
+		return errors.New("invalid upgrade transition")
+	}
+	current, err := readUpgradeJournal(dir)
+	if err != nil {
+		return err
+	}
+	if current != expected {
+		return errors.New("upgrade journal changed")
+	}
+	return writeUpgradeJournal(dir, next)
+}
+
+func upgradeTransition(from, to upgradePhase) bool {
+	switch from {
+	case upgradeAccepted:
+		return to == upgradeVerified
+	case upgradeVerified:
+		return to == upgradeBackedUp
+	case upgradeBackedUp:
+		return to == upgradeSwitching
+	case upgradeSwitching:
+		return to == upgradeChecking || to == upgradeRollingBack
+	case upgradeChecking:
+		return to == upgradeSucceeded || to == upgradeRollingBack
+	case upgradeRollingBack:
+		return to == upgradeRolledBack || to == upgradeRollbackFailed
+	default:
+		return false
+	}
+}
+
 // A returned error after rename is an uncertain commit, not permission to
 // retry an installation. Recovery must inspect the journal under the lock.
 func writeUpgradeJournal(dir string, j upgradeJournal) error {

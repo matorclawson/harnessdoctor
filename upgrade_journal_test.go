@@ -86,3 +86,37 @@ func TestUpgradeJournalReadFailsClosed(t *testing.T) {
 		t.Fatal("accepted symlink")
 	}
 }
+
+func TestUpgradeJournalTransitions(t *testing.T) {
+	phases := []upgradePhase{upgradeAccepted, upgradeVerified, upgradeBackedUp, upgradeSwitching, upgradeChecking, upgradeRollingBack, upgradeSucceeded, upgradeRolledBack, upgradeRollbackFailed}
+	allowed := map[[2]upgradePhase]bool{
+		{upgradeAccepted, upgradeVerified}: true, {upgradeVerified, upgradeBackedUp}: true, {upgradeBackedUp, upgradeSwitching}: true,
+		{upgradeSwitching, upgradeChecking}: true, {upgradeSwitching, upgradeRollingBack}: true, {upgradeChecking, upgradeSucceeded}: true,
+		{upgradeChecking, upgradeRollingBack}: true, {upgradeRollingBack, upgradeRolledBack}: true, {upgradeRollingBack, upgradeRollbackFailed}: true,
+	}
+	for _, from := range phases {
+		for _, to := range phases {
+			if got := upgradeTransition(from, to); got != allowed[[2]upgradePhase{from, to}] {
+				t.Fatalf("%s -> %s: %v", from, to, got)
+			}
+		}
+	}
+	dir := t.TempDir()
+	start := upgradeJournal{1, "v1.2.3", upgradeAccepted}
+	next := upgradeJournal{1, "v1.2.3", upgradeVerified}
+	if err := writeUpgradeJournal(dir, start); err != nil {
+		t.Fatal(err)
+	}
+	if err := advanceUpgradeJournal(dir, start, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := advanceUpgradeJournal(dir, start, next); err == nil {
+		t.Fatal("stale expected state accepted")
+	}
+	if err := advanceUpgradeJournal(dir, next, upgradeJournal{1, "v1.2.4", upgradeBackedUp}); err == nil {
+		t.Fatal("changed target accepted")
+	}
+	if got, err := readUpgradeJournal(dir); err != nil || got != next {
+		t.Fatalf("journal changed: %+v %v", got, err)
+	}
+}
