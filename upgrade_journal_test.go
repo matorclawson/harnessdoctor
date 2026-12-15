@@ -2,10 +2,36 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestUpgradeJournalWriteFailureBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	old := upgradeJournal{1, "v1.2.3", upgradeBackedUp}
+	next := upgradeJournal{1, "v1.2.3", upgradeSwitching}
+	if err := writeUpgradeJournal(dir, old); err != nil {
+		t.Fatal(err)
+	}
+	injected := errors.New("injected")
+	if err := writeUpgradeJournalUsing(dir, next, func(string, string) error { return injected }, syncDirectory); !errors.Is(err, injected) {
+		t.Fatalf("rename error: %v", err)
+	}
+	if got, err := readUpgradeJournal(dir); err != nil || got != old {
+		t.Fatalf("before rename: %+v %v", got, err)
+	}
+	if err := writeUpgradeJournalUsing(dir, next, os.Rename, func(string) error { return injected }); !errors.Is(err, injected) {
+		t.Fatalf("sync error: %v", err)
+	}
+	if got, err := readUpgradeJournal(dir); err != nil || got != next {
+		t.Fatalf("after rename: %+v %v", got, err)
+	}
+	if action, err := upgradeRecovery(next.Phase); err != nil || action != recoveryRollback {
+		t.Fatalf("recovery: %s %v", action, err)
+	}
+}
 
 func TestUpgradeJournalWriteAndRejectInvalid(t *testing.T) {
 	dir := t.TempDir()

@@ -132,6 +132,10 @@ func upgradeTransition(from, to upgradePhase) bool {
 // A returned error after rename is an uncertain commit, not permission to
 // retry an installation. Recovery must inspect the journal under the lock.
 func writeUpgradeJournal(dir string, j upgradeJournal) error {
+	return writeUpgradeJournalUsing(dir, j, os.Rename, syncDirectory)
+}
+
+func writeUpgradeJournalUsing(dir string, j upgradeJournal, rename func(string, string) error, syncDir func(string) error) error {
 	if !j.valid() {
 		return errors.New("invalid upgrade journal")
 	}
@@ -154,8 +158,8 @@ func writeUpgradeJournal(dir string, j upgradeJournal) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	if err = os.Rename(f.Name(), filepath.Join(dir, "upgrade-journal.json")); err != nil {
+	if err = rename(f.Name(), filepath.Join(dir, "upgrade-journal.json")); err != nil {
 		return err
 	}
-	return syncDirectory(dir)
+	return syncDir(dir)
 }
