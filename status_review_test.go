@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -36,5 +37,19 @@ func TestStatusPointsAReadOnlyKeyHolderToTheKeyedRead(t *testing.T) {
 	_, err = onboardingCommand("status", []string{"--url", s.URL})
 	if err == nil || !strings.Contains(err.Error(), "status --json --url "+s.URL) {
 		t.Fatal(err)
+	}
+
+	if readerKeyFor("https://other.example") {
+		t.Fatal("a key for a different server was advertised")
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = onboardingCommand("status", []string{"--url", s.URL})
+	if err == nil || !strings.Contains(err.Error(), "reader pair") || strings.Contains(err.Error(), "status --json --url") {
+		t.Fatal(err)
+	}
+	if _, err := onboardingCommand("status", []string{"--json", "--url", s.URL}); err == nil {
+		t.Fatal("keyed read accepted a nonprivate file")
 	}
 }
