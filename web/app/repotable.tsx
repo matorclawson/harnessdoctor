@@ -1,7 +1,7 @@
 'use client';
 import {Fragment,useState} from 'react';
 import {repositoryURL} from './urls';
-import {countTotal} from './figures';
+import {countTotal,pullsURL} from './figures';
 import type {Remote,Repo,RepositoryBoard} from './repositories';
 
 const failed:Record<string,string>={timeout:'Git did not finish in time','git-error':'Git could not read it'};
@@ -20,7 +20,6 @@ type Values={[k in Counts|Remotes]:number|null}&{[k in Times]:number};
 type Row=Values&{pulls?:string;why?:string;hosted:boolean;key:string;name:string;href?:string;harnesses:number;now:string[];before:string[];hosts:string[];notes:string[];words:string[]};
 const countKeys:Counts[]=['unpushed','branches','merged','copies','worktrees','idle'];
 const openSince=(m:Remote)=>m.OldestOpen?Date.parse(m.OldestOpen.CreatedAt)/1000:0;
-const pullsURL=(slug:string)=>'https://github.com/'+slug+'/pulls?q=is%3Apr+is%3Aopen';
 const plural=(n:number,one:string,many:string)=>n+' '+(n===1?one:many);
 // A scan older than this is marked, so that old figures are not read as current.
 const oldAfter=3600;
@@ -64,7 +63,7 @@ function repositories(repos:Repo[],at:number,shown:(id:string)=>string,overall:s
   if(r.Slug&&!r.Remote&&!overall.includes(githubStatus(r)))notes.push('GitHub: '+githubStatus(r));
   if(r.Remote){notes.push(r.Remote.At?'GitHub read '+scannedAgo(at,r.Remote.At):'GitHub read time unknown');if(r.GitHubStatus&&r.GitHubStatus!=='Current'&&r.GitHubStatus!=='Demo snapshot')notes.push('Latest GitHub read: '+r.GitHubStatus);}
   if(!r.Slug)notes.push(r.Failed?'Its remote has not been read':'No GitHub remote');
-  return {pulls:r.Slug&&r.GitHubStatus!=='Demo snapshot'?pullsURL(r.Slug):undefined,why:r.Slug?githubStatus(r):'No GitHub remote',hosted:!!r.Slug,key:r.ID,name,href:repositoryURL(r.ID),harnesses:here.length+before.length,now:here,before,hosts,notes,...local(r),...github(r.Remote||undefined),scanned:r.ScannedAt||0,
+  return {pulls:r.GitHubStatus!=='Demo snapshot'?pullsURL(r.Slug):undefined,why:r.Slug?githubStatus(r):'No GitHub remote',hosted:!!r.Slug,key:r.ID,name,href:repositoryURL(r.ID),harnesses:here.length+before.length,now:here,before,hosts,notes,...local(r),...github(r.Remote||undefined),scanned:r.ScannedAt||0,
    words:[name,...here,...before,...here.map(shown),...before.map(shown),...hosts]};
  });
  // A repository GitHub has under another owner, with no clone here.
