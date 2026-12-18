@@ -288,3 +288,17 @@ func boardWithKey(ctx context.Context, server string) (json.RawMessage, error) {
 	}
 	return board, nil
 }
+
+// readerKeyFor says whether this account holds a read-only key made for the server.
+func readerKeyFor(server string) bool {
+	path, err := readerProfilePath()
+	if err != nil {
+		return false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var p profile
+	return json.Unmarshal(b, &p) == nil && len(p.Key) == ed25519.PrivateKeySize && p.ID != "" && p.Server == strings.TrimRight(server, "/")
+}
