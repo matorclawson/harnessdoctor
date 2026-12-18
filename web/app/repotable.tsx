@@ -71,7 +71,7 @@ function repositories(repos:Repo[],at:number,shown:(id:string)=>string,overall:s
   const slug=owner+'/'+(r.Slug.split('/')[1]||r.Name),id=slug.toLowerCase();
   if(read.has(id))continue;
   read.add(id);
-  rows.push({pulls:pullsURL(slug),hosted:true,key:id,name:slug,harnesses:0,now:[],before:[],hosts:[],notes:['On GitHub only, no local clone',remote.At?'GitHub read '+scannedAgo(at,remote.At):'GitHub read time unknown'],...local(undefined),...github(remote),scanned:0,words:[slug]});
+  rows.push({pulls:r.GitHubStatus!=='Demo snapshot'?pullsURL(slug):undefined,hosted:true,key:id,name:slug,harnesses:0,now:[],before:[],hosts:[],notes:['On GitHub only, no local clone',remote.At?'GitHub read '+scannedAgo(at,remote.At):'GitHub read time unknown'],...local(undefined),...github(remote),scanned:0,words:[slug]});
  }
  return rows;
 }
@@ -138,7 +138,7 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  <thead><tr>{shownColumns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===sortKey?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===sortKey?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
  {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{shownColumns.slice(1).map(([k])=><th key={k}>{(k==='onGitHub'||k==='open')&&total(k)===''?'Unknown':total(k)}</th>)}<th/></tr>}</thead>
  <tbody>{visible.map(r=>{const who=[named('Works here',r.now),named('Seen before',r.before),r.hosts.length?'On '+r.hosts.join(', '):''].filter(Boolean).join('. ');return <Fragment key={r.key}><tr>
- <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{(k==='onGitHub'||k==='open')&&r[k]===null?<span title={r.why||'GitHub count unavailable'}>Unknown</span>:k==='open'&&r.pulls?<a href={r.pulls} target="_blank" rel="noreferrer" aria-label={'Open pull requests of '+r.name}>{r.open}</a>:cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
+ <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k])=><td key={k}>{(k==='onGitHub'||k==='open')&&r[k]===null?<span title={r.why||'GitHub count unavailable'}>Unknown</span>:k==='open'&&r.pulls&&r.open!==null?<a href={r.pulls} target="_blank" rel="noreferrer" aria-label={plural(r.open,'open pull request','open pull requests')+' for '+r.name}>{r.open}</a>:cell(r,k,board.At)}</td>)}<td className="notes">{r.notes.join('. ')}</td></tr>
  {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
  </Fragment>})}{!wanted&&unused.length>0&&unused.length<rows.length&&<tr className="unused"><td colSpan={shownColumns.length+1}><button onClick={()=>setShowUnused(!showUnused)} aria-expanded={showUnused}>{showUnused?'Hide':'Show'} the {plural(unused.length,'repository','repositories')} no session works in</button></td></tr>}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
  </>;
