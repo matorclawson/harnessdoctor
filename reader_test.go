@@ -58,7 +58,13 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	}
 	s.f.e.activity.replace(collector.ID, []sharedLine{{seat.ID, "a line for the owner"}}, time.Now())
 
-	path := filepath.Join(t.TempDir(), "reader.json")
+	code, page := owner.do("GET", "/devices/add", nil)
+	if code != 200 || !strings.Contains(page, "harnessdoctor reader pair https://YOUR-SERVER") || !strings.Contains(page, "harnessdoctor status --json") {
+		t.Fatal("device picker omits reader instructions", code)
+	}
+	readerDir := t.TempDir()
+	t.Setenv("HARNESSDOCTOR_CONFIG_DIR", readerDir)
+	path := filepath.Join(readerDir, "reader.json")
 	c := s.readerTerminal(path)
 	// Nobody but a signed-in owner can bring the request further.
 	if code, _ := s.browser().enter(c.codeA); code == 303 {
@@ -67,7 +73,7 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	if code, page := owner.enter(c.codeA); code != 303 {
 		t.Fatal("code refused", code, page)
 	}
-	_, page := owner.do("GET", "/login/confirm", nil)
+	_, page = owner.do("GET", "/login/confirm", nil)
 	if !strings.Contains(page, "Allow a read-only key?") || !strings.Contains(page, "cannot change anything") || strings.Contains(page, "bigcode") {
 		t.Fatal("it must be allowed explicitly, and say what it is", page)
 	}
@@ -97,9 +103,16 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	var board boardAnswer
-	if err := send(ctx, p, boardPath, struct{}{}, &board); err != nil {
+	value, err := onboardingCommand("status", []string{"--json", "--url", s.url})
+	if err != nil {
 		t.Fatal(err)
+	}
+	var board boardAnswer
+	if err := json.Unmarshal(value.(json.RawMessage), &board); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := onboardingCommand("status", []string{"--json", "--url", "https://other.example"}); err == nil || !strings.Contains(err.Error(), "another server") {
+		t.Fatal("keyed read did not reject a different server", err)
 	}
 	if len(board.Sessions) != 1 || board.Sessions[0].ID != seat.ID || board.PullRequests == nil {
 		t.Fatalf("board: %+v", board)
@@ -168,7 +181,7 @@ func TestReadOnlyKeyReadsAndNothingElse(t *testing.T) {
 	if code, _ := owner.do("POST", "/collectors/revoke", url.Values{"csrf": {csrf}, "id": {p.ID}}); code != 303 {
 		t.Fatal("revoke", code)
 	}
-	if send(ctx, p, boardPath, struct{}{}, &any) == nil {
+	if _, err := onboardingCommand("status", []string{"--json", "--url", s.url}); err == nil {
 		t.Fatal("a revoked key read the board")
 	}
 }

@@ -271,13 +271,9 @@ func boardWithKey(ctx context.Context, server string) (json.RawMessage, error) {
 	if err = privateProfile(path); err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(path)
+	p, err := readReaderProfile(path)
 	if err != nil {
-		return nil, errors.New("no read-only key here: run harnessdoctor reader pair https://SERVER and have the owner allow it")
-	}
-	var p profile
-	if json.Unmarshal(b, &p) != nil || len(p.Key) != ed25519.PrivateKeySize || !serverURL(p.Server) || p.ID == "" {
-		return nil, errors.New("invalid read-only key file")
+		return nil, err
 	}
 	if server != "" && strings.TrimRight(server, "/") != p.Server {
 		return nil, errors.New("the read-only key here is for another server")
@@ -287,4 +283,34 @@ func boardWithKey(ctx context.Context, server string) (json.RawMessage, error) {
 		return nil, fmt.Errorf("the board could not be read: %w", err)
 	}
 	return board, nil
+}
+
+// readReaderProfile validates the local key without creating or changing files.
+func readReaderProfile(path string) (profile, error) {
+	const missing = "no read-only key here: run harnessdoctor reader pair https://SERVER and have the owner allow it"
+	info, err := os.Stat(path)
+	if err != nil {
+		return profile{}, errors.New(missing)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return profile{}, errors.New("read-only key requires a regular file with private permissions (0600)")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return profile{}, errors.New(missing)
+	}
+	var p profile
+	if json.Unmarshal(b, &p) != nil || len(p.Key) != ed25519.PrivateKeySize || !serverURL(p.Server) || p.ID == "" {
+		return profile{}, errors.New("invalid read-only key file")
+	}
+	return p, nil
+}
+
+func readerKeyFor(server string) bool {
+	path, err := readerProfilePath()
+	if err != nil {
+		return false
+	}
+	p, err := readReaderProfile(path)
+	return err == nil && p.Server == strings.TrimRight(server, "/")
 }

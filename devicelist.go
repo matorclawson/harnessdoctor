@@ -132,4 +132,9 @@ var choosePage = template.Must(template.New("choose").Parse(`<h1>Add a device</h
 <form method="post" action="/devices/add"><input type="hidden" name="csrf" value="{{.}}">
 <section class="panel setting"><p>A machine that runs your sessions. It reports what they are doing and cannot sign anyone in.</p><button class="action" name="kind" value="collector">Collector on a machine that runs sessions</button></section>
 <section class="panel setting"><p>A computer of your own, to sign in browsers. Never an account that runs sessions.</p><button class="action quiet" name="kind" value="owner">My own CLI for signing in</button></section>
-</form><p><a href="/devices">Back to Devices</a></p>`))
+</form>
+<section class="panel setting"><h2>Read-only key</h2>
+<p>On the account that will read the board, run <code>harnessdoctor reader pair https://YOUR-SERVER</code>, replacing the example URL with your server's address.</p>
+<p>Open the link printed by the terminal in a browser signed in as owner. Enter the terminal code, allow the read-only key, then paste the browser code back into the terminal.</p>
+<p>Run <code>harnessdoctor status --json</code> from the paired account to read sessions and pull request counts. The key cannot change anything or sign anyone in, and it belongs to one account on one machine.</p></section>
+<p><a href="/devices">Back to Devices</a></p>`))
