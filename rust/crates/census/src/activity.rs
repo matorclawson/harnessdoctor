@@ -134,29 +134,15 @@ pub fn activity_line(text: &str) -> String {
     c.into_iter().collect()
 }
 
-/// A key of an object, as Go's decoder finds it: the exact name, else any
-/// that differs only in case.
-fn field<'a>(v: &'a Val, name: &str) -> &'a Val {
-    if let Val::Obj(m) = v {
-        if let Some(x) = m.get(name) {
-            return x;
-        }
-        if let Some((_, x)) = m.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)) {
-            return x;
-        }
-    }
-    &Val::Null
-}
-
 /// What Go's decoder leaves of a field wanted as a string: nothing, if it is
 /// anything else.
 fn text<'a>(v: &'a Val, name: &str) -> &'a str {
-    field(v, name).str()
+    v.get(name).str()
 }
 
 /// Whether a field is of a type the decoder takes: a missing one or null is.
 fn takes(v: &Val, name: &str, ok: fn(&Val) -> bool) -> bool {
-    let x = field(v, name);
+    let x = v.get(name);
     x.is_null() || ok(x)
 }
 
@@ -187,8 +173,8 @@ pub fn entry_activity(entry: &[u8], cli: &str) -> String {
     if v.is_null() {
         return String::new();
     }
-    let message = field(&v, "message");
-    let payload = field(&v, "payload");
+    let message = v.get("message");
+    let payload = v.get("payload");
     // A field of the wrong type makes the whole entry undecodable.
     let sound = is_object(&v)
         && takes(&v, "type", is_text)
@@ -206,12 +192,12 @@ pub fn entry_activity(entry: &[u8], cli: &str) -> String {
     match cli {
         "Claude Code" => {
             if typ != "assistant"
-                || field(&v, "isSidechain").bool()
+                || v.get("isSidechain").bool()
                 || text(message, "model") == "<synthetic>"
             {
                 return String::new();
             }
-            for b in blocks(field(message, "content")).iter().rev() {
+            for b in blocks(message.get("content")).iter().rev() {
                 match text(b, "type") {
                     "text" => {
                         let line = activity_line(text(b, "text"));
@@ -220,7 +206,7 @@ pub fn entry_activity(entry: &[u8], cli: &str) -> String {
                         }
                     }
                     "tool_use" => {
-                        let what = field(field(b, "input"), "description").str();
+                        let what = b.get("input").get("description").str();
                         let name = text(b, "name");
                         return if what.is_empty() {
                             activity_line(&format!("Using {name}"))
@@ -240,7 +226,7 @@ pub fn entry_activity(entry: &[u8], cli: &str) -> String {
                 if text(payload, "role") != "assistant" {
                     return String::new();
                 }
-                for b in blocks(field(payload, "content")).iter().rev() {
+                for b in blocks(payload.get("content")).iter().rev() {
                     let line = activity_line(text(b, "text"));
                     if text(b, "type") == "output_text" && !line.is_empty() {
                         return line;

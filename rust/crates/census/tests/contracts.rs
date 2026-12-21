@@ -5,6 +5,7 @@ mod json;
 
 use std::collections::BTreeMap;
 
+use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
     activity::{activity_line, entry_activity},
     census_panes,
@@ -207,6 +208,22 @@ fn activity_entries() {
     for c in all["entries"].list() {
         let got = entry_activity(&c["entry"].bytes(), c["harness"].text());
         assert_eq!(got, c["line"].text(), "{}", c["name"].text());
+    }
+}
+
+#[test]
+fn usage() {
+    for c in cases("usage.json") {
+        let name = c["name"].text();
+        let (mut u, mut window) = (Usage::default(), 0);
+        for l in c["lines"].list() {
+            parse_usage(&l.bytes(), c["cli"].text(), &mut u, &mut window);
+        }
+        if !matches!(c["model"], Json::Null) {
+            assert_eq!(u.model, c["model"].text(), "{name}: model");
+        }
+        assert_eq!(u.tokens, c["tokens"].number(), "{name}: tokens");
+        assert_eq!(window, c["window"].number(), "{name}: window");
     }
 }
 

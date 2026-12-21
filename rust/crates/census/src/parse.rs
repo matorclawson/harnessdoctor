@@ -30,12 +30,18 @@ impl Val {
         matches!(self, Val::Bool(true))
     }
 
-    /// Look up a key in an object; `Val::Null` for missing or non-object.
+    /// Look up a key in an object as Go's decoder does: the exact name, else one
+    /// differing in case. `Val::Null` for missing or non-object.
     pub(crate) fn get(&self, key: &str) -> &Val {
-        match self {
-            Val::Obj(m) => m.get(key).unwrap_or(&Val::Null),
-            _ => &Val::Null,
+        if let Val::Obj(m) = self {
+            if let Some(x) = m.get(key) {
+                return x;
+            }
+            if let Some((_, x)) = m.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
+                return x;
+            }
         }
+        &Val::Null
     }
 
     pub(crate) fn is_null(&self) -> bool {
@@ -281,7 +287,13 @@ pub(crate) fn parse(s: &[u8]) -> Option<Val> {
 /// Parse an RFC 3339 timestamp, "YYYY-MM-DDTHH:MM:SS[.frac](Z|+hh:mm|-hh:mm)",
 /// to Unix seconds, as Go's `time.RFC3339Nano` does: an offset is applied, a
 /// date that does not exist is refused, and so is a leap second.
+#[cfg(test)]
 pub(crate) fn rfc3339_unix(s: &str) -> Option<i64> {
+    rfc3339(s).map(|(secs, _)| secs)
+}
+
+/// An RFC 3339 timestamp as Unix seconds and the nanoseconds after them.
+pub(crate) fn rfc3339(s: &str) -> Option<(i64, u32)> {
     let b = s.as_bytes();
     if b.len() < 20 || !s.is_ascii() {
         return None;
@@ -299,14 +311,21 @@ pub(crate) fn rfc3339_unix(s: &str) -> Option<i64> {
     let (year, month, day) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
     let (hour, min, sec) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
     let mut i = 19;
+    let mut nanos = 0u32;
     if b[i] == b'.' || b[i] == b',' {
         i += 1;
         let start = i;
         while i < b.len() && b[i].is_ascii_digit() {
+            if i - start < 9 {
+                nanos = nanos * 10 + (b[i] - b'0') as u32;
+            }
             i += 1;
         }
         if i == start {
             return None;
+        }
+        for _ in (i - start).min(9)..9 {
+            nanos *= 10;
         }
     }
     let offset = match b.get(i)? {
@@ -338,7 +357,8 @@ pub(crate) fn rfc3339_unix(s: &str) -> Option<i64> {
     if day < 1 || day > dim {
         return None;
     }
-    Some(days_from_civil(year, month, day) * 86400 + hour * 3600 + min * 60 + sec - offset)
+    let secs = days_from_civil(year, month, day) * 86400 + hour * 3600 + min * 60 + sec - offset;
+    Some((secs, nanos))
 }
 
 /// Days from 1970-01-01 to a valid civil date (proleptic Gregorian).
@@ -378,6 +398,14 @@ mod tests {
         assert_eq!(rfc3339_unix("2026-01-01T00:00:60Z"), None);
         assert_eq!(rfc3339_unix("2026-01-01T00:00:00"), None);
         assert_eq!(rfc3339_unix("1969-12-31T23:59:59Z"), Some(-1));
+        assert_eq!(
+            rfc3339("2026-01-01T00:00:02.5Z"),
+            Some((1_767_225_602, 500_000_000))
+        );
+        assert_eq!(
+            rfc3339("2026-01-01T00:00:02.123456789123Z"),
+            Some((1_767_225_602, 123_456_789))
+        );
     }
 
     #[test]
