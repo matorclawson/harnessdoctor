@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -469,6 +470,103 @@ func TestContractLogs(t *testing.T) {
 		}
 		if f != nil {
 			f.Close()
+		}
+	}
+}
+
+// TestContractFindLogs runs the cases of collector/findlogs.json: from the
+// tmux panes, the process table, what processes hold open and when they began,
+// which transcript each row of a machine shows.
+func TestContractFindLogs(t *testing.T) {
+	var cases []struct {
+		Name, Home string
+		Files      []fileSpec
+		Off        bool // the collector is not asked to find logs
+		Seats      []struct {
+			ID, CLI, Pane, Session, Log string
+		}
+		Panes map[string]struct {
+			PID      int
+			Dead     bool
+			Sessions []string
+		}
+		Running   map[string]string
+		Processes *[]struct {
+			PID, Parent int
+			Name        string
+			Args        []string
+			Foreign     bool
+		}
+		Open   map[string][]string // by process number, the files it holds, from home
+		Starts map[string]int64    // by process number, when it began; none if unreadable
+		Want   map[string]struct {
+			Path, CLI, Config string
+			Unknown           bool
+		}
+	}
+	contractCases(t, "collector/findlogs.json", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no cases")
+	}
+	wasOpen, wasStarts := openFiles, processStarts
+	defer func() { openFiles, processStarts = wasOpen, wasStarts }()
+	for _, c := range cases {
+		home := treeAt(t, c.Files, c.Home)
+		openFiles = func(_ context.Context, pids []int) map[int][]string {
+			out := map[int][]string{}
+			for _, pid := range pids {
+				for _, p := range c.Open[strconv.Itoa(pid)] {
+					out[pid] = append(out[pid], filepath.Join(home, p))
+				}
+			}
+			return out
+		}
+		processStarts = func(_ context.Context, pids []int) map[int]time.Time {
+			out := map[int]time.Time{}
+			for _, pid := range pids {
+				if s, ok := c.Starts[strconv.Itoa(pid)]; ok {
+					out[pid] = time.Unix(s, 0)
+				}
+			}
+			return out
+		}
+		config := Config{FindLogs: !c.Off}
+		for _, s := range c.Seats {
+			log := s.Log
+			if log != "" {
+				log = filepath.Join(home, log)
+			}
+			config.Seats = append(config.Seats, Target{ID: s.ID, CLI: s.CLI, Pane: s.Pane, Session: s.Session, Log: log})
+		}
+		sample := paneSample{panes: map[string]*sampledPane{}, running: c.Running}
+		for id, p := range c.Panes {
+			sample.panes[id] = &sampledPane{pid: p.PID, dead: p.Dead, sessions: p.Sessions}
+		}
+		var table []censusProcess
+		if c.Processes != nil {
+			table = []censusProcess{}
+			for _, p := range *c.Processes {
+				table = append(table, censusProcess{p.PID, p.Parent, p.Name, p.Args, p.Foreign})
+			}
+		}
+		got := findLogs(context.Background(), home, config, sample, table)
+		for id, w := range c.Want {
+			g, ok := got[id]
+			path, conf := "", ""
+			if g.path != "" {
+				path, _ = filepath.Rel(home, g.path)
+			}
+			if g.config != "" {
+				conf, _ = filepath.Rel(home, g.config)
+			}
+			if !ok || path != w.Path || g.cli != w.CLI || conf != w.Config || g.unknown != w.Unknown {
+				t.Errorf("%s, %s: %+v, want %+v", c.Name, id, g, w)
+			}
+		}
+		for id := range got {
+			if _, ok := c.Want[id]; !ok {
+				t.Errorf("%s: %s shows %+v, want nothing", c.Name, id, got[id])
+			}
 		}
 	}
 }

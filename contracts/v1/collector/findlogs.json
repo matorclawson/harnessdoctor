@@ -1,0 +1,1082 @@
+[
+  {
+    "name": "each row shows the rollout its own process holds open",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      },
+      {
+        "path": ".codex/sessions/2026/rollout-b.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "cli": "Codex",
+        "pane": "%2"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "b"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ],
+      "21": [
+        ".codex/sessions/2026/rollout-b.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000,
+      "21": 1000
+    },
+    "want": {
+      "a": {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "cli": "Codex",
+        "config": ".codex",
+        "unknown": false
+      },
+      "b": {
+        "path": ".codex/sessions/2026/rollout-b.jsonl",
+        "cli": "Codex",
+        "config": ".codex",
+        "unknown": false
+      }
+    }
+  },
+  {
+    "name": "a process that holds two rollouts is not told which is its session's",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      },
+      {
+        "path": ".codex/sessions/2026/rollout-b.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl",
+        ".codex/sessions/2026/rollout-b.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "the run a mail listener started is the listener's seat's alone",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      },
+      {
+        "path": ".codex/sessions/2026/rollout-b.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "b",
+        "cli": "Codex",
+        "pane": "%2"
+      },
+      {
+        "id": "h",
+        "cli": "none",
+        "session": "h"
+      }
+    ],
+    "panes": {
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "b"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "openagentinbox-client",
+        "args": [
+          "openagentinbox-client",
+          "--seat",
+          "h",
+          "listen"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "21": [
+        ".codex/sessions/2026/rollout-b.jsonl"
+      ]
+    },
+    "starts": {
+      "21": 1000
+    },
+    "want": {
+      "h": {
+        "path": ".codex/sessions/2026/rollout-b.jsonl",
+        "cli": "Codex",
+        "config": ".codex",
+        "unknown": false
+      }
+    }
+  },
+  {
+    "name": "two rows that would ask the same process show nothing",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "cli": "Codex",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a",
+          "b"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "one file held by two rows, by another path too, is shown for neither",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      },
+      {
+        "path": ".codex/sessions/2026/rollout-b.jsonl",
+        "text": ""
+      },
+      {
+        "path": ".codex/sessions/2026/rollout-c.jsonl",
+        "text": ""
+      },
+      {
+        "path": ".codex-alt/sessions",
+        "link": ".codex/sessions"
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "cli": "Codex",
+        "pane": "%2"
+      },
+      {
+        "id": "c",
+        "cli": "Codex",
+        "pane": "%3"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "b"
+        ],
+        "dead": false
+      },
+      "%3": {
+        "pid": 30,
+        "sessions": [
+          "c"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 30,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 31,
+        "parent": 30,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ],
+      "21": [
+        ".codex-alt/sessions/2026/rollout-a.jsonl"
+      ],
+      "31": [
+        ".codex/sessions/2026/rollout-c.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000,
+      "21": 1000,
+      "31": 1000
+    },
+    "want": {
+      "c": {
+        "path": ".codex/sessions/2026/rollout-c.jsonl",
+        "cli": "Codex",
+        "config": "",
+        "unknown": false
+      }
+    }
+  },
+  {
+    "name": "a file a configured log names is not shown for another row",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      },
+      {
+        "path": ".codex/sessions/2026/rollout-b.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "log": ".codex/sessions/2026/rollout-b.jsonl"
+      },
+      {
+        "id": "c",
+        "cli": "Codex",
+        "pane": "%3"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      },
+      "%3": {
+        "pid": 30,
+        "sessions": [
+          "c"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 30,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 31,
+        "parent": 30,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "31": [
+        ".codex/sessions/2026/rollout-b.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000,
+      "31": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "nothing is found while the collector is not asked to",
+    "off": true,
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "without the process table nothing is known of a row's transcript",
+    "files": [],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "cli": "Codex",
+        "pane": "%2",
+        "log": ".codex/sessions/2026/rollout-b.jsonl"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "want": {
+      "a": {
+        "path": "",
+        "cli": "",
+        "config": "",
+        "unknown": true
+      }
+    }
+  },
+  {
+    "name": "a Claude Code process shows the session its record names",
+    "files": [
+      {
+        "path": ".claude/sessions/11.json",
+        "text": "{\"pid\":11,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1005000}"
+      },
+      {
+        "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Claude Code",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "claude",
+        "args": [
+          "claude"
+        ]
+      }
+    ],
+    "starts": {
+      "11": 1000
+    },
+    "want": {
+      "a": {
+        "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+        "cli": "Claude Code",
+        "config": ".claude",
+        "unknown": false
+      }
+    }
+  },
+  {
+    "name": "a Claude Code process whose start cannot be read is unknown, not none",
+    "files": [
+      {
+        "path": ".claude/sessions/11.json",
+        "text": "{\"pid\":11,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1005000}"
+      },
+      {
+        "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Claude Code",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "claude",
+        "args": [
+          "claude"
+        ]
+      }
+    ],
+    "starts": {},
+    "want": {
+      "a": {
+        "path": "",
+        "cli": "",
+        "config": "",
+        "unknown": true
+      }
+    }
+  },
+  {
+    "name": "two harness processes in one pane are ambiguous",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      },
+      {
+        "path": ".codex/sessions/2026/rollout-b.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 12,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ],
+      "12": [
+        ".codex/sessions/2026/rollout-b.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000,
+      "12": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "a rollout outside every store, or that is gone, is passed over",
+    "files": [
+      {
+        "path": "elsewhere/rollout-x.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "cli": "Codex",
+        "pane": "%2"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "b"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        "elsewhere/rollout-x.jsonl"
+      ],
+      "21": [
+        ".codex/sessions/2026/rollout-gone.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000,
+      "21": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "a harness of another kind than the row's is not its runner",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Claude Code",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "a pane that is dead has no runner",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": true
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "a process of another account is no runner",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ],
+        "foreign": true
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "a row runs the harness it is found to run now",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Claude Code",
+        "pane": "%1"
+      }
+    ],
+    "running": {
+      "a": "Codex"
+    },
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {
+      "a": {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "cli": "Codex",
+        "config": ".codex",
+        "unknown": false
+      }
+    }
+  }
+]
