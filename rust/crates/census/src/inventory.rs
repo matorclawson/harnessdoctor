@@ -614,3 +614,76 @@ pub fn write_rows(raw: &str, key: &str, rows: &str) -> Result<Vec<u8>, String> {
     parse_inventory(out.as_bytes())?;
     Ok((out + "\n").into_bytes())
 }
+
+/// What an empty inventory holds: the text a missing file is offered.
+pub const EMPTY_INVENTORY: &str = "{\"sessions\":[],\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}\n";
+
+/// Serialises first start and registrations, and replaces the inventory on its
+/// own filesystem. `edit` is given what the file holds, or the empty inventory
+/// when there is none, and returns the new text, or `None` for no change.
+pub fn edit_inventory(
+    path: &std::path::Path,
+    edit: impl FnOnce(&[u8]) -> Result<Option<Vec<u8>>, String>,
+) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+    let io = |e: std::io::Error| e.to_string();
+    let dir = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d,
+        _ => std::path::Path::new("."),
+    };
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(io)?;
+    let mut lock_name = path.as_os_str().to_owned();
+    lock_name.push(".lock");
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .mode(0o600)
+        .open(&lock_name)
+        .map_err(io)?;
+    lock.lock().map_err(io)?;
+    let (current, missing) = match std::fs::read(path) {
+        Ok(b) => (b, false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            (EMPTY_INVENTORY.as_bytes().to_vec(), true)
+        }
+        Err(e) => return Err(io(e)),
+    };
+    // A shared inventory keeps its permissions, so its reader can still read it.
+    let mode = std::fs::metadata(path)
+        .map(|m| m.permissions().mode() & 0o777)
+        .unwrap_or(0o600);
+    let next = match edit(&current)? {
+        Some(n) => n,
+        None if missing => current,
+        None => return Ok(()),
+    };
+    let tmp = dir.join(format!(
+        ".sessions-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    ));
+    let written = (|| -> std::io::Result<()> {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.set_permissions(std::fs::Permissions::from_mode(mode))?;
+        f.write_all(&next)?;
+        f.sync_all()
+    })();
+    let done = written.and_then(|()| std::fs::rename(&tmp, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    done.map_err(io)
+}

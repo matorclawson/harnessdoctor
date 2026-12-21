@@ -1,0 +1,115 @@
+[
+ {
+  "name": "edit.a-missing-file-is-offered-the-empty-inventory",
+  "initial": null,
+  "mode": "",
+  "nested": false,
+  "edit": "none",
+  "text": null,
+  "want": {
+   "error": false,
+   "seen": "{\"sessions\":[],\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}\n",
+   "file": "{\"sessions\":[],\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}\n",
+   "mode": "600"
+  }
+ },
+ {
+  "name": "edit.a-missing-file-takes-the-edit",
+  "initial": null,
+  "mode": "",
+  "nested": false,
+  "edit": "replace",
+  "text": "{\"sessions\":[]}\n",
+  "want": {
+   "error": false,
+   "seen": "{\"sessions\":[],\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}\n",
+   "file": "{\"sessions\":[]}\n",
+   "mode": "600"
+  }
+ },
+ {
+  "name": "edit.an-existing-file-keeps-its-permissions",
+  "initial": "old\n",
+  "mode": "644",
+  "nested": false,
+  "edit": "replace",
+  "text": "new\n",
+  "want": {
+   "error": false,
+   "seen": "old\n",
+   "file": "new\n",
+   "mode": "644"
+  }
+ },
+ {
+  "name": "edit.no-change-leaves-the-file-alone",
+  "initial": "old\n",
+  "mode": "600",
+  "nested": false,
+  "edit": "none",
+  "text": null,
+  "want": {
+   "error": false,
+   "seen": "old\n",
+   "file": "old\n",
+   "mode": "600"
+  }
+ },
+ {
+  "name": "edit.a-refused-edit-leaves-the-file-alone",
+  "initial": "old\n",
+  "mode": "600",
+  "nested": false,
+  "edit": "error",
+  "text": null,
+  "want": {
+   "error": true,
+   "seen": "old\n",
+   "file": "old\n",
+   "mode": "600"
+  }
+ },
+ {
+  "name": "edit.a-refused-edit-creates-no-file",
+  "initial": null,
+  "mode": "",
+  "nested": false,
+  "edit": "error",
+  "text": null,
+  "want": {
+   "error": true,
+   "seen": "{\"sessions\":[],\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}\n",
+   "file": null,
+   "mode": null
+  }
+ },
+ {
+  "name": "edit.a-missing-folder-is-made-private",
+  "initial": null,
+  "mode": "",
+  "nested": true,
+  "edit": "replace",
+  "text": "x\n",
+  "want": {
+   "error": false,
+   "seen": "{\"sessions\":[],\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}\n",
+   "file": "x\n",
+   "mode": "600",
+   "dirmode": "700"
+  }
+ },
+ {
+  "name": "edit.a-shared-readable-file-stays-readable",
+  "initial": "old\n",
+  "mode": "640",
+  "nested": false,
+  "edit": "replace",
+  "text": "new\n",
+  "want": {
+   "error": false,
+   "seen": "old\n",
+   "file": "new\n",
+   "mode": "640"
+  }
+ }
+]

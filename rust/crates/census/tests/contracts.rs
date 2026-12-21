@@ -901,3 +901,77 @@ fn rows() {
         }
     }
 }
+
+#[test]
+fn edit() {
+    use harnessdoctor_census::inventory::edit_inventory;
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("hd-edit-{}", std::process::id()));
+    for (n, c) in cases("edit.json").iter().enumerate() {
+        let name = c["name"].text();
+        let mut dir = root.join(n.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        if c["nested"].flag() {
+            dir = dir.join("made");
+        }
+        let path = dir.join("sessions.json");
+        if let Json::Text(initial) = &c["initial"] {
+            std::fs::write(&path, initial).unwrap();
+            let mode = u32::from_str_radix(c["mode"].text(), 8).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let mut seen = String::new();
+        let got = edit_inventory(&path, |b| {
+            seen = String::from_utf8(b.to_vec()).unwrap();
+            match c["edit"].text() {
+                "error" => Err("refused".into()),
+                "replace" => Ok(Some(c["text"].text().as_bytes().to_vec())),
+                _ => Ok(None),
+            }
+        });
+        let want = &c["want"];
+        assert_eq!(got.is_err(), want["error"].flag(), "{name}: {got:?}");
+        assert_eq!(seen, want["seen"].text(), "{name}");
+        match &want["file"] {
+            Json::Text(f) => {
+                assert_eq!(&std::fs::read_to_string(&path).unwrap(), f, "{name}");
+                let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+                assert_eq!(format!("{mode:o}"), want["mode"].text(), "{name}");
+            }
+            _ => assert!(!path.exists(), "{name}: a file was made"),
+        }
+        if let Json::Text(m) = &want["dirmode"] {
+            let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+            assert_eq!(&format!("{mode:o}"), m, "{name}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn edits_are_serialised() {
+    use harnessdoctor_census::inventory::edit_inventory;
+    let dir = std::env::temp_dir().join(format!("hd-lock-{}", std::process::id()));
+    let path = dir.join("sessions.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&path, "0\n").unwrap();
+    let threads: Vec<_> = (0..4)
+        .map(|_| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                for _ in 0..25 {
+                    edit_inventory(&path, |b| {
+                        let n: u32 = String::from_utf8_lossy(b).trim().parse().unwrap();
+                        Ok(Some(format!("{}\n", n + 1).into_bytes()))
+                    })
+                    .unwrap();
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "100\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}

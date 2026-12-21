@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -857,6 +858,76 @@ func TestContractRows(t *testing.T) {
 			t.Errorf("%s: error %v, want error %v", c.Name, err, c.Want.Error)
 		} else if err == nil && string(got) != c.Want.Output {
 			t.Errorf("%s: wrote\n%s\nwant\n%s", c.Name, got, c.Want.Output)
+		}
+	}
+}
+
+// TestContractEdit runs collector/edit.json: how editInventory reads, offers
+// and replaces an inventory file on disk.
+func TestContractEdit(t *testing.T) {
+	var cases []struct {
+		Name    string
+		Initial *string
+		Mode    string
+		Nested  bool
+		Edit    string
+		Text    string
+		Want    struct {
+			Error   bool
+			Seen    string
+			File    *string
+			Mode    string
+			DirMode string
+		}
+	}
+	contractCases(t, "collector/edit.json", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range cases {
+		dir := t.TempDir()
+		if c.Nested {
+			dir = filepath.Join(dir, "made")
+		}
+		path := filepath.Join(dir, "sessions.json")
+		if c.Initial != nil {
+			mode, _ := strconv.ParseUint(c.Mode, 8, 32)
+			if err := os.WriteFile(path, []byte(*c.Initial), os.FileMode(mode)); err != nil {
+				t.Fatal(err)
+			}
+			os.Chmod(path, os.FileMode(mode))
+		}
+		seen := ""
+		err := editInventory(path, func(b []byte) ([]byte, error) {
+			seen = string(b)
+			switch c.Edit {
+			case "error":
+				return nil, errors.New("refused")
+			case "replace":
+				return []byte(c.Text), nil
+			}
+			return nil, nil
+		})
+		if (err != nil) != c.Want.Error || seen != c.Want.Seen {
+			t.Errorf("%s: error %v saw %q, want error %v saw %q", c.Name, err, seen, c.Want.Error, c.Want.Seen)
+		}
+		b, rerr := os.ReadFile(path)
+		switch {
+		case c.Want.File == nil:
+			if rerr == nil {
+				t.Errorf("%s: a file was made", c.Name)
+			}
+		case rerr != nil || string(b) != *c.Want.File:
+			t.Errorf("%s: file %q (%v), want %q", c.Name, b, rerr, *c.Want.File)
+		default:
+			if info, _ := os.Stat(path); fmt.Sprintf("%o", info.Mode().Perm()) != c.Want.Mode {
+				t.Errorf("%s: mode %o, want %s", c.Name, info.Mode().Perm(), c.Want.Mode)
+			}
+		}
+		if c.Want.DirMode != "" {
+			if info, _ := os.Stat(dir); fmt.Sprintf("%o", info.Mode().Perm()) != c.Want.DirMode {
+				t.Errorf("%s: folder mode %o, want %s", c.Name, info.Mode().Perm(), c.Want.DirMode)
+			}
 		}
 	}
 }
