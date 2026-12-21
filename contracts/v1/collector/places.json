@@ -707,5 +707,116 @@
         "server": "s1"
       }
     }
+  },
+  {
+    "name": "collector.dead-pane-gives-way-to-the-live-one-of-its-session",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "reviewer",
+        "pane": "%68",
+        "session": "reviewer",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%68",
+        "sessions": [
+          "reviewer"
+        ],
+        "dead": true
+      },
+      {
+        "id": "%71",
+        "sessions": [
+          "reviewer"
+        ]
+      }
+    ],
+    "expect": {
+      "reviewer": {
+        "pane": "%71",
+        "rule": "",
+        "session": "reviewer",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.dead-pane-with-two-live-ones-is-ambiguous",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "reviewer",
+        "pane": "%68",
+        "session": "reviewer",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%68",
+        "sessions": [
+          "reviewer"
+        ],
+        "dead": true
+      },
+      {
+        "id": "%71",
+        "sessions": [
+          "reviewer"
+        ]
+      },
+      {
+        "id": "%72",
+        "sessions": [
+          "reviewer"
+        ]
+      }
+    ],
+    "expect": {
+      "reviewer": {
+        "pane": "",
+        "rule": "pane.ambiguous",
+        "session": "reviewer",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.live-pane-is-kept-beside-a-dead-one",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "reviewer",
+        "pane": "%71",
+        "session": "reviewer",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%68",
+        "sessions": [
+          "reviewer"
+        ],
+        "dead": true
+      },
+      {
+        "id": "%71",
+        "sessions": [
+          "reviewer"
+        ]
+      }
+    ],
+    "expect": {
+      "reviewer": {
+        "pane": "%71",
+        "rule": "",
+        "session": "reviewer",
+        "server": "s1"
+      }
+    }
   }
 ]

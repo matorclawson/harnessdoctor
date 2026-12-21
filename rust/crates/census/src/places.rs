@@ -67,7 +67,11 @@ pub fn locate(
         {
             want = panes[&t.pane].sessions[0].clone(); // renamed, on the same tmux server
         }
-        if !restarted && is_in(&t.pane, &want) && !claimed.contains(t.pane.as_str()) {
+        // A pane that has died is left for a live one of the same session, when
+        // there is one: a seat restarted in a new window of its session.
+        let gives_way = panes.get(&t.pane).is_some_and(|p| p.dead)
+            && ids_of(&want).iter().any(|id| !panes[*id].dead);
+        if !restarted && is_in(&t.pane, &want) && !claimed.contains(t.pane.as_str()) && !gives_way {
             claimed.insert(&t.pane);
             out.insert(
                 t.id.clone(),
