@@ -355,9 +355,9 @@ func TestFailedSaveIsRetried(t *testing.T) {
 type fileSpec struct{ Path, Text, Link string }
 
 // treeAt makes the files of a contract case under a new home.
-func treeAt(t *testing.T, files []fileSpec) string {
+func treeAt(t *testing.T, files []fileSpec, sub ...string) string {
 	t.Helper()
-	home := t.TempDir()
+	home := filepath.Join(append([]string{t.TempDir()}, sub...)...)
 	for _, f := range files {
 		p := filepath.Join(home, f.Path)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
@@ -377,17 +377,17 @@ func treeAt(t *testing.T, files []fileSpec) string {
 func TestContractLogs(t *testing.T) {
 	var cases struct {
 		Claude []struct {
-			Name         string
+			Name, Home   string
 			Files        []fileSpec
 			PID          int
 			Began        int64
 			Path, Config string
 		}
 		Codex []struct {
-			Name  string
-			Files []fileSpec
-			Open  []string
-			Path  string
+			Name, Home string
+			Files      []fileSpec
+			Open       []string
+			Path       string
 		}
 		Open []struct {
 			Name, CLI, File, Told string
@@ -416,14 +416,14 @@ func TestContractLogs(t *testing.T) {
 		return r
 	}
 	for _, c := range cases.Claude {
-		home := treeAt(t, c.Files)
+		home := treeAt(t, c.Files, c.Home)
 		path, config := claudeLog(home, c.PID, time.Unix(c.Began, 0))
 		if rel(home, path) != c.Path || rel(home, config) != c.Config {
 			t.Errorf("%s: %q in %q", c.Name, rel(home, path), rel(home, config))
 		}
 	}
 	for _, c := range cases.Codex {
-		home := treeAt(t, c.Files)
+		home := treeAt(t, c.Files, c.Home)
 		open := []string{}
 		for _, p := range c.Open {
 			open = append(open, filepath.Join(home, p))

@@ -159,6 +159,42 @@
       ],
       "path": "",
       "config": ""
+    },
+    {
+      "name": "a home with a pattern character finds no project (Go builds a pattern from it)",
+      "home": "h[1]",
+      "pid": 11,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude/sessions/11.json",
+          "text": "{\"pid\":11,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1000000}"
+        },
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+          "text": ""
+        }
+      ],
+      "path": "",
+      "config": ""
+    },
+    {
+      "name": "a home with a pattern character finds no further config directory",
+      "home": "h[1]",
+      "pid": 11,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude-accounts/b/sessions/11.json",
+          "text": "{\"pid\":11,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1000000}"
+        },
+        {
+          "path": ".claude-accounts/b/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+          "text": ""
+        }
+      ],
+      "path": "",
+      "config": ""
     }
   ],
   "codex": [
@@ -239,6 +275,34 @@
       ],
       "open": [
         ".codex/sessions/2026/rollout-c.jsonl"
+      ],
+      "path": ""
+    },
+    {
+      "name": "a home with a pattern character still has the usual store",
+      "home": "h[1]",
+      "files": [
+        {
+          "path": ".codex/sessions/2026/rollout-a.jsonl",
+          "text": ""
+        }
+      ],
+      "open": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ],
+      "path": ".codex/sessions/2026/rollout-a.jsonl"
+    },
+    {
+      "name": "a home with a pattern character has no further store",
+      "home": "h[1]",
+      "files": [
+        {
+          "path": ".codex-work/sessions/2026/rollout-a.jsonl",
+          "text": ""
+        }
+      ],
+      "open": [
+        ".codex-work/sessions/2026/rollout-a.jsonl"
       ],
       "path": ""
     }

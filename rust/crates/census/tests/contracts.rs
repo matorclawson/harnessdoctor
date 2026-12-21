@@ -238,11 +238,17 @@ fn usage() {
 }
 
 /// Makes the files of a case under a new home, and says which account owns it.
-fn tree(files: &Json, n: &mut u32) -> (std::path::PathBuf, u32) {
+fn tree(files: &Json, home_dir: &str, n: &mut u32) -> (std::path::PathBuf, u32) {
     use std::os::unix::fs::MetadataExt;
     *n += 1;
-    let home = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("logs-{n}"));
-    let _ = std::fs::remove_dir_all(&home);
+    let home = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("logs-{n}"))
+        .join(home_dir);
+    let _ = std::fs::remove_dir_all(
+        home.ancestors()
+            .nth(if home_dir.is_empty() { 0 } else { 1 })
+            .unwrap(),
+    );
     std::fs::create_dir_all(&home).unwrap();
     for f in files.list() {
         let p = home.join(f["path"].text());
@@ -272,7 +278,7 @@ fn logs() {
     let all = json::parse(&std::fs::read_to_string(path).unwrap());
     let mut n = 0;
     for c in all["claude"].list() {
-        let (home, uid) = tree(&c["files"], &mut n);
+        let (home, uid) = tree(&c["files"], c["home"].text(), &mut n);
         let got = claude_log(&home, c["pid"].number(), c["began"].number(), uid);
         let (path, config) = got.as_ref().map_or((None, None), |(p, c)| {
             (Some(p.as_path()), Some(c.as_path()))
@@ -291,7 +297,7 @@ fn logs() {
         );
     }
     for c in all["codex"].list() {
-        let (home, _) = tree(&c["files"], &mut n);
+        let (home, _) = tree(&c["files"], c["home"].text(), &mut n);
         let open: Vec<_> = c["open"]
             .list()
             .iter()
@@ -306,7 +312,7 @@ fn logs() {
         );
     }
     for c in all["open"].list() {
-        let (home, uid) = tree(&c["files"], &mut n);
+        let (home, uid) = tree(&c["files"], c["home"].text(), &mut n);
         let told = c["told"].text();
         let file = (!told.is_empty()).then(|| {
             use std::os::unix::fs::MetadataExt;
@@ -336,7 +342,7 @@ fn logs() {
     }
     assert!(!all["own"].list().is_empty());
     for c in all["own"].list() {
-        let (home, uid) = tree(&c["files"], &mut n);
+        let (home, uid) = tree(&c["files"], c["home"].text(), &mut n);
         if c["other_account"].flag() && uid == 0 {
             continue;
         }

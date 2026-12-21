@@ -57,6 +57,18 @@ fn named(dir: &Path, prefix: &str) -> Vec<PathBuf> {
     names.into_iter().map(|n| dir.join(n)).collect()
 }
 
+/// Go builds its glob patterns from the home, so a path that holds a pattern
+/// character (`*`, `?`, `[`, `\`) means something else to it than itself. Where
+/// the shared cases show Go finding nothing, so does this: such a path is not
+/// searched by pattern. (Go may match other names there; those are not copied.)
+fn is_plain(path: &Path) -> bool {
+    !path
+        .as_os_str()
+        .as_bytes()
+        .iter()
+        .any(|b| b"*?[\\".contains(b))
+}
+
 fn children(dir: &Path) -> Vec<PathBuf> {
     named(dir, "")
 }
@@ -65,7 +77,11 @@ fn children(dir: &Path) -> Vec<PathBuf> {
 /// beside it, as made by running with another config directory.
 pub fn claude_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![join(home, ".claude")];
-    let beside = named(home, ".claude-");
+    let beside = if is_plain(home) {
+        named(home, ".claude-")
+    } else {
+        Vec::new()
+    };
     dirs.extend(beside.iter().cloned());
     for d in &beside {
         dirs.extend(children(d));
@@ -83,7 +99,11 @@ pub fn claude_stores(home: &Path) -> Vec<PathBuf> {
 /// Where an account may keep Codex rollouts.
 pub fn codex_stores(home: &Path) -> Vec<PathBuf> {
     let mut stores = vec![join(home, ".codex/sessions")];
-    let beside = named(home, ".codex-");
+    let beside = if is_plain(home) {
+        named(home, ".codex-")
+    } else {
+        Vec::new()
+    };
     for d in &beside {
         let s = d.join("sessions");
         if s.symlink_metadata().is_ok() {
@@ -231,7 +251,12 @@ pub fn claude_log(home: &Path, pid: i64, began: i64, uid: u32) -> Option<(PathBu
         }
         records += 1;
         config = dir.clone();
-        for project in children(&dir.join("projects")) {
+        let projects = if is_plain(&dir) {
+            children(&dir.join("projects"))
+        } else {
+            Vec::new()
+        };
+        for project in projects {
             let path = project.join(format!("{session}.jsonl"));
             if path.symlink_metadata().is_ok() && stores.iter().any(|s| within(&path, s)) {
                 found.push(path);
