@@ -670,7 +670,10 @@ fn sweep_panes(panes: &Json) -> BTreeMap<String, SampledPane> {
                         .iter()
                         .map(|s| s.text().into())
                         .collect(),
-                    path: p["Path"].text().into(),
+                    path: match p["path_hex"].text() {
+                        "" => p["Path"].bytes(),
+                        h => hex(h),
+                    },
                     activity: p["Activity"].number(),
                 },
             )
@@ -687,7 +690,11 @@ fn sweep() {
     let all = json::parse(&std::fs::read_to_string(path).unwrap());
     for c in all["parse"].list() {
         let name = c["name"].text();
-        let (server, panes) = parse_sweep(c["listing"].text().as_bytes());
+        let listing = match c["listing_hex"].text() {
+            "" => c["listing"].bytes(),
+            h => hex(h),
+        };
+        let (server, panes) = parse_sweep(&listing);
         assert_eq!(server, c["server"].text(), "{name}: server");
         let want = sweep_panes(&c["panes"]);
         let got: Vec<_> = panes

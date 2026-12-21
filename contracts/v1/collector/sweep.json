@@ -166,6 +166,42 @@
           "Activity": 0
         }
       }
+    },
+    {
+      "name": "a path that is not text keeps its bytes",
+      "listing": "",
+      "listing_hex": "253109300931300930093109343234322e31303009616c706861092f776f726b2f61ff620a",
+      "server": "4242.100",
+      "panes": {
+        "%1": {
+          "PID": 10,
+          "Dead": false,
+          "Sessions": [
+            "alpha"
+          ],
+          "Path": "",
+          "Activity": 0,
+          "path_hex": "2f776f726b2f61ff62"
+        }
+      }
+    },
+    {
+      "name": "a path of text bytes is the same in either form",
+      "listing": "",
+      "listing_hex": "253209310931310937093109730962657461092f77c3a90a",
+      "server": "s",
+      "panes": {
+        "%2": {
+          "PID": 11,
+          "Dead": true,
+          "Sessions": [
+            "beta"
+          ],
+          "Path": "",
+          "Activity": 7,
+          "path_hex": "2f77c3a9"
+        }
+      }
     }
   ],
   "closed": [

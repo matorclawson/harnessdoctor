@@ -33,8 +33,8 @@ pub struct SampledPane {
     pub pid: i64,
     pub dead: bool,
     pub sessions: Vec<String>,
-    /// The pane's current directory.
-    pub path: String,
+    /// The pane's current directory, as the bytes tmux gave.
+    pub path: Vec<u8>,
     /// tmux's own time of the last output, or zero.
     pub activity: i64,
 }

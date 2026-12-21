@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -685,6 +686,7 @@ func TestContractSweep(t *testing.T) {
 		Dead     bool
 		Sessions []string
 		Path     string
+		PathHex  string `json:"path_hex"` // the path as bytes, where it is not text
 		Activity int64
 	}
 	type row struct {
@@ -694,6 +696,7 @@ func TestContractSweep(t *testing.T) {
 	var cases struct {
 		Parse []struct {
 			Name, Listing, Server string
+			ListingHex            string `json:"listing_hex"` // the listing as bytes, where it is not text
 			Panes                 map[string]pane
 		}
 		Closed []struct {
@@ -719,13 +722,24 @@ func TestContractSweep(t *testing.T) {
 		t.Fatal("no cases")
 	}
 	for _, c := range cases.Parse {
-		server, panes := parseSweep([]byte(c.Listing))
+		listing := []byte(c.Listing)
+		if c.ListingHex != "" {
+			var err error
+			if listing, err = hex.DecodeString(c.ListingHex); err != nil {
+				t.Fatal(err)
+			}
+		}
+		server, panes := parseSweep(listing)
 		got := map[string]pane{}
 		for id, p := range panes {
 			if p.state != "unknown" || p.rule != "capture.unavailable" {
 				t.Errorf("%s: %s starts as %q %q", c.Name, id, p.state, p.rule)
 			}
-			got[id] = pane{p.pid, p.dead, p.sessions, p.path, p.activity}
+			if c.ListingHex != "" {
+				got[id] = pane{p.pid, p.dead, p.sessions, "", hex.EncodeToString([]byte(p.path)), p.activity}
+				continue
+			}
+			got[id] = pane{p.pid, p.dead, p.sessions, p.path, "", p.activity}
 		}
 		if server != c.Server || !reflect.DeepEqual(got, c.Panes) && !(len(got) == 0 && len(c.Panes) == 0) {
 			t.Errorf("%s: %q %+v, want %q %+v", c.Name, server, got, c.Server, c.Panes)

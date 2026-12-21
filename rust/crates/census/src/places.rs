@@ -324,33 +324,37 @@ fn atoi(s: &str) -> i64 {
 }
 
 /// Reads one `list-panes -a` in the sweep format, and the tmux server it came
-/// from. A grouped session lists a pane once for each of its sessions.
+/// from. A grouped session lists a pane once for each of its sessions. The path
+/// keeps the bytes tmux gave; session names and the server are text, which tmux
+/// guarantees of a session name (it refuses any other).
 pub fn parse_sweep(listing: &[u8]) -> (String, BTreeMap<String, SampledPane>) {
     let (mut server, mut panes): (String, BTreeMap<String, SampledPane>) =
         (String::new(), BTreeMap::new());
-    for line in String::from_utf8_lossy(listing).split('\n') {
-        let f: Vec<&str> = line.splitn(8, '\t').collect();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    for line in listing.split(|&b| b == b'\n') {
+        let f: Vec<&[u8]> = line.splitn(8, |&b| b == b'\t').collect();
         let exact = f.first().is_some_and(|id| {
-            id.strip_prefix('%')
-                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            id.strip_prefix(b"%")
+                .is_some_and(|n| !n.is_empty() && n.iter().all(u8::is_ascii_digit))
         });
         if f.len() != 8 || !exact {
             continue;
         }
-        server = f[5].to_string();
-        if let Some(p) = panes.get_mut(f[0]) {
-            p.sessions.push(f[6].to_string());
+        server = text(f[5]);
+        let id = text(f[0]);
+        if let Some(p) = panes.get_mut(&id) {
+            p.sessions.push(text(f[6]));
             continue;
         }
         panes.insert(
-            f[0].to_string(),
+            id,
             SampledPane {
-                pid: atoi(f[2]),
-                dead: f[1] == "1",
-                sessions: vec![f[6].to_string()],
-                path: f[7].to_string(),
+                pid: atoi(&text(f[2])),
+                dead: f[1] == b"1",
+                sessions: vec![text(f[6])],
+                path: f[7].to_vec(),
                 // A window's activity time speaks for a pane only when it is alone there.
-                activity: if f[4] == "1" { atoi(f[3]) } else { 0 },
+                activity: if f[4] == b"1" { atoi(&text(f[3])) } else { 0 },
             },
         );
     }
