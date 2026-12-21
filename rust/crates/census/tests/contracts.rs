@@ -5,7 +5,9 @@ mod json;
 
 use std::collections::BTreeMap;
 
-use harnessdoctor_census::logs::{claude_log, only_rollout, open_transcript, Transcript};
+use harnessdoctor_census::logs::{
+    claude_log, only_rollout, open_own, open_transcript, FileId, Transcript,
+};
 use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
     activity::{activity_line, entry_activity},
@@ -298,14 +300,42 @@ fn logs() {
     }
     for c in all["open"].list() {
         let (home, uid) = tree(&c["files"], &mut n);
+        let told = c["told"].text();
+        let file = (!told.is_empty()).then(|| {
+            use std::os::unix::fs::MetadataExt;
+            let target = if told == "same" {
+                c["file"].text()
+            } else {
+                told
+            };
+            let m = std::fs::metadata(home.join(target)).unwrap();
+            FileId {
+                device: m.dev(),
+                inode: m.ino(),
+            }
+        });
         let t = Transcript {
             path: home.join(c["file"].text()),
             cli: c["cli"].text().to_string(),
             home: home.clone(),
-            file: None,
+            file,
         };
         assert_eq!(
             open_transcript(&t, uid).is_some(),
+            c["opened"].flag(),
+            "{}",
+            c["name"].text()
+        );
+    }
+    assert!(!all["own"].list().is_empty());
+    for c in all["own"].list() {
+        let (home, uid) = tree(&c["files"], &mut n);
+        if c["other_account"].flag() && uid == 0 {
+            continue;
+        }
+        let path = home.join(c["path"].text()); // an absolute path stays as it is
+        assert_eq!(
+            open_own(&path, uid).is_some(),
             c["opened"].flag(),
             "{}",
             c["name"].text()

@@ -390,13 +390,19 @@ func TestContractLogs(t *testing.T) {
 			Path  string
 		}
 		Open []struct {
-			Name, CLI, File string
-			Files           []fileSpec
-			Opened          bool
+			Name, CLI, File, Told string
+			Files                 []fileSpec
+			Opened                bool
+		}
+		Own []struct {
+			Name, Path   string
+			Files        []fileSpec
+			Opened       bool
+			OtherAccount bool `json:"other_account"`
 		}
 	}
 	contractCases(t, "collector/logs.json", &cases)
-	if len(cases.Claude) == 0 || len(cases.Codex) == 0 || len(cases.Open) == 0 {
+	if len(cases.Claude) == 0 || len(cases.Codex) == 0 || len(cases.Open) == 0 || len(cases.Own) == 0 {
 		t.Fatal("no cases")
 	}
 	rel := func(home, p string) string {
@@ -428,7 +434,36 @@ func TestContractLogs(t *testing.T) {
 	}
 	for _, c := range cases.Open {
 		home := treeAt(t, c.Files)
-		f := openTranscript(transcript{path: filepath.Join(home, c.File), cli: c.CLI, home: home})
+		found := transcript{path: filepath.Join(home, c.File), cli: c.CLI, home: home}
+		if c.Told != "" {
+			target := c.File
+			if c.Told != "same" {
+				target = c.Told
+			}
+			info, err := os.Stat(filepath.Join(home, target))
+			if err != nil {
+				t.Fatal(err)
+			}
+			found.file, _ = identity(info)
+		}
+		f := openTranscript(found)
+		if (f != nil) != c.Opened {
+			t.Errorf("%s: opened %v", c.Name, f != nil)
+		}
+		if f != nil {
+			f.Close()
+		}
+	}
+	for _, c := range cases.Own {
+		if c.OtherAccount && os.Getuid() == 0 {
+			continue
+		}
+		home := treeAt(t, c.Files)
+		path := c.Path
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(home, path)
+		}
+		f := openOwn(path)
 		if (f != nil) != c.Opened {
 			t.Errorf("%s: opened %v", c.Name, f != nil)
 		}

@@ -311,6 +311,82 @@
         }
       ],
       "opened": false
+    },
+    {
+      "name": "a file told apart earlier is still the one that is opened",
+      "cli": "Claude Code",
+      "file": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000004.jsonl",
+      "files": [
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000004.jsonl",
+          "text": ""
+        }
+      ],
+      "told": "same",
+      "opened": true
+    },
+    {
+      "name": "another file put in the place of the one told apart is not opened",
+      "cli": "Claude Code",
+      "file": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000004.jsonl",
+      "files": [
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000004.jsonl",
+          "text": ""
+        },
+        {
+          "path": "other.jsonl",
+          "text": ""
+        }
+      ],
+      "told": "other.jsonl",
+      "opened": false
+    }
+  ],
+  "own": [
+    {
+      "name": "a regular file of this account is opened",
+      "path": "a/b.json",
+      "files": [
+        {
+          "path": "a/b.json",
+          "text": "{}"
+        }
+      ],
+      "opened": true
+    },
+    {
+      "name": "a directory is not opened",
+      "path": "a",
+      "files": [
+        {
+          "path": "a/b.json",
+          "text": "{}"
+        }
+      ],
+      "opened": false
+    },
+    {
+      "name": "a link is not followed",
+      "path": "a/l.json",
+      "files": [
+        {
+          "path": "x.json",
+          "text": "{}"
+        },
+        {
+          "path": "a/l.json",
+          "link": "x.json"
+        }
+      ],
+      "opened": false
+    },
+    {
+      "name": "a file of another account is not opened",
+      "path": "/etc/hosts",
+      "files": [],
+      "opened": false,
+      "other_account": true
     }
   ]
 }
