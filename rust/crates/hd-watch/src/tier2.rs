@@ -29,11 +29,17 @@ pub struct Input<'a> {
     pub before: &'a Truth,
     /// For how many ticks in a row the seat has been shown as active.
     pub active_ticks: u32,
-    /// The vendor log tails (`~/.claude/projects`, `~/.codex/sessions`) have not grown.
-    pub log_flat: bool,
+    /// Whether the vendor log tails (`~/.claude/projects`, `~/.codex/sessions`)
+    /// have stopped growing; `None` where there are none to read.
+    pub log_flat: Option<bool>,
 }
 
 const SIMILAR: f64 = 0.85;
+
+/// Ticks of looking active with no change anywhere before that is called a
+/// spin: 5 minutes at 10 seconds. A long build changes nothing for a while, and
+/// that is progress; the model decides what is shorter than this.
+pub const STILL_TICKS: u32 = 30;
 
 fn tokens(s: &str) -> Vec<String> {
     s.split(|c: char| !c.is_alphanumeric())
@@ -100,8 +106,11 @@ pub fn classify(i: &Input) -> Option<Verdict> {
             ));
         }
     }
-    let unchanged = i.now.head == i.before.head && i.now.diff == i.before.diff;
-    if i.active_ticks >= 3 && unchanged && i.log_flat {
+    // Only on evidence that is there: a directory that is no repository, and
+    // logs that cannot be read, say nothing.
+    let unchanged =
+        !i.now.head.is_empty() && i.now.head == i.before.head && i.now.diff == i.before.diff;
+    if i.active_ticks >= STILL_TICKS && unchanged && i.log_flat == Some(true) {
         return Some(if i.now.oai_unread.unwrap_or(0) > 0 {
             Verdict::new(
                 State::BlockedWaiting,
@@ -129,7 +138,7 @@ mod tests {
         now: &'a Truth,
         before: &'a Truth,
         ticks: u32,
-        flat: bool,
+        flat: Option<bool>,
     ) -> Input<'a> {
         Input {
             turns,
@@ -161,7 +170,7 @@ mod tests {
             "I will now check the build again, and report",
         ]);
         let h = Truth::default();
-        let v = classify(&input(&turns, &[0, 0, 0], &h, &h, 0, false)).unwrap();
+        let v = classify(&input(&turns, &[0, 0, 0], &h, &h, 0, None)).unwrap();
         assert_eq!((v.state, v.action), (State::ZombieSpin, Action::NudgeSeat));
     }
 
@@ -173,7 +182,7 @@ mod tests {
             "Opened the pull request for review",
         ]);
         let h = Truth::default();
-        assert_eq!(classify(&input(&turns, &[0, 2, 0], &h, &h, 0, false)), None);
+        assert_eq!(classify(&input(&turns, &[0, 2, 0], &h, &h, 0, None)), None);
     }
 
     #[test]
@@ -181,31 +190,59 @@ mod tests {
         let long = "x ".repeat(200);
         let turns = t(&[&long, &long.replace('x', "y"), "ok"]);
         let h = Truth::default();
-        let v = classify(&input(&turns, &[3, 2, 0], &h, &h, 0, false)).unwrap();
+        let v = classify(&input(&turns, &[3, 2, 0], &h, &h, 0, None)).unwrap();
         assert_eq!(v.state, State::ZombieSpin);
         // The same short reply after a write is work.
-        assert_eq!(classify(&input(&turns, &[3, 2, 1], &h, &h, 0, false)), None);
+        assert_eq!(classify(&input(&turns, &[3, 2, 1], &h, &h, 0, None)), None);
     }
 
     #[test]
-    fn active_with_no_change_anywhere_is_flagged_only_after_three_ticks() {
+    fn active_with_no_change_anywhere_is_flagged_only_after_a_long_time() {
         let h = Truth {
             head: "abc".into(),
             ..Truth::default()
         };
-        assert_eq!(classify(&input(&[], &[], &h, &h, 2, true)), None);
+        let long = STILL_TICKS;
         assert_eq!(
-            classify(&input(&[], &[], &h, &h, 3, true)).unwrap().state,
+            classify(&input(&[], &[], &h, &h, long - 1, Some(true))),
+            None
+        );
+        assert_eq!(
+            classify(&input(&[], &[], &h, &h, long, Some(true)))
+                .unwrap()
+                .state,
             State::ZombieSpin
         );
         // A log that grows is activity.
-        assert_eq!(classify(&input(&[], &[], &h, &h, 5, false)), None);
+        assert_eq!(
+            classify(&input(&[], &[], &h, &h, long + 5, Some(false))),
+            None
+        );
         // A commit is activity.
         let moved = Truth {
             head: "def".into(),
             ..Truth::default()
         };
-        assert_eq!(classify(&input(&[], &[], &moved, &h, 5, true)), None);
+        assert_eq!(
+            classify(&input(&[], &[], &moved, &h, long + 5, Some(true))),
+            None
+        );
+    }
+
+    #[test]
+    fn evidence_that_is_not_there_says_nothing() {
+        let none = Truth::default();
+        // No repository: nothing is known of git.
+        assert_eq!(
+            classify(&input(&[], &[], &none, &none, 100, Some(true))),
+            None
+        );
+        // No logs to read: nothing is known of them.
+        let h = Truth {
+            head: "abc".into(),
+            ..Truth::default()
+        };
+        assert_eq!(classify(&input(&[], &[], &h, &h, 100, None)), None);
     }
 
     #[test]
@@ -218,7 +255,7 @@ mod tests {
             oai_unread: Some(2),
             ..h.clone()
         };
-        let v = classify(&input(&[], &[], &now, &h, 4, true)).unwrap();
+        let v = classify(&input(&[], &[], &now, &h, STILL_TICKS, Some(true))).unwrap();
         assert_eq!(
             (v.state, v.action),
             (State::BlockedWaiting, Action::NudgeSeat)

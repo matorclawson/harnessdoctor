@@ -12,38 +12,60 @@ pub struct Pane {
     pub id: String,
     pub session: String,
     pub dead: bool,
+    /// What runs in the pane in the foreground, as tmux names it.
+    pub command: String,
+    /// The pane's directory, as the bytes tmux gave: not always text.
     pub path: PathBuf,
 }
 
-fn run(cmd: &mut Command) -> Result<String, String> {
+impl Pane {
+    /// Whether nothing but a shell is at the foreground.
+    pub fn at_shell(&self) -> bool {
+        matches!(
+            self.command.trim_start_matches('-'),
+            "sh" | "bash" | "zsh" | "fish" | "dash" | "ksh" | "tcsh" | "login"
+        )
+    }
+}
+
+fn run_bytes(cmd: &mut Command) -> Result<Vec<u8>, String> {
     let out = cmd.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(out.stdout)
 }
 
-/// Reads a `list-panes` listing in the format asked for below.
-pub fn parse_panes(listing: &str) -> Vec<Pane> {
+fn run(cmd: &mut Command) -> Result<String, String> {
+    run_bytes(cmd).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// Reads a `list-panes` listing in the format asked for below, as bytes.
+pub fn parse_panes(listing: &[u8]) -> Vec<Pane> {
+    use std::os::unix::ffi::OsStrExt;
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
     listing
-        .lines()
+        .split(|&b| b == b'\n')
         .filter_map(|l| {
-            let f: Vec<&str> = l.splitn(4, '\t').collect();
-            let numeric = f.first()?.strip_prefix('%')?;
-            (f.len() == 4 && !numeric.is_empty() && numeric.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| Pane {
-                    id: f[0].to_string(),
-                    session: f[2].to_string(),
-                    dead: f[1] == "1",
-                    path: PathBuf::from(f[3]),
-                })
+            let f: Vec<&[u8]> = l.splitn(5, |&b| b == b'\t').collect();
+            let numeric = f.first()?.strip_prefix(b"%")?;
+            (f.len() == 5 && !numeric.is_empty() && numeric.iter().all(u8::is_ascii_digit)).then(
+                || Pane {
+                    id: text(f[0]),
+                    dead: f[1] == b"1",
+                    session: text(f[2]),
+                    command: text(f[3]),
+                    path: PathBuf::from(std::ffi::OsStr::from_bytes(f[4])),
+                },
+            )
         })
         .collect()
 }
 
 pub fn list_panes() -> Result<Vec<Pane>, String> {
-    let fmt = "#{pane_id}\t#{pane_dead}\t#{session_name}\t#{pane_current_path}";
-    run(Command::new("tmux").args(["list-panes", "-a", "-F", fmt])).map(|t| parse_panes(&t))
+    let fmt =
+        "#{pane_id}\t#{pane_dead}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}";
+    run_bytes(Command::new("tmux").args(["list-panes", "-a", "-F", fmt])).map(|t| parse_panes(&t))
 }
 
 /// The last lines of a pane's screen, as text.
@@ -69,8 +91,8 @@ pub fn git_truth(dir: &Path) -> Truth {
 
 /// Whether no vendor transcript under `home` has been written for `quiet`:
 /// the Claude Code and Codex session logs are the host's own record of whether
-/// a seat is doing anything.
-pub fn logs_flat(home: &Path, quiet: Duration, now: SystemTime) -> bool {
+/// a seat is doing anything. `None` where there is no such transcript to read.
+pub fn logs_flat(home: &Path, quiet: Duration, now: SystemTime) -> Option<bool> {
     fn newest(dir: &Path, depth: u32, seen: &mut u32) -> Option<SystemTime> {
         let mut best: Option<SystemTime> = None;
         for e in std::fs::read_dir(dir).ok()?.flatten() {
@@ -95,7 +117,7 @@ pub fn logs_flat(home: &Path, quiet: Duration, now: SystemTime) -> bool {
         .iter()
         .filter_map(|d| newest(d, 4, &mut seen))
         .max();
-    latest.is_none_or(|t| now.duration_since(t).unwrap_or_default() >= quiet)
+    latest.map(|t| now.duration_since(t).unwrap_or_default() >= quiet)
 }
 
 #[cfg(test)]
@@ -104,16 +126,22 @@ mod tests {
 
     #[test]
     fn panes_are_read_from_a_listing() {
-        let p = parse_panes(
-            "%1\t0\talpha\t/work/a\n%2\t1\tbeta\t/w\tb\njunk\n%x\t0\tc\t/\n%3\t0\tshort\n",
-        );
+        let p = parse_panes(b"%1\t0\talpha\tzsh\t/work/a\n%2\t1\tbeta\tclaude\t/w\tb\njunk\n%x\t0\tc\tzsh\t/\n%3\t0\tshort\n");
         assert_eq!(p.len(), 2);
         assert_eq!(
             (p[0].id.as_str(), p[0].session.as_str(), p[0].dead),
             ("%1", "alpha", false)
         );
+        assert!(p[0].at_shell() && !p[1].at_shell());
         assert!(p[1].dead);
         assert_eq!(p[1].path, PathBuf::from("/w\tb"));
+    }
+
+    #[test]
+    fn a_path_that_is_not_text_keeps_its_bytes() {
+        use std::os::unix::ffi::OsStrExt;
+        let p = parse_panes(b"%1\t0\ta\tzsh\t/work/a\xffb\n");
+        assert_eq!(p[0].path.as_os_str().as_bytes(), b"/work/a\xffb");
     }
 
     #[test]
@@ -125,12 +153,15 @@ mod tests {
     }
 
     #[test]
-    fn logs_with_no_vendor_directory_are_flat() {
-        assert!(logs_flat(
-            Path::new("/nonexistent-dir-for-hd-watch"),
-            Duration::from_secs(90),
-            SystemTime::now()
-        ));
+    fn logs_with_no_vendor_directory_are_unknown_not_flat() {
+        assert_eq!(
+            logs_flat(
+                Path::new("/nonexistent-dir-for-hd-watch"),
+                Duration::from_secs(90),
+                SystemTime::now()
+            ),
+            None
+        );
     }
 
     #[test]
@@ -144,11 +175,14 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("s.jsonl"), "{}\n").unwrap();
         let now = SystemTime::now();
-        assert!(!logs_flat(&home, Duration::from_secs(90), now));
-        assert!(logs_flat(
-            &home,
-            Duration::from_secs(90),
-            now + Duration::from_secs(600)
-        ));
+        assert_eq!(logs_flat(&home, Duration::from_secs(90), now), Some(false));
+        assert_eq!(
+            logs_flat(
+                &home,
+                Duration::from_secs(90),
+                now + Duration::from_secs(600)
+            ),
+            Some(true)
+        );
     }
 }

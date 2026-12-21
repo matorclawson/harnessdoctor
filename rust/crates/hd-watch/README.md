@@ -22,8 +22,9 @@ Three tiers, cheapest first:
    turns in a row), a collapse in reply length with no write calls, and the host's own
    ground truth: git HEAD and diff, unread mail where it can be counted, and whether the
    vendor transcripts (`~/.claude/projects`, `~/.codex/sessions`) have stopped growing.
-3. **On demand, at most once a minute for a seat** (`gate`, `prompt`, `ollama`): only with
-   `--ollama-url`, only for a turn the first two tiers left unclear or that claims it is
+3. **On demand, on a worker of its own** (`gate`, `prompt`, `ollama`): only with
+   `--ollama-url`, at most once an `--interval` (default 300 s) for a seat, or once a minute for a turn that
+   claims to be done, only for a turn the first two tiers left unclear or that claims it is
    done, and not when nothing has changed. The model gets no tools, `think:false`,
    temperature 0 and a JSON Schema for its answer. The screen is fenced between
    `BEGIN_UNTRUSTED_SCREEN_<nonce>` and `END_UNTRUSTED_SCREEN_<nonce>`, with a nonce new at
@@ -35,3 +36,17 @@ Every line carries `tier` (1, 2 or 3), `state`, `claim_matches_evidence`, `block
 
 Not done yet: a count of unread mail (`oai_unread` is empty until a source is wired), a
 socket for `--out`, and the other directories vendors keep their logs in.
+
+## The queue
+
+The fast loop (tiers 1 and 2) never waits for the model: it puts a snapshot of a seat in a map with
+one slot for each seat, where a newer snapshot replaces an older one that was not yet asked about,
+so the queue can never be longer than the number of seats; one worker thread asks the model, and
+the answer is reported at the next look at that seat, as tier 3. A hundred screens take under 5 ms
+for tiers 1 and 2 in a release build.
+
+A screen that cannot be captured is reported as a `hd.seat.error.v1` line, not as an idle seat.
+With only a shell at the foreground and a quiet screen a seat is `IDLE_CLEAN`; with another
+command at the foreground it is `PROGRESSING` ("a command is running"), as waiting on a running local
+command is progress. The text a repository or a seat can write (the last commit's subject, the seat
+name) goes inside the untrusted fence with the screen.

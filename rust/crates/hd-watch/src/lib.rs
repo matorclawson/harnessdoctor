@@ -13,6 +13,7 @@ pub mod json;
 pub mod ollama;
 pub mod prompt;
 pub mod sha256;
+pub mod slow;
 pub mod source;
 pub mod state;
 pub mod tier1;

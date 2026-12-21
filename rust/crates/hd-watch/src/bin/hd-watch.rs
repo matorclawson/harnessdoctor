@@ -7,17 +7,20 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hd_watch::json::Json;
+use hd_watch::slow::Slow;
 use hd_watch::source;
 use hd_watch::state::Observation;
-use hd_watch::watch::{parse_duration, Look, Model, Seat};
+use hd_watch::watch::{parse_duration, Look, Model, Seat, COOLDOWN};
 
 const USAGE: &str = "usage:
-  hd-watch watch [--interval 60s] [--ollama-url URL --model NAME] [--out FILE] [--once]
+  hd-watch watch [--interval 300s] [--ollama-url URL --model NAME] [--out FILE] [--once]
   hd-watch fleet-status --json [--ollama-url URL --model NAME]
 
 watch looks at every tmux pane every 10 seconds (screen reflexes), every 30 seconds
 (statistics and git), and asks the model, if one is given, about unclear or
-claiming turns at most once an --interval (default 60s) for a seat. It writes one
+claiming turns, on a worker of its own that the 10-second loop never waits for,
+at most once an --interval (default 300s) for a seat, sooner (a minute) only for a
+turn that claims to be done. It writes one
 hd.seat.observation.v1 JSON object per line to --out, or to the standard output.
 It only reads: it never types into a seat or changes one.";
 
@@ -33,7 +36,7 @@ struct Args {
 fn parse(args: &[String]) -> Result<Args, String> {
     let mut a = Args {
         cmd: String::new(),
-        interval: 60,
+        interval: COOLDOWN as u64,
         model: None,
         out: None,
         once: false,
@@ -84,27 +87,49 @@ fn look_at<'a>(pane: &'a source::Pane, screen: &'a str, tick: u64) -> Look<'a> {
         dead: pane.dead,
         truth: source::git_truth(&pane.path),
         log_flat: source::logs_flat(&home, Duration::from_secs(90), SystemTime::now()),
+        at_shell: pane.at_shell(),
+        command: &pane.command,
         now: now(),
         tier2_due: tick % 3 == 2,
     }
 }
 
+/// One look at every pane: what is seen of each, or why it could not be seen.
 fn sweep(
     seats: &mut BTreeMap<String, Seat>,
-    model: Option<&Model>,
+    slow: Option<&Slow>,
+    cooldown: i64,
     tick: u64,
-) -> Result<Vec<Observation>, String> {
+) -> Result<Vec<Result<Observation, String>>, String> {
     let mut out = Vec::new();
     for pane in source::list_panes()? {
         let screen = if pane.dead {
-            String::new()
+            Ok(String::new())
         } else {
-            source::capture(&pane.id).unwrap_or_default()
+            source::capture(&pane.id)
         };
-        let seat = seats.entry(pane.id.clone()).or_default();
-        out.push(seat.observe(&look_at(&pane, &screen, tick), model));
+        out.push(match screen {
+            Ok(screen) => {
+                let seat = seats
+                    .entry(pane.id.clone())
+                    .or_insert_with(|| Seat::new(cooldown));
+                Ok(seat.observe(&look_at(&pane, &screen, tick), &pane.id, slow))
+            }
+            // A screen that could not be read is not an idle one.
+            Err(e) => Err(error_line(&pane.session, &e)),
+        });
     }
     Ok(out)
+}
+
+fn error_line(seat: &str, why: &str) -> String {
+    Json::Obj(vec![
+        ("schema".into(), Json::Str("hd.seat.error.v1".into())),
+        ("seat".into(), Json::Str(seat.into())),
+        ("at".into(), Json::Num(now() as f64)),
+        ("error".into(), Json::Str(why.into())),
+    ])
+    .encode()
 }
 
 fn main() {
@@ -125,15 +150,29 @@ fn main() {
             }
             // Two looks, a few seconds apart: one look cannot tell a screen that
             // is changing from one that is still. The second is reported.
-            let first = sweep(&mut seats, None, 0);
+            let first = sweep(&mut seats, None, COOLDOWN, 0);
             if first.is_ok() {
                 std::thread::sleep(Duration::from_secs(3));
             }
-            match first.and_then(|_| sweep(&mut seats, a.model.as_ref(), 2)) {
-                Ok(obs) => println!(
-                    "{}",
-                    Json::Arr(obs.iter().map(Observation::to_json).collect()).encode()
-                ),
+            // The model is not asked of a one-shot look: it would have to be waited for.
+            match first.and_then(|_| sweep(&mut seats, None, COOLDOWN, 2)) {
+                Ok(obs) => {
+                    let ok: Vec<Json> = obs
+                        .iter()
+                        .filter_map(|o| o.as_ref().ok())
+                        .map(Observation::to_json)
+                        .collect();
+                    let bad: Vec<Json> = obs
+                        .iter()
+                        .filter_map(|o| o.as_ref().err())
+                        .filter_map(|e| hd_watch::json::parse(e))
+                        .collect();
+                    let all = Json::Obj(vec![
+                        ("observations".into(), Json::Arr(ok)),
+                        ("errors".into(), Json::Arr(bad)),
+                    ]);
+                    println!("{}", all.encode());
+                }
                 Err(e) => {
                     eprintln!("hd-watch: {e}");
                     std::process::exit(1);
@@ -155,15 +194,18 @@ fn main() {
                 },
                 None => Box::new(std::io::stdout()),
             };
-            let model = a.model.map(|m| Model {
-                timeout: Duration::from_secs(a.interval.clamp(5, 120)),
-                ..m
+            // The model has a worker of its own: a look at the panes never waits for it.
+            let slow = a.model.map(|m| {
+                Slow::start(Model {
+                    timeout: Duration::from_secs(60),
+                    ..m
+                })
             });
             for tick in 0u64.. {
-                match sweep(&mut seats, model.as_ref(), tick) {
+                match sweep(&mut seats, slow.as_ref(), a.interval as i64, tick) {
                     Ok(obs) => {
                         for o in obs {
-                            let _ = writeln!(sink, "{}", o.ndjson());
+                            let _ = writeln!(sink, "{}", o.map_or_else(|e| e, |o| o.ndjson()));
                         }
                         let _ = sink.flush();
                     }

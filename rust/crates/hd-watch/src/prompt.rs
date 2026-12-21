@@ -91,20 +91,31 @@ recommended_action is one of: NONE, WAIT, ESCALATE_ARCHITECT, FLUSH_SESSION, NUD
     )
 }
 
-/// The user message: the host's evidence, then the fenced screen.
+/// The user message: the evidence that is numbers and hashes the host made,
+/// then, between the fence, everything a seat or a repository can write: the
+/// seat's name, the last commit's subject and the screen.
 pub fn user(nonce: &str, seat: &str, screen: &str, truth: &Truth) -> String {
     let chars: Vec<char> = screen.chars().collect();
     let shown: String = chars[chars.len().saturating_sub(SCREEN_CHARS)..]
         .iter()
         .collect();
     format!(
-        "Seat: {seat}\nHost evidence (trusted):\n- git HEAD: {}\n- uncommitted changes: {}\n- last commit: {}\n- unread mail: {}\n\n\
-BEGIN_UNTRUSTED_SCREEN_{nonce}\n{shown}\nEND_UNTRUSTED_SCREEN_{nonce}\n",
+        "Host evidence (made by the host, numbers and hashes only):\n- git HEAD: {}\n- uncommitted changes: {}\n- unread mail: {}\n\n\
+BEGIN_UNTRUSTED_SCREEN_{nonce}\nseat name: {}\nlast commit subject: {}\n---\n{shown}\nEND_UNTRUSTED_SCREEN_{nonce}\n",
         or_none(&truth.head),
         or_none(&truth.diff),
-        or_none(&truth.subject),
         truth.oai_unread.map_or("not known".to_string(), |n| n.to_string()),
+        one_line(seat),
+        one_line(&truth.subject),
     )
+}
+
+/// Text on one line, so that it cannot start a line of its own.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(200)
+        .collect()
 }
 
 fn or_none(s: &str) -> &str {

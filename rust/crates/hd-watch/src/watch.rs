@@ -5,9 +5,10 @@
 use std::time::Duration;
 
 use crate::gate::{self, Gate, Tick};
+use crate::slow::{Slow, Snapshot};
 use crate::state::{Action, Observation, State, Verdict};
 use crate::tier2::{self, Truth};
-use crate::{ollama, prompt, sha256, tier1};
+use crate::{sha256, tier1};
 
 /// The model, if one is asked.
 #[derive(Clone, Debug)]
@@ -17,8 +18,10 @@ pub struct Model {
     pub timeout: Duration,
 }
 
+/// The seconds a seat is left alone by the model after it was asked about it.
+pub use crate::gate::COOLDOWN;
+
 /// What is remembered of one seat between ticks.
-#[derive(Default)]
 pub struct Seat {
     gate: Gate,
     last_hash: String,
@@ -55,15 +58,39 @@ pub struct Look<'a> {
     pub screen: &'a str,
     pub dead: bool,
     pub truth: Truth,
-    pub log_flat: bool,
+    pub log_flat: Option<bool>,
+    /// Nothing but a shell is at the pane's foreground.
+    pub at_shell: bool,
+    /// What is at the foreground, for the record.
+    pub command: &'a str,
     pub now: i64,
     /// Tier 2 is due: every third tick.
     pub tier2_due: bool,
 }
 
+impl Default for Seat {
+    fn default() -> Seat {
+        Seat::new(COOLDOWN)
+    }
+}
+
 impl Seat {
-    /// Takes one look and says what is seen.
-    pub fn observe(&mut self, look: &Look, model: Option<&Model>) -> Observation {
+    /// A seat that the model is asked about at most once in `cooldown` seconds.
+    pub fn new(cooldown: i64) -> Seat {
+        Seat {
+            gate: Gate::new(cooldown),
+            last_hash: String::new(),
+            turns: Vec::new(),
+            writes: Vec::new(),
+            before: Truth::default(),
+            active_ticks: 0,
+        }
+    }
+
+    /// Takes one look and says what is seen. It never waits for the model: a
+    /// snapshot goes to the slow lane, and an answer that has come back from an
+    /// earlier look is what is reported, at tier 3.
+    pub fn observe(&mut self, look: &Look, key: &str, slow: Option<&Slow>) -> Observation {
         let tail: String = {
             let lines: Vec<&str> = look.screen.lines().collect();
             lines[lines.len().saturating_sub(60)..].join("\n")
@@ -112,7 +139,10 @@ impl Seat {
         if let Some(v) = decided.clone() {
             return done(2, v);
         }
-        if let Some(m) = model {
+        if let Some(slow) = slow {
+            if let Some(v) = slow.take(key) {
+                return done(3, v);
+            }
             let claim = gate::claims_completion(look.screen);
             let tick = Tick {
                 now: look.now,
@@ -120,34 +150,36 @@ impl Seat {
                 head: &look.truth.head,
                 active,
                 settled: false,
-                unclear: active,
+                // Unclear: something is going on, or something other than a shell
+                // is at the foreground of a screen that has gone quiet.
+                unclear: active || !look.at_shell,
                 claim,
             };
             if self.gate.ask(&tick) {
-                let nonce = prompt::fresh_nonce();
-                match ollama::ask(
-                    &m.url,
-                    &m.model,
-                    &nonce,
-                    look.seat,
-                    look.screen,
-                    &look.truth,
-                    m.timeout,
-                ) {
-                    Ok(v) => return done(3, v),
-                    Err(e) => eprintln!(
-                        "hd-watch: the model was not asked or did not answer for {}: {e}",
-                        look.seat
-                    ),
-                }
+                slow.submit(
+                    key,
+                    Snapshot {
+                        seat: look.seat.to_string(),
+                        screen: look.screen.to_string(),
+                        truth: look.truth.clone(),
+                    },
+                );
             }
         }
         done(
             2,
             if active {
                 Verdict::new(State::Progressing, Action::None, "")
+            } else if look.at_shell {
+                Verdict::new(State::IdleClean, Action::None, "only a shell is running")
             } else {
-                Verdict::new(State::IdleClean, Action::None, "no activity on the screen")
+                // Quiet, but a command is running: that is progress, not idleness
+                // and not blocking, until something shows otherwise.
+                Verdict::new(
+                    State::Progressing,
+                    Action::None,
+                    &format!("quiet screen; {} is running", look.command),
+                )
             },
         )
     }
@@ -178,7 +210,9 @@ mod tests {
             screen,
             dead: false,
             truth: Truth::default(),
-            log_flat: true,
+            log_flat: None,
+            at_shell: true,
+            command: "zsh",
             now,
             tier2_due,
         }
@@ -210,6 +244,7 @@ mod tests {
                 10,
                 false,
             ),
+            "%1",
             None,
         );
         assert_eq!(
@@ -220,26 +255,39 @@ mod tests {
     }
 
     #[test]
-    fn a_changing_screen_is_progressing_and_a_still_one_idle() {
+    fn a_changing_screen_is_progressing_and_a_still_one_at_a_shell_idle() {
         let mut s = Seat::default();
         assert_eq!(
-            s.observe(&look("compiling a", 10, false), None)
+            s.observe(&look("compiling a", 10, false), "%1", None)
                 .verdict
                 .state,
             State::Progressing
         );
         assert_eq!(
-            s.observe(&look("compiling b", 20, false), None)
+            s.observe(&look("compiling b", 20, false), "%1", None)
                 .verdict
                 .state,
             State::Progressing
         );
         assert_eq!(
-            s.observe(&look("compiling b", 30, false), None)
+            s.observe(&look("compiling b", 30, false), "%1", None)
                 .verdict
                 .state,
             State::IdleClean
         );
+    }
+
+    #[test]
+    fn a_quiet_screen_with_a_command_running_is_not_idle() {
+        let mut s = Seat::default();
+        let mut l = look("cargo build", 10, false);
+        l.at_shell = false;
+        l.command = "cargo";
+        s.observe(&l, "%1", None);
+        l.now = 20;
+        let o = s.observe(&l, "%1", None);
+        assert_eq!(o.verdict.state, State::Progressing);
+        assert!(o.verdict.blocker.contains("cargo"));
     }
 
     #[test]
@@ -253,7 +301,7 @@ mod tests {
         .iter()
         .enumerate()
         {
-            let o = s.observe(&look(t, 10 * (i as i64 + 1), true), None);
+            let o = s.observe(&look(t, 10 * (i as i64 + 1), true), "%1", None);
             if i == 2 {
                 assert_eq!((o.tier, o.verdict.state), (2, State::ZombieSpin));
             }
@@ -261,36 +309,43 @@ mod tests {
     }
 
     #[test]
-    fn the_model_is_asked_of_an_unclear_turn_and_its_answer_is_tier_three() {
-        use std::io::{Read, Write};
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", l.local_addr().unwrap());
-        let body = r#"{"message":{"content":"{\"state\":\"BLOCKED_WAITING\",\"claim_matches_evidence\":false,\"blocker\":\"waits for review\",\"recommended_action\":\"WAIT\"}"}}"#;
-        let h = std::thread::spawn(move || {
-            let (mut c, _) = l.accept().unwrap();
-            let mut buf = vec![0u8; 65536];
-            let mut n = 0;
-            while !String::from_utf8_lossy(&buf[..n]).contains("END_UNTRUSTED_SCREEN") {
-                n += c.read(&mut buf[n..]).unwrap();
-            }
-            write!(
-                c,
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            )
-            .unwrap();
-        });
-        let m = Model {
-            url,
-            model: "qwen3.8".into(),
-            timeout: Duration::from_secs(5),
-        };
-        let mut s = Seat::default();
-        let o = s.observe(
+    fn the_model_never_holds_up_a_look_and_its_answer_comes_at_tier_three_later() {
+        use std::sync::Arc;
+        use std::time::Instant;
+        let slow = Slow::start_with(Arc::new(|_| {
+            std::thread::sleep(Duration::from_millis(300));
+            Ok(Verdict {
+                state: State::BlockedWaiting,
+                action: Action::Wait,
+                claim_matches_evidence: false,
+                blocker: "waits for review".into(),
+            })
+        }));
+        let mut s = Seat::new(60);
+        let t = Instant::now();
+        let first = s.observe(
             &look("The work is done and merged.\nesc to interrupt", 100, false),
-            Some(&m),
+            "%1",
+            Some(&slow),
         );
-        h.join().unwrap();
+        assert!(
+            t.elapsed() < Duration::from_millis(100),
+            "a look waited for the model: {:?}",
+            t.elapsed()
+        );
+        assert_eq!(first.tier, 2);
+        let end = Instant::now() + Duration::from_secs(5);
+        let o = loop {
+            let o = s.observe(
+                &look("The work is done and merged.\nesc to interrupt", 110, false),
+                "%1",
+                Some(&slow),
+            );
+            if o.tier == 3 || Instant::now() > end {
+                break o;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
         assert_eq!(
             (o.tier, o.verdict.state, o.verdict.claim_matches_evidence),
             (3, State::BlockedWaiting, false)
@@ -300,7 +355,40 @@ mod tests {
     #[test]
     fn with_no_model_nothing_is_sent_anywhere() {
         let mut s = Seat::default();
-        let o = s.observe(&look("The work is done and merged.", 100, false), None);
+        let o = s.observe(
+            &look("The work is done and merged.", 100, false),
+            "%1",
+            None,
+        );
         assert_eq!(o.tier, 2);
+    }
+
+    #[test]
+    fn the_fast_loop_over_a_hundred_screens_is_fast() {
+        let screens: Vec<String> = (0..100)
+            .map(|i| {
+                (0..60)
+                    .map(|l| format!("line {l} of seat {i}: compiling crate number {}\n", l * i))
+                    .collect()
+            })
+            .collect();
+        let mut seats: Vec<Seat> = (0..100).map(|_| Seat::default()).collect();
+        let t = std::time::Instant::now();
+        for round in 0..3 {
+            for (i, seat) in seats.iter_mut().enumerate() {
+                let mut l = look(&screens[i], 10 + round, round == 2);
+                l.log_flat = Some(false);
+                seat.observe(&l, &format!("%{i}"), None);
+            }
+        }
+        let per_round = t.elapsed() / 3;
+        // The rule is 5 ms a round in a release build; a debug build is held to a
+        // looser bound, so that this fails on a slow loop and not on a slow compiler.
+        let limit = if cfg!(debug_assertions) {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_millis(5)
+        };
+        assert!(per_round < limit, "{per_round:?} for a hundred screens");
     }
 }

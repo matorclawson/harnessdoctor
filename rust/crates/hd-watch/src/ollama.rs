@@ -4,7 +4,10 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// The most of an answer that is kept.
+const MAX_REPLY: usize = 1 << 20;
 
 use crate::json::Json;
 use crate::prompt;
@@ -71,8 +74,36 @@ pub fn post(url: &str, path: &str, body: &str, timeout: Duration) -> Result<(u16
         body.len()
     );
     s.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    // One deadline for the whole answer, however slowly it is sent, and a limit
+    // on how much of it is kept.
+    let deadline = Instant::now() + timeout;
     let mut raw = Vec::new();
-    s.read_to_end(&mut raw).map_err(|e| e.to_string())?;
+    let mut buf = [0u8; 8192];
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("the model server did not finish answering in time".into());
+        }
+        s.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
+        match s.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if raw.len() > MAX_REPLY {
+                    return Err("the model server's answer is too long".into());
+                }
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Err("the model server did not finish answering in time".into());
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
     let split = raw
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
@@ -252,6 +283,59 @@ mod tests {
         .unwrap_err();
         assert!(e.contains("404") && e.contains("model not found"), "{e}");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn a_server_that_trickles_is_given_up_on_at_the_deadline() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let h = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = c.read(&mut buf);
+            let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n");
+            for _ in 0..40 {
+                if c.write_all(b"x").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let t = Instant::now();
+        let e = ask(
+            &url,
+            "m",
+            "n",
+            "s",
+            "x",
+            &Truth::default(),
+            Duration::from_millis(800),
+        )
+        .unwrap_err();
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+        assert!(e.contains("in time"), "{e}");
+        let _ = h.join();
+    }
+
+    #[test]
+    fn an_answer_that_is_too_long_is_refused() {
+        let body = "y".repeat(MAX_REPLY + 10);
+        let (url, server) = serve(format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        ));
+        let e = ask(
+            &url,
+            "m",
+            "n",
+            "s",
+            "x",
+            &Truth::default(),
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
+        assert!(e.contains("too long"), "{e}");
+        let _ = server.join();
     }
 
     #[test]

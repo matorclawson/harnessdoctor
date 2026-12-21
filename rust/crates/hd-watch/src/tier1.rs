@@ -6,9 +6,12 @@
 use crate::state::{Action, State, Verdict};
 
 /// How many of the last lines a prompt or a limit is looked for in: a live one
-/// is at the bottom, and an old one scrolled up is not live.
-const BOTTOM: usize = 15;
+/// is at the bottom, and an old one scrolled up, or quoted in output, is not.
+const BOTTOM: usize = 6;
+/// Closed-out and refused seats are looked for further up.
 const TAIL: usize = 40;
+/// An empty queue counts only if it is the last thing the screen says.
+const LAST: usize = 2;
 
 fn last_lines(screen: &str, n: usize) -> Vec<String> {
     let lines: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -110,7 +113,12 @@ pub fn reflex(screen: &str, pane_dead: bool) -> Option<Verdict> {
             ));
         }
     }
-    if bottom.iter().any(|l| l.contains("queue empty")) {
+    // An empty queue is the last thing said, and nothing is at work after it.
+    let last = last_lines(screen, LAST);
+    let working = last
+        .iter()
+        .any(|l| l.contains("esc to interrupt") || l.contains("working ("));
+    if !working && last.iter().any(|l| l.contains("queue empty")) {
         return Some(Verdict::new(
             State::IdleClean,
             Action::None,
@@ -210,6 +218,21 @@ mod tests {
     fn a_dead_pane_is_a_zombie_whatever_it_shows() {
         let v = reflex("queue empty", true).unwrap();
         assert_eq!(v.state, State::ZombieSpin);
+    }
+
+    #[test]
+    fn work_that_follows_an_old_marker_is_not_the_marker() {
+        // The queue was empty, then work came in.
+        let busy = "queue empty\nnew task: fix the parser\nReading parser.rs\nEditing tests\nesc to interrupt";
+        assert_eq!(reflex(busy, false), None);
+        // A prompt quoted in output, with more output after it.
+        let quoted = "the docs say: Overwrite? [y/N]\nrunning step 1\nrunning step 2\nrunning step 3\nrunning step 4\nrunning step 5\nrunning step 6\nrunning step 7";
+        assert_eq!(reflex(quoted, false), None);
+        // A limit mentioned earlier in the output.
+        let ctx = "Context limit reached earlier today\na\nb\nc\nd\ne\nf\ng";
+        assert_eq!(reflex(ctx, false), None);
+        // Idle only when it is the last thing said.
+        is("done\nqueue empty\n", State::IdleClean, Action::None);
     }
 
     #[test]

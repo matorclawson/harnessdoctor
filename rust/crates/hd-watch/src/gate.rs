@@ -32,6 +32,7 @@ pub fn claims_completion(screen: &str) -> bool {
 /// What was last seen of one seat.
 #[derive(Clone, Debug, Default)]
 pub struct Gate {
+    cooldown: Option<i64>,
     last: Option<(String, String)>,
     /// Ticks in a row with the same screen and the same HEAD.
     pub unchanged: u32,
@@ -39,8 +40,10 @@ pub struct Gate {
     asked_at: Option<i64>,
 }
 
-/// The least time between two questions about one seat.
-pub const EVERY: i64 = 60;
+/// The least time between two questions about one seat, unless it claims to be done.
+pub const COOLDOWN: i64 = 300;
+/// The least time between two questions about one seat that claims to be done.
+pub const CLAIM_EVERY: i64 = 60;
 
 /// What one tick shows of one seat.
 pub struct Tick<'a> {
@@ -59,12 +62,20 @@ pub struct Tick<'a> {
 }
 
 impl Gate {
+    /// A gate that asks about one seat at most once in `cooldown` seconds.
+    pub fn new(cooldown: i64) -> Gate {
+        Gate {
+            cooldown: Some(cooldown),
+            ..Gate::default()
+        }
+    }
+
     /// Takes one tick and says whether to ask the model.
     ///
     /// The model is asked only of a turn that no lower tier settled and that is
     /// unclear or claims completion, and not when nothing has changed since the
     /// last look, unless the seat is shown as active and nothing has changed for
-    /// three ticks. At most once a minute for one seat.
+    /// three ticks. At most once in the cooldown for one seat.
     pub fn ask(&mut self, t: &Tick) -> bool {
         let seen = (t.screen_hash.to_string(), t.head.to_string());
         if self.last.as_ref() == Some(&seen) {
@@ -79,7 +90,14 @@ impl Gate {
         if self.unchanged > 0 && !(t.active && self.unchanged >= 3) {
             return false;
         }
-        if self.asked_at.is_some_and(|at| t.now - at < EVERY) {
+        // A claim of completion is the one thing that may not wait out the cooldown,
+        // but even that is asked about no more than once a minute.
+        let every = if t.claim {
+            CLAIM_EVERY
+        } else {
+            self.cooldown.unwrap_or(COOLDOWN)
+        };
+        if self.asked_at.is_some_and(|at| t.now - at < every) {
             return false;
         }
         self.asked_at = Some(t.now);
@@ -110,7 +128,7 @@ mod tests {
 
     #[test]
     fn a_settled_tick_is_never_sent() {
-        let mut g = Gate::default();
+        let mut g = Gate::new(60);
         assert!(!g.ask(&Tick {
             now: 100,
             screen_hash: "h1",
@@ -123,8 +141,8 @@ mod tests {
     }
 
     #[test]
-    fn an_unclear_or_claiming_new_tick_is_sent_once_a_minute() {
-        let mut g = Gate::default();
+    fn an_unclear_or_claiming_new_tick_is_sent_once_in_the_cooldown() {
+        let mut g = Gate::new(60);
         assert!(g.ask(&Tick {
             now: 100,
             screen_hash: "h1",
@@ -156,7 +174,7 @@ mod tests {
 
     #[test]
     fn a_tick_that_is_neither_unclear_nor_a_claim_is_not_sent() {
-        let mut g = Gate::default();
+        let mut g = Gate::new(60);
         assert!(!g.ask(&Tick {
             now: 100,
             screen_hash: "h1",
@@ -170,7 +188,7 @@ mod tests {
 
     #[test]
     fn nothing_new_is_not_sent_until_it_has_stayed_so_for_three_ticks_while_active() {
-        let mut g = Gate::default();
+        let mut g = Gate::new(60);
         assert!(g.ask(&Tick {
             now: 0,
             screen_hash: "h",
@@ -207,7 +225,7 @@ mod tests {
             unclear: true,
             claim: false
         })); // 3, active
-        let mut idle = Gate::default();
+        let mut idle = Gate::new(60);
         idle.ask(&Tick {
             now: 0,
             screen_hash: "h",
@@ -228,5 +246,34 @@ mod tests {
                 claim: false
             }));
         }
+    }
+
+    #[test]
+    fn the_cooldown_is_the_one_given_and_a_claim_may_come_sooner() {
+        let tick = |now: i64, h: &'static str, claim: bool| Tick {
+            now,
+            screen_hash: h,
+            head: "c",
+            active: true,
+            settled: false,
+            unclear: !claim,
+            claim,
+        };
+        let mut g = Gate::new(120);
+        assert!(g.ask(&tick(0, "a", false)));
+        assert!(
+            !g.ask(&tick(61, "b", false)),
+            "a cooldown of 120 holds past 60"
+        );
+        assert!(!g.ask(&tick(119, "c", false)));
+        assert!(g.ask(&tick(120, "d", false)));
+        // A claim comes sooner than the cooldown, but not within a minute.
+        assert!(!g.ask(&tick(150, "e", true)));
+        assert!(g.ask(&tick(181, "f", true)));
+        // The default is five minutes.
+        let mut d = Gate::new(COOLDOWN);
+        assert!(d.ask(&tick(0, "a", false)));
+        assert!(!d.ask(&tick(299, "b", false)));
+        assert!(d.ask(&tick(300, "c", false)));
     }
 }
