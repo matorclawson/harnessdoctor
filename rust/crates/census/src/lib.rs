@@ -2,11 +2,13 @@
 //! table alone. This is the port of `census.go`; `contracts/v1/collector` holds
 //! the cases both must pass.
 
+pub mod activity;
 pub mod command;
 pub mod facts;
 mod go;
 mod json;
 mod parse;
+mod regex;
 
 use std::collections::{BTreeMap, BTreeSet};
 

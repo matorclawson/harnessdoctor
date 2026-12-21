@@ -6,8 +6,10 @@ mod json;
 use std::collections::BTreeMap;
 
 use harnessdoctor_census::{
-    census_panes, facts::session_facts, fields, join_processes, listener_seat, ps_rows,
-    take_census, Harness, Pane, Process, Socket,
+    activity::{activity_line, entry_activity},
+    census_panes,
+    facts::session_facts,
+    fields, join_processes, listener_seat, ps_rows, take_census, Harness, Pane, Process, Socket,
 };
 use json::Json;
 
@@ -170,6 +172,41 @@ fn facts() {
         assert_eq!(got.at, c["at"].number(), "{name}: at");
         assert_eq!(got.since, c["since"].number(), "{name}: since");
         assert_eq!(got.open, c["open"].flag(), "{name}: open");
+    }
+}
+
+fn activity_cases() -> Json {
+    let path = format!(
+        "{}/../../../contracts/v1/collector/activity.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    json::parse(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")))
+}
+
+#[test]
+fn activity_lines() {
+    let all = activity_cases();
+    assert!(!all["lines"].list().is_empty());
+    for c in all["lines"].list() {
+        let name = c["name"].text();
+        let got = activity_line(c["text"].text());
+        assert_eq!(got, c["line"].text(), "{name}");
+        assert!(got.chars().count() <= 120, "{name}: not bounded");
+        assert_eq!(
+            activity_line(&got),
+            got,
+            "{name}: cleaning again changes it"
+        );
+    }
+}
+
+#[test]
+fn activity_entries() {
+    let all = activity_cases();
+    assert!(!all["entries"].list().is_empty());
+    for c in all["entries"].list() {
+        let got = entry_activity(&c["entry"].bytes(), c["harness"].text());
+        assert_eq!(got, c["line"].text(), "{}", c["name"].text());
     }
 }
 

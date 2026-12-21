@@ -8,9 +8,13 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | --- | --- | --- | --- |
 | 1 | `harnessdoctor-census` | reading the two process listings and a tmux pane listing, naming mail listeners, sorting a machine's census and printing it | what each session runs (`facts`, `--emails`), `--compare` |
 | 2 | `harnessdoctor-census` | the command: its arguments and exit status, finding this account's tmux sockets, running `ps` and tmux (1 s each, 30 s in all), the incomplete notice (`harnessdoctor-census` binary) | `--emails`, `--compare` |
+| 3 | `harnessdoctor-census` | what a session runs, from its transcript lines (`session_facts`) | reading the files around it |
+| 4 | `harnessdoctor-census` | the activity line: cleaning text, what a transcript entry says, reading a transcript from its end (`activity`), with its own small regex matcher | the consent steps, which are the server's (`consent` cases) |
 
 Expected output is what a Go 1.27 build prints.
 
 Where the Rust command differs from Go on purpose: it asks `/usr/bin/id` or `/bin/id` for the real user id (Go reads it itself), so a machine with `id` at neither exits 1 without a report; and it gives up on a program whose child still holds its output open at the deadline, where Go waits for it.
+| 3 | `harnessdoctor-census` | what a session runs from its transcript lines (`session_facts`) | the file reading around it |
+| 4 | `harnessdoctor-census` | the activity line: cleaning text, what a transcript entry says, reading a transcript from its end (`activity`) | the consent steps, which are the server's (`consent` cases) |
 
 `make rust` checks format and lints and runs the cases. It needs Rust 1.97 or later and no outside crates.

@@ -8,6 +8,8 @@ pub(crate) enum Val {
     Null,
     Bool(bool),
     Int(i64),
+    /// A number that is not an integer that fits: only its being a number counts.
+    Num,
     Str(String),
     Arr(Vec<Val>),
     Obj(BTreeMap<String, Val>),
@@ -52,7 +54,7 @@ impl<'a> P<'a> {
     }
 
     fn ws(&mut self) {
-        while self.pos < self.s.len() && self.s[self.pos].is_ascii_whitespace() {
+        while self.pos < self.s.len() && matches!(self.s[self.pos], b' ' | b'\t' | b'\n' | b'\r') {
             self.pos += 1;
         }
     }
@@ -164,22 +166,51 @@ impl<'a> P<'a> {
                 }
             }
         }
-        String::from_utf16(&units).ok()
+        Some(String::from_utf16_lossy(&units))
     }
 
     fn number(&mut self) -> Option<Val> {
         let start = self.pos;
+        let digits = |p: &mut Self| {
+            let from = p.pos;
+            while p.pos < p.s.len() && p.s[p.pos].is_ascii_digit() {
+                p.pos += 1;
+            }
+            p.pos - from
+        };
         if self.s.get(self.pos) == Some(&b'-') {
             self.pos += 1;
         }
-        while self.pos < self.s.len() && self.s[self.pos].is_ascii_digit() {
-            self.pos += 1;
+        match self.s.get(self.pos)? {
+            b'0' => self.pos += 1,
+            b'1'..=b'9' => {
+                digits(self);
+            }
+            _ => return None,
         }
-        let n: i64 = std::str::from_utf8(self.s.get(start..self.pos)?)
-            .ok()?
-            .parse()
-            .ok()?;
-        Some(Val::Int(n))
+        let mut whole = true;
+        if self.s.get(self.pos) == Some(&b'.') {
+            self.pos += 1;
+            whole = false;
+            if digits(self) == 0 {
+                return None;
+            }
+        }
+        if matches!(self.s.get(self.pos), Some(b'e' | b'E')) {
+            self.pos += 1;
+            whole = false;
+            if matches!(self.s.get(self.pos), Some(b'+' | b'-')) {
+                self.pos += 1;
+            }
+            if digits(self) == 0 {
+                return None;
+            }
+        }
+        let text = std::str::from_utf8(self.s.get(start..self.pos)?).ok()?;
+        match text.parse::<i64>() {
+            Ok(n) if whole => Some(Val::Int(n)),
+            _ => Some(Val::Num),
+        }
     }
 
     fn object(&mut self) -> Option<Val> {
@@ -236,13 +267,15 @@ impl<'a> P<'a> {
 }
 
 /// Parse a compact JSON value from a UTF-8 byte slice. Returns `None` on error.
+///
+/// Bytes that are not UTF-8 become U+FFFD, as Go's decoder does: inside a
+/// string they are text, anywhere else a syntax error.
 pub(crate) fn parse(s: &[u8]) -> Option<Val> {
-    std::str::from_utf8(s).ok().and_then(|s| {
-        let mut p = P::new(s.as_bytes());
-        let v = p.val()?;
-        p.ws();
-        (p.pos == p.s.len()).then_some(v)
-    })
+    let s = String::from_utf8_lossy(s);
+    let mut p = P::new(s.as_bytes());
+    let v = p.val()?;
+    p.ws();
+    (p.pos == p.s.len()).then_some(v)
 }
 
 /// Parse an RFC 3339 timestamp, "YYYY-MM-DDTHH:MM:SS[.frac](Z|+hh:mm|-hh:mm)",
