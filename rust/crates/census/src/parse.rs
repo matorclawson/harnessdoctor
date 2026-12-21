@@ -382,27 +382,34 @@ pub(crate) fn rfc3339_unix(s: &str) -> Option<i64> {
     rfc3339(s).map(|(secs, _)| secs)
 }
 
-/// An RFC 3339 timestamp as Unix seconds and the nanoseconds after them.
+/// An RFC 3339 timestamp as Unix seconds and the nanoseconds after them, read
+/// as Go's `time.Parse(time.RFC3339Nano, …)` does: an hour may be one digit, the
+/// year may be a sign and three digits, and a fraction may follow a comma.
 pub(crate) fn rfc3339(s: &str) -> Option<(i64, u32)> {
     let b = s.as_bytes();
-    if b.len() < 20 || !s.is_ascii() {
-        return None;
-    }
-    if b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
-        return None;
-    }
-    let num = |i: usize, n: usize| -> Option<i64> {
-        let d = b.get(i..i + n)?;
-        if !d.iter().all(u8::is_ascii_digit) {
-            return None;
+    let mut i = 0;
+    let year = fixed(b, &mut i, 4)?;
+    let expect = |c: u8, at: usize| (b.get(at) == Some(&c)).then_some(at + 1);
+    i = expect(b'-', i)?;
+    let month = fixed(b, &mut i, 2)?;
+    i = expect(b'-', i)?;
+    let day = fixed(b, &mut i, 2)?;
+    i = expect(b'T', i)?;
+    // The hour alone may be one digit.
+    let hour = match (b.get(i)?, b.get(i + 1)) {
+        (h, Some(n)) if h.is_ascii_digit() && n.is_ascii_digit() => fixed(b, &mut i, 2)?,
+        (h, _) if h.is_ascii_digit() => {
+            i += 1;
+            (h - b'0') as i64
         }
-        Some(d.iter().fold(0i64, |a, c| a * 10 + (c - b'0') as i64))
+        _ => return None,
     };
-    let (year, month, day) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
-    let (hour, min, sec) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
-    let mut i = 19;
+    i = expect(b':', i)?;
+    let min = fixed(b, &mut i, 2)?;
+    i = expect(b':', i)?;
+    let sec = fixed(b, &mut i, 2)?;
     let mut nanos = 0u32;
-    if b[i] == b'.' || b[i] == b',' {
+    if matches!(b.get(i), Some(b'.' | b',')) && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
         i += 1;
         let start = i;
         while i < b.len() && b[i].is_ascii_digit() {
@@ -411,9 +418,6 @@ pub(crate) fn rfc3339(s: &str) -> Option<(i64, u32)> {
             }
             i += 1;
         }
-        if i == start {
-            return None;
-        }
         for _ in (i - start).min(9)..9 {
             nanos *= 10;
         }
@@ -421,7 +425,10 @@ pub(crate) fn rfc3339(s: &str) -> Option<(i64, u32)> {
     let offset = match b.get(i)? {
         b'Z' if i + 1 == b.len() => 0,
         sign @ (b'+' | b'-') if i + 6 == b.len() && b[i + 3] == b':' => {
-            let (h, m) = (num(i + 1, 2)?, num(i + 4, 2)?);
+            i += 1;
+            let h = fixed(b, &mut i, 2)?;
+            i += 1;
+            let m = fixed(b, &mut i, 2)?;
             if h > 24 || m > 60 {
                 return None;
             }
@@ -449,6 +456,16 @@ pub(crate) fn rfc3339(s: &str) -> Option<(i64, u32)> {
     }
     let secs = days_from_civil(year, month, day) * 86400 + hour * 3600 + min * 60 + sec - offset;
     Some((secs, nanos))
+}
+
+/// `n` digits exactly, from `at`.
+fn fixed(b: &[u8], at: &mut usize, n: usize) -> Option<i64> {
+    let d = b.get(*at..*at + n)?;
+    if !d.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    *at += n;
+    Some(d.iter().fold(0i64, |a, c| a * 10 + (c - b'0') as i64))
 }
 
 /// Days from 1970-01-01 to a valid civil date (proleptic Gregorian).
