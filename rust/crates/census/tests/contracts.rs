@@ -209,7 +209,11 @@ fn activity_entries() {
     let all = activity_cases();
     assert!(!all["entries"].list().is_empty());
     for c in all["entries"].list() {
-        let got = entry_activity(&c["entry"].bytes(), c["harness"].text());
+        let entry = match c["entry_hex"].text() {
+            "" => c["entry"].bytes(),
+            h => hex(h),
+        };
+        let got = entry_activity(&entry, c["harness"].text());
         assert_eq!(got, c["line"].text(), "{}", c["name"].text());
     }
 }
@@ -221,6 +225,9 @@ fn usage() {
         let (mut u, mut window) = (Usage::default(), 0);
         for l in c["lines"].list() {
             parse_usage(&l.bytes(), c["cli"].text(), &mut u, &mut window);
+        }
+        for l in c["hexlines"].list() {
+            parse_usage(&hex(l.text()), c["cli"].text(), &mut u, &mut window);
         }
         if !matches!(c["model"], Json::Null) {
             assert_eq!(u.model, c["model"].text(), "{name}: model");
