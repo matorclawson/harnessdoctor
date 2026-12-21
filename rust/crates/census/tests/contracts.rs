@@ -6,8 +6,8 @@ mod json;
 use std::collections::BTreeMap;
 
 use harnessdoctor_census::{
-    census_panes, fields, join_processes, listener_seat, ps_rows, take_census, Harness, Pane,
-    Process, Socket,
+    census_panes, facts::session_facts, fields, join_processes, listener_seat, ps_rows,
+    take_census, Harness, Pane, Process, Socket,
 };
 use json::Json;
 
@@ -152,6 +152,24 @@ fn census() {
         );
         let listeners: Vec<Vec<u8>> = want["listeners"].list().iter().map(Json::bytes).collect();
         assert_eq!(got.listeners, listeners, "{name}: listeners");
+    }
+}
+
+#[test]
+fn facts() {
+    for c in cases("facts.json") {
+        let name = c["name"].text();
+        let cli = c["cli"].text();
+        let lines: Vec<Vec<u8>> = c["lines"].list().iter().map(|l| l.bytes()).collect();
+        let refs: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+        let held = c["held"].bytes();
+        let got = session_facts(cli, &refs, &held);
+        assert_eq!(got.model, c["model"].text(), "{name}: model");
+        assert_eq!(got.effort, c["effort"].text(), "{name}: effort");
+        assert_eq!(got.version, c["version"].text(), "{name}: version");
+        assert_eq!(got.at, c["at"].number(), "{name}: at");
+        assert_eq!(got.since, c["since"].number(), "{name}: since");
+        assert_eq!(got.open, c["open"].flag(), "{name}: open");
     }
 }
 

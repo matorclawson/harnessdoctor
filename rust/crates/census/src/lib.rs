@@ -3,8 +3,10 @@
 //! the cases both must pass.
 
 pub mod command;
+pub mod facts;
 mod go;
 mod json;
+mod parse;
 
 use std::collections::{BTreeMap, BTreeSet};
 
