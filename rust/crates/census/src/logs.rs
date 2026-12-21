@@ -10,7 +10,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::parse::{self, Val};
+use crate::parse::{self, Kind, Val};
 
 #[cfg(target_os = "macos")]
 const NOFOLLOW_NONBLOCK: i32 = 0x100 | 0x4;
@@ -192,20 +192,22 @@ fn record(f: &mut File) -> Option<(i64, String, i64)> {
     let mut b = Vec::new();
     f.take(1 << 16).read_to_end(&mut b).ok()?;
     let v = parse::parse_first(&b)?;
-    let whole = |name: &str| match v.get(name) {
-        Val::Null => Some(0),
-        Val::Int(n) => Some(*n),
-        _ => None,
-    };
-    let session = match v.get("sessionId") {
-        Val::Null => "",
-        Val::Str(s) => s,
-        _ => return None,
-    };
+    // Go's decoder: another type for a field is an error, a null leaves it.
     if !matches!(v, Val::Obj(_) | Val::Null) {
         return None;
     }
-    Some((whole("pid")?, session.to_string(), whole("startedAt")?))
+    let w = v.view();
+    if !(w.fits("pid", Kind::Whole)
+        && w.fits("sessionId", Kind::Text)
+        && w.fits("startedAt", Kind::Whole))
+    {
+        return None;
+    }
+    Some((
+        w.int("pid"),
+        w.text("sessionId").to_string(),
+        w.int("startedAt"),
+    ))
 }
 
 /// The transcript of the session a Claude Code process is running, and the
