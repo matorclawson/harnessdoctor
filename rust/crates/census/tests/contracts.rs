@@ -10,6 +10,7 @@ use harnessdoctor_census::find::{find_logs, Machine, Placement, Sample, SampledP
 use harnessdoctor_census::logs::{
     claude_log, only_rollout, open_own, open_transcript, FileId, Transcript,
 };
+use harnessdoctor_census::places::locate;
 use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
     activity::{activity_line, entry_activity},
@@ -403,6 +404,7 @@ fn find_logs_cases() {
                 Placement {
                     pane: p["pane"].text().into(),
                     rule: p["rule"].text().into(),
+                    ..Placement::default()
                 },
             );
         }
@@ -469,6 +471,48 @@ fn find_logs_cases() {
             if !matches!(w["started"], Json::Null) {
                 assert_eq!(g.started, w["started"].number(), "{name}, {id}: started");
             }
+        }
+    }
+}
+
+#[test]
+fn places() {
+    for c in cases("places.json") {
+        let name = c["name"].text();
+        let rows: Vec<Target> = c["rows"]
+            .list()
+            .iter()
+            .map(|r| Target {
+                id: r["id"].text().into(),
+                pane: r["pane"].text().into(),
+                session: r["session"].text().into(),
+                server: r["tmux"].text().into(),
+                ..Target::default()
+            })
+            .collect();
+        let panes: BTreeMap<String, SampledPane> = c["panes"]
+            .list()
+            .iter()
+            .map(|p| {
+                (
+                    p["id"].text().into(),
+                    SampledPane {
+                        dead: p["dead"].flag(),
+                        sessions: p["sessions"]
+                            .list()
+                            .iter()
+                            .map(|s| s.text().into())
+                            .collect(),
+                        ..SampledPane::default()
+                    },
+                )
+            })
+            .collect();
+        let got = locate(&rows, c["server"].text(), &panes);
+        for (id, want) in c["expect"].object() {
+            let g = got.get(id).cloned().unwrap_or_default();
+            assert_eq!(g.pane, want["pane"].text(), "{name}: {id} pane");
+            assert_eq!(g.rule, want["rule"].text(), "{name}: {id} rule");
         }
     }
 }

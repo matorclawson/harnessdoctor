@@ -10,6 +10,7 @@ mod go;
 mod json;
 pub mod logs;
 mod parse;
+pub mod places;
 mod regex;
 pub mod tail;
 mod unicode;

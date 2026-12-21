@@ -21,6 +21,10 @@ pub struct Target {
     pub name: String,
     /// A transcript set by hand; empty if none.
     pub log: PathBuf,
+    /// The tmux server it was last found on.
+    pub server: String,
+    /// Added by following tmux; leaves with it.
+    pub followed: bool,
 }
 
 /// A pane of one sweep.
@@ -36,6 +40,8 @@ pub struct SampledPane {
 pub struct Placement {
     pub pane: String,
     pub rule: String,
+    pub session: String,
+    pub server: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -60,7 +66,7 @@ pub struct Machine<'a> {
 }
 
 /// The tmux session a hand-registered row belongs to.
-fn session_name(t: &Target) -> &str {
+pub(crate) fn session_name(t: &Target) -> &str {
     [&t.session, &t.name, &t.id]
         .into_iter()
         .find(|s| !s.is_empty())
