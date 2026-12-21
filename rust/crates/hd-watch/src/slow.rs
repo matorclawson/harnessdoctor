@@ -22,6 +22,18 @@ pub struct Snapshot {
     pub truth: Truth,
     /// What git said when the seat's stretch of work began.
     pub before: Truth,
+    /// The hash of the evidence this snapshot shows, and when it was taken.
+    pub evidence: String,
+    pub at: i64,
+}
+
+/// An answer, with the snapshot it is about.
+#[derive(Clone, Debug)]
+pub struct Answer {
+    pub seat: String,
+    pub evidence: String,
+    pub at: i64,
+    pub verdict: Verdict,
 }
 
 type Ask = Arc<dyn Fn(&Snapshot) -> Result<Verdict, String> + Send + Sync>;
@@ -31,7 +43,7 @@ struct Shared {
     /// By pane: the newest snapshot not yet asked about.
     pending: BTreeMap<String, Snapshot>,
     /// By pane: an answer not yet taken.
-    done: BTreeMap<String, Verdict>,
+    done: BTreeMap<String, Answer>,
     stop: bool,
     /// Snapshots a newer one replaced.
     replaced: u64,
@@ -71,7 +83,13 @@ impl Slow {
             };
             match ask(&snap) {
                 Ok(v) => {
-                    inner.0.lock().unwrap().done.insert(key, v);
+                    let a = Answer {
+                        seat: snap.seat.clone(),
+                        evidence: snap.evidence.clone(),
+                        at: snap.at,
+                        verdict: v,
+                    };
+                    inner.0.lock().unwrap().done.insert(key, a);
                 }
                 Err(e) => eprintln!("hd-watch: the model gave no answer for {}: {e}", snap.seat),
             }
@@ -93,7 +111,7 @@ impl Slow {
     }
 
     /// The answer about a seat that has come in since it was last taken.
-    pub fn take(&self, key: &str) -> Option<Verdict> {
+    pub fn take(&self, key: &str) -> Option<Answer> {
         self.shared.0.lock().unwrap().done.remove(key)
     }
 
@@ -130,6 +148,8 @@ mod tests {
             screen: screen.into(),
             truth: Truth::default(),
             before: Truth::default(),
+            evidence: String::new(),
+            at: 0,
         }
     }
 
@@ -213,7 +233,7 @@ mod tests {
             Ok(Verdict::new(State::IdleClean, Action::None, "x"))
         }));
         slow.submit("%1", snap("a", "x"));
-        let v = wait_for(|| slow.take("%1"));
+        let v = wait_for(|| slow.take("%1")).verdict;
         assert_eq!(v.state, State::IdleClean);
         assert!(slow.take("%1").is_none());
     }
@@ -233,6 +253,9 @@ mod tests {
         wait_for(|| (n.load(Ordering::SeqCst) == 1).then_some(()));
         assert!(slow.take("%1").is_none());
         slow.submit("%1", snap("a", "y"));
-        assert_eq!(wait_for(|| slow.take("%1")).state, State::Progressing);
+        assert_eq!(
+            wait_for(|| slow.take("%1")).verdict.state,
+            State::Progressing
+        );
     }
 }

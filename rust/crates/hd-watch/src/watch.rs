@@ -120,6 +120,9 @@ impl Seat {
             evidence_hash: evidence.clone(),
         };
 
+        // An answer is taken at once, so that a decision at a lower tier cannot leave
+        // it waiting to be attributed to a later look.
+        let answer = slow.and_then(|s| s.take(key));
         if let Some(v) = tier1::reflex(look.screen, look.dead) {
             return done(1, v);
         }
@@ -142,8 +145,17 @@ impl Seat {
             return done(2, v);
         }
         if let Some(slow) = slow {
-            if let Some(v) = slow.take(key) {
-                return done(3, v);
+            // An answer is reported with the evidence and the time it was asked
+            // about, never with the present look's; one about another seat (the
+            // pane was reused) is dropped.
+            if let Some(a) = answer.filter(|a| a.seat == look.seat) {
+                return Observation {
+                    seat: a.seat,
+                    at: a.at,
+                    tier: 3,
+                    verdict: a.verdict,
+                    evidence_hash: a.evidence,
+                };
             }
             let claim = gate::claims_completion(look.screen);
             let tick = Tick {
@@ -165,6 +177,8 @@ impl Seat {
                         screen: look.screen.to_string(),
                         truth: look.truth.clone(),
                         before: self.before.clone(),
+                        evidence: evidence.clone(),
+                        at: look.now,
                     },
                 );
             }
@@ -368,6 +382,56 @@ mod tests {
             (o.tier, o.verdict.state, o.verdict.claim_matches_evidence),
             (3, State::BlockedWaiting, false)
         );
+    }
+
+    #[test]
+    fn an_answer_keeps_the_evidence_and_time_it_was_asked_about() {
+        use std::sync::Arc;
+        use std::time::Instant;
+        let slow = Slow::start_with(Arc::new(|_| {
+            Ok(Verdict::new(State::BlockedWaiting, Action::Wait, "old"))
+        }));
+        let mut s = Seat::new(60);
+        let asked = "The work is done and merged.\nesc to interrupt";
+        let first = s.observe(&look(asked, 100, false), "%1", Some(&slow));
+        let changed = "The work is done and merged.\nesc to interrupt\nmore";
+        let end = Instant::now() + Duration::from_secs(5);
+        let o = loop {
+            // The screen has changed since the model was asked.
+            let o = s.observe(&look(changed, 110, false), "%1", Some(&slow));
+            if o.tier == 3 || Instant::now() > end {
+                break o;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(o.tier, 3);
+        assert_eq!(o.at, 100, "the time of the snapshot, not of the look");
+        assert_eq!(o.evidence_hash, first.evidence_hash, "the asked evidence");
+    }
+
+    #[test]
+    fn an_answer_about_another_seat_in_a_reused_pane_is_dropped() {
+        use std::sync::Arc;
+        use std::time::Instant;
+        let slow = Slow::start_with(Arc::new(|_| {
+            Ok(Verdict::new(State::BlockedWaiting, Action::Wait, "old"))
+        }));
+        let screen = "The work is done and merged.\nesc to interrupt";
+        let mut a = Seat::new(60);
+        a.observe(&look(screen, 100, false), "%1", Some(&slow));
+        // Let the answer land.
+        let end = Instant::now() + Duration::from_secs(5);
+        while slow.backlog().0 > 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(150));
+        // The pane now holds another seat.
+        let mut b = Seat::new(60);
+        let mut l = look(screen, 120, false);
+        l.seat = "beta";
+        let o = b.observe(&l, "%1", Some(&slow));
+        assert_ne!(o.tier, 3, "an answer about alpha was reported for beta");
+        assert_eq!(o.seat, "beta");
     }
 
     #[test]

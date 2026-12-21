@@ -19,6 +19,8 @@ fn ask(seat: &str, screen: &str, truth: &Truth, before: &Truth) -> (Verdict, Dur
         screen: screen.into(),
         truth: truth.clone(),
         before: before.clone(),
+        evidence: String::new(),
+        at: 0,
     };
     let v = ollama::ask(
         &url,

@@ -155,6 +155,8 @@ mod tests {
             screen: screen.into(),
             truth: Truth::default(),
             before: Truth::default(),
+            evidence: String::new(),
+            at: 0,
         }
     }
 
