@@ -34,8 +34,8 @@ fn started_version(f: &File) -> String {
         return String::new();
     };
     match parse::parse(&b[..end]) {
-        Some(v) if sound(&v) && v.get("type").str() == "session_meta" => {
-            version_name(v.get("payload").get("cli_version").str()).to_string()
+        Some(v) if sound(&v) && v.view().text("type") == "session_meta" => {
+            version_name(v.view().obj("payload").text("cli_version")).to_string()
         }
         _ => String::new(),
     }

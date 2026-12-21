@@ -4,7 +4,7 @@
 //! `parseUsage` in `collect.go`; reading the files around it is not ported.
 
 use crate::facts::{effort_name, model_name, version_name};
-use crate::parse::{self, Val};
+use crate::parse::{self, Kind, Val, View};
 
 /// What the lines read so far say.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -69,31 +69,15 @@ fn claude_window(model: &str) -> i64 {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Kind {
-    Text,
-    Flag,
-    Whole,
-    Object,
-}
-
-fn fits(v: &Val, kind: Kind) -> bool {
-    matches!(
-        (kind, v),
-        (_, Val::Null)
-            | (Kind::Text, Val::Str(_))
-            | (Kind::Flag, Val::Bool(_))
-            | (Kind::Whole, Val::Int(_))
-            | (Kind::Object, Val::Obj(_))
-    )
-}
-
 /// Whether every field `parseUsage` reads is of the type Go's decoder wants:
 /// if one is not, the whole line is passed over.
 pub(crate) fn sound(v: &Val) -> bool {
-    let all = |o: &Val, names: &[(&str, Kind)]| names.iter().all(|&(n, k)| fits(o.get(n), k));
-    let counts = |c: &Val| {
-        all(
+    if !matches!(v, Val::Obj(_) | Val::Null) {
+        return false;
+    }
+    let fits = |w: &View, names: &[(&str, Kind)]| names.iter().all(|&(n, k)| w.fits(n, k));
+    let counts = |c: &View| {
+        fits(
             c,
             &[
                 ("input_tokens", Kind::Whole),
@@ -102,12 +86,12 @@ pub(crate) fn sound(v: &Val) -> bool {
             ],
         )
     };
-    let payload = v.get("payload");
-    let settings = payload.get("thread_settings");
-    let info = payload.get("info");
-    let message = v.get("message");
-    all(
-        v,
+    let root = v.view();
+    let payload = root.obj("payload");
+    let info = payload.obj("info");
+    let message = root.obj("message");
+    fits(
+        &root,
         &[
             ("type", Kind::Text),
             ("timestamp", Kind::Text),
@@ -117,8 +101,8 @@ pub(crate) fn sound(v: &Val) -> bool {
             ("payload", Kind::Object),
             ("message", Kind::Object),
         ],
-    ) && all(
-        payload,
+    ) && fits(
+        &payload,
         &[
             ("type", Kind::Text),
             ("model", Kind::Text),
@@ -127,25 +111,22 @@ pub(crate) fn sound(v: &Val) -> bool {
             ("thread_settings", Kind::Object),
             ("info", Kind::Object),
         ],
-    ) && all(
-        settings,
+    ) && fits(
+        &payload.obj("thread_settings"),
         &[("model", Kind::Text), ("reasoning_effort", Kind::Text)],
-    ) && all(
-        info,
+    ) && fits(
+        &info,
         &[
             ("last_token_usage", Kind::Object),
             ("model_context_window", Kind::Whole),
         ],
-    ) && counts(info.get("last_token_usage"))
-        && all(message, &[("model", Kind::Text), ("usage", Kind::Object)])
-        && counts(message.get("usage"))
+    ) && counts(&info.obj("last_token_usage"))
+        && fits(&message, &[("model", Kind::Text), ("usage", Kind::Object)])
+        && counts(&message.obj("usage"))
 }
 
-fn count(c: &Val, name: &str) -> i64 {
-    match c.get(name) {
-        Val::Int(n) => *n,
-        _ => 0,
-    }
+fn tokens(c: &View, name: &str) -> i64 {
+    c.int(name)
 }
 
 /// Takes one transcript line into `u`, and the context window into `window`.
@@ -156,30 +137,31 @@ pub fn parse_usage(line: &[u8], cli: &str, u: &mut Usage, window: &mut i64) {
     if !matches!(v, Val::Obj(_)) || !sound(&v) {
         return;
     }
-    let Some((secs, nanos)) = parse::rfc3339(v.get("timestamp").str()) else {
+    let root = v.view();
+    let Some((secs, nanos)) = parse::rfc3339(root.text("timestamp")) else {
         return;
     };
     let ms = secs * 1000 + (nanos / 1_000_000) as i64;
-    let typ = v.get("type").str();
-    let payload = v.get("payload");
-    let ptype = payload.get("type").str();
+    let typ = root.text("type");
+    let payload = root.obj("payload");
+    let ptype = payload.text("type");
     match (cli, typ, ptype) {
         ("Codex", "session_meta", _) => {
-            u.version = version_name(payload.get("cli_version").str()).to_string();
+            u.version = version_name(payload.text("cli_version")).to_string();
             return;
         }
         ("Codex", "turn_context", _) => {
-            let model = model_name(payload.get("model").str());
+            let model = model_name(payload.text("model"));
             if !model.is_empty() {
-                u.ran(model, effort_name(payload.get("effort").str()), secs);
+                u.ran(model, effort_name(payload.text("effort")), secs);
             }
             return;
         }
         ("Codex", "event_msg", "thread_settings_applied") => {
-            let set = payload.get("thread_settings");
-            let model = model_name(set.get("model").str());
+            let set = payload.obj("thread_settings");
+            let model = model_name(set.text("model"));
             if !model.is_empty() {
-                u.ran(model, effort_name(set.get("reasoning_effort").str()), secs);
+                u.ran(model, effort_name(set.text("reasoning_effort")), secs);
             }
             return;
         }
@@ -198,38 +180,39 @@ pub fn parse_usage(line: &[u8], cli: &str, u: &mut Usage, window: &mut i64) {
     }
     let n = match cli {
         "Codex" => {
-            let last = payload.get("info").get("last_token_usage");
-            if typ != "event_msg" || ptype != "token_count" || last.is_null() {
+            let info = payload.obj("info");
+            let Some(last) = info.ptr("last_token_usage") else {
+                return;
+            };
+            if typ != "event_msg" || ptype != "token_count" {
                 return;
             }
-            let w = count(payload.get("info"), "model_context_window");
+            let w = info.int("model_context_window");
             if w > 0 {
                 *window = w;
             }
-            count(last, "input_tokens")
+            tokens(&last, "input_tokens")
         }
         "Claude Code" => {
-            let message = v.get("message");
-            let usage = message.get("usage");
-            let raw = message.get("model").str();
-            if typ != "assistant"
-                || usage.is_null()
-                || v.get("isSidechain").bool()
-                || raw == "<synthetic>"
-            {
+            let message = root.obj("message");
+            let Some(usage) = message.ptr("usage") else {
+                return;
+            };
+            let raw = message.text("model");
+            if typ != "assistant" || root.flag("isSidechain") || raw == "<synthetic>" {
                 return;
             }
             if !raw.is_empty() {
                 *window = claude_window(raw);
                 let model = model_name(raw);
                 if !model.is_empty() {
-                    u.ran(model, effort_name(v.get("effort").str()), secs);
-                    u.version = version_name(v.get("version").str()).to_string();
+                    u.ran(model, effort_name(root.text("effort")), secs);
+                    u.version = version_name(root.text("version")).to_string();
                 }
             }
-            count(usage, "input_tokens")
-                .wrapping_add(count(usage, "cache_creation_input_tokens"))
-                .wrapping_add(count(usage, "cache_read_input_tokens"))
+            tokens(&usage, "input_tokens")
+                .wrapping_add(tokens(&usage, "cache_creation_input_tokens"))
+                .wrapping_add(tokens(&usage, "cache_read_input_tokens"))
         }
         _ => return,
     };

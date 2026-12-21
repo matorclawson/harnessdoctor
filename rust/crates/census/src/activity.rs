@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::OnceLock;
 
-use crate::parse::{self, Val};
+use crate::parse::{self, Kind, Val, View};
 use crate::regex::Regex;
 use crate::unicode::{is_digit, is_format, is_letter};
 
@@ -126,32 +126,13 @@ pub fn activity_line(text: &str) -> String {
     c.into_iter().collect()
 }
 
-/// What Go's decoder leaves of a field wanted as a string: nothing, if it is
-/// anything else.
-fn text<'a>(v: &'a Val, name: &str) -> &'a str {
-    v.get(name).str()
-}
-
-/// Whether a field is of a type the decoder takes: a missing one or null is.
-fn takes(v: &Val, name: &str, ok: fn(&Val) -> bool) -> bool {
-    let x = v.get(name);
-    x.is_null() || ok(x)
-}
-
-fn is_text(v: &Val) -> bool {
-    matches!(v, Val::Str(_))
-}
-
-fn is_object(v: &Val) -> bool {
-    matches!(v, Val::Obj(_))
-}
-
-/// The decoded blocks of a content array: each one only what it says in
-/// the types wanted. Anything but an array is none.
-fn blocks(content: &Val) -> &[Val] {
+/// The decoded blocks of a content array, each as the fields the decoder gives
+/// it: a block of another type is empty, and a field of another type is left
+/// out. Anything but an array is none.
+fn blocks(content: &Val) -> Vec<View<'_>> {
     match content {
-        Val::Arr(a) => a,
-        _ => &[],
+        Val::Arr(a) => a.iter().map(Val::view).collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -162,44 +143,47 @@ pub fn entry_activity(entry: &[u8], cli: &str) -> String {
     let Some(v) = parse::parse(entry) else {
         return String::new();
     };
-    if v.is_null() {
+    // A field of the wrong type makes the whole entry undecodable.
+    if !matches!(v, Val::Obj(_) | Val::Null) {
         return String::new();
     }
-    let message = v.get("message");
-    let payload = v.get("payload");
-    // A field of the wrong type makes the whole entry undecodable.
-    let sound = is_object(&v)
-        && takes(&v, "type", is_text)
-        && takes(&v, "isSidechain", |x| matches!(x, Val::Bool(_)))
-        && takes(&v, "message", is_object)
-        && takes(&v, "payload", is_object)
-        && takes(message, "model", is_text)
+    let root = v.view();
+    let message = root.obj("message");
+    let payload = root.obj("payload");
+    let sound = root.fits("type", Kind::Text)
+        && root.fits("isSidechain", Kind::Flag)
+        && root.fits("message", Kind::Object)
+        && root.fits("payload", Kind::Object)
+        && message.fits("model", Kind::Text)
         && ["type", "role", "name", "message"]
             .iter()
-            .all(|k| takes(payload, k, is_text));
+            .all(|k| payload.fits(k, Kind::Text));
     if !sound {
         return String::new();
     }
-    let typ = text(&v, "type");
+    let typ = root.text("type");
     match cli {
         "Claude Code" => {
             if typ != "assistant"
-                || v.get("isSidechain").bool()
-                || text(message, "model") == "<synthetic>"
+                || root.flag("isSidechain")
+                || message.text("model") == "<synthetic>"
             {
                 return String::new();
             }
-            for b in blocks(message.get("content")).iter().rev() {
-                match text(b, "type") {
+            for b in blocks(message.raw("content")).iter().rev() {
+                match b.text("type") {
                     "text" => {
-                        let line = activity_line(text(b, "text"));
+                        let line = activity_line(b.text("text"));
                         if !line.is_empty() {
                             return line;
                         }
                     }
                     "tool_use" => {
-                        let what = b.get("input").get("description").str();
-                        let name = text(b, "name");
+                        let what = match b.obj("input").raw("description") {
+                            Val::Str(s) => s.as_str(),
+                            _ => "",
+                        };
+                        let name = b.text("name");
                         return if what.is_empty() {
                             activity_line(&format!("Using {name}"))
                         } else {
@@ -210,23 +194,23 @@ pub fn entry_activity(entry: &[u8], cli: &str) -> String {
                 }
             }
         }
-        "Codex" if typ == "event_msg" && text(payload, "type") == "agent_message" => {
-            return activity_line(text(payload, "message"));
+        "Codex" if typ == "event_msg" && payload.text("type") == "agent_message" => {
+            return activity_line(payload.text("message"));
         }
-        "Codex" if typ == "response_item" => match text(payload, "type") {
+        "Codex" if typ == "response_item" => match payload.text("type") {
             "message" => {
-                if text(payload, "role") != "assistant" {
+                if payload.text("role") != "assistant" {
                     return String::new();
                 }
-                for b in blocks(payload.get("content")).iter().rev() {
-                    let line = activity_line(text(b, "text"));
-                    if text(b, "type") == "output_text" && !line.is_empty() {
+                for b in blocks(payload.raw("content")).iter().rev() {
+                    let line = activity_line(b.text("text"));
+                    if b.text("type") == "output_text" && !line.is_empty() {
                         return line;
                     }
                 }
             }
             "function_call" | "custom_tool_call" => {
-                let name = text(payload, "name");
+                let name = payload.text("name");
                 if !name.is_empty() {
                     return activity_line(&format!("Using {name}"));
                 }

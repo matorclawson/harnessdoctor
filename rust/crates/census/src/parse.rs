@@ -1,8 +1,6 @@
 //! Minimal JSON decoder for compact transcript lines. No outside crates.
 //! Returns `None` on any parse error; never panics.
 
-use std::collections::BTreeMap;
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Val {
     Null,
@@ -12,40 +10,132 @@ pub(crate) enum Val {
     Num,
     Str(String),
     Arr(Vec<Val>),
-    Obj(BTreeMap<String, Val>),
+    /// Every member, in input order: a name may come twice.
+    Obj(Vec<(String, Val)>),
+}
+
+/// What kind of value a field of a struct takes.
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    Text,
+    Flag,
+    Whole,
+    Object,
+}
+
+fn folded(c: char) -> char {
+    // Go folds names by simple Unicode folding: beside case, U+017F and U+212A.
+    match c {
+        '\u{17f}' => 's',
+        '\u{212a}' => 'k',
+        c => c.to_ascii_lowercase(),
+    }
+}
+
+fn same_name(key: &str, name: &str) -> bool {
+    key == name || key.chars().map(folded).eq(name.chars().map(folded))
 }
 
 impl Val {
-    /// The string value, or `""` for Null.
-    pub(crate) fn str(&self) -> &str {
-        match self {
-            Val::Str(s) => s,
-            Val::Null => "",
-            _ => "",
-        }
+    /// This value as the fields of a struct, as Go's decoder fills one: from an
+    /// object, nothing from null, and no struct from anything else.
+    pub(crate) fn view(&self) -> View<'_> {
+        View(match self {
+            Val::Obj(_) => vec![self],
+            _ => Vec::new(),
+        })
+    }
+}
+
+/// The members of one or more objects that Go's decoder applies, in order, to
+/// the same struct: a name given twice sets the field twice, the later value
+/// winning, and an object given twice is merged into the struct, not replacing
+/// it. Names match in any case.
+#[derive(Clone)]
+pub(crate) struct View<'a>(Vec<&'a Val>);
+
+impl<'a> View<'a> {
+    fn entries<'n>(&self, name: &'n str) -> impl Iterator<Item = &'a Val> + use<'a, 'n, '_> {
+        self.0
+            .iter()
+            .flat_map(move |o| match o {
+                Val::Obj(m) => m.as_slice(),
+                _ => &[],
+            })
+            .filter(move |(k, _)| same_name(k, name))
+            .map(|(_, v)| v)
     }
 
-    /// The boolean value, or `false` for Null.
-    pub(crate) fn bool(&self) -> bool {
-        matches!(self, Val::Bool(true))
+    /// Whether every value given for the field is of the type, or null. Go
+    /// reports any other as an error, whatever comes after it.
+    pub(crate) fn fits(&self, name: &str, kind: Kind) -> bool {
+        self.entries(name).all(|v| {
+            matches!(
+                (kind, v),
+                (_, Val::Null)
+                    | (Kind::Text, Val::Str(_))
+                    | (Kind::Flag, Val::Bool(_))
+                    | (Kind::Whole, Val::Int(_))
+                    | (Kind::Object, Val::Obj(_))
+            )
+        })
     }
 
-    /// Look up a key in an object as Go's decoder does: the exact name, else one
-    /// differing in case. `Val::Null` for missing or non-object.
-    pub(crate) fn get(&self, key: &str) -> &Val {
-        if let Val::Obj(m) = self {
-            if let Some(x) = m.get(key) {
-                return x;
+    /// A string field: the last string given; a null or a value of another
+    /// type leaves what was there.
+    pub(crate) fn text(&self, name: &str) -> &'a str {
+        self.entries(name)
+            .filter_map(|v| {
+                if let Val::Str(s) = v {
+                    Some(s.as_str())
+                } else {
+                    None
+                }
+            })
+            .last()
+            .unwrap_or("")
+    }
+
+    pub(crate) fn flag(&self, name: &str) -> bool {
+        self.entries(name)
+            .filter_map(|v| if let Val::Bool(b) = v { Some(*b) } else { None })
+            .last()
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn int(&self, name: &str) -> i64 {
+        self.entries(name)
+            .filter_map(|v| if let Val::Int(n) = v { Some(*n) } else { None })
+            .last()
+            .unwrap_or(0)
+    }
+
+    /// A struct field: every object given for it, merged in order.
+    pub(crate) fn obj(&self, name: &str) -> View<'a> {
+        View(
+            self.entries(name)
+                .filter(|v| matches!(v, Val::Obj(_)))
+                .collect(),
+        )
+    }
+
+    /// A field that points to a struct: null clears it, and an object after that
+    /// starts it afresh. `None` while it is nil.
+    pub(crate) fn ptr(&self, name: &str) -> Option<View<'a>> {
+        let mut parts = Vec::new();
+        for v in self.entries(name) {
+            match v {
+                Val::Null => parts.clear(),
+                Val::Obj(_) => parts.push(v),
+                _ => {}
             }
-            if let Some((_, x)) = m.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
-                return x;
-            }
         }
-        &Val::Null
+        (!parts.is_empty()).then_some(View(parts))
     }
 
-    pub(crate) fn is_null(&self) -> bool {
-        matches!(self, Val::Null)
+    /// A field kept as it came: the last value given, null included.
+    pub(crate) fn raw(&self, name: &str) -> &'a Val {
+        self.entries(name).last().unwrap_or(&Val::Null)
     }
 }
 
@@ -220,7 +310,7 @@ impl<'a> P<'a> {
     }
 
     fn object(&mut self) -> Option<Val> {
-        let mut m = BTreeMap::new();
+        let mut m = Vec::new();
         self.ws();
         if self.s.get(self.pos) == Some(&b'}') {
             self.pos += 1;
@@ -231,7 +321,7 @@ impl<'a> P<'a> {
             let key = self.string()?;
             self.expect(b':')?;
             let v = self.val()?;
-            m.insert(key, v);
+            m.push((key, v));
             self.ws();
             match self.s.get(self.pos).copied()? {
                 b',' => {
@@ -411,14 +501,31 @@ mod tests {
     #[test]
     fn parse_object() {
         let v = parse(br#"{"type":"assistant","isSidechain":false,"n":3}"#).unwrap();
-        assert_eq!(v.get("type").str(), "assistant");
-        assert!(!v.get("isSidechain").bool());
-        assert!(v.get("missing").is_null());
+        assert_eq!(v.view().text("type"), "assistant");
+        assert!(!v.view().flag("isSidechain"));
+        assert!(matches!(v.view().raw("missing"), Val::Null));
+    }
+
+    #[test]
+    fn names_are_applied_in_order_and_objects_merge() {
+        let v =
+            parse(br#"{"type":"a","TYPE":"b","type":null,"p":{"x":"1","y":"2"},"P":{"x":"3"}}"#)
+                .unwrap();
+        let w = v.view();
+        assert_eq!(w.text("type"), "b");
+        assert_eq!((w.obj("p").text("x"), w.obj("p").text("y")), ("3", "2"));
+        let n = parse(br#"{"u":{"a":1},"u":null,"u":{"b":2}}"#).unwrap();
+        assert_eq!(n.view().ptr("u").unwrap().int("a"), 0);
+        assert!(parse(br#"{"u":{"a":1},"u":null}"#)
+            .unwrap()
+            .view()
+            .ptr("u")
+            .is_none());
     }
 
     #[test]
     fn parse_nested() {
         let v = parse(br#"{"message":{"model":"claude-opus-5-5"}}"#).unwrap();
-        assert_eq!(v.get("message").get("model").str(), "claude-opus-5-5");
+        assert_eq!(v.view().obj("message").text("model"), "claude-opus-5-5");
     }
 }

@@ -227,6 +227,30 @@
       "harness": "Codex",
       "entry": "{\"type\": \"response_item\", \"timestamp\": \"2026-12-04T04:00:00Z\", \"payload\": {\"type\": \"function_call_output\", \"output\": \"private\"}}",
       "line": ""
+    },
+    {
+      "name": "a name given twice takes the later, in any case",
+      "harness": "Claude Code",
+      "entry": "{\"type\":\"assistant\",\"TYPE\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"x\"}]}}",
+      "line": ""
+    },
+    {
+      "name": "a content given twice takes the later",
+      "harness": "Claude Code",
+      "entry": "{\"type\":\"assistant\",\"message\":{\"content\":\"ignored\"},\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Said it.\"}]}}",
+      "line": "Said it."
+    },
+    {
+      "name": "a block field of another type is left out",
+      "harness": "Claude Code",
+      "entry": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"keep\",\"text\":5}]}}",
+      "line": "keep"
+    },
+    {
+      "name": "a payload given twice is merged",
+      "harness": "Codex",
+      "entry": "{\"type\":\"event_msg\",\"payload\":{\"type\":\"agent_message\"},\"payload\":{\"message\":\"Merged.\"}}",
+      "line": "Merged."
     }
   ],
   "consent": [

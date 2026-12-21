@@ -1,23 +1,129 @@
 [
- {"name":"usage.codex-names-its-model-at-each-turn","cli":"Codex",
-  "lines":["{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"model\":\"example-model-1\"}}",
-   "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":7},\"model_context_window\":272000}}}"],
-  "tokens":7,"window":272000,"model":"example-model-1"},
- {"name":"usage.text-that-is-no-model-identifier-names-none","cli":"Claude Code",
-  "lines":["{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"not a model\",\"usage\":{\"input_tokens\":3}}}"],
-  "tokens":3,"window":0,"model":""},
- {"name":"usage.claude-context-is-input-plus-cache-in-the-models-window","cli":"Claude Code",
-  "lines":["{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":300,\"cache_creation_input_tokens\":40}}}"],
-  "tokens":342,"window":1000000},
- {"name":"usage.a-side-conversation-and-a-synthetic-reply-are-not-the-sessions-context","cli":"Claude Code",
-  "lines":["{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-haiku-4-5-20251001\",\"usage\":{\"input_tokens\":500}}}",
-   "{\"type\":\"assistant\",\"isSidechain\":true,\"timestamp\":\"2026-01-01T00:00:01Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":9}}}",
-   "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"message\":{\"model\":\"<synthetic>\",\"usage\":{\"input_tokens\":0}}}"],
-  "tokens":500,"window":200000},
- {"name":"usage.an-unlisted-model-has-no-window","cli":"Claude Code",
-  "lines":["{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"some-new-model\",\"usage\":{\"input_tokens\":5}}}"],
-  "tokens":5,"window":0},
- {"name":"usage.codex-reports-its-own-window","cli":"Codex",
-  "lines":["{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":1234},\"model_context_window\":272000}}}"],
-  "tokens":1234,"window":272000}
+  {
+    "name": "usage.codex-names-its-model-at-each-turn",
+    "cli": "Codex",
+    "lines": [
+      "{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"model\":\"example-model-1\"}}",
+      "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":7},\"model_context_window\":272000}}}"
+    ],
+    "tokens": 7,
+    "window": 272000,
+    "model": "example-model-1"
+  },
+  {
+    "name": "usage.text-that-is-no-model-identifier-names-none",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"not a model\",\"usage\":{\"input_tokens\":3}}}"
+    ],
+    "tokens": 3,
+    "window": 0,
+    "model": ""
+  },
+  {
+    "name": "usage.claude-context-is-input-plus-cache-in-the-models-window",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":300,\"cache_creation_input_tokens\":40}}}"
+    ],
+    "tokens": 342,
+    "window": 1000000
+  },
+  {
+    "name": "usage.a-side-conversation-and-a-synthetic-reply-are-not-the-sessions-context",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-haiku-4-5-20251001\",\"usage\":{\"input_tokens\":500}}}",
+      "{\"type\":\"assistant\",\"isSidechain\":true,\"timestamp\":\"2026-01-01T00:00:01Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":9}}}",
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"message\":{\"model\":\"<synthetic>\",\"usage\":{\"input_tokens\":0}}}"
+    ],
+    "tokens": 500,
+    "window": 200000
+  },
+  {
+    "name": "usage.an-unlisted-model-has-no-window",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"some-new-model\",\"usage\":{\"input_tokens\":5}}}"
+    ],
+    "tokens": 5,
+    "window": 0
+  },
+  {
+    "name": "usage.codex-reports-its-own-window",
+    "cli": "Codex",
+    "lines": [
+      "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":1234},\"model_context_window\":272000}}}"
+    ],
+    "tokens": 1234,
+    "window": 272000
+  },
+  {
+    "name": "usage.a-name-given-twice-takes-the-later-in-any-case",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":\"assistant\",\"TYPE\":\"other\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "model": ""
+  },
+  {
+    "name": "usage.a-null-leaves-the-field-as-it-was",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":\"assistant\",\"type\":null,\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}"
+    ],
+    "tokens": 3,
+    "window": 1000000,
+    "model": "claude-opus-5-5"
+  },
+  {
+    "name": "usage.an-object-given-twice-is-merged",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-opus-5-5\"},\"message\":{\"usage\":{\"input_tokens\":4}}}"
+    ],
+    "tokens": 4,
+    "window": 1000000,
+    "model": "claude-opus-5-5"
+  },
+  {
+    "name": "usage.a-null-after-a-pointer-clears-it",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":4},\"usage\":null}}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "model": ""
+  },
+  {
+    "name": "usage.a-wrong-type-anywhere-passes-the-line-over",
+    "cli": "Claude Code",
+    "lines": [
+      "{\"type\":5,\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "model": ""
+  },
+  {
+    "name": "usage.a-counts-object-given-twice-is-merged",
+    "cli": "Codex",
+    "lines": [
+      "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"type\":\"token_count\"},\"payload\":{\"info\":{\"last_token_usage\":{\"input_tokens\":9},\"model_context_window\":100}}}"
+    ],
+    "tokens": 9,
+    "window": 100
+  },
+  {
+    "name": "usage.a-fraction-in-a-count-passes-the-line-over",
+    "cli": "Codex",
+    "lines": [
+      "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":9.5},\"model_context_window\":100}}}"
+    ],
+    "tokens": 0,
+    "window": 0
+  }
 ]
