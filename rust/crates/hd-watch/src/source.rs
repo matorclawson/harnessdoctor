@@ -28,6 +28,18 @@ impl Pane {
     }
 }
 
+impl Pane {
+    /// Whether a coding-agent harness is at the foreground: its own screen
+    /// shows when it is at work, so a quiet one is at its prompt.
+    pub fn at_harness(&self) -> bool {
+        let c = self.command.as_str();
+        matches!(c, "claude" | "codex" | "agy" | "node")
+            || c.split('.').count() == 3
+                && c.split('.')
+                    .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    }
+}
+
 fn run_bytes(cmd: &mut Command) -> Result<Vec<u8>, String> {
     let out = cmd.output().map_err(|e| e.to_string())?;
     if !out.status.success() {
@@ -132,7 +144,7 @@ mod tests {
             (p[0].id.as_str(), p[0].session.as_str(), p[0].dead),
             ("%1", "alpha", false)
         );
-        assert!(p[0].at_shell() && !p[1].at_shell());
+        assert!(p[0].at_shell() && !p[1].at_shell() && p[1].at_harness() && !p[0].at_harness());
         assert!(p[1].dead);
         assert_eq!(p[1].path, PathBuf::from("/w\tb"));
     }

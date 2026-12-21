@@ -88,6 +88,7 @@ fn look_at<'a>(pane: &'a source::Pane, screen: &'a str, tick: u64) -> Look<'a> {
         truth: source::git_truth(&pane.path),
         log_flat: source::logs_flat(&home, Duration::from_secs(90), SystemTime::now()),
         at_shell: pane.at_shell(),
+        at_harness: pane.at_harness(),
         command: &pane.command,
         now: now(),
         tier2_due: tick % 3 == 2,

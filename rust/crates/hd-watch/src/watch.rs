@@ -61,6 +61,8 @@ pub struct Look<'a> {
     pub log_flat: Option<bool>,
     /// Nothing but a shell is at the pane's foreground.
     pub at_shell: bool,
+    /// A coding-agent harness is at the foreground.
+    pub at_harness: bool,
     /// What is at the foreground, for the record.
     pub command: &'a str,
     pub now: i64,
@@ -170,8 +172,10 @@ impl Seat {
             2,
             if active {
                 Verdict::new(State::Progressing, Action::None, "")
-            } else if look.at_shell {
-                Verdict::new(State::IdleClean, Action::None, "only a shell is running")
+            } else if look.at_shell || look.at_harness {
+                // A harness shows on its own screen when it is at work, so a quiet
+                // one is at its prompt; a quiet shell has nothing running.
+                Verdict::new(State::IdleClean, Action::None, "quiet screen at a prompt")
             } else {
                 // Quiet, but a command is running: that is progress, not idleness
                 // and not blocking, until something shows otherwise.
@@ -212,6 +216,7 @@ mod tests {
             truth: Truth::default(),
             log_flat: None,
             at_shell: true,
+            at_harness: false,
             command: "zsh",
             now,
             tier2_due,
@@ -288,6 +293,18 @@ mod tests {
         let o = s.observe(&l, "%1", None);
         assert_eq!(o.verdict.state, State::Progressing);
         assert!(o.verdict.blocker.contains("cargo"));
+    }
+
+    #[test]
+    fn a_quiet_harness_is_at_its_prompt() {
+        let mut s = Seat::default();
+        let mut l = look("waiting for input", 10, false);
+        l.at_shell = false;
+        l.at_harness = true;
+        l.command = "claude";
+        s.observe(&l, "%1", None);
+        l.now = 20;
+        assert_eq!(s.observe(&l, "%1", None).verdict.state, State::IdleClean);
     }
 
     #[test]
