@@ -6,8 +6,7 @@
 use crate::facts::{effort_name, model_name, version_name};
 use crate::parse::{self, Val};
 
-/// What the lines read so far say. `Offset` and `File`, which track where a
-/// reading stopped, are not here.
+/// What the lines read so far say.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Usage {
     pub tokens: i64,
@@ -20,6 +19,9 @@ pub struct Usage {
     pub model_at: i64,
     pub model_since: i64,
     pub model_open: bool,
+    /// Where a reading of the file stopped, and which file (its inode) it was.
+    pub offset: i64,
+    pub file: u64,
 }
 
 impl Usage {
@@ -88,7 +90,7 @@ fn fits(v: &Val, kind: Kind) -> bool {
 
 /// Whether every field `parseUsage` reads is of the type Go's decoder wants:
 /// if one is not, the whole line is passed over.
-fn sound(v: &Val) -> bool {
+pub(crate) fn sound(v: &Val) -> bool {
     let all = |o: &Val, names: &[(&str, Kind)]| names.iter().all(|&(n, k)| fits(o.get(n), k));
     let counts = |c: &Val| {
         all(

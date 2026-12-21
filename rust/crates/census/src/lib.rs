@@ -9,6 +9,7 @@ mod go;
 mod json;
 mod parse;
 mod regex;
+pub mod tail;
 pub mod usage;
 
 use std::collections::{BTreeMap, BTreeSet};
