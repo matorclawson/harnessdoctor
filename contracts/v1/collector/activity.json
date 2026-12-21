@@ -251,6 +251,20 @@
       "harness": "Codex",
       "entry": "{\"type\":\"event_msg\",\"payload\":{\"type\":\"agent_message\"},\"payload\":{\"message\":\"Merged.\"}}",
       "line": "Merged."
+    },
+    {
+      "name": "a byte that is no utf8 inside a string is text",
+      "harness": "Codex",
+      "entry": "",
+      "entry_hex": "7b2274797065223a226576656e745f6d7367222c227061796c6f6164223a7b2274797065223a226167656e745f6d657373616765222c226f74686572223a2261ff62222c226d657373616765223a22536169642069742e227d7d",
+      "line": "Said it."
+    },
+    {
+      "name": "a byte that is no utf8 in the line is dropped",
+      "harness": "Codex",
+      "entry": "",
+      "entry_hex": "7b2274797065223a226576656e745f6d7367222c227061796c6f6164223a7b2274797065223a226167656e745f6d657373616765222c226d657373616765223a2253616964ff2069742e227d7d",
+      "line": "Said it."
     }
   ],
   "consent": [
