@@ -800,6 +800,7 @@ func TestContractInventory(t *testing.T) {
 	var cases []struct {
 		Name      string
 		Inventory json.RawMessage
+		Text      string
 		Want      struct {
 			Error      bool
 			IDs        []string
@@ -811,7 +812,11 @@ func TestContractInventory(t *testing.T) {
 		t.Fatal("no cases")
 	}
 	for _, c := range cases {
-		cfg, err := parseInventory(c.Inventory)
+		in := []byte(c.Inventory)
+		if c.Text != "" {
+			in = []byte(c.Text)
+		}
+		cfg, err := parseInventory(in)
 		if (err != nil) != c.Want.Error {
 			t.Errorf("%s: error %v, want error %v", c.Name, err, c.Want.Error)
 			continue

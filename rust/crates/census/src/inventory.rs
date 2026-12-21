@@ -197,40 +197,79 @@ fn parse_json(b: &[u8]) -> Result<J, String> {
     Ok(v)
 }
 
-/// The members a Go struct field takes: the exact name wins, else any that
-/// matches without regard to case; the last of them wins.
-fn member<'a>(o: &'a [(String, J)], name: &str) -> Option<&'a J> {
+/// Whether a key names a field: equal without regard to case, the way
+/// `encoding/json` folds, where U+017F is an `s` and the Kelvin sign a `k`.
+fn names(key: &str, field: &str) -> bool {
+    key.chars().count() == field.chars().count()
+        && key.chars().zip(field.chars()).all(|(k, f)| {
+            let k = match k {
+                '\u{17f}' => 's',
+                '\u{212a}' => 'k',
+                c => c.to_ascii_lowercase(),
+            };
+            k == f.to_ascii_lowercase()
+        })
+}
+
+/// The members a Go struct field takes, in the order written: every one of
+/// them is decoded into the field, so the last that is not null wins and a
+/// wrong type in any of them is an error.
+fn members<'a>(o: &'a [(String, J)], field: &'a str) -> impl Iterator<Item = &'a J> {
     o.iter()
-        .rev()
-        .find(|(k, _)| k == name)
-        .or_else(|| o.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case(name)))
+        .filter(move |(k, _)| names(k, field))
         .map(|(_, v)| v)
 }
 
 fn text(o: &[(String, J)], name: &str) -> Result<String, String> {
-    match member(o, name) {
-        None | Some(J::Null) => Ok(String::new()),
-        Some(J::Str(s)) => Ok(s.clone()),
-        Some(_) => Err(format!("{name} is not text")),
+    let mut out = String::new();
+    for v in members(o, name) {
+        match v {
+            J::Null => {}
+            J::Str(s) => out = s.clone(),
+            _ => return Err(format!("{name} is not text")),
+        }
     }
+    Ok(out)
 }
 
 fn flag(o: &[(String, J)], name: &str) -> Result<bool, String> {
-    match member(o, name) {
-        None | Some(J::Null) => Ok(false),
-        Some(J::Bool(b)) => Ok(*b),
-        Some(_) => Err(format!("{name} is not true or false")),
+    let mut out = false;
+    for v in members(o, name) {
+        match v {
+            J::Null => {}
+            J::Bool(b) => out = *b,
+            _ => return Err(format!("{name} is not true or false")),
+        }
     }
+    Ok(out)
 }
 
 fn whole(o: &[(String, J)], name: &str) -> Result<i64, String> {
-    match member(o, name) {
-        None | Some(J::Null) => Ok(0),
-        Some(J::Num(n)) => n
-            .parse::<i64>()
-            .map_err(|_| format!("{name} is not a whole number")),
-        Some(_) => Err(format!("{name} is not a number")),
+    let mut out = 0;
+    for v in members(o, name) {
+        match v {
+            J::Null => {}
+            J::Num(n) => {
+                out = n
+                    .parse::<i64>()
+                    .map_err(|_| format!("{name} is not a whole number"))?
+            }
+            _ => return Err(format!("{name} is not a number")),
+        }
     }
+    Ok(out)
+}
+
+fn fraction(o: &[(String, J)], name: &str) -> Result<f64, String> {
+    let mut out = 0.0;
+    for v in members(o, name) {
+        match v {
+            J::Null => {}
+            J::Num(n) => out = n.parse::<f64>().map_err(|_| "invalid fraction")?,
+            _ => return Err(format!("{name} is not a number")),
+        }
+    }
+    Ok(out)
 }
 
 fn target(j: &J) -> Result<Target, String> {
@@ -256,11 +295,15 @@ fn target(j: &J) -> Result<Target, String> {
 }
 
 fn rows(o: &[(String, J)], name: &str) -> Result<Option<Vec<Target>>, String> {
-    match member(o, name) {
-        None | Some(J::Null) => Ok(None),
-        Some(J::Arr(a)) => a.iter().map(target).collect::<Result<_, _>>().map(Some),
-        Some(_) => Err(format!("{name} is not a list")),
+    let mut out = None;
+    for v in members(o, name) {
+        match v {
+            J::Null => out = None,
+            J::Arr(a) => out = Some(a.iter().map(target).collect::<Result<Vec<_>, _>>()?),
+            _ => return Err(format!("{name} is not a list")),
+        }
     }
+    Ok(out)
 }
 
 /// An identifier: 1 to 80 of letters, digits, underscore, dot and hyphen, and
@@ -335,11 +378,7 @@ pub fn parse_inventory(b: &[u8]) -> Result<Inventory, String> {
         whole(o, "loopsamples")?,
         whole(o, "alertseconds")?,
     );
-    let fraction = match member(o, "contextfraction") {
-        None | Some(J::Null) => 0.0,
-        Some(J::Num(n)) => n.parse::<f64>().map_err(|_| "invalid fraction")?,
-        Some(_) => return Err("contextFraction is not a number".into()),
-    };
+    let fraction = fraction(o, "contextfraction")?;
     if tokens < 0
         || idle < 0
         || stale <= 0
