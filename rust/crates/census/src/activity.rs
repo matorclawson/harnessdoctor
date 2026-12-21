@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use crate::parse::{self, Val};
 use crate::regex::Regex;
+use crate::unicode::{is_digit, is_format, is_letter};
 
 const RUNES: usize = 120;
 /// Bytes read from the end of a transcript.
@@ -41,15 +42,6 @@ fn patterns() -> &'static Patterns {
         url_tail: Regex::new(r"https?://[^\s?#]*[?#]\S*"),
         home_path: Regex::new(r##"/(Users|home)/[^/\s"']+"##),
     })
-}
-
-/// Unicode category Cf, as Go's `unicode.Cf`.
-fn is_format(c: char) -> bool {
-    matches!(c as u32,
-        0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x890..=0x891 | 0x8E2 | 0x180E
-        | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF
-        | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3
-        | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
 }
 
 fn has_both(s: &[char]) -> bool {
@@ -101,7 +93,7 @@ pub fn activity_line(text: &str) -> String {
             fenced = !fenced;
             continue;
         }
-        if !fenced && l.chars().any(|r| r.is_alphanumeric()) {
+        if !fenced && l.chars().any(|r| is_letter(r) || is_digit(r)) {
             line = l;
             break;
         }
