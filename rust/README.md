@@ -16,7 +16,5 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 Expected output is what a Go 1.27 build prints.
 
 Where the Rust command differs from Go on purpose: it asks `/usr/bin/id` or `/bin/id` for the real user id (Go reads it itself), so a machine with `id` at neither exits 1 without a report; and it gives up on a program whose child still holds its output open at the deadline, where Go waits for it.
-| 3 | `harnessdoctor-census` | what a session runs from its transcript lines (`session_facts`) | the file reading around it |
-| 4 | `harnessdoctor-census` | the activity line: cleaning text, what a transcript entry says, reading a transcript from its end (`activity`) | the consent steps, which are the server's (`consent` cases) |
 
 `make rust` checks format and lints and runs the cases. It needs Rust 1.97 or later and no outside crates.
