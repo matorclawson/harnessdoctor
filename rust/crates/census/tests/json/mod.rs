@@ -52,6 +52,10 @@ impl Json {
     pub fn object(&self) -> &BTreeMap<String, Json> {
         match self {
             Json::Object(o) => o,
+            Json::Null => {
+                static NONE: BTreeMap<String, Json> = BTreeMap::new();
+                &NONE
+            }
             other => panic!("not an object: {other:?}"),
         }
     }

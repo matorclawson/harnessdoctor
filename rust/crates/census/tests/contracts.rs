@@ -4,7 +4,9 @@
 mod json;
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
+use harnessdoctor_census::find::{find_logs, Machine, Sample, SampledPane, Target};
 use harnessdoctor_census::logs::{
     claude_log, only_rollout, open_own, open_transcript, FileId, Transcript,
 };
@@ -332,6 +334,7 @@ fn logs() {
             cli: c["cli"].text().to_string(),
             home: home.clone(),
             file,
+            ..Transcript::default()
         };
         assert_eq!(
             open_transcript(&t, uid).is_some(),
@@ -353,6 +356,111 @@ fn logs() {
             "{}",
             c["name"].text()
         );
+    }
+}
+
+#[test]
+fn find_logs_cases() {
+    let all = cases("findlogs.json");
+    let mut n = 1000;
+    for c in &all {
+        let name = c["name"].text();
+        let (home, uid) = tree(&c["files"], c["home"].text(), &mut n);
+        let seats: Vec<Target> = c["seats"]
+            .list()
+            .iter()
+            .map(|s| Target {
+                id: s["id"].text().into(),
+                cli: s["cli"].text().into(),
+                pane: s["pane"].text().into(),
+                session: s["session"].text().into(),
+                log: if s["log"].text().is_empty() {
+                    PathBuf::new()
+                } else {
+                    home.join(s["log"].text())
+                },
+                ..Target::default()
+            })
+            .collect();
+        let mut sample = Sample::default();
+        for (id, p) in c["panes"].object() {
+            sample.panes.insert(
+                id.clone(),
+                SampledPane {
+                    pid: p["pid"].number(),
+                    dead: p["dead"].flag(),
+                    sessions: p["sessions"]
+                        .list()
+                        .iter()
+                        .map(|s| s.text().into())
+                        .collect(),
+                },
+            );
+        }
+        for (id, cli) in c["running"].object() {
+            sample.running.insert(id.clone(), cli.text().into());
+        }
+        let table: Option<Vec<Process>> = match &c["processes"] {
+            Json::Null => None,
+            list => Some(
+                list.list()
+                    .iter()
+                    .map(|p| Process {
+                        pid: p["pid"].number(),
+                        parent: p["parent"].number(),
+                        name: p["name"].bytes(),
+                        args: p["args"].list().iter().map(Json::bytes).collect(),
+                        foreign: p["foreign"].flag(),
+                    })
+                    .collect(),
+            ),
+        };
+        let starts = |pids: &[i64]| -> BTreeMap<i64, i64> {
+            pids.iter()
+                .filter(|p| !matches!(c["starts"][&p.to_string()], Json::Null))
+                .map(|p| (*p, c["starts"][&p.to_string()].number()))
+                .collect()
+        };
+        let open = |pids: &[i64]| -> BTreeMap<i64, Vec<PathBuf>> {
+            pids.iter()
+                .map(|p| {
+                    let held = c["open"][&p.to_string()].list();
+                    (*p, held.iter().map(|f| home.join(f.text())).collect())
+                })
+                .collect()
+        };
+        let machine = Machine {
+            starts: &starts,
+            open: &open,
+            uid,
+        };
+        let got = find_logs(
+            &home,
+            !c["off"].flag(),
+            &seats,
+            &sample,
+            table.as_deref(),
+            &machine,
+        );
+        let want = c["want"].object();
+        assert_eq!(
+            got.keys().collect::<Vec<_>>(),
+            want.keys().collect::<Vec<_>>(),
+            "{name}: rows"
+        );
+        for (id, w) in want {
+            let g = &got[id];
+            let rel =
+                |p: &std::path::Path| relative(&home, (!p.as_os_str().is_empty()).then_some(p));
+            assert_eq!(rel(&g.path), w["path"].text(), "{name}, {id}: path");
+            assert_eq!(g.cli, w["cli"].text(), "{name}, {id}: cli");
+            assert_eq!(rel(&g.config), w["config"].text(), "{name}, {id}: config");
+            assert_eq!(g.model, w["model"].text(), "{name}, {id}: model");
+            assert_eq!(g.unknown, w["unknown"].flag(), "{name}, {id}: unknown");
+            if !matches!(w["started"], Json::Null) {
+                assert_eq!(g.started, w["started"].number(), "{name}, {id}: started");
+            }
+        }
     }
 }
 

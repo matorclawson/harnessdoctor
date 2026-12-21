@@ -23,20 +23,28 @@ const NOFOLLOW_NONBLOCK: i32 = 0x8000 | 0x800;
 const NOFOLLOW_NONBLOCK: i32 = 0x20000 | 0x800;
 
 /// A file told apart by what it is: its device and inode.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FileId {
     pub device: u64,
     pub inode: u64,
 }
 
-/// A transcript that was found.
-#[derive(Clone, Debug)]
+/// A transcript that was found, or what is known of a harness's run.
+#[derive(Clone, Debug, Default)]
 pub struct Transcript {
     pub path: PathBuf,
     pub cli: String,
     pub home: PathBuf,
     /// The file that was found, if it has been told.
     pub file: Option<FileId>,
+    /// The folder its harness is configured from, if told.
+    pub config: PathBuf,
+    /// When the process asked about it began, in Unix seconds.
+    pub started: i64,
+    /// Of an agy process, from its arguments.
+    pub model: String,
+    /// The lookup could not be made, as against made and finding nothing.
+    pub unknown: bool,
 }
 
 fn join(base: &Path, rest: &str) -> PathBuf {
@@ -264,4 +272,24 @@ pub fn claude_log(home: &Path, pid: i64, began: i64, uid: u32) -> Option<(PathBu
         }
     }
     (records == 1 && found.len() == 1).then(|| (found.remove(0), config))
+}
+
+/// The folder whose session store holds a rollout, or nothing where more than
+/// one does.
+pub fn codex_config(home: &Path, path: &Path) -> PathBuf {
+    let mut found: Vec<PathBuf> = Vec::new();
+    for store in codex_stores(home) {
+        if within(path, &store) {
+            let dir = store.parent().map(Path::to_path_buf).unwrap_or_default();
+            // Only neighbours alike are one, as `slices.Compact` has it.
+            if found.last() != Some(&dir) {
+                found.push(dir);
+            }
+        }
+    }
+    if found.len() == 1 {
+        found.remove(0)
+    } else {
+        PathBuf::new()
+    }
 }

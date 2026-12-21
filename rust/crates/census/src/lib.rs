@@ -5,6 +5,7 @@
 pub mod activity;
 pub mod command;
 pub mod facts;
+pub mod find;
 mod go;
 mod json;
 pub mod logs;
@@ -161,7 +162,7 @@ fn is_version(name: &[u8]) -> bool {
 }
 
 /// The harness a process is, if it is one.
-fn cli(p: &Process) -> Option<&'static str> {
+pub(crate) fn cli(p: &Process) -> Option<&'static str> {
     match p.name.as_slice() {
         b"codex" => Some("Codex"),
         b"claude" => Some("Claude Code"),
@@ -211,13 +212,13 @@ pub fn listener_seat(p: &Process) -> Option<&[u8]> {
     (valid_id(seat) && listening).then_some(seat)
 }
 
-struct Tree<'a> {
-    by_pid: BTreeMap<i64, &'a Process>,
-    children: BTreeMap<i64, Vec<&'a Process>>,
+pub(crate) struct Tree<'a> {
+    pub(crate) by_pid: BTreeMap<i64, &'a Process>,
+    pub(crate) children: BTreeMap<i64, Vec<&'a Process>>,
 }
 
 impl<'a> Tree<'a> {
-    fn of(processes: &'a [Process]) -> Self {
+    pub(crate) fn of(processes: &'a [Process]) -> Self {
         let mut t = Tree {
             by_pid: BTreeMap::new(),
             children: BTreeMap::new(),
