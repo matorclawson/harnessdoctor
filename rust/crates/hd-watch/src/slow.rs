@@ -4,7 +4,7 @@
 //! an older one that has not been asked about yet, so the queue can never be
 //! longer than the number of seats, however slow the model is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
@@ -42,6 +42,9 @@ type Ask = Arc<dyn Fn(&Snapshot) -> Result<Verdict, String> + Send + Sync>;
 struct Shared {
     /// By pane: the newest snapshot not yet asked about.
     pending: BTreeMap<String, Snapshot>,
+    /// The panes in `pending`, in the order they first waited: the one that has
+    /// waited longest is asked about next, and a replacement keeps its place.
+    order: VecDeque<String>,
     /// By pane: an answer not yet taken.
     done: BTreeMap<String, Answer>,
     stop: bool,
@@ -77,7 +80,7 @@ impl Slow {
                 if g.stop {
                     return;
                 }
-                let key = g.pending.keys().next().cloned().unwrap();
+                let key = g.order.pop_front().unwrap();
                 let snap = g.pending.remove(&key).unwrap();
                 (key, snap)
             };
@@ -106,6 +109,8 @@ impl Slow {
         let mut g = lock.lock().unwrap();
         if g.pending.insert(key.to_string(), snap).is_some() {
             g.replaced += 1;
+        } else {
+            g.order.push_back(key.to_string());
         }
         cv.notify_one();
     }
@@ -160,6 +165,29 @@ mod tests {
                 return v;
             }
             assert!(Instant::now() < end, "timed out");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_high_pane_is_asked_about_though_low_ones_keep_arriving() {
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let log = Arc::clone(&asked);
+        let slow = Slow::start_with(Arc::new(move |s: &Snapshot| {
+            std::thread::sleep(Duration::from_millis(20));
+            log.lock().unwrap().push(s.seat.clone());
+            Ok(Verdict::new(State::Progressing, Action::None, ""))
+        }));
+        slow.submit("%9", snap("high", "x"));
+        // The low panes are submitted again each time the worker has taken one.
+        let end = Instant::now() + Duration::from_secs(5);
+        let mut n = 0;
+        while !asked.lock().unwrap().iter().any(|s| s == "high") {
+            assert!(Instant::now() < end, "the high pane was starved");
+            for k in ["%1", "%2", "%3"] {
+                slow.submit(k, snap(k, &n.to_string()));
+            }
+            n += 1;
             std::thread::sleep(Duration::from_millis(5));
         }
     }

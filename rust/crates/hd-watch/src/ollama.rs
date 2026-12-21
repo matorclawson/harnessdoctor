@@ -57,26 +57,43 @@ pub fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
 
 /// Posts a JSON body and returns the status and the body of the answer.
 pub fn post(url: &str, path: &str, body: &str, timeout: Duration) -> Result<(u16, String), String> {
+    // One deadline for the whole exchange: name lookup, connecting, sending and
+    // the answer.
+    let deadline = Instant::now() + timeout;
+    let left = || deadline.saturating_duration_since(Instant::now());
     let (host, port) = split_url(url)?;
-    let addr = (host.as_str(), port)
-        .to_socket_addrs()
-        .map_err(|e| format!("{host}: {e}"))?
-        .next()
-        .ok_or("no address")?;
+    // Name lookup has no timeout of its own, so it runs on a thread that is
+    // given up on at the deadline.
+    let addr = {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let h = host.clone();
+        std::thread::spawn(move || {
+            let r = (h.as_str(), port)
+                .to_socket_addrs()
+                .map(|mut a| a.next())
+                .map_err(|e| e.to_string());
+            let _ = tx.send(r);
+        });
+        match rx.recv_timeout(left()) {
+            Ok(Ok(Some(a))) => a,
+            Ok(Ok(None)) => return Err("no address".into()),
+            Ok(Err(e)) => return Err(format!("{host}: {e}")),
+            Err(_) => return Err(format!("{host}: the name did not resolve in time")),
+        }
+    };
+    if left().is_zero() {
+        return Err("the model server did not answer in time".into());
+    }
     let mut s =
-        TcpStream::connect_timeout(&addr, timeout).map_err(|e| format!("{host}:{port}: {e}"))?;
-    s.set_read_timeout(Some(timeout))
-        .map_err(|e| e.to_string())?;
-    s.set_write_timeout(Some(timeout))
+        TcpStream::connect_timeout(&addr, left()).map_err(|e| format!("{host}:{port}: {e}"))?;
+    s.set_write_timeout(Some(left().max(Duration::from_millis(1))))
         .map_err(|e| e.to_string())?;
     let request = format!(
         "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     s.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
-    // One deadline for the whole answer, however slowly it is sent, and a limit
-    // on how much of it is kept.
-    let deadline = Instant::now() + timeout;
+    // A limit on how much of the answer is kept.
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
     loop {
