@@ -245,81 +245,77 @@ pub(crate) fn parse(s: &[u8]) -> Option<Val> {
     })
 }
 
-/// Parse "YYYY-MM-DDTHH:MM:SS[.frac]Z" to Unix seconds (UTC only).
+/// Parse an RFC 3339 timestamp, "YYYY-MM-DDTHH:MM:SS[.frac](Z|+hh:mm|-hh:mm)",
+/// to Unix seconds, as Go's `time.RFC3339Nano` does: an offset is applied, a
+/// date that does not exist is refused, and so is a leap second.
 pub(crate) fn rfc3339_unix(s: &str) -> Option<i64> {
-    let s = s.strip_suffix('Z')?;
-    // Strip fractional seconds
-    let s = if let Some((left, _)) = s.split_once('.') {
-        left
-    } else {
-        s
-    };
-    if s.len() != 19 {
+    let b = s.as_bytes();
+    if b.len() < 20 || !s.is_ascii() {
         return None;
     }
-    let b = s.as_bytes();
     if b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
         return None;
     }
-    let d2 = |i: usize| -> Option<i64> {
-        let (a, b2) = (b[i], b[i + 1]);
-        if !a.is_ascii_digit() || !b2.is_ascii_digit() {
+    let num = |i: usize, n: usize| -> Option<i64> {
+        let d = b.get(i..i + n)?;
+        if !d.iter().all(u8::is_ascii_digit) {
             return None;
         }
-        Some((a - b'0') as i64 * 10 + (b2 - b'0') as i64)
+        Some(d.iter().fold(0i64, |a, c| a * 10 + (c - b'0') as i64))
     };
-    let d4 = |i: usize| -> Option<i64> {
-        if !b[i..i + 4].iter().all(u8::is_ascii_digit) {
+    let (year, month, day) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
+    let (hour, min, sec) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
+    let mut i = 19;
+    if b[i] == b'.' || b[i] == b',' {
+        i += 1;
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == start {
             return None;
         }
-        Some(
-            (b[i] - b'0') as i64 * 1000
-                + (b[i + 1] - b'0') as i64 * 100
-                + (b[i + 2] - b'0') as i64 * 10
-                + (b[i + 3] - b'0') as i64,
-        )
+    }
+    let offset = match b.get(i)? {
+        b'Z' if i + 1 == b.len() => 0,
+        sign @ (b'+' | b'-') if i + 6 == b.len() && b[i + 3] == b':' => {
+            let (h, m) = (num(i + 1, 2)?, num(i + 4, 2)?);
+            if h > 24 || m > 60 {
+                return None;
+            }
+            let o = h * 3600 + m * 60;
+            if *sign == b'-' {
+                -o
+            } else {
+                o
+            }
+        }
+        _ => return None,
     };
-    let year = d4(0)? as i32;
-    let month = d2(5)? as i32;
-    let day = d2(8)? as i32;
-    let hour = d2(11)?;
-    let min = d2(14)?;
-    let sec = d2(17)?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
+    if !(1..=12).contains(&month) || hour > 23 || min > 59 || sec > 59 {
         return None;
     }
-    let days = days_since_epoch(year, month, day)?;
-    Some(days * 86400 + hour * 3600 + min * 60 + sec)
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let dim = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        _ if leap => 29,
+        _ => 28,
+    };
+    if day < 1 || day > dim {
+        return None;
+    }
+    Some(days_from_civil(year, month, day) * 86400 + hour * 3600 + min * 60 + sec - offset)
 }
 
-fn days_since_epoch(year: i32, month: i32, day: i32) -> Option<i64> {
-    if year < 1970 {
-        return None;
-    }
-    let is_leap = |y: i32| (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    let days_in_month = |y: i32, m: i32| -> i64 {
-        match m {
-            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-            4 | 6 | 9 | 11 => 30,
-            2 => {
-                if is_leap(y) {
-                    29
-                } else {
-                    28
-                }
-            }
-            _ => 0,
-        }
-    };
-    let mut days: i64 = 0;
-    for y in 1970..year {
-        days += if is_leap(y) { 366 } else { 365 };
-    }
-    for m in 1..month {
-        days += days_in_month(year, m);
-    }
-    days += (day - 1) as i64;
-    Some(days)
+/// Days from 1970-01-01 to a valid civil date (proleptic Gregorian).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
 }
 
 #[cfg(test)]
@@ -336,6 +332,19 @@ mod tests {
             rfc3339_unix("2026-01-01T00:00:02.123Z"),
             Some(1_767_225_602)
         );
+        assert_eq!(
+            rfc3339_unix("2026-01-01T01:00:00+01:00"),
+            Some(1_767_225_600)
+        );
+        assert_eq!(
+            rfc3339_unix("2025-12-31T19:00:00-05:00"),
+            Some(1_767_225_600)
+        );
+        assert_eq!(rfc3339_unix("2026-02-31T00:00:00Z"), None);
+        assert_eq!(rfc3339_unix("2024-02-29T00:00:00Z"), Some(1_709_164_800));
+        assert_eq!(rfc3339_unix("2026-01-01T00:00:60Z"), None);
+        assert_eq!(rfc3339_unix("2026-01-01T00:00:00"), None);
+        assert_eq!(rfc3339_unix("1969-12-31T23:59:59Z"), Some(-1));
     }
 
     #[test]

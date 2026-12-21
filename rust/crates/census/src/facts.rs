@@ -165,6 +165,17 @@ pub fn session_facts(cli: &str, lines: &[&[u8]], held: &[u8]) -> Facts {
                         acc.ran(model, effort, at);
                     }
                 }
+                "event_msg" => {
+                    let payload = v.get("payload");
+                    if payload.get("type").str() == "thread_settings_applied" {
+                        let set = payload.get("thread_settings");
+                        let model = model_name(set.get("model").str());
+                        if !model.is_empty() {
+                            let effort = effort_name(set.get("reasoning_effort").str());
+                            acc.ran(model, effort, at);
+                        }
+                    }
+                }
                 _ => {}
             },
             _ => {}
