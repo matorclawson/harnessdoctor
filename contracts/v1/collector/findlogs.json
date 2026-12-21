@@ -1078,5 +1078,389 @@
         "unknown": false
       }
     }
+  },
+  {
+    "name": "an agy process shows the log it holds open, its model and when it began",
+    "files": [
+      {
+        "path": ".gemini/antigravity-cli/log/cli-20261221_090000.log",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "agy",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "agy",
+        "args": [
+          "agy",
+          "--model",
+          "gemini-3-pro",
+          "--prompt",
+          "private"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".gemini/antigravity-cli/log/cli-20261221_090000.log"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {
+      "a": {
+        "path": ".gemini/antigravity-cli/log/cli-20261221_090000.log",
+        "cli": "agy",
+        "config": "",
+        "model": "gemini-3-pro",
+        "started": 1000
+      }
+    }
+  },
+  {
+    "name": "an agy process with no log open still shows its model and start",
+    "files": [],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "agy",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "agy",
+        "args": [
+          "agy",
+          "--model=gemini-3-flash"
+        ]
+      }
+    ],
+    "open": {
+      "11": []
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {
+      "a": {
+        "path": "",
+        "cli": "agy",
+        "config": "",
+        "model": "gemini-3-flash",
+        "started": 1000
+      }
+    }
+  },
+  {
+    "name": "of several logs an agy process holds, the latest by name is its log",
+    "files": [
+      {
+        "path": ".gemini/antigravity-cli/log/cli-20261221_090000.log",
+        "text": ""
+      },
+      {
+        "path": ".gemini/antigravity-cli/log/cli-20261221_100000.log",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "agy",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "agy",
+        "args": [
+          "agy"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".gemini/antigravity-cli/log/cli-20261221_090000.log",
+        ".gemini/antigravity-cli/log/cli-20261221_100000.log"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {
+      "a": {
+        "path": ".gemini/antigravity-cli/log/cli-20261221_100000.log",
+        "cli": "agy",
+        "config": "",
+        "model": "",
+        "started": 1000
+      }
+    }
+  },
+  {
+    "name": "an agy log that two rows would show is shown for neither",
+    "files": [
+      {
+        "path": ".gemini/antigravity-cli/log/cli-20261221_090000.log",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "agy",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "cli": "agy",
+        "pane": "%2"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "b"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "agy",
+        "args": [
+          "agy",
+          "--model",
+          "m-a"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "agy",
+        "args": [
+          "agy",
+          "--model",
+          "m-b"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".gemini/antigravity-cli/log/cli-20261221_090000.log"
+      ],
+      "21": [
+        ".gemini/antigravity-cli/log/cli-20261221_090000.log"
+      ]
+    },
+    "starts": {
+      "11": 1000,
+      "21": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "an agy process whose start cannot be read has the zero time's second",
+    "files": [
+      {
+        "path": ".gemini/antigravity-cli/log/cli-20261221_090000.log",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "agy",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "agy",
+        "args": [
+          "agy"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".gemini/antigravity-cli/log/cli-20261221_090000.log"
+      ]
+    },
+    "starts": {},
+    "want": {
+      "a": {
+        "path": ".gemini/antigravity-cli/log/cli-20261221_090000.log",
+        "cli": "agy",
+        "config": "",
+        "model": "",
+        "started": -62135596800
+      }
+    }
+  },
+  {
+    "name": "a name that is no model is not shown",
+    "files": [],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "agy",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "agy",
+        "args": [
+          "agy",
+          "--model",
+          "not a model!"
+        ]
+      }
+    ],
+    "open": {
+      "11": []
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {
+      "a": {
+        "path": "",
+        "cli": "agy",
+        "config": "",
+        "model": "",
+        "started": 1000
+      }
+    }
   }
 ]

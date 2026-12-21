@@ -500,8 +500,9 @@ func TestContractFindLogs(t *testing.T) {
 		Open   map[string][]string // by process number, the files it holds, from home
 		Starts map[string]int64    // by process number, when it began; none if unreadable
 		Want   map[string]struct {
-			Path, CLI, Config string
-			Unknown           bool
+			Path, CLI, Config, Model string
+			Started                  *int64 // checked where given
+			Unknown                  bool
 		}
 	}
 	contractCases(t, "collector/findlogs.json", &cases)
@@ -559,7 +560,7 @@ func TestContractFindLogs(t *testing.T) {
 			if g.config != "" {
 				conf, _ = filepath.Rel(home, g.config)
 			}
-			if !ok || path != w.Path || g.cli != w.CLI || conf != w.Config || g.unknown != w.Unknown {
+			if !ok || path != w.Path || g.cli != w.CLI || conf != w.Config || g.model != w.Model || g.unknown != w.Unknown || w.Started != nil && g.started != *w.Started {
 				t.Errorf("%s, %s: %+v, want %+v", c.Name, id, g, w)
 			}
 		}
