@@ -26,6 +26,16 @@ pub struct Target {
     pub server: String,
     /// Added by following tmux; leaves with it.
     pub followed: bool,
+    /// The rest of a row's fields, which finding a transcript does not read but
+    /// which a row is compared by: an edit to any of them is an edit to the row.
+    pub process_name: String,
+    pub checkout: String,
+    pub window: i64,
+    pub discovered: bool,
+    pub chart_folder: String,
+    pub chart_only: bool,
+    pub chart_product: String,
+    pub root: bool,
 }
 
 /// A pane of one sweep.

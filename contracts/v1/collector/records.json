@@ -377,5 +377,236 @@
         "tmux": ""
       }
     }
+  },
+  {
+    "name": "records.a-row-edited-in-its-processName-since-the-sweep-stays",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "processName": "codex"
+      }
+    ],
+    "edited": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "processName": "codex-x"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    }
+  },
+  {
+    "name": "records.a-row-edited-in-its-checkout-since-the-sweep-stays",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "checkout": "/w/a"
+      }
+    ],
+    "edited": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "checkout": "/w/b"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    }
+  },
+  {
+    "name": "records.a-row-edited-in-its-window-since-the-sweep-stays",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "window": 100
+      }
+    ],
+    "edited": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "window": 200
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    }
+  },
+  {
+    "name": "records.a-row-edited-in-its-log-since-the-sweep-stays",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "log": "/l/1"
+      }
+    ],
+    "edited": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "log": "/l/2"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    }
+  },
+  {
+    "name": "records.a-row-edited-in-its-host-since-the-sweep-stays",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    ],
+    "edited": [
+      {
+        "id": "a",
+        "host": "h2",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    }
+  },
+  {
+    "name": "records.a-row-edited-in-its-name-since-the-sweep-still-moves",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    ],
+    "edited": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1",
+        "name": "renamed"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "tmux": "2.2"
+      }
+    }
   }
 ]

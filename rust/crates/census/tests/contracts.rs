@@ -777,6 +777,11 @@ fn records() {
         pane: r["pane"].text().into(),
         session: r["session"].text().into(),
         server: r["tmux"].text().into(),
+        name: r["name"].text().into(),
+        log: r["log"].text().into(),
+        process_name: r["processName"].text().into(),
+        checkout: r["checkout"].text().into(),
+        window: r["window"].number(),
         ..Target::default()
     };
     for c in cases("records.json") {
