@@ -277,11 +277,21 @@ impl<'a> P<'a> {
 /// Bytes that are not UTF-8 become U+FFFD, as Go's decoder does: inside a
 /// string they are text, anywhere else a syntax error.
 pub(crate) fn parse(s: &[u8]) -> Option<Val> {
+    parse_in(s, false)
+}
+
+/// The first JSON value of the bytes, whatever follows it, as `json.Decoder`
+/// takes one.
+pub(crate) fn parse_first(s: &[u8]) -> Option<Val> {
+    parse_in(s, true)
+}
+
+fn parse_in(s: &[u8], first: bool) -> Option<Val> {
     let s = String::from_utf8_lossy(s);
     let mut p = P::new(s.as_bytes());
     let v = p.val()?;
     p.ws();
-    (p.pos == p.s.len()).then_some(v)
+    (first || p.pos == p.s.len()).then_some(v)
 }
 
 /// Parse an RFC 3339 timestamp, "YYYY-MM-DDTHH:MM:SS[.frac](Z|+hh:mm|-hh:mm)",

@@ -12,6 +12,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 4 | `harnessdoctor-census` | the activity line: cleaning text, what a transcript entry says, reading a transcript from its end (`activity`), with its own small regex matcher | the consent steps, which are the server's (`consent` cases) |
 | 5 | `harnessdoctor-census` | what a transcript line says of context and turns: tokens, window, latency, model, level, version (`parse_usage`; `session_facts` now runs on it) | reading the transcript files and finding them |
 | 6 | `harnessdoctor-census` | following a transcript by offset: whole lines, the 4 MiB sweep, long lines passed over, the Codex start version (`tail`) | finding which transcript a process runs |
+| 7 | `harnessdoctor-census` | which transcript belongs to a process, from the files alone: Claude Code session records, Codex rollouts held open, and opening a found transcript only while it lies in a store (`logs`; cases in `contracts/v1/collector/logs.json`) | the process, pane and `lsof` lookups that feed it (`findLogs`) |
 
 Expected output is what a Go 1.27 build prints.
 

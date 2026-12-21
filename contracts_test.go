@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func contractCases(t *testing.T, name string, v any) {
@@ -348,5 +349,91 @@ func TestFailedSaveIsRetried(t *testing.T) {
 	b, err := os.ReadFile(h.path)
 	if err != nil || !strings.Contains(string(b), `"Since":100`) {
 		t.Fatal(err, string(b))
+	}
+}
+
+type fileSpec struct{ Path, Text, Link string }
+
+// treeAt makes the files of a contract case under a new home.
+func treeAt(t *testing.T, files []fileSpec) string {
+	t.Helper()
+	home := t.TempDir()
+	for _, f := range files {
+		p := filepath.Join(home, f.Path)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if f.Link != "" {
+			if err := os.Symlink(filepath.Join(home, f.Link), p); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(p, []byte(f.Text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return home
+}
+
+func TestContractLogs(t *testing.T) {
+	var cases struct {
+		Claude []struct {
+			Name         string
+			Files        []fileSpec
+			PID          int
+			Began        int64
+			Path, Config string
+		}
+		Codex []struct {
+			Name  string
+			Files []fileSpec
+			Open  []string
+			Path  string
+		}
+		Open []struct {
+			Name, CLI, File string
+			Files           []fileSpec
+			Opened          bool
+		}
+	}
+	contractCases(t, "collector/logs.json", &cases)
+	if len(cases.Claude) == 0 || len(cases.Codex) == 0 || len(cases.Open) == 0 {
+		t.Fatal("no cases")
+	}
+	rel := func(home, p string) string {
+		if p == "" {
+			return ""
+		}
+		r, err := filepath.Rel(home, p)
+		if err != nil {
+			return p
+		}
+		return r
+	}
+	for _, c := range cases.Claude {
+		home := treeAt(t, c.Files)
+		path, config := claudeLog(home, c.PID, time.Unix(c.Began, 0))
+		if rel(home, path) != c.Path || rel(home, config) != c.Config {
+			t.Errorf("%s: %q in %q", c.Name, rel(home, path), rel(home, config))
+		}
+	}
+	for _, c := range cases.Codex {
+		home := treeAt(t, c.Files)
+		open := []string{}
+		for _, p := range c.Open {
+			open = append(open, filepath.Join(home, p))
+		}
+		if got := rel(home, onlyRollout(home, open)); got != c.Path {
+			t.Errorf("%s: %q", c.Name, got)
+		}
+	}
+	for _, c := range cases.Open {
+		home := treeAt(t, c.Files)
+		f := openTranscript(transcript{path: filepath.Join(home, c.File), cli: c.CLI, home: home})
+		if (f != nil) != c.Opened {
+			t.Errorf("%s: opened %v", c.Name, f != nil)
+		}
+		if f != nil {
+			f.Close()
+		}
 	}
 }

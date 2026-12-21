@@ -7,6 +7,7 @@ pub mod command;
 pub mod facts;
 mod go;
 mod json;
+pub mod logs;
 mod parse;
 mod regex;
 pub mod tail;

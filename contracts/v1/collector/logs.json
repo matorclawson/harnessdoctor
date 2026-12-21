@@ -1,0 +1,316 @@
+{
+  "claude": [
+    {
+      "name": "an earlier process with the same number is passed over",
+      "pid": 11,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude/sessions/11.json",
+          "text": "{\"pid\":11,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":-2600000}"
+        },
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+          "text": ""
+        },
+        {
+          "path": ".claude-accounts/b/sessions/11.json",
+          "text": "{\"pid\":11,\"sessionId\":\"0123abcd-0000-4000-8000-000000000002\",\"startedAt\":1002000}"
+        },
+        {
+          "path": ".claude-accounts/b/projects/-work/0123abcd-0000-4000-8000-000000000002.jsonl",
+          "text": ""
+        }
+      ],
+      "path": ".claude-accounts/b/projects/-work/0123abcd-0000-4000-8000-000000000002.jsonl",
+      "config": ".claude-accounts/b"
+    },
+    {
+      "name": "two records that could both be the process's decide nothing",
+      "pid": 11,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude/sessions/11.json",
+          "text": "{\"pid\":11,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1001000}"
+        },
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+          "text": ""
+        },
+        {
+          "path": ".claude-accounts/b/sessions/11.json",
+          "text": "{\"pid\":11,\"sessionId\":\"0123abcd-0000-4000-8000-000000000002\",\"startedAt\":1002000}"
+        },
+        {
+          "path": ".claude-accounts/b/projects/-work/0123abcd-0000-4000-8000-000000000002.jsonl",
+          "text": ""
+        }
+      ],
+      "path": "",
+      "config": ""
+    },
+    {
+      "name": "a project directory shared between two config directories is read",
+      "pid": 13,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude/projects/-shared/0123abcd-0000-4000-8000-000000000003.jsonl",
+          "text": ""
+        },
+        {
+          "path": ".claude-accounts/b/sessions/13.json",
+          "text": "{\"pid\":13,\"sessionId\":\"0123abcd-0000-4000-8000-000000000003\",\"startedAt\":1000000}"
+        },
+        {
+          "path": ".claude-accounts/b/projects/-shared",
+          "link": ".claude/projects/-shared"
+        }
+      ],
+      "path": ".claude-accounts/b/projects/-shared/0123abcd-0000-4000-8000-000000000003.jsonl",
+      "config": ".claude-accounts/b"
+    },
+    {
+      "name": "a transcript that is a link out of its place is not read",
+      "pid": 12,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude/sessions/12.json",
+          "text": "{\"pid\":12,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1000000}"
+        },
+        {
+          "path": "elsewhere/x.jsonl",
+          "text": ""
+        },
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+          "link": "elsewhere/x.jsonl"
+        }
+      ],
+      "path": "",
+      "config": ""
+    },
+    {
+      "name": "a record of another process number is not this one's",
+      "pid": 14,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude/sessions/14.json",
+          "text": "{\"pid\":99,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1000000}"
+        },
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+          "text": ""
+        }
+      ],
+      "path": "",
+      "config": ""
+    },
+    {
+      "name": "a session name that is no identifier is not followed",
+      "pid": 15,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude/sessions/15.json",
+          "text": "{\"pid\":15,\"sessionId\":\"../../x\",\"startedAt\":1000000}"
+        },
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+          "text": ""
+        }
+      ],
+      "path": "",
+      "config": ""
+    },
+    {
+      "name": "a record without its transcript finds none",
+      "pid": 16,
+      "began": 1000,
+      "files": [
+        {
+          "path": ".claude/sessions/16.json",
+          "text": "{\"pid\":16,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1000000}"
+        }
+      ],
+      "path": "",
+      "config": ""
+    },
+    {
+      "name": "a record that is a link is not read",
+      "pid": 17,
+      "began": 1000,
+      "files": [
+        {
+          "path": "elsewhere/r.json",
+          "text": "{\"pid\":17,\"sessionId\":\"0123abcd-0000-4000-8000-000000000001\",\"startedAt\":1000000}"
+        },
+        {
+          "path": ".claude/sessions/17.json",
+          "link": "elsewhere/r.json"
+        },
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000001.jsonl",
+          "text": ""
+        }
+      ],
+      "path": "",
+      "config": ""
+    }
+  ],
+  "codex": [
+    {
+      "name": "files outside the stores are passed over, the same one twice counts once",
+      "files": [
+        {
+          "path": ".codex/sessions/2026/rollout-a.jsonl",
+          "text": ""
+        },
+        {
+          "path": "elsewhere/rollout-c.jsonl",
+          "text": ""
+        }
+      ],
+      "open": [
+        "elsewhere/rollout-c.jsonl",
+        ".codex/sessions/2026/rollout-a.jsonl",
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ],
+      "path": ".codex/sessions/2026/rollout-a.jsonl"
+    },
+    {
+      "name": "holding two rollouts, it is not told which is the session's",
+      "files": [
+        {
+          "path": ".codex/sessions/2026/rollout-a.jsonl",
+          "text": ""
+        },
+        {
+          "path": ".codex/sessions/2026/rollout-b.jsonl",
+          "text": ""
+        }
+      ],
+      "open": [
+        ".codex/sessions/2026/rollout-a.jsonl",
+        ".codex/sessions/2026/rollout-b.jsonl"
+      ],
+      "path": ""
+    },
+    {
+      "name": "a store of another config directory counts",
+      "files": [
+        {
+          "path": ".codex-work/sessions/2026/rollout-a.jsonl",
+          "text": ""
+        }
+      ],
+      "open": [
+        ".codex-work/sessions/2026/rollout-a.jsonl"
+      ],
+      "path": ".codex-work/sessions/2026/rollout-a.jsonl"
+    },
+    {
+      "name": "a file that is not a rollout is passed over",
+      "files": [
+        {
+          "path": ".codex/sessions/2026/notes.jsonl",
+          "text": ""
+        }
+      ],
+      "open": [
+        ".codex/sessions/2026/notes.jsonl"
+      ],
+      "path": ""
+    },
+    {
+      "name": "a rollout that is a link out of the store is passed over",
+      "files": [
+        {
+          "path": "elsewhere/rollout-c.jsonl",
+          "text": ""
+        },
+        {
+          "path": ".codex/sessions/2026/rollout-c.jsonl",
+          "link": "elsewhere/rollout-c.jsonl"
+        }
+      ],
+      "open": [
+        ".codex/sessions/2026/rollout-c.jsonl"
+      ],
+      "path": ""
+    }
+  ],
+  "open": [
+    {
+      "name": "a transcript in its store is opened",
+      "cli": "Claude Code",
+      "file": ".claude/projects/-moved/0123abcd-0000-4000-8000-000000000004.jsonl",
+      "files": [
+        {
+          "path": ".claude/projects/-moved/0123abcd-0000-4000-8000-000000000004.jsonl",
+          "text": ""
+        }
+      ],
+      "opened": true
+    },
+    {
+      "name": "a transcript whose directory was moved elsewhere is not opened",
+      "cli": "Claude Code",
+      "file": ".claude/projects/-moved/0123abcd-0000-4000-8000-000000000004.jsonl",
+      "files": [
+        {
+          "path": "away/0123abcd-0000-4000-8000-000000000004.jsonl",
+          "text": ""
+        },
+        {
+          "path": ".claude/projects/-moved",
+          "link": "away"
+        }
+      ],
+      "opened": false
+    },
+    {
+      "name": "a transcript that is itself a link is not opened",
+      "cli": "Claude Code",
+      "file": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000004.jsonl",
+      "files": [
+        {
+          "path": "away/x.jsonl",
+          "text": ""
+        },
+        {
+          "path": ".claude/projects/-work/0123abcd-0000-4000-8000-000000000004.jsonl",
+          "link": "away/x.jsonl"
+        }
+      ],
+      "opened": false
+    },
+    {
+      "name": "a rollout in a Codex store is opened",
+      "cli": "Codex",
+      "file": ".codex/sessions/2026/rollout-a.jsonl",
+      "files": [
+        {
+          "path": ".codex/sessions/2026/rollout-a.jsonl",
+          "text": ""
+        }
+      ],
+      "opened": true
+    },
+    {
+      "name": "a file of a kind that has no store is not opened",
+      "cli": "none",
+      "file": "x/log.jsonl",
+      "files": [
+        {
+          "path": "x/log.jsonl",
+          "text": ""
+        }
+      ],
+      "opened": false
+    }
+  ]
+}

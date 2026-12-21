@@ -5,6 +5,7 @@ mod json;
 
 use std::collections::BTreeMap;
 
+use harnessdoctor_census::logs::{claude_log, only_rollout, open_transcript, Transcript};
 use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
     activity::{activity_line, entry_activity},
@@ -224,6 +225,91 @@ fn usage() {
         }
         assert_eq!(u.tokens, c["tokens"].number(), "{name}: tokens");
         assert_eq!(window, c["window"].number(), "{name}: window");
+    }
+}
+
+/// Makes the files of a case under a new home, and says which account owns it.
+fn tree(files: &Json, n: &mut u32) -> (std::path::PathBuf, u32) {
+    use std::os::unix::fs::MetadataExt;
+    *n += 1;
+    let home = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("logs-{n}"));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    for f in files.list() {
+        let p = home.join(f["path"].text());
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        if f["link"].text().is_empty() {
+            std::fs::write(&p, f["text"].text()).unwrap();
+        } else {
+            std::os::unix::fs::symlink(home.join(f["link"].text()), &p).unwrap();
+        }
+    }
+    let uid = std::fs::metadata(&home).unwrap().uid();
+    (home, uid)
+}
+
+fn relative(home: &std::path::Path, p: Option<&std::path::Path>) -> String {
+    p.map_or(String::new(), |p| {
+        p.strip_prefix(home).unwrap().to_string_lossy().into_owned()
+    })
+}
+
+#[test]
+fn logs() {
+    let path = format!(
+        "{}/../../../contracts/v1/collector/logs.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let all = json::parse(&std::fs::read_to_string(path).unwrap());
+    let mut n = 0;
+    for c in all["claude"].list() {
+        let (home, uid) = tree(&c["files"], &mut n);
+        let got = claude_log(&home, c["pid"].number(), c["began"].number(), uid);
+        let (path, config) = got.as_ref().map_or((None, None), |(p, c)| {
+            (Some(p.as_path()), Some(c.as_path()))
+        });
+        assert_eq!(
+            relative(&home, path),
+            c["path"].text(),
+            "{}",
+            c["name"].text()
+        );
+        assert_eq!(
+            relative(&home, config),
+            c["config"].text(),
+            "{}: config",
+            c["name"].text()
+        );
+    }
+    for c in all["codex"].list() {
+        let (home, _) = tree(&c["files"], &mut n);
+        let open: Vec<_> = c["open"]
+            .list()
+            .iter()
+            .map(|p| home.join(p.text()))
+            .collect();
+        let got = only_rollout(&home, &open);
+        assert_eq!(
+            relative(&home, got.as_deref()),
+            c["path"].text(),
+            "{}",
+            c["name"].text()
+        );
+    }
+    for c in all["open"].list() {
+        let (home, uid) = tree(&c["files"], &mut n);
+        let t = Transcript {
+            path: home.join(c["file"].text()),
+            cli: c["cli"].text().to_string(),
+            home: home.clone(),
+            file: None,
+        };
+        assert_eq!(
+            open_transcript(&t, uid).is_some(),
+            c["opened"].flag(),
+            "{}",
+            c["name"].text()
+        );
     }
 }
 
