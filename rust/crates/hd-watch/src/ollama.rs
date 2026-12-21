@@ -64,7 +64,15 @@ pub fn post(url: &str, path: &str, body: &str, timeout: Duration) -> Result<(u16
     let (host, port) = split_url(url)?;
     // Name lookup has no timeout of its own, so it runs on a thread that is
     // given up on at the deadline.
+    // At most a few lookups are ever in flight: lookups that hang are not added
+    // to without end, so threads cannot pile up behind a bad resolver.
+    static LOOKING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    const MAX_LOOKUPS: usize = 8;
     let addr = {
+        if LOOKING.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= MAX_LOOKUPS {
+            LOOKING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            return Err(format!("{host}: earlier name lookups have not finished"));
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let h = host.clone();
         std::thread::spawn(move || {
@@ -72,6 +80,7 @@ pub fn post(url: &str, path: &str, body: &str, timeout: Duration) -> Result<(u16
                 .to_socket_addrs()
                 .map(|mut a| a.next())
                 .map_err(|e| e.to_string());
+            LOOKING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             let _ = tx.send(r);
         });
         match rx.recv_timeout(left()) {
@@ -92,7 +101,22 @@ pub fn post(url: &str, path: &str, body: &str, timeout: Duration) -> Result<(u16
         "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    s.write_all(request.as_bytes()).map_err(|e| e.to_string())?;
+    // Written in pieces, each with only what is left of the one deadline, so that a
+    // peer that takes a few bytes at a time cannot hold the call past it.
+    let mut sent = 0;
+    while sent < request.len() {
+        let rest = left();
+        if rest.is_zero() {
+            return Err("the model server did not take the request in time".into());
+        }
+        s.set_write_timeout(Some(rest)).map_err(|e| e.to_string())?;
+        match s.write(&request.as_bytes()[sent..]) {
+            Ok(0) => return Err("the model server closed the connection".into()),
+            Ok(n) => sent += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
     // A limit on how much of the answer is kept.
     let mut raw = Vec::new();
     let mut buf = [0u8; 8192];
