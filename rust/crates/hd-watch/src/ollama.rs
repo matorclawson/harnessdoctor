@@ -11,8 +11,8 @@ const MAX_REPLY: usize = 1 << 20;
 
 use crate::json::Json;
 use crate::prompt;
+use crate::slow::Snapshot;
 use crate::state::Verdict;
-use crate::tier2::Truth;
 
 /// `http://host:port` split into where to connect and what to send as Host.
 pub fn split_url(url: &str) -> Result<(String, u16), String> {
@@ -128,12 +128,10 @@ pub fn ask(
     url: &str,
     model: &str,
     nonce: &str,
-    seat: &str,
-    screen: &str,
-    truth: &Truth,
+    q: &Snapshot,
     timeout: Duration,
 ) -> Result<Verdict, String> {
-    let body = prompt::request(model, nonce, seat, screen, truth).encode();
+    let body = prompt::request(model, nonce, &q.seat, &q.screen, &q.truth, &q.before).encode();
     let (status, reply) = post(url, "/api/chat", &body, timeout)?;
     if status != 200 {
         let why = crate::json::parse(&reply)
@@ -148,7 +146,17 @@ pub fn ask(
 mod tests {
     use super::*;
     use crate::state::{Action, State};
+    use crate::tier2::Truth;
     use std::net::TcpListener;
+
+    fn q(seat: &str, screen: &str) -> Snapshot {
+        Snapshot {
+            seat: seat.into(),
+            screen: screen.into(),
+            truth: Truth::default(),
+            before: Truth::default(),
+        }
+    }
 
     #[test]
     fn urls_split() {
@@ -230,9 +238,7 @@ mod tests {
             &url,
             "qwen3.8",
             "n0nce",
-            "alpha",
-            "screen text",
-            &Truth::default(),
+            &q("alpha", "screen text"),
             Duration::from_secs(5),
         )
         .unwrap();
@@ -250,16 +256,7 @@ mod tests {
         let (url, server) = serve(format!(
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunked}"
         ));
-        let v = ask(
-            &url,
-            "m",
-            "n",
-            "s",
-            "x",
-            &Truth::default(),
-            Duration::from_secs(5),
-        )
-        .unwrap();
+        let v = ask(&url, "m", "n", &q("s", "x"), Duration::from_secs(5)).unwrap();
         assert_eq!(v.state, State::IdleClean);
         server.join().unwrap();
     }
@@ -271,16 +268,7 @@ mod tests {
             "HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         ));
-        let e = ask(
-            &url,
-            "m",
-            "n",
-            "s",
-            "x",
-            &Truth::default(),
-            Duration::from_secs(5),
-        )
-        .unwrap_err();
+        let e = ask(&url, "m", "n", &q("s", "x"), Duration::from_secs(5)).unwrap_err();
         assert!(e.contains("404") && e.contains("model not found"), "{e}");
         server.join().unwrap();
     }
@@ -302,16 +290,7 @@ mod tests {
             }
         });
         let t = Instant::now();
-        let e = ask(
-            &url,
-            "m",
-            "n",
-            "s",
-            "x",
-            &Truth::default(),
-            Duration::from_millis(800),
-        )
-        .unwrap_err();
+        let e = ask(&url, "m", "n", &q("s", "x"), Duration::from_millis(800)).unwrap_err();
         assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
         assert!(e.contains("in time"), "{e}");
         let _ = h.join();
@@ -324,16 +303,7 @@ mod tests {
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         ));
-        let e = ask(
-            &url,
-            "m",
-            "n",
-            "s",
-            "x",
-            &Truth::default(),
-            Duration::from_secs(5),
-        )
-        .unwrap_err();
+        let e = ask(&url, "m", "n", &q("s", "x"), Duration::from_secs(5)).unwrap_err();
         assert!(e.contains("too long"), "{e}");
         let _ = server.join();
     }
@@ -343,15 +313,6 @@ mod tests {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", l.local_addr().unwrap());
         drop(l);
-        assert!(ask(
-            &url,
-            "m",
-            "n",
-            "s",
-            "x",
-            &Truth::default(),
-            Duration::from_millis(500)
-        )
-        .is_err());
+        assert!(ask(&url, "m", "n", &q("s", "x"), Duration::from_millis(500)).is_err());
     }
 }

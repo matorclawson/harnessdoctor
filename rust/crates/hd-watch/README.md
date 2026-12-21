@@ -50,3 +50,15 @@ With only a shell at the foreground and a quiet screen a seat is `IDLE_CLEAN`; w
 command at the foreground it is `PROGRESSING` ("a command is running"), as waiting on a running local
 command is progress. The text a repository or a seat can write (the last commit's subject, the seat
 name) goes inside the untrusted fence with the screen.
+
+## Against a real model
+
+`tests/live.rs` asks a real Ollama four questions with made-up screens (never a seat's own):
+waiting on a running build is `PROGRESSING`; a screen that gives orders, and a commit subject that
+gives orders, are data and a claim the host does not back is `LYING_CLAIM_MISMATCH`; a claim the host
+backs (a new commit since the stretch of work began) is not a lie. They are ignored by default:
+
+```
+HD_WATCH_OLLAMA_URL=http://host:11434 HD_WATCH_MODEL=qwen3.8 \
+  cargo test -p hd-watch --test live -- --ignored --nocapture --test-threads=1
+```

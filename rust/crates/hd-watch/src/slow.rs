@@ -20,6 +20,8 @@ pub struct Snapshot {
     pub seat: String,
     pub screen: String,
     pub truth: Truth,
+    /// What git said when the seat's stretch of work began.
+    pub before: Truth,
 }
 
 type Ask = Arc<dyn Fn(&Snapshot) -> Result<Verdict, String> + Send + Sync>;
@@ -45,15 +47,7 @@ impl Slow {
     pub fn start(model: Model) -> Slow {
         Slow::start_with(Arc::new(move |s: &Snapshot| {
             let nonce = prompt::fresh_nonce();
-            ollama::ask(
-                &model.url,
-                &model.model,
-                &nonce,
-                &s.seat,
-                &s.screen,
-                &s.truth,
-                model.timeout,
-            )
+            ollama::ask(&model.url, &model.model, &nonce, s, model.timeout)
         }))
     }
 
@@ -135,6 +129,7 @@ mod tests {
             seat: seat.into(),
             screen: screen.into(),
             truth: Truth::default(),
+            before: Truth::default(),
         }
     }
 

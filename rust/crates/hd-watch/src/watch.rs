@@ -164,6 +164,7 @@ impl Seat {
                         seat: look.seat.to_string(),
                         screen: look.screen.to_string(),
                         truth: look.truth.clone(),
+                        before: self.before.clone(),
                     },
                 );
             }
