@@ -396,3 +396,58 @@ impl Sample {
         })
     }
 }
+
+/// Which rows of the inventory a sweep's places move, and where. `current` is
+/// the inventory as it is now, `swept` as the sweep read it: a row edited since
+/// is left alone. A row moves whole, and two rows of a host never end in one
+/// pane, judged by where every row would end up, so that rows can exchange
+/// panes; a refused row stays where it is, which can refuse another in turn.
+/// The result is by position in `current`. Writing the inventory is not done here.
+pub fn plan_moves(
+    current: &[Target],
+    swept: &[Target],
+    places: &BTreeMap<String, Placement>,
+) -> BTreeMap<usize, Placement> {
+    let changed: BTreeMap<&str, &Target> = swept
+        .iter()
+        .filter(|t| {
+            places.get(&t.id).is_some_and(|p| {
+                p.rule.is_empty()
+                    && (t.session != p.session || t.server != p.server || t.pane != p.pane)
+            })
+        })
+        .map(|t| (t.id.as_str(), t))
+        .collect();
+    let mut moving: BTreeMap<usize, Placement> = BTreeMap::new();
+    for (i, t) in current.iter().enumerate() {
+        // The name is withheld from the sweep when following is off.
+        if let Some(was) = changed.get(t.id.as_str()) {
+            let mut now = t.clone();
+            now.name = was.name.clone();
+            if now == **was {
+                moving.insert(i, places[&t.id].clone());
+            }
+        }
+    }
+    loop {
+        let mut ends: BTreeMap<(&str, &str), u32> = BTreeMap::new();
+        for (i, t) in current.iter().enumerate() {
+            let pane = moving.get(&i).map_or(&t.pane, |p| &p.pane);
+            *ends.entry((&t.host, pane)).or_default() += 1;
+        }
+        let refused: Vec<usize> = moving
+            .iter()
+            .filter(|(i, p)| {
+                let t = &current[**i];
+                p.pane != t.pane && ends[&(t.host.as_str(), p.pane.as_str())] > 1
+            })
+            .map(|(i, _)| *i)
+            .collect();
+        if refused.is_empty() {
+            return moving;
+        }
+        for i in refused {
+            moving.remove(&i);
+        }
+    }
+}

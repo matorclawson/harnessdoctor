@@ -235,7 +235,8 @@ func TestContractRecords(t *testing.T) {
 	var cases []struct {
 		Name   string
 		Rows   []map[string]any
-		Places map[string]struct{ Pane, Session, Server string }
+		Edited []map[string]any // the rows as they are when the places are recorded, if not as swept
+		Places map[string]struct{ Pane, Session, Server, Rule string }
 		Expect map[string]struct{ Pane, Session, Tmux string }
 	}
 	contractCases(t, "collector/records.json", &cases)
@@ -254,7 +255,15 @@ func TestContractRecords(t *testing.T) {
 		}
 		places := map[string]placement{}
 		for id, p := range c.Places {
-			places[id] = placement{pane: p.Pane, session: p.Session, server: p.Server}
+			places[id] = placement{pane: p.Pane, session: p.Session, server: p.Server, rule: p.Rule}
+		}
+		if c.Edited != nil {
+			if b, err = json.Marshal(map[string]any{"staleSeconds": 600, "loopSamples": 8, "alertSeconds": 60, "contextFraction": .85, "sessions": c.Edited}); err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(path, b, 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if err = rememberPlaces(path, before.Seats, places); err != nil {
 			t.Fatal(c.Name, err)

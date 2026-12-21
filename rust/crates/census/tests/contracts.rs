@@ -10,7 +10,7 @@ use harnessdoctor_census::find::{find_logs, Machine, Placement, Sample, SampledP
 use harnessdoctor_census::logs::{
     claude_log, only_rollout, open_own, open_transcript, FileId, Transcript,
 };
-use harnessdoctor_census::places::{locate, parse_sweep};
+use harnessdoctor_census::places::{locate, parse_sweep, plan_moves};
 use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
     activity::{activity_line, entry_activity},
@@ -765,6 +765,53 @@ fn sweep() {
             "{}",
             c["name"].text()
         );
+    }
+}
+
+#[test]
+fn records() {
+    let row = |r: &Json| Target {
+        id: r["id"].text().into(),
+        host: r["host"].text().into(),
+        cli: r["cli"].text().into(),
+        pane: r["pane"].text().into(),
+        session: r["session"].text().into(),
+        server: r["tmux"].text().into(),
+        ..Target::default()
+    };
+    for c in cases("records.json") {
+        let name = c["name"].text();
+        let swept: Vec<Target> = c["rows"].list().iter().map(row).collect();
+        let current: Vec<Target> = match &c["edited"] {
+            Json::Null => swept.clone(),
+            edited => edited.list().iter().map(row).collect(),
+        };
+        let places: BTreeMap<String, Placement> = c["places"]
+            .object()
+            .iter()
+            .map(|(id, p)| {
+                (
+                    id.clone(),
+                    Placement {
+                        pane: p["pane"].text().into(),
+                        session: p["session"].text().into(),
+                        server: p["server"].text().into(),
+                        rule: p["rule"].text().into(),
+                    },
+                )
+            })
+            .collect();
+        let moves = plan_moves(&current, &swept, &places);
+        for (i, t) in current.iter().enumerate() {
+            let (pane, session, server) = match moves.get(&i) {
+                Some(p) => (&p.pane, &p.session, &p.server),
+                None => (&t.pane, &t.session, &t.server),
+            };
+            let want = &c["expect"][&t.id];
+            assert_eq!(pane, want["pane"].text(), "{name}: {} pane", t.id);
+            assert_eq!(session, want["session"].text(), "{name}: {} session", t.id);
+            assert_eq!(server, want["tmux"].text(), "{name}: {} tmux", t.id);
+        }
     }
 }
 

@@ -1,10 +1,381 @@
 [
- {"name":"records.rows-exchange-panes",
-  "rows":[{"id":"a","host":"h","cli":"Codex","pane":"%1","session":"a","tmux":"10.1"},{"id":"b","host":"h","cli":"Codex","pane":"%2","session":"b","tmux":"10.1"}],
-  "places":{"a":{"pane":"%2","session":"a","server":"20.2"},"b":{"pane":"%1","session":"b","server":"20.2"}},
-  "expect":{"a":{"pane":"%2","session":"a","tmux":"20.2"},"b":{"pane":"%1","session":"b","tmux":"20.2"}}},
- {"name":"records.a-refused-move-changes-nothing-in-the-row",
-  "rows":[{"id":"a","host":"h","cli":"Codex","pane":"%1","session":"a","tmux":"10.1"},{"id":"b","host":"h","cli":"Codex","pane":"%2"}],
-  "places":{"a":{"pane":"%2","session":"a","server":"20.2"}},
-  "expect":{"a":{"pane":"%1","session":"a","tmux":"10.1"},"b":{"pane":"%2","session":"","tmux":""}}}
+  {
+    "name": "records.rows-exchange-panes",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "10.1"
+      },
+      {
+        "id": "b",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%2",
+        "session": "b",
+        "tmux": "10.1"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%2",
+        "session": "a",
+        "server": "20.2"
+      },
+      "b": {
+        "pane": "%1",
+        "session": "b",
+        "server": "20.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%2",
+        "session": "a",
+        "tmux": "20.2"
+      },
+      "b": {
+        "pane": "%1",
+        "session": "b",
+        "tmux": "20.2"
+      }
+    }
+  },
+  {
+    "name": "records.a-refused-move-changes-nothing-in-the-row",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "10.1"
+      },
+      {
+        "id": "b",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%2"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%2",
+        "session": "a",
+        "server": "20.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "10.1"
+      },
+      "b": {
+        "pane": "%2",
+        "session": "",
+        "tmux": ""
+      }
+    }
+  },
+  {
+    "name": "records.a-row-moves-whole-to-a-free-pane",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "tmux": "2.2"
+      }
+    }
+  },
+  {
+    "name": "records.a-place-with-a-rule-is-not-recorded",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2",
+        "rule": "pane.ambiguous"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    }
+  },
+  {
+    "name": "records.a-place-that-is-the-recorded-one-changes-nothing",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "server": "1.1"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    }
+  },
+  {
+    "name": "records.a-refused-move-can-refuse-another",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%2"
+      },
+      {
+        "id": "c",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%3"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%2"
+      },
+      "b": {
+        "pane": "%3"
+      },
+      "c": {
+        "pane": "%3"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "",
+        "tmux": ""
+      },
+      "b": {
+        "pane": "%2",
+        "session": "",
+        "tmux": ""
+      },
+      "c": {
+        "pane": "%3",
+        "session": "",
+        "tmux": ""
+      }
+    }
+  },
+  {
+    "name": "records.three-rows-may-rotate-panes",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%2"
+      },
+      {
+        "id": "c",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%3"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%2",
+        "session": "s"
+      },
+      "b": {
+        "pane": "%3",
+        "session": "s"
+      },
+      "c": {
+        "pane": "%1",
+        "session": "s"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%2",
+        "session": "s",
+        "tmux": ""
+      },
+      "b": {
+        "pane": "%3",
+        "session": "s",
+        "tmux": ""
+      },
+      "c": {
+        "pane": "%1",
+        "session": "s",
+        "tmux": ""
+      }
+    }
+  },
+  {
+    "name": "records.rows-of-two-hosts-may-share-a-pane-number",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "host": "other",
+        "cli": "Codex",
+        "pane": "%2"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%2",
+        "session": "s"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%2",
+        "session": "s",
+        "tmux": ""
+      },
+      "b": {
+        "pane": "%2",
+        "session": "",
+        "tmux": ""
+      }
+    }
+  },
+  {
+    "name": "records.a-row-edited-since-the-sweep-stays",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    ],
+    "edited": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Claude Code",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%5",
+        "session": "a2",
+        "server": "2.2"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "a",
+        "tmux": "1.1"
+      }
+    }
+  },
+  {
+    "name": "records.two-rows-moving-to-one-pane-are-both-refused",
+    "rows": [
+      {
+        "id": "a",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "host": "h",
+        "cli": "Codex",
+        "pane": "%2"
+      }
+    ],
+    "places": {
+      "a": {
+        "pane": "%7"
+      },
+      "b": {
+        "pane": "%7"
+      }
+    },
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "session": "",
+        "tmux": ""
+      },
+      "b": {
+        "pane": "%2",
+        "session": "",
+        "tmux": ""
+      }
+    }
+  }
 ]

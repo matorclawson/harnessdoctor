@@ -13,9 +13,11 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 5 | `harnessdoctor-census` | what a transcript line says of context and turns: tokens, window, latency, model, level, version (`parse_usage`; `session_facts` now runs on it) | reading the transcript files and finding them |
 | 6 | `harnessdoctor-census` | following a transcript by offset: whole lines, the 4 MiB sweep, long lines passed over, the Codex start version (`tail`) | finding which transcript a process runs |
 | 7 | `harnessdoctor-census` | which transcript belongs to a process, from the files alone: Claude Code session records, Codex rollouts held open, and opening a found transcript only while it lies in a store (`logs`; cases in `contracts/v1/collector/logs.json`) | the process, pane and `lsof` lookups that feed it (`findLogs`) |
-| 8 | `harnessdoctor-census` | which transcript each row of a machine shows (`find`): the runner of a row, held-open rollouts, Claude Code records, agy logs, files two rows would share; which pane holds a row's session (`locate`) what the process table adds to a sweep (`judge`, `settle`, quiet sessions), reading a tmux sweep (`parse_sweep`), a closed session and whether the table is needed | rememberPlaces (a file write) and the tmux calls |
+| 8 | `harnessdoctor-census` | which transcript each row of a machine shows (`find`): the runner of a row, held-open rollouts, Claude Code records, agy logs, files two rows would share; which pane holds a row's session (`locate`) what the process table adds to a sweep (`judge`, `settle`, quiet sessions), reading a tmux sweep (`parse_sweep`), a closed session, whether the table is needed, and which rows a sweep's places move (`plan_moves`) | writing the inventory file (`rememberPlaces`: reading and editing it) and the tmux calls |
 
 Supported home paths (row 7): Go builds the patterns that find further Claude Code and Codex folders from the home path, so a home that holds `*`, `?`, `[` or `\` is read as a pattern there. The Rust crate does not copy that: for such a home it searches no folders by pattern and finds only the usual `.claude` and `.codex` ones. A home without those characters, which is every ordinary one, behaves as in Go.
+
+Integration constraint (row 8): `parse_sweep` takes session names, the server and pane numbers as text, because tmux refuses a session name that is not UTF-8 (checked on tmux 3.8). A pane's path is kept as the bytes tmux gave.
 
 Expected output is what a Go 1.27 build prints.
 

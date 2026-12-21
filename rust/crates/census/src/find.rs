@@ -12,9 +12,10 @@ use crate::logs::{claude_log, codex_config, only_rollout, open_transcript, FileI
 use crate::{cli, listener_seat, take_census, Harness, Pane, Process, Tree};
 
 /// A row of the collector's inventory, as far as finding its transcript goes.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Target {
     pub id: String,
+    pub host: String,
     pub cli: String,
     pub pane: String,
     pub session: String,
