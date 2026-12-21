@@ -32,7 +32,7 @@ func TestContractPlaces(t *testing.T) {
 			Sessions []string
 			Dead     bool
 		}
-		Expect map[string]struct{ Pane, Rule string }
+		Expect map[string]struct{ Pane, Rule, Session, Server string }
 	}
 	contractCases(t, "collector/places.json", &cases)
 	for _, c := range cases {
@@ -42,8 +42,13 @@ func TestContractPlaces(t *testing.T) {
 		}
 		got := locate(c.Rows, c.Server, panes)
 		for id, want := range c.Expect {
-			if g := got[id]; g.pane != want.Pane || g.rule != want.Rule {
-				t.Errorf("%s: %s in %q rule %q, want %q rule %q", c.Name, id, g.pane, g.rule, want.Pane, want.Rule)
+			if g, ok := got[id]; !ok || g.pane != want.Pane || g.rule != want.Rule || g.session != want.Session || g.server != want.Server {
+				t.Errorf("%s: %s is %+v, want %+v", c.Name, id, g, want)
+			}
+		}
+		for id := range got {
+			if _, ok := c.Expect[id]; !ok {
+				t.Errorf("%s: %s has a place, and should have none", c.Name, id)
 			}
 		}
 	}

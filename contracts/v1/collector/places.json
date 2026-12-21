@@ -1,42 +1,711 @@
 [
- {"name":"collector.recreated-pane-is-not-stopped","server":"10.1",
-  "rows":[{"id":"editor","pane":"%80","session":"editor","tmux":"10.1"}],
-  "panes":[{"id":"%642","sessions":["editor"]}],
-  "expect":{"editor":{"pane":"%642","rule":""}}},
- {"name":"collector.row-without-recorded-session-follows-its-id","server":"10.1",
-  "rows":[{"id":"editor","pane":"%80"}],
-  "panes":[{"id":"%642","sessions":["editor"]}],
-  "expect":{"editor":{"pane":"%642","rule":""}}},
- {"name":"collector.row-with-chosen-id-keeps-its-pane","server":"10.1",
-  "rows":[{"id":"api-refactor","pane":"%3"}],
-  "panes":[{"id":"%3","sessions":["work"]},{"id":"%4","sessions":["work"]}],
-  "expect":{"api-refactor":{"pane":"%3","rule":""}}},
- {"name":"collector.reused-pane-id-is-not-another-session","server":"20.2",
-  "rows":[{"id":"a","pane":"%1","session":"a","tmux":"10.1"},{"id":"b","pane":"%2","session":"b","tmux":"10.1"}],
-  "panes":[{"id":"%1","sessions":["b"]},{"id":"%2","sessions":["c"]}],
-  "expect":{"a":{"pane":"","rule":"pane.missing"},"b":{"pane":"%1","rule":""}}},
- {"name":"collector.renamed-session-keeps-its-pane","server":"10.1",
-  "rows":[{"id":"a","pane":"%1","session":"a","tmux":"10.1"}],
-  "panes":[{"id":"%1","sessions":["renamed"]}],
-  "expect":{"a":{"pane":"%1","rule":""}}},
- {"name":"collector.gone-session-is-stopped","server":"10.1",
-  "rows":[{"id":"a","pane":"%1","session":"a","tmux":"10.1"}],
-  "panes":[{"id":"%2","sessions":["b"]}],
-  "expect":{"a":{"pane":"","rule":"pane.missing"}}},
- {"name":"collector.dead-pane-is-reported-as-dead","server":"10.1",
-  "rows":[{"id":"a","pane":"%1","session":"a","tmux":"10.1"}],
-  "panes":[{"id":"%1","sessions":["a"],"dead":true}],
-  "expect":{"a":{"pane":"%1","rule":""}}},
- {"name":"collector.several-panes-and-none-recorded-is-ambiguous","server":"10.1",
-  "rows":[{"id":"a","pane":"%1","session":"a","tmux":"10.1"}],
-  "panes":[{"id":"%5","sessions":["a"]},{"id":"%6","sessions":["a"]}],
-  "expect":{"a":{"pane":"","rule":"pane.ambiguous"}}},
- {"name":"collector.no-two-rows-take-one-pane","server":"10.1",
-  "rows":[{"id":"one","pane":"%1","session":"s","tmux":"10.1"},{"id":"two","pane":"%2","session":"s","tmux":"10.1"}],
-  "panes":[{"id":"%2","sessions":["s"]}],
-  "expect":{"one":{"pane":"","rule":"pane.missing"},"two":{"pane":"%2","rule":""}}},
- {"name":"collector.registered-row-is-not-taken-by-a-session-named-like-it","server":"10.1",
-  "rows":[{"id":"api","pane":"%3","session":"work","tmux":"10.1"}],
-  "panes":[{"id":"%3","sessions":["work"]},{"id":"%9","sessions":["api"]}],
-  "expect":{"api":{"pane":"%3","rule":""}}}
+  {
+    "name": "collector.recreated-pane-is-not-stopped",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "editor",
+        "pane": "%80",
+        "session": "editor",
+        "tmux": "10.1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%642",
+        "sessions": [
+          "editor"
+        ]
+      }
+    ],
+    "expect": {
+      "editor": {
+        "pane": "%642",
+        "rule": "",
+        "session": "editor",
+        "server": "10.1"
+      }
+    }
+  },
+  {
+    "name": "collector.row-without-recorded-session-follows-its-id",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "editor",
+        "pane": "%80"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%642",
+        "sessions": [
+          "editor"
+        ]
+      }
+    ],
+    "expect": {
+      "editor": {
+        "pane": "%642",
+        "rule": "",
+        "session": "editor",
+        "server": "10.1"
+      }
+    }
+  },
+  {
+    "name": "collector.row-with-chosen-id-keeps-its-pane",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "api-refactor",
+        "pane": "%3"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%3",
+        "sessions": [
+          "work"
+        ]
+      },
+      {
+        "id": "%4",
+        "sessions": [
+          "work"
+        ]
+      }
+    ],
+    "expect": {
+      "api-refactor": {
+        "pane": "%3",
+        "rule": "",
+        "session": "work",
+        "server": "10.1"
+      }
+    }
+  },
+  {
+    "name": "collector.reused-pane-id-is-not-another-session",
+    "server": "20.2",
+    "rows": [
+      {
+        "id": "a",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "10.1"
+      },
+      {
+        "id": "b",
+        "pane": "%2",
+        "session": "b",
+        "tmux": "10.1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "b"
+        ]
+      },
+      {
+        "id": "%2",
+        "sessions": [
+          "c"
+        ]
+      }
+    ],
+    "expect": {
+      "a": {
+        "pane": "",
+        "rule": "pane.missing",
+        "session": "",
+        "server": ""
+      },
+      "b": {
+        "pane": "%1",
+        "rule": "",
+        "session": "b",
+        "server": "20.2"
+      }
+    }
+  },
+  {
+    "name": "collector.renamed-session-keeps-its-pane",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "a",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "10.1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "renamed"
+        ]
+      }
+    ],
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "renamed",
+        "server": "10.1"
+      }
+    }
+  },
+  {
+    "name": "collector.gone-session-is-stopped",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "a",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "10.1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%2",
+        "sessions": [
+          "b"
+        ]
+      }
+    ],
+    "expect": {
+      "a": {
+        "pane": "",
+        "rule": "pane.missing",
+        "session": "",
+        "server": ""
+      }
+    }
+  },
+  {
+    "name": "collector.dead-pane-is-reported-as-dead",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "a",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "10.1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "a"
+        ],
+        "dead": true
+      }
+    ],
+    "expect": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "10.1"
+      }
+    }
+  },
+  {
+    "name": "collector.several-panes-and-none-recorded-is-ambiguous",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "a",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "10.1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%5",
+        "sessions": [
+          "a"
+        ]
+      },
+      {
+        "id": "%6",
+        "sessions": [
+          "a"
+        ]
+      }
+    ],
+    "expect": {
+      "a": {
+        "pane": "",
+        "rule": "pane.ambiguous",
+        "session": "a",
+        "server": "10.1"
+      }
+    }
+  },
+  {
+    "name": "collector.no-two-rows-take-one-pane",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "one",
+        "pane": "%1",
+        "session": "s",
+        "tmux": "10.1"
+      },
+      {
+        "id": "two",
+        "pane": "%2",
+        "session": "s",
+        "tmux": "10.1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%2",
+        "sessions": [
+          "s"
+        ]
+      }
+    ],
+    "expect": {
+      "one": {
+        "pane": "",
+        "rule": "pane.missing",
+        "session": "",
+        "server": ""
+      },
+      "two": {
+        "pane": "%2",
+        "rule": "",
+        "session": "s",
+        "server": "10.1"
+      }
+    }
+  },
+  {
+    "name": "collector.registered-row-is-not-taken-by-a-session-named-like-it",
+    "server": "10.1",
+    "rows": [
+      {
+        "id": "api",
+        "pane": "%3",
+        "session": "work",
+        "tmux": "10.1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%3",
+        "sessions": [
+          "work"
+        ]
+      },
+      {
+        "id": "%9",
+        "sessions": [
+          "api"
+        ]
+      }
+    ],
+    "expect": {
+      "api": {
+        "pane": "%3",
+        "rule": "",
+        "session": "work",
+        "server": "10.1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-followed-row-claims-its-pane",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "f",
+        "pane": "%1",
+        "session": "a",
+        "followed": true
+      },
+      {
+        "id": "h",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "a"
+        ]
+      },
+      {
+        "id": "%2",
+        "sessions": [
+          "a"
+        ]
+      }
+    ],
+    "expect": {
+      "h": {
+        "pane": "%2",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-followed-row-leaves-the-only-other-pane-free",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "f",
+        "pane": "%1",
+        "session": "a",
+        "followed": true
+      },
+      {
+        "id": "h",
+        "pane": "%5",
+        "session": "a",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "a"
+        ]
+      },
+      {
+        "id": "%2",
+        "sessions": [
+          "a"
+        ]
+      }
+    ],
+    "expect": {
+      "h": {
+        "pane": "%2",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-row-without-a-session-answers-to-its-name",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "x",
+        "pane": "%1",
+        "name": "alpha"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "alpha"
+        ]
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "%1",
+        "rule": "",
+        "session": "alpha",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-row-without-a-session-answers-to-its-id",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "alpha",
+        "pane": "%1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "alpha"
+        ]
+      }
+    ],
+    "expect": {
+      "alpha": {
+        "pane": "%1",
+        "rule": "",
+        "session": "alpha",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-row-without-a-session-takes-the-session-of-its-pane",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "x",
+        "pane": "%1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "renamed"
+        ]
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "%1",
+        "rule": "",
+        "session": "renamed",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-renamed-session-on-the-same-server-follows-the-pane",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "x",
+        "pane": "%1",
+        "session": "old",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "new"
+        ]
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "%1",
+        "rule": "",
+        "session": "new",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-restarted-server-does-not-follow-a-pane",
+    "server": "s2",
+    "rows": [
+      {
+        "id": "x",
+        "pane": "%1",
+        "session": "old",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "old"
+        ]
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "%1",
+        "rule": "",
+        "session": "old",
+        "server": "s2"
+      }
+    }
+  },
+  {
+    "name": "collector.a-moved-row-takes-the-one-free-pane-of-its-session",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "x",
+        "pane": "%9",
+        "session": "a",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "a"
+        ]
+      },
+      {
+        "id": "%2",
+        "sessions": [
+          "a"
+        ],
+        "dead": true
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-moved-row-with-two-free-panes-is-ambiguous",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "x",
+        "pane": "%9",
+        "session": "a",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "a"
+        ]
+      },
+      {
+        "id": "%2",
+        "sessions": [
+          "a"
+        ]
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "",
+        "rule": "pane.ambiguous",
+        "session": "a",
+        "server": "s1"
+      }
+    }
+  },
+  {
+    "name": "collector.a-moved-row-with-only-a-dead-pane-is-dead",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "x",
+        "pane": "%9",
+        "session": "a",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "a"
+        ],
+        "dead": true
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "",
+        "rule": "pane.dead",
+        "session": "",
+        "server": ""
+      }
+    }
+  },
+  {
+    "name": "collector.a-row-with-no-pane-is-listed-for-its-listener",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "x"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "x"
+        ]
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "",
+        "rule": "pane.missing",
+        "session": "",
+        "server": ""
+      }
+    }
+  },
+  {
+    "name": "collector.two-rows-do-not-take-one-pane",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "x",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "s1"
+      },
+      {
+        "id": "y",
+        "pane": "%1",
+        "session": "a",
+        "tmux": "s1"
+      }
+    ],
+    "panes": [
+      {
+        "id": "%1",
+        "sessions": [
+          "a"
+        ]
+      },
+      {
+        "id": "%2",
+        "sessions": [
+          "a"
+        ]
+      }
+    ],
+    "expect": {
+      "x": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      },
+      "y": {
+        "pane": "%2",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    }
+  }
 ]

@@ -486,7 +486,9 @@ fn places() {
                 id: r["id"].text().into(),
                 pane: r["pane"].text().into(),
                 session: r["session"].text().into(),
+                name: r["name"].text().into(),
                 server: r["tmux"].text().into(),
+                followed: r["followed"].flag(),
                 ..Target::default()
             })
             .collect();
@@ -509,10 +511,17 @@ fn places() {
             })
             .collect();
         let got = locate(&rows, c["server"].text(), &panes);
+        assert_eq!(
+            got.keys().collect::<Vec<_>>(),
+            c["expect"].object().keys().collect::<Vec<_>>(),
+            "{name}: rows with a place"
+        );
         for (id, want) in c["expect"].object() {
-            let g = got.get(id).cloned().unwrap_or_default();
+            let g = &got[id];
             assert_eq!(g.pane, want["pane"].text(), "{name}: {id} pane");
             assert_eq!(g.rule, want["rule"].text(), "{name}: {id} rule");
+            assert_eq!(g.session, want["session"].text(), "{name}: {id} session");
+            assert_eq!(g.server, want["server"].text(), "{name}: {id} server");
         }
     }
 }
