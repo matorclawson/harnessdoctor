@@ -1,0 +1,13 @@
+[package]
+name = "hd-watch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "A read-only observer of coding-agent seats: regex reflexes, host ground truth, an optional local model. Stands alone; no dependency on any other product."
+
+[dependencies]
+
+[lints]
+workspace = true

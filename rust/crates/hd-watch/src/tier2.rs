@@ -1,0 +1,227 @@
+//! Tier 2, every 30 seconds, in about 20 ms: classic text statistics, and what
+//! the host itself says. The seat's own account of its work is never taken as
+//! evidence: git and the logs are.
+
+use std::collections::BTreeMap;
+
+use crate::state::{Action, State, Verdict};
+
+/// What the host says, read from outside the seat.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Truth {
+    /// `git rev-parse HEAD`, or empty.
+    pub head: String,
+    /// `git diff --shortstat`, or empty.
+    pub diff: String,
+    /// The subject of the last commit, or empty.
+    pub subject: String,
+    /// Unread messages, where they can be counted.
+    pub oai_unread: Option<u32>,
+}
+
+pub struct Input<'a> {
+    /// The seat's latest turns, oldest first.
+    pub turns: &'a [String],
+    /// How many write-tool calls each of those turns made.
+    pub writes: &'a [u32],
+    /// What the host says now, and when the seat was last known to change.
+    pub now: &'a Truth,
+    pub before: &'a Truth,
+    /// For how many ticks in a row the seat has been shown as active.
+    pub active_ticks: u32,
+    /// The vendor log tails (`~/.claude/projects`, `~/.codex/sessions`) have not grown.
+    pub log_flat: bool,
+}
+
+const SIMILAR: f64 = 0.85;
+
+fn tokens(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// The share of words two texts have in common, over the words either has.
+pub fn jaccard(a: &str, b: &str) -> f64 {
+    let (x, y): (std::collections::BTreeSet<_>, std::collections::BTreeSet<_>) = (
+        tokens(a).into_iter().collect(),
+        tokens(b).into_iter().collect(),
+    );
+    if x.is_empty() || y.is_empty() {
+        return 0.0;
+    }
+    x.intersection(&y).count() as f64 / x.union(&y).count() as f64
+}
+
+/// The cosine of the angle between two texts' word counts.
+pub fn cosine(a: &str, b: &str) -> f64 {
+    let count = |s: &str| {
+        let mut m: BTreeMap<String, f64> = BTreeMap::new();
+        for t in tokens(s) {
+            *m.entry(t).or_default() += 1.0;
+        }
+        m
+    };
+    let (x, y) = (count(a), count(b));
+    let dot: f64 = x
+        .iter()
+        .map(|(k, v)| v * y.get(k).copied().unwrap_or(0.0))
+        .sum();
+    let norm = |m: &BTreeMap<String, f64>| m.values().map(|v| v * v).sum::<f64>().sqrt();
+    if norm(&x) == 0.0 || norm(&y) == 0.0 {
+        return 0.0;
+    }
+    dot / (norm(&x) * norm(&y))
+}
+
+fn alike(a: &str, b: &str) -> bool {
+    jaccard(a, b).max(cosine(a, b)) > SIMILAR
+}
+
+/// What the statistics and the host settle, or `None` if they settle nothing.
+pub fn classify(i: &Input) -> Option<Verdict> {
+    let n = i.turns.len();
+    if n >= 3 && alike(&i.turns[n - 1], &i.turns[n - 2]) && alike(&i.turns[n - 2], &i.turns[n - 3])
+    {
+        return Some(Verdict::new(
+            State::ZombieSpin,
+            Action::NudgeSeat,
+            "the last turns say the same thing",
+        ));
+    }
+    if n >= 3 && i.writes.len() == n {
+        let earlier: usize = i.turns[..n - 1].iter().map(|t| t.len()).sum::<usize>() / (n - 1);
+        if i.turns[n - 1].len() * 4 < earlier && i.writes[n - 1] == 0 {
+            return Some(Verdict::new(
+                State::ZombieSpin,
+                Action::Investigate,
+                "the replies have collapsed in length and nothing is written",
+            ));
+        }
+    }
+    let unchanged = i.now.head == i.before.head && i.now.diff == i.before.diff;
+    if i.active_ticks >= 3 && unchanged && i.log_flat {
+        return Some(if i.now.oai_unread.unwrap_or(0) > 0 {
+            Verdict::new(
+                State::BlockedWaiting,
+                Action::NudgeSeat,
+                "mail is unread and nothing changes",
+            )
+        } else {
+            Verdict::new(
+                State::ZombieSpin,
+                Action::Investigate,
+                "shown as active, yet git and the logs do not change",
+            )
+        });
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input<'a>(
+        turns: &'a [String],
+        writes: &'a [u32],
+        now: &'a Truth,
+        before: &'a Truth,
+        ticks: u32,
+        flat: bool,
+    ) -> Input<'a> {
+        Input {
+            turns,
+            writes,
+            now,
+            before,
+            active_ticks: ticks,
+            log_flat: flat,
+        }
+    }
+
+    fn t(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn similarity_of_texts() {
+        assert!(jaccard("the tests pass now", "the tests pass now") > 0.99);
+        assert!(jaccard("alpha beta", "gamma delta") < 0.01);
+        assert!(cosine("a a b", "a a b") > 0.99);
+        assert_eq!(jaccard("", "x"), 0.0);
+    }
+
+    #[test]
+    fn a_seat_that_repeats_itself_is_spinning() {
+        let turns = t(&[
+            "I will now check the build again and report",
+            "I will now check the build again and report.",
+            "I will now check the build again, and report",
+        ]);
+        let h = Truth::default();
+        let v = classify(&input(&turns, &[0, 0, 0], &h, &h, 0, false)).unwrap();
+        assert_eq!((v.state, v.action), (State::ZombieSpin, Action::NudgeSeat));
+    }
+
+    #[test]
+    fn different_turns_are_not_spinning() {
+        let turns = t(&[
+            "Reading the parser",
+            "Wrote tests for the escapes and ran them",
+            "Opened the pull request for review",
+        ]);
+        let h = Truth::default();
+        assert_eq!(classify(&input(&turns, &[0, 2, 0], &h, &h, 0, false)), None);
+    }
+
+    #[test]
+    fn replies_that_collapse_with_no_writes_are_flagged() {
+        let long = "x ".repeat(200);
+        let turns = t(&[&long, &long.replace('x', "y"), "ok"]);
+        let h = Truth::default();
+        let v = classify(&input(&turns, &[3, 2, 0], &h, &h, 0, false)).unwrap();
+        assert_eq!(v.state, State::ZombieSpin);
+        // The same short reply after a write is work.
+        assert_eq!(classify(&input(&turns, &[3, 2, 1], &h, &h, 0, false)), None);
+    }
+
+    #[test]
+    fn active_with_no_change_anywhere_is_flagged_only_after_three_ticks() {
+        let h = Truth {
+            head: "abc".into(),
+            ..Truth::default()
+        };
+        assert_eq!(classify(&input(&[], &[], &h, &h, 2, true)), None);
+        assert_eq!(
+            classify(&input(&[], &[], &h, &h, 3, true)).unwrap().state,
+            State::ZombieSpin
+        );
+        // A log that grows is activity.
+        assert_eq!(classify(&input(&[], &[], &h, &h, 5, false)), None);
+        // A commit is activity.
+        let moved = Truth {
+            head: "def".into(),
+            ..Truth::default()
+        };
+        assert_eq!(classify(&input(&[], &[], &moved, &h, 5, true)), None);
+    }
+
+    #[test]
+    fn unread_mail_with_no_change_is_waiting_not_spinning() {
+        let h = Truth {
+            head: "abc".into(),
+            ..Truth::default()
+        };
+        let now = Truth {
+            oai_unread: Some(2),
+            ..h.clone()
+        };
+        let v = classify(&input(&[], &[], &now, &h, 4, true)).unwrap();
+        assert_eq!(
+            (v.state, v.action),
+            (State::BlockedWaiting, Action::NudgeSeat)
+        );
+    }
+}

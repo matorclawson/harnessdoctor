@@ -3,7 +3,7 @@
 # has passed all of its rows. See README.md.
 [workspace]
 resolver = "2"
-members = ["crates/census"]
+members = ["crates/census", "crates/hd-watch"]
 
 [workspace.package]
 version = "0.0.0"

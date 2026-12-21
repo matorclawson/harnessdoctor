@@ -1,0 +1,220 @@
+//! Tier 1, every 10 seconds, in well under 10 ms: reflexes on the screen text.
+//! A prompt that waits for a person, a context that is used up, a queue that is
+//! empty, a seat that has been closed out: each is read off the last lines of
+//! the screen, with no model and no history.
+
+use crate::state::{Action, State, Verdict};
+
+/// How many of the last lines a prompt or a limit is looked for in: a live one
+/// is at the bottom, and an old one scrolled up is not live.
+const BOTTOM: usize = 15;
+const TAIL: usize = 40;
+
+fn last_lines(screen: &str, n: usize) -> Vec<String> {
+    let lines: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(n)..]
+        .iter()
+        .map(|l| l.to_lowercase())
+        .collect()
+}
+
+/// `needle` (lower case) anywhere in a line, with no digit before it.
+fn at_edge(line: &str, needle: &str) -> bool {
+    line.match_indices(needle).any(|(i, _)| {
+        !line[..i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_ascii_digit())
+    })
+}
+
+/// `word` and then, later in the line, `rev` and a digit: "closeout-x rev12".
+fn word_then_rev(line: &str, word: &str) -> bool {
+    line.find(word).is_some_and(|i| {
+        let rest = &line[i + word.len()..];
+        rest.match_indices("rev").any(|(j, _)| {
+            rest[j + 3..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit())
+        })
+    })
+}
+
+/// A held revision: "held-rev" and a digit.
+fn held_rev(line: &str) -> bool {
+    line.match_indices("held-rev").any(|(i, _)| {
+        line[i + 8..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit())
+    })
+}
+
+const PROMPTS: [&str; 9] = [
+    "yes, i trust this folder",
+    "no, exit",
+    "[y/n]",
+    "(y/n)",
+    "password:",
+    "do you want to allow",
+    "do you want to proceed",
+    "allow once",
+    "waiting for your approval",
+];
+
+/// What the screen settles at once, or `None` if it settles nothing.
+pub fn reflex(screen: &str, pane_dead: bool) -> Option<Verdict> {
+    if pane_dead {
+        return Some(Verdict::new(
+            State::ZombieSpin,
+            Action::Investigate,
+            "the pane is dead",
+        ));
+    }
+    let bottom = last_lines(screen, BOTTOM);
+    if let Some(p) = PROMPTS
+        .iter()
+        .find(|p| bottom.iter().any(|l| l.contains(*p)))
+    {
+        return Some(Verdict::new(
+            State::PromptStuck,
+            Action::EscalateArchitect,
+            &format!("a prompt waits for a person: {p}"),
+        ));
+    }
+    if bottom.iter().any(|l| {
+        l.contains("context limit reached")
+            || at_edge(l, "0% remaining")
+            || at_edge(l, "0% context left")
+    }) {
+        return Some(Verdict::new(
+            State::CtxExhausted,
+            Action::FlushSession,
+            "the context is used up",
+        ));
+    }
+    let tail = last_lines(screen, TAIL);
+    for l in &tail {
+        let refused =
+            l.contains("seat-offline") && (l.contains("refused") || l.contains("status 3"));
+        if refused
+            || word_then_rev(l, "closeout-")
+            || held_rev(l)
+            || l.contains("apply for daybreak")
+        {
+            return Some(Verdict::new(
+                State::ZombieSpin,
+                Action::Investigate,
+                "the seat is closed out or refused, and still shown as live",
+            ));
+        }
+    }
+    if bottom.iter().any(|l| l.contains("queue empty")) {
+        return Some(Verdict::new(
+            State::IdleClean,
+            Action::None,
+            "the queue is empty",
+        ));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is(screen: &str, state: State, action: Action) {
+        let v = reflex(screen, false).unwrap_or_else(|| panic!("no verdict for {screen:?}"));
+        assert_eq!((v.state, v.action), (state, action), "{screen:?}");
+    }
+
+    #[test]
+    fn prompts_wait_for_a_person() {
+        is(
+            "Do you trust the files?\n 1. Yes, I trust this folder\n 2. No, exit\n",
+            State::PromptStuck,
+            Action::EscalateArchitect,
+        );
+        is(
+            "Overwrite? [y/N]",
+            State::PromptStuck,
+            Action::EscalateArchitect,
+        );
+        is(
+            "sudo\nPassword:",
+            State::PromptStuck,
+            Action::EscalateArchitect,
+        );
+        is(
+            "Do you want to allow this tool?",
+            State::PromptStuck,
+            Action::EscalateArchitect,
+        );
+    }
+
+    #[test]
+    fn a_prompt_that_scrolled_away_is_not_live() {
+        let mut s = String::from("Overwrite? [y/N]\n");
+        for i in 0..30 {
+            s.push_str(&format!("working on step {i}\n"));
+        }
+        assert_eq!(reflex(&s, false), None);
+    }
+
+    #[test]
+    fn a_used_up_context_is_flushed() {
+        is(
+            "some output\nContext limit reached. Run /compact",
+            State::CtxExhausted,
+            Action::FlushSession,
+        );
+        is(
+            "status: 0% remaining",
+            State::CtxExhausted,
+            Action::FlushSession,
+        );
+        assert_eq!(reflex("status: 10% remaining", false), None);
+        assert_eq!(reflex("status: 70% remaining", false), None);
+    }
+
+    #[test]
+    fn an_empty_queue_is_idle_and_decided_here() {
+        is("all done\nqueue empty", State::IdleClean, Action::None);
+    }
+
+    #[test]
+    fn a_seat_that_was_closed_out_is_a_zombie() {
+        is(
+            "seat-offline harnessdoctor-maintainer: refused",
+            State::ZombieSpin,
+            Action::Investigate,
+        );
+        is(
+            "seat-offline x failed with status 3",
+            State::ZombieSpin,
+            Action::Investigate,
+        );
+        is(
+            "wrote CLOSEOUT-harnessdoctor rev12 to the org",
+            State::ZombieSpin,
+            Action::Investigate,
+        );
+        is("held-rev7 ready", State::ZombieSpin, Action::Investigate);
+        is("Apply for Daybreak", State::ZombieSpin, Action::Investigate);
+        assert_eq!(reflex("CLOSEOUT-x without a revision", false), None);
+        assert_eq!(reflex("held-revision", false), None);
+    }
+
+    #[test]
+    fn a_dead_pane_is_a_zombie_whatever_it_shows() {
+        let v = reflex("queue empty", true).unwrap();
+        assert_eq!(v.state, State::ZombieSpin);
+    }
+
+    #[test]
+    fn plain_work_settles_nothing() {
+        assert_eq!(reflex("Compiling hd-watch v0.0.0\nfinished", false), None);
+        assert_eq!(reflex("", false), None);
+    }
+}
