@@ -12,12 +12,47 @@ pub enum Json {
     Null,
     Bool(bool),
     Number(i64),
+    /// A number that is not whole, as written.
+    Fraction(String),
     Text(String),
     List(Vec<Json>),
     Object(BTreeMap<String, Json>),
 }
 
 impl Json {
+    /// The value written out again, as compact JSON.
+    pub fn raw(&self) -> String {
+        match self {
+            Json::Null => "null".into(),
+            Json::Bool(b) => b.to_string(),
+            Json::Number(n) => n.to_string(),
+            Json::Fraction(f) => f.clone(),
+            Json::Text(t) => {
+                let mut o = String::from("\"");
+                for c in t.chars() {
+                    match c {
+                        '"' => o.push_str("\\\""),
+                        '\\' => o.push_str("\\\\"),
+                        c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+                        c => o.push(c),
+                    }
+                }
+                o.push('"');
+                o
+            }
+            Json::List(l) => format!(
+                "[{}]",
+                l.iter().map(Json::raw).collect::<Vec<_>>().join(",")
+            ),
+            Json::Object(m) => format!(
+                "{{{}}}",
+                m.iter()
+                    .map(|(k, v)| format!("{}:{}", Json::Text(k.clone()).raw(), v.raw()))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+        }
+    }
     pub fn text(&self) -> &str {
         match self {
             Json::Text(s) => s,
@@ -137,14 +172,23 @@ fn value(c: &mut Vec<char>) -> Json {
         }
         first => {
             let mut word = String::from(first);
-            while c.last().is_some_and(|c| c.is_ascii_alphanumeric()) {
+            while c
+                .last()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-'))
+            {
                 word.push(next(c));
             }
             match word.as_str() {
                 "null" => Json::Null,
                 "true" => Json::Bool(true),
                 "false" => Json::Bool(false),
-                n => Json::Number(n.parse().expect("a whole number")),
+                n => match n.parse() {
+                    Ok(w) => Json::Number(w),
+                    Err(_) => {
+                        n.parse::<f64>().expect("a number");
+                        Json::Fraction(n.to_string())
+                    }
+                },
             }
         }
     }

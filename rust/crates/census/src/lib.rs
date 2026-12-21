@@ -7,6 +7,7 @@ pub mod command;
 pub mod facts;
 pub mod find;
 mod go;
+pub mod inventory;
 mod json;
 pub mod logs;
 mod parse;

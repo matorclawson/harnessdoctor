@@ -861,3 +861,25 @@ fn census_report() {
         assert_eq!(got, c["want"].text(), "{}", c["name"].text());
     }
 }
+
+#[test]
+fn inventory() {
+    use harnessdoctor_census::inventory::parse_inventory;
+    for c in cases("inventory.json") {
+        let name = c["name"].text();
+        let raw = c["inventory"].raw();
+        let got = parse_inventory(raw.as_bytes());
+        let want = &c["want"];
+        assert_eq!(got.is_err(), want["error"].flag(), "{name}: {got:?}");
+        if let Ok(inv) = got {
+            let ids: Vec<String> = inv.seats.iter().map(|t| t.id.clone()).collect();
+            let want_ids: Vec<String> = want["ids"]
+                .list()
+                .iter()
+                .map(|v| v.text().to_string())
+                .collect();
+            assert_eq!(ids, want_ids, "{name}");
+            assert_eq!(inv.registered as i64, want["registered"].number(), "{name}");
+        }
+    }
+}

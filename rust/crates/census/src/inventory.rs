@@ -1,0 +1,394 @@
+//! Reading a session inventory: what it accepts and refuses, and which of the
+//! discovered rows it admits. Port of `parseInventory`, `admitted` and the
+//! identifier rules of `onboarding.go`. Only the fields these rules read are
+//! modelled; a wrong type in any other field is not noticed here.
+
+use std::collections::BTreeSet;
+
+use crate::find::Target;
+
+/// What was read of an inventory.
+#[derive(Clone, Debug, Default)]
+pub struct Inventory {
+    /// The registered rows, then the discovered rows that are in use.
+    pub seats: Vec<Target>,
+    /// How many of `seats` were registered.
+    pub registered: usize,
+    pub discover: bool,
+    pub follow: bool,
+    pub found: Vec<Target>,
+}
+
+enum J {
+    Null,
+    Bool(bool),
+    Num(String),
+    Str(String),
+    Arr(Vec<J>),
+    Obj(Vec<(String, J)>),
+}
+
+struct P<'a> {
+    s: &'a [u8],
+    i: usize,
+}
+
+impl P<'_> {
+    fn ws(&mut self) {
+        while self.i < self.s.len() && matches!(self.s[self.i], b' ' | b'\t' | b'\n' | b'\r') {
+            self.i += 1;
+        }
+    }
+    fn eat(&mut self, w: &str) -> Result<(), String> {
+        if self.s[self.i..].starts_with(w.as_bytes()) {
+            self.i += w.len();
+            Ok(())
+        } else {
+            Err("invalid JSON".into())
+        }
+    }
+    fn value(&mut self, depth: usize) -> Result<J, String> {
+        if depth > 10000 {
+            return Err("nesting too deep".into());
+        }
+        self.ws();
+        match self.s.get(self.i) {
+            Some(b'n') => self.eat("null").map(|_| J::Null),
+            Some(b't') => self.eat("true").map(|_| J::Bool(true)),
+            Some(b'f') => self.eat("false").map(|_| J::Bool(false)),
+            Some(b'"') => self.string().map(J::Str),
+            Some(b'[') => {
+                self.i += 1;
+                let mut v = Vec::new();
+                self.ws();
+                if self.s.get(self.i) == Some(&b']') {
+                    self.i += 1;
+                    return Ok(J::Arr(v));
+                }
+                loop {
+                    v.push(self.value(depth + 1)?);
+                    self.ws();
+                    match self.s.get(self.i) {
+                        Some(b',') => self.i += 1,
+                        Some(b']') => {
+                            self.i += 1;
+                            return Ok(J::Arr(v));
+                        }
+                        _ => return Err("invalid JSON".into()),
+                    }
+                }
+            }
+            Some(b'{') => {
+                self.i += 1;
+                let mut v = Vec::new();
+                self.ws();
+                if self.s.get(self.i) == Some(&b'}') {
+                    self.i += 1;
+                    return Ok(J::Obj(v));
+                }
+                loop {
+                    self.ws();
+                    if self.s.get(self.i) != Some(&b'"') {
+                        return Err("invalid JSON".into());
+                    }
+                    let k = self.string()?;
+                    self.ws();
+                    self.eat(":")?;
+                    v.push((k, self.value(depth + 1)?));
+                    self.ws();
+                    match self.s.get(self.i) {
+                        Some(b',') => self.i += 1,
+                        Some(b'}') => {
+                            self.i += 1;
+                            return Ok(J::Obj(v));
+                        }
+                        _ => return Err("invalid JSON".into()),
+                    }
+                }
+            }
+            Some(b'-' | b'0'..=b'9') => {
+                let st = self.i;
+                while self.i < self.s.len()
+                    && matches!(
+                        self.s[self.i],
+                        b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'
+                    )
+                {
+                    self.i += 1;
+                }
+                let t = std::str::from_utf8(&self.s[st..self.i]).unwrap_or("");
+                // The JSON number grammar: no leading zeros, digits around a point.
+                let b = t.strip_prefix('-').unwrap_or(t).as_bytes();
+                let int_end = b
+                    .iter()
+                    .position(|c| !c.is_ascii_digit())
+                    .unwrap_or(b.len());
+                let ok = int_end > 0
+                    && (b[0] != b'0' || int_end == 1)
+                    && t.parse::<f64>().is_ok()
+                    && !t.ends_with(['.', 'e', 'E', '+', '-'])
+                    && !t.contains(".e")
+                    && !t.contains(".E");
+                if ok {
+                    Ok(J::Num(t.to_string()))
+                } else {
+                    Err("invalid JSON".into())
+                }
+            }
+            _ => Err("invalid JSON".into()),
+        }
+    }
+    fn string(&mut self) -> Result<String, String> {
+        self.i += 1;
+        let mut out: Vec<u16> = Vec::new();
+        loop {
+            let c = *self.s.get(self.i).ok_or("invalid JSON")?;
+            self.i += 1;
+            match c {
+                b'"' => return Ok(String::from_utf16_lossy(&out)),
+                b'\\' => {
+                    let e = *self.s.get(self.i).ok_or("invalid JSON")?;
+                    self.i += 1;
+                    let ch = match e {
+                        b'"' => '"',
+                        b'\\' => '\\',
+                        b'/' => '/',
+                        b'b' => '\u{8}',
+                        b'f' => '\u{c}',
+                        b'n' => '\n',
+                        b'r' => '\r',
+                        b't' => '\t',
+                        b'u' => {
+                            let h = self.s.get(self.i..self.i + 4).ok_or("invalid JSON")?;
+                            let h = std::str::from_utf8(h).map_err(|_| "invalid JSON")?;
+                            let n = u16::from_str_radix(h, 16).map_err(|_| "invalid JSON")?;
+                            self.i += 4;
+                            out.push(n);
+                            continue;
+                        }
+                        _ => return Err("invalid JSON".into()),
+                    };
+                    out.push(ch as u16);
+                }
+                0..=0x1f => return Err("invalid JSON".into()),
+                _ => {
+                    // A run of UTF-8 bytes up to the next special one.
+                    let st = self.i - 1;
+                    while self.i < self.s.len()
+                        && !matches!(self.s[self.i], b'"' | b'\\' | 0..=0x1f)
+                    {
+                        self.i += 1;
+                    }
+                    let t = String::from_utf8_lossy(&self.s[st..self.i]);
+                    out.extend(t.encode_utf16());
+                }
+            }
+        }
+    }
+}
+
+fn parse_json(b: &[u8]) -> Result<J, String> {
+    let mut p = P { s: b, i: 0 };
+    let v = p.value(0)?;
+    p.ws();
+    if p.i != b.len() {
+        return Err("invalid JSON".into());
+    }
+    Ok(v)
+}
+
+/// The members a Go struct field takes: the exact name wins, else any that
+/// matches without regard to case; the last of them wins.
+fn member<'a>(o: &'a [(String, J)], name: &str) -> Option<&'a J> {
+    o.iter()
+        .rev()
+        .find(|(k, _)| k == name)
+        .or_else(|| o.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case(name)))
+        .map(|(_, v)| v)
+}
+
+fn text(o: &[(String, J)], name: &str) -> Result<String, String> {
+    match member(o, name) {
+        None | Some(J::Null) => Ok(String::new()),
+        Some(J::Str(s)) => Ok(s.clone()),
+        Some(_) => Err(format!("{name} is not text")),
+    }
+}
+
+fn flag(o: &[(String, J)], name: &str) -> Result<bool, String> {
+    match member(o, name) {
+        None | Some(J::Null) => Ok(false),
+        Some(J::Bool(b)) => Ok(*b),
+        Some(_) => Err(format!("{name} is not true or false")),
+    }
+}
+
+fn whole(o: &[(String, J)], name: &str) -> Result<i64, String> {
+    match member(o, name) {
+        None | Some(J::Null) => Ok(0),
+        Some(J::Num(n)) => n
+            .parse::<i64>()
+            .map_err(|_| format!("{name} is not a whole number")),
+        Some(_) => Err(format!("{name} is not a number")),
+    }
+}
+
+fn target(j: &J) -> Result<Target, String> {
+    let o = match j {
+        J::Obj(o) => o,
+        _ => return Err("a row is not an object".into()),
+    };
+    Ok(Target {
+        id: text(o, "id")?,
+        cli: text(o, "cli")?,
+        host: text(o, "host")?,
+        pane: text(o, "pane")?,
+        log: text(o, "log")?.into(),
+        process_name: text(o, "processname")?,
+        checkout: text(o, "checkout")?,
+        name: text(o, "name")?,
+        session: text(o, "session")?,
+        server: text(o, "tmux")?,
+        followed: flag(o, "followed")?,
+        window: whole(o, "window")?,
+        ..Target::default()
+    })
+}
+
+fn rows(o: &[(String, J)], name: &str) -> Result<Option<Vec<Target>>, String> {
+    match member(o, name) {
+        None | Some(J::Null) => Ok(None),
+        Some(J::Arr(a)) => a.iter().map(target).collect::<Result<_, _>>().map(Some),
+        Some(_) => Err(format!("{name} is not a list")),
+    }
+}
+
+/// An identifier: 1 to 80 of letters, digits, underscore, dot and hyphen, and
+/// not "." or "..".
+pub fn valid_id(s: &str) -> bool {
+    s != "."
+        && s != ".."
+        && (1..=80).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
+}
+
+/// A harness is whatever runs a session. Any identifier is accepted.
+pub fn valid_harness(s: &str) -> bool {
+    s == "Claude Code" || valid_id(s)
+}
+
+/// `%` and digits only.
+pub fn exact_pane(s: &str) -> bool {
+    s.strip_prefix('%')
+        .is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// Which discovered rows are in use: none while discovery is off or following
+/// keeps the list, and never one that a registered row contradicts.
+pub fn admitted(seats: &[Target], found: &[Target], discover: bool, follow: bool) -> Vec<usize> {
+    if !discover || follow {
+        return Vec::new();
+    }
+    let mut ids: BTreeSet<&str> = seats.iter().map(|t| t.id.as_str()).collect();
+    let mut panes: BTreeSet<(&str, &str)> = seats
+        .iter()
+        .map(|t| (t.host.as_str(), t.pane.as_str()))
+        .collect();
+    let mut use_ = Vec::new();
+    for (i, t) in found.iter().enumerate() {
+        let key = (t.host.as_str(), t.pane.as_str());
+        if valid_id(&t.id)
+            && valid_id(&t.host)
+            && valid_harness(&t.cli)
+            && exact_pane(&t.pane)
+            && !ids.contains(t.id.as_str())
+            && !panes.contains(&key)
+        {
+            ids.insert(&t.id);
+            panes.insert(key);
+            use_.push(i);
+        }
+    }
+    use_
+}
+
+/// Reads an inventory, refusing what the collector refuses.
+pub fn parse_inventory(b: &[u8]) -> Result<Inventory, String> {
+    let root = parse_json(b)?;
+    let o = match &root {
+        J::Obj(o) => o,
+        _ => return Err("an inventory is an object".into()),
+    };
+    let seats = rows(o, "seats")?;
+    let sessions = rows(o, "sessions")?;
+    let mut seats = match (seats, sessions) {
+        (Some(_), Some(_)) => return Err("choose one session inventory key".into()),
+        (Some(s), None) | (None, Some(s)) => s,
+        (None, None) => Vec::new(),
+    };
+    let found = rows(o, foundkey())?.unwrap_or_default();
+    let (discover, follow) = (flag(o, "discover")?, flag(o, "follow")?);
+    let (tokens, idle) = (whole(o, "contexttokens")?, whole(o, "idleseconds")?);
+    let (stale, loops, alert) = (
+        whole(o, "staleseconds")?,
+        whole(o, "loopsamples")?,
+        whole(o, "alertseconds")?,
+    );
+    let fraction = match member(o, "contextfraction") {
+        None | Some(J::Null) => 0.0,
+        Some(J::Num(n)) => n.parse::<f64>().map_err(|_| "invalid fraction")?,
+        Some(_) => return Err("contextFraction is not a number".into()),
+    };
+    if tokens < 0
+        || idle < 0
+        || stale <= 0
+        || fraction <= 0.0
+        || fraction > 1.0
+        || loops < 2
+        || alert <= 0
+    {
+        return Err("invalid thresholds".into());
+    }
+    let mut seen = BTreeSet::new();
+    let mut panes = BTreeSet::new();
+    for t in &seats {
+        let key = (t.host.clone(), t.pane.clone());
+        if !exact_pane(&t.pane) || panes.contains(&key) {
+            return Err(format!(
+                "session {:?} needs a unique %N pane on its host",
+                t.id
+            ));
+        }
+        panes.insert(key);
+        if !t.name.is_empty() && !valid_id(&t.name) {
+            return Err("invalid session name".into());
+        }
+        if !valid_id(&t.id)
+            || !valid_id(&t.host)
+            || seen.contains(&t.id)
+            || t.pane.is_empty()
+            || !valid_harness(&t.cli)
+        {
+            return Err("invalid session configuration".into());
+        }
+        seen.insert(t.id.clone());
+    }
+    let registered = seats.len();
+    for i in admitted(&seats.clone(), &found, discover, follow) {
+        let mut t = found[i].clone();
+        t.discovered = true;
+        seats.push(t);
+    }
+    Ok(Inventory {
+        seats,
+        registered,
+        discover,
+        follow,
+        found,
+    })
+}
+
+fn foundkey() -> &'static str {
+    "discovered"
+}
