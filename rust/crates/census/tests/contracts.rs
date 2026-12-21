@@ -526,6 +526,120 @@ fn places() {
     }
 }
 
+#[test]
+fn judge() {
+    for c in cases("judge.json") {
+        let name = c["name"].text();
+        let rows: Vec<Target> = c["rows"]
+            .list()
+            .iter()
+            .map(|r| Target {
+                id: r["id"].text().into(),
+                cli: r["cli"].text().into(),
+                pane: r["pane"].text().into(),
+                session: r["session"].text().into(),
+                name: r["name"].text().into(),
+                followed: r["followed"].flag(),
+                ..Target::default()
+            })
+            .collect();
+        let mut sample = Sample {
+            server: c["server"].text().into(),
+            ..Sample::default()
+        };
+        for (id, p) in c["panes"].object() {
+            sample.panes.insert(
+                id.clone(),
+                SampledPane {
+                    pid: p["pid"].number(),
+                    dead: p["dead"].flag(),
+                    sessions: p["sessions"]
+                        .list()
+                        .iter()
+                        .map(|s| s.text().into())
+                        .collect(),
+                },
+            );
+        }
+        for (id, p) in c["places"].object() {
+            sample.places.insert(
+                id.clone(),
+                Placement {
+                    pane: p["pane"].text().into(),
+                    rule: p["rule"].text().into(),
+                    session: p["session"].text().into(),
+                    server: p["server"].text().into(),
+                },
+            );
+        }
+        let table: Option<Vec<Process>> = match &c["processes"] {
+            Json::Null => None,
+            list => Some(
+                list.list()
+                    .iter()
+                    .map(|p| Process {
+                        pid: p["pid"].number(),
+                        parent: p["parent"].number(),
+                        name: p["name"].bytes(),
+                        args: p["args"].list().iter().map(Json::bytes).collect(),
+                        foreign: p["foreign"].flag(),
+                    })
+                    .collect(),
+            ),
+        };
+        sample.judge(&rows, table.as_deref());
+        let want = &c["want"];
+        let places: Vec<(&String, [&str; 4])> = sample
+            .places
+            .iter()
+            .map(|(id, p)| (id, [&*p.pane, &*p.rule, &*p.session, &*p.server]))
+            .collect();
+        let wanted: Vec<(&String, [&str; 4])> = want["places"]
+            .object()
+            .iter()
+            .map(|(id, p)| {
+                (
+                    id,
+                    [
+                        p["pane"].text(),
+                        p["rule"].text(),
+                        p["session"].text(),
+                        p["server"].text(),
+                    ],
+                )
+            })
+            .collect();
+        assert_eq!(places, wanted, "{name}: places");
+        let running: Vec<(&String, &str)> = sample
+            .running
+            .iter()
+            .map(|(k, v)| (k, v.as_str()))
+            .collect();
+        let wanted: Vec<(&String, &str)> = want["running"]
+            .object()
+            .iter()
+            .map(|(k, v)| (k, v.text()))
+            .collect();
+        assert_eq!(running, wanted, "{name}: running");
+        let set = |s: &std::collections::BTreeSet<String>| s.iter().cloned().collect::<Vec<_>>();
+        let list = |k: &str| {
+            want[k]
+                .list()
+                .iter()
+                .map(|v| v.text().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(set(&sample.exited), list("exited"), "{name}: exited");
+        assert_eq!(set(&sample.headless), list("headless"), "{name}: headless");
+        assert_eq!(
+            set(&sample.listening),
+            list("listening"),
+            "{name}: listening"
+        );
+        assert_eq!(sample.blind, want["blind"].flag(), "{name}: blind");
+    }
+}
+
 fn process_without_args(p: &Json) -> Process {
     Process {
         pid: p["pid"].number(),

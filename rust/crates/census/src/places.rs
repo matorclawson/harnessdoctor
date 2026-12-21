@@ -4,7 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::find::{Placement, SampledPane, Target};
+use crate::find::{session_name, Placement, Sample, SampledPane, Target};
+use crate::{listener_seat, take_census, Process, Tree};
 
 /// Finds the pane of every hand-registered row, by session name. `server` is
 /// the tmux server the sweep listed.
@@ -119,4 +120,191 @@ pub fn locate(
         out.insert(t.id.clone(), placed);
     }
     out
+}
+
+/// Whether a row says a harness runs it.
+fn runs_harness(t: &Target) -> bool {
+    matches!(t.cli.as_str(), "Codex" | "Claude Code" | "agy")
+}
+
+/// The seat names a row's pane answers to.
+fn names_of<'a>(p: &'a SampledPane, t: &'a Target) -> Vec<&'a [u8]> {
+    [t.id.as_str(), session_name(t)]
+        .into_iter()
+        .chain(p.sessions.iter().map(String::as_str))
+        .map(str::as_bytes)
+        .collect()
+}
+
+impl Sample {
+    /// Adds what the process table says about a sweep: which missing sessions
+    /// still have a mail listener or a harness it started, and which harness
+    /// rows have lost theirs. A row whose harness now runs in another pane of
+    /// its session moves there. Without a table nothing of this is known.
+    pub fn judge(&mut self, targets: &[Target], table: Option<&[Process]>) {
+        self.listening.clear();
+        self.exited.clear();
+        self.headless.clear();
+        let Some(table) = table else {
+            self.blind = true;
+            return;
+        };
+        for h in take_census(table, &self.census_panes()).headless {
+            // A run outside every pane that a mail listener started is that seat's.
+            if !h.seat.is_empty() {
+                self.headless
+                    .insert(String::from_utf8_lossy(&h.seat).into_owned());
+            }
+        }
+        for p in table {
+            if let Some(seat) = listener_seat(p) {
+                self.listening
+                    .insert(String::from_utf8_lossy(seat).into_owned());
+            }
+        }
+        let tree = Tree::of(table);
+        let mut claimed: BTreeSet<String> = BTreeSet::new();
+        for t in targets {
+            match self.places.get(&t.id) {
+                Some(p) if !p.pane.is_empty() => {
+                    claimed.insert(p.pane.clone());
+                }
+                _ if t.followed => {
+                    claimed.insert(t.pane.clone());
+                }
+                _ => {}
+            }
+        }
+        // A row follows what runs: its seat may have been restarted in another harness.
+        let mut targets = targets.to_vec();
+        self.running.clear();
+        for t in &mut targets {
+            if let Some(cli) = self.running_for(&tree, t) {
+                self.running.insert(t.id.clone(), cli.to_string());
+                t.cli = cli.to_string();
+            }
+        }
+        for t in &targets {
+            let placed = self.places.get(&t.id).cloned();
+            let place = placed.clone().unwrap_or_default();
+            if runs_harness(t) && place.rule == "pane.ambiguous" {
+                self.settle(&tree, t, &place, &mut claimed);
+                continue;
+            }
+            if !runs_harness(t)
+                || placed.is_some() && !place.rule.is_empty() && place.rule != "pane.dead"
+            {
+                continue;
+            }
+            let mut pane = self.pane(t).to_string();
+            let mut session = session_name(t).to_string();
+            let mut own = self.panes.get(&pane).cloned();
+            if place.rule == "pane.dead" {
+                pane.clear();
+                own = None;
+            } else if let Some(o) = &own {
+                session = o.sessions[0].clone();
+                if placed.is_some() {
+                    session = place.session.clone();
+                }
+            }
+            if own
+                .as_ref()
+                .is_some_and(|o| !o.dead && tree.harness(o.pid, &names_of(o, t)).is_some())
+            {
+                continue;
+            }
+            let mut other = String::new();
+            for (id, p) in &self.panes {
+                if !p.sessions.contains(&session) || p.dead {
+                    continue;
+                }
+                if *id != pane
+                    && !claimed.contains(id)
+                    && other.is_empty()
+                    && tree.runs(p.pid, &t.cli, &names_of(p, t))
+                {
+                    other = id.clone();
+                }
+            }
+            if !other.is_empty() && !t.followed {
+                claimed.insert(other.clone());
+                self.places.insert(
+                    t.id.clone(),
+                    Placement {
+                        pane: other,
+                        session,
+                        server: self.server.clone(),
+                        ..Placement::default()
+                    },
+                );
+            } else if own.is_some_and(|o| !o.dead) && self.quiet_session(&tree, &session) {
+                self.exited.insert(pane);
+            }
+        }
+    }
+
+    /// The harness that runs in a harness row's own pane. Another pane of the
+    /// session is not taken for the row on the strength of another harness.
+    fn running_for(&self, tree: &Tree, t: &Target) -> Option<&'static str> {
+        let rule = self.places.get(&t.id).map_or("", |p| p.rule.as_str());
+        if !runs_harness(t) || !rule.is_empty() {
+            return None;
+        }
+        let p = self.panes.get(self.pane(t)).filter(|p| !p.dead)?;
+        tree.harness(p.pid, &names_of(p, t))
+    }
+
+    /// Decides a session with several panes and none recorded: the one that
+    /// runs the row's harness, if only one does, or stopped if all hold only
+    /// shells.
+    fn settle(
+        &mut self,
+        tree: &Tree,
+        t: &Target,
+        place: &Placement,
+        claimed: &mut BTreeSet<String>,
+    ) {
+        let running: Vec<String> = self
+            .panes
+            .iter()
+            .filter(|(id, p)| {
+                p.sessions.contains(&place.session)
+                    && !p.dead
+                    && !claimed.contains(*id)
+                    && tree.runs(p.pid, &t.cli, &names_of(p, t))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        if running.len() == 1 {
+            claimed.insert(running[0].clone());
+            self.places.insert(
+                t.id.clone(),
+                Placement {
+                    pane: running[0].clone(),
+                    session: place.session.clone(),
+                    server: place.server.clone(),
+                    ..Placement::default()
+                },
+            );
+        } else if running.is_empty() && self.quiet_session(tree, &place.session) {
+            self.places.insert(
+                t.id.clone(),
+                Placement {
+                    rule: "harness.exited".into(),
+                    session: place.session.clone(),
+                    server: place.server.clone(),
+                    ..Placement::default()
+                },
+            );
+        }
+    }
+
+    /// Whether a session's live panes all hold only shells.
+    fn quiet_session(&self, tree: &Tree, session: &str) -> bool {
+        self.panes
+            .values()
+            .filter(|p| !p.dead && p.sessions.iter().any(|s| s == session))
+            .all(|p| tree.only_shells(p.pid))
+    }
 }

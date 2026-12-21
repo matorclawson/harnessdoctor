@@ -51,6 +51,16 @@ pub struct Sample {
     pub running: BTreeMap<String, String>,
     /// By row; a row with no entry is looked for where it was recorded.
     pub places: BTreeMap<String, Placement>,
+    /// Which tmux server was listed.
+    pub server: String,
+    /// Seats with a mail listener.
+    pub listening: std::collections::BTreeSet<String>,
+    /// Panes of harness rows that hold only shells.
+    pub exited: std::collections::BTreeSet<String>,
+    /// Seats whose mail listener has a harness running.
+    pub headless: std::collections::BTreeSet<String>,
+    /// The process table was needed and could not be read.
+    pub blind: bool,
 }
 
 /// What the machine can be asked: when processes began (Unix seconds; a process
@@ -75,7 +85,7 @@ pub(crate) fn session_name(t: &Target) -> &str {
 
 impl Sample {
     /// Where a row's session was found, or nowhere ("").
-    fn pane<'a>(&'a self, t: &'a Target) -> &'a str {
+    pub(crate) fn pane<'a>(&'a self, t: &'a Target) -> &'a str {
         self.places.get(&t.id).map_or(&t.pane, |p| &p.pane)
     }
 
@@ -96,7 +106,7 @@ impl Sample {
     }
 
     /// The panes as the census takes them.
-    fn census_panes(&self) -> Vec<Pane> {
+    pub(crate) fn census_panes(&self) -> Vec<Pane> {
         self.panes
             .iter()
             .map(|(id, p)| Pane {

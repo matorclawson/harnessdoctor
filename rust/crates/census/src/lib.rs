@@ -231,6 +231,47 @@ impl<'a> Tree<'a> {
         t
     }
 
+    /// The harness processes from a pane's first process down, nearest first,
+    /// for a pane known by the names in `own`. What runs below another seat's
+    /// mail listener is that seat's run, not the pane's, unless it belongs to
+    /// another account.
+    pub(crate) fn harnesses(&self, pid: i64, own: &[&[u8]]) -> Vec<&'a Process> {
+        let (mut found, mut seen) = (Vec::new(), BTreeSet::new());
+        let mut queue = std::collections::VecDeque::from([(pid, false)]);
+        while let Some((id, below)) = queue.pop_front() {
+            let Some(&p) = self.by_pid.get(&id) else {
+                continue;
+            };
+            if !seen.insert(id) {
+                continue;
+            }
+            let taken = below || listener_seat(p).is_some_and(|seat| !own.contains(&seat));
+            if cli(p).is_some() && (!taken || p.foreign) {
+                found.push(p);
+            }
+            queue.extend(
+                self.children
+                    .get(&id)
+                    .into_iter()
+                    .flatten()
+                    .map(|c| (c.pid, taken)),
+            );
+        }
+        found
+    }
+
+    /// The harness that runs from a pane's first process down, if any.
+    pub(crate) fn harness(&self, pid: i64, own: &[&[u8]]) -> Option<&'static str> {
+        self.harnesses(pid, own).first().and_then(|p| cli(p))
+    }
+
+    /// Whether that kind of harness runs from a pane's first process down.
+    pub(crate) fn runs(&self, pid: i64, kind: &str, own: &[&[u8]]) -> bool {
+        self.harnesses(pid, own)
+            .iter()
+            .any(|p| cli(p) == Some(kind))
+    }
+
     /// Whether there is nothing but shells from a process down. One that is not
     /// in the table is not.
     fn only_shells(&self, pid: i64) -> bool {

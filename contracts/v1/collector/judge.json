@@ -1,0 +1,1190 @@
+[
+  {
+    "name": "a harness running in its row's pane changes nothing",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {
+        "a": "Codex"
+      },
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "a row follows the harness that runs in its pane",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "claude",
+        "args": [
+          "claude"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {
+        "a": "Claude Code"
+      },
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "a harness that moved to another pane of its session takes the row with it",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%2",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "a row whose pane holds only shells, in a quiet session, has exited",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [
+        "%1"
+      ],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "a session that runs something else is not quiet",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "vim",
+        "args": [
+          "vim"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "a followed row does not move",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a",
+        "followed": true
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {},
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {},
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "another row's claimed pane is not taken",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      },
+      {
+        "id": "b",
+        "cli": "Codex",
+        "pane": "%2",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      },
+      "b": {
+        "pane": "%2",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        },
+        "b": {
+          "pane": "%2",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {
+        "b": "Codex"
+      },
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "an ambiguous session is settled by the one pane that runs the harness",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "",
+        "rule": "pane.ambiguous",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%2",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "an ambiguous session with no runner and nothing else running has exited",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "",
+        "rule": "pane.ambiguous",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "",
+          "rule": "harness.exited",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "an ambiguous session with two runners stays ambiguous",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "",
+        "rule": "pane.ambiguous",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "",
+          "rule": "pane.ambiguous",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "a row whose pane was dead takes the pane its session now runs in",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": true
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "",
+        "rule": "pane.dead",
+        "session": "",
+        "server": ""
+      }
+    },
+    "processes": [
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%2",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "a row whose session is missing is left alone",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "",
+        "rule": "pane.missing",
+        "session": "",
+        "server": ""
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "",
+          "rule": "pane.missing",
+          "session": "",
+          "server": ""
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "a row that runs no harness is left alone",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "none",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  },
+  {
+    "name": "without the process table nothing is known",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": true
+    }
+  },
+  {
+    "name": "mail listeners and the runs they started are told apart",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 30,
+        "parent": 1,
+        "name": "openagentinbox-client",
+        "args": [
+          "openagentinbox-client",
+          "--seat",
+          "b",
+          "listen"
+        ]
+      },
+      {
+        "pid": 31,
+        "parent": 30,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 40,
+        "parent": 1,
+        "name": "openagentinbox-client",
+        "args": [
+          "openagentinbox-client",
+          "--seat",
+          "c",
+          "listen"
+        ]
+      },
+      {
+        "pid": 41,
+        "parent": 1,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {
+        "a": "Codex"
+      },
+      "exited": [],
+      "headless": [
+        "b"
+      ],
+      "listening": [
+        "b",
+        "c"
+      ],
+      "blind": false
+    }
+  },
+  {
+    "name": "a pane that runs another seat's listener and its harness is not the row's runner",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "",
+        "session": "a",
+        "server": "s1"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "openagentinbox-client",
+        "args": [
+          "openagentinbox-client",
+          "--seat",
+          "b",
+          "listen"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%1",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [
+        "b"
+      ],
+      "listening": [
+        "b"
+      ],
+      "blind": false
+    }
+  },
+  {
+    "name": "a row with no place entry is looked for where it was recorded",
+    "server": "s1",
+    "rows": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1",
+        "session": "a"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ]
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "a"
+        ]
+      }
+    },
+    "places": {},
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "want": {
+      "places": {
+        "a": {
+          "pane": "%2",
+          "rule": "",
+          "session": "a",
+          "server": "s1"
+        }
+      },
+      "running": {},
+      "exited": [],
+      "headless": [],
+      "listening": [],
+      "blind": false
+    }
+  }
+]

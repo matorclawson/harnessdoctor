@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -580,6 +582,96 @@ func TestContractFindLogs(t *testing.T) {
 			if _, ok := c.Want[id]; !ok {
 				t.Errorf("%s: %s shows %+v, want nothing", c.Name, id, got[id])
 			}
+		}
+	}
+}
+
+// TestContractJudge runs collector/judge.json: what the process table adds to
+// a sweep of tmux panes, and which rows it moves.
+func TestContractJudge(t *testing.T) {
+	type place struct{ Pane, Rule, Session, Server string }
+	var cases []struct {
+		Name, Server string
+		Rows         []struct {
+			ID, CLI, Pane, Session, Name string
+			Followed                     bool
+		}
+		Panes map[string]struct {
+			PID      int
+			Dead     bool
+			Sessions []string
+		}
+		Places    map[string]place
+		Processes *[]struct {
+			PID, Parent int
+			Name        string
+			Args        []string
+			Foreign     bool
+		}
+		Want struct {
+			Places    map[string]place
+			Running   map[string]string
+			Exited    []string
+			Headless  []string
+			Listening []string
+			Blind     bool
+		}
+	}
+	contractCases(t, "collector/judge.json", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no cases")
+	}
+	keys := func(m map[string]bool) []string {
+		out := []string{}
+		for k := range m {
+			out = append(out, k)
+		}
+		slices.Sort(out)
+		return out
+	}
+	for _, c := range cases {
+		var targets []Target
+		for _, r := range c.Rows {
+			targets = append(targets, Target{ID: r.ID, CLI: r.CLI, Pane: r.Pane, Session: r.Session, Name: r.Name, Followed: r.Followed})
+		}
+		s := paneSample{panes: map[string]*sampledPane{}, places: map[string]placement{}, server: c.Server}
+		for id, p := range c.Panes {
+			s.panes[id] = &sampledPane{pid: p.PID, dead: p.Dead, sessions: p.Sessions}
+		}
+		for id, p := range c.Places {
+			s.places[id] = placement{pane: p.Pane, rule: p.Rule, session: p.Session, server: p.Server}
+		}
+		var table []censusProcess
+		if c.Processes != nil {
+			table = []censusProcess{}
+			for _, p := range *c.Processes {
+				table = append(table, censusProcess{p.PID, p.Parent, p.Name, p.Args, p.Foreign})
+			}
+		}
+		s.judge(targets, table)
+		got := map[string]place{}
+		for id, p := range s.places {
+			got[id] = place{p.pane, p.rule, p.session, p.server}
+		}
+		if !reflect.DeepEqual(got, c.Want.Places) && !(len(got) == 0 && len(c.Want.Places) == 0) {
+			t.Errorf("%s: places %+v, want %+v", c.Name, got, c.Want.Places)
+		}
+		if !reflect.DeepEqual(s.running, c.Want.Running) && !(len(s.running) == 0 && len(c.Want.Running) == 0) {
+			t.Errorf("%s: running %+v, want %+v", c.Name, s.running, c.Want.Running)
+		}
+		for name, pair := range map[string][2][]string{
+			"exited": {keys(s.exited), c.Want.Exited}, "headless": {keys(s.headless), c.Want.Headless}, "listening": {keys(s.listening), c.Want.Listening},
+		} {
+			want := pair[1]
+			if want == nil {
+				want = []string{}
+			}
+			if !reflect.DeepEqual(pair[0], want) {
+				t.Errorf("%s: %s %v, want %v", c.Name, name, pair[0], want)
+			}
+		}
+		if s.blind != c.Want.Blind {
+			t.Errorf("%s: blind %v", c.Name, s.blind)
 		}
 	}
 }
