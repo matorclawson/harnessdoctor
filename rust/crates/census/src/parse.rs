@@ -36,6 +36,22 @@ fn same_name(key: &str, name: &str) -> bool {
     key == name || key.chars().map(folded).eq(name.chars().map(folded))
 }
 
+impl Drop for Val {
+    /// Takes a deep value apart without recursion.
+    fn drop(&mut self) {
+        let mut stack: Vec<Val> = Vec::new();
+        let take = |v: &mut Val, stack: &mut Vec<Val>| match v {
+            Val::Arr(a) => stack.extend(std::mem::take(a)),
+            Val::Obj(m) => stack.extend(std::mem::take(m).into_iter().map(|(_, v)| v)),
+            _ => {}
+        };
+        take(self, &mut stack);
+        while let Some(mut v) = stack.pop() {
+            take(&mut v, &mut stack);
+        }
+    }
+}
+
 impl Val {
     /// This value as the fields of a struct, as Go's decoder fills one: from an
     /// object, nothing from null, and no struct from anything else.
@@ -135,7 +151,8 @@ impl<'a> View<'a> {
 
     /// A field kept as it came: the last value given, null included.
     pub(crate) fn raw(&self, name: &str) -> &'a Val {
-        self.entries(name).last().unwrap_or(&Val::Null)
+        static NULL: Val = Val::Null;
+        self.entries(name).last().unwrap_or(&NULL)
     }
 }
 
@@ -143,6 +160,9 @@ struct P<'a> {
     s: &'a [u8],
     pos: usize,
 }
+
+/// How many objects and arrays may be open: Go refuses more.
+const MAX_DEPTH: usize = 10000;
 
 impl<'a> P<'a> {
     fn new(s: &'a [u8]) -> Self {
@@ -171,19 +191,94 @@ impl<'a> P<'a> {
         (self.eat()? == b).then_some(())
     }
 
+    /// A value, read with a stack of what is open, not by recursion: a line may
+    /// nest as deep as Go allows (10000) and must not exhaust this thread's stack.
     fn val(&mut self) -> Option<Val> {
+        enum Open {
+            Arr(Vec<Val>),
+            Obj(Vec<(String, Val)>, String),
+        }
+        let mut open: Vec<Open> = Vec::new();
+        loop {
+            let mut done = match self.peek()? {
+                b'[' | b'{' => {
+                    if open.len() >= MAX_DEPTH {
+                        return None;
+                    }
+                    let curly = self.s[self.pos] == b'{';
+                    self.pos += 1;
+                    let close = if curly { b'}' } else { b']' };
+                    if self.peek()? == close {
+                        self.pos += 1;
+                        if curly {
+                            Val::Obj(Vec::new())
+                        } else {
+                            Val::Arr(Vec::new())
+                        }
+                    } else if curly {
+                        self.expect(b'"')?;
+                        let key = self.string()?;
+                        self.expect(b':')?;
+                        open.push(Open::Obj(Vec::new(), key));
+                        continue;
+                    } else {
+                        open.push(Open::Arr(Vec::new()));
+                        continue;
+                    }
+                }
+                _ => self.scalar()?,
+            };
+            // The value is whole: put it where it belongs, closing what it ends.
+            loop {
+                match open.last_mut() {
+                    None => return Some(done),
+                    Some(Open::Arr(a)) => {
+                        a.push(done);
+                        match self.peek()? {
+                            b',' => {
+                                self.pos += 1;
+                                break;
+                            }
+                            b']' => {
+                                self.pos += 1;
+                                let Some(Open::Arr(a)) = open.pop() else {
+                                    return None;
+                                };
+                                done = Val::Arr(a);
+                            }
+                            _ => return None,
+                        }
+                    }
+                    Some(Open::Obj(m, key)) => {
+                        m.push((std::mem::take(key), done));
+                        match self.peek()? {
+                            b',' => {
+                                self.pos += 1;
+                                self.expect(b'"')?;
+                                *key = self.string()?;
+                                self.expect(b':')?;
+                                break;
+                            }
+                            b'}' => {
+                                self.pos += 1;
+                                let Some(Open::Obj(m, _)) = open.pop() else {
+                                    return None;
+                                };
+                                done = Val::Obj(m);
+                            }
+                            _ => return None,
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn scalar(&mut self) -> Option<Val> {
         match self.peek()? {
             b'"' => {
                 self.pos += 1;
                 Some(Val::Str(self.string()?))
-            }
-            b'{' => {
-                self.pos += 1;
-                self.object()
-            }
-            b'[' => {
-                self.pos += 1;
-                self.array()
             }
             b't' => {
                 self.pos += 1;
@@ -223,7 +318,11 @@ impl<'a> P<'a> {
                     self.pos += 1;
                     match esc {
                         b'u' => {
+                            // Four hex digits, and nothing else: not a sign.
                             let hex = self.s.get(self.pos..self.pos + 4)?;
+                            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                                return None;
+                            }
                             self.pos += 4;
                             let n = u16::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()?;
                             units.push(n);
@@ -308,58 +407,6 @@ impl<'a> P<'a> {
             _ => Some(Val::Num),
         }
     }
-
-    fn object(&mut self) -> Option<Val> {
-        let mut m = Vec::new();
-        self.ws();
-        if self.s.get(self.pos) == Some(&b'}') {
-            self.pos += 1;
-            return Some(Val::Obj(m));
-        }
-        loop {
-            self.expect(b'"')?;
-            let key = self.string()?;
-            self.expect(b':')?;
-            let v = self.val()?;
-            m.push((key, v));
-            self.ws();
-            match self.s.get(self.pos).copied()? {
-                b',' => {
-                    self.pos += 1;
-                }
-                b'}' => {
-                    self.pos += 1;
-                    break;
-                }
-                _ => return None,
-            }
-        }
-        Some(Val::Obj(m))
-    }
-
-    fn array(&mut self) -> Option<Val> {
-        let mut a = Vec::new();
-        self.ws();
-        if self.s.get(self.pos) == Some(&b']') {
-            self.pos += 1;
-            return Some(Val::Arr(a));
-        }
-        loop {
-            a.push(self.val()?);
-            self.ws();
-            match self.s.get(self.pos).copied()? {
-                b',' => {
-                    self.pos += 1;
-                }
-                b']' => {
-                    self.pos += 1;
-                    break;
-                }
-                _ => return None,
-            }
-        }
-        Some(Val::Arr(a))
-    }
 }
 
 /// Parse a compact JSON value from a UTF-8 byte slice. Returns `None` on error.
@@ -393,8 +440,9 @@ pub(crate) fn rfc3339_unix(s: &str) -> Option<i64> {
 }
 
 /// An RFC 3339 timestamp as Unix seconds and the nanoseconds after them, read
-/// as Go's `time.Parse(time.RFC3339Nano, …)` does: an hour may be one digit, the
-/// year may be a sign and three digits, and a fraction may follow a comma.
+/// as Go's `time.Parse(time.RFC3339Nano, …)` does: an hour may be one digit and a
+/// fraction may follow a comma; the year, month, day, minute, second and zone
+/// numbers are exactly as long as the layout says, and a year takes no sign.
 pub(crate) fn rfc3339(s: &str) -> Option<(i64, u32)> {
     let b = s.as_bytes();
     let mut i = 0;
