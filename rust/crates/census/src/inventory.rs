@@ -392,3 +392,220 @@ pub fn parse_inventory(b: &[u8]) -> Result<Inventory, String> {
 fn foundkey() -> &'static str {
     "discovered"
 }
+
+/// The members of an object as a Go `map[string]json.RawMessage` holds them:
+/// keys decoded, the text of each value as written, the last of a repeated key
+/// kept, in the order of the keys.
+fn raw_map(text: &str) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let mut p = P {
+        s: text.as_bytes(),
+        i: 0,
+    };
+    p.ws();
+    let mut map = std::collections::BTreeMap::new();
+    if p.s.get(p.i) == Some(&b'n') {
+        p.eat("null")?;
+    } else {
+        p.eat("{")?;
+        p.ws();
+        if p.s.get(p.i) == Some(&b'}') {
+            p.i += 1;
+        } else {
+            loop {
+                p.ws();
+                if p.s.get(p.i) != Some(&b'"') {
+                    return Err("invalid JSON".into());
+                }
+                let k = p.string()?;
+                p.ws();
+                p.eat(":")?;
+                p.ws();
+                let st = p.i;
+                p.value(0)?;
+                map.insert(k, text[st..p.i].to_string());
+                p.ws();
+                match p.s.get(p.i) {
+                    Some(b',') => p.i += 1,
+                    Some(b'}') => {
+                        p.i += 1;
+                        break;
+                    }
+                    _ => return Err("invalid JSON".into()),
+                }
+            }
+        }
+    }
+    p.ws();
+    if p.i != p.s.len() {
+        return Err("invalid JSON".into());
+    }
+    Ok(map)
+}
+
+/// A value's text with the white space outside strings dropped, and `<`, `>`,
+/// `&`, U+2028 and U+2029 inside strings written as escapes: `json.Compact` as
+/// `json.Marshal` calls it.
+fn compact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_string = false;
+    let mut escaped = false;
+    for c in text.chars() {
+        if in_string {
+            match c {
+                _ if escaped => {
+                    escaped = false;
+                    out.push(c);
+                }
+                '\\' => {
+                    escaped = true;
+                    out.push(c);
+                }
+                '"' => {
+                    in_string = false;
+                    out.push(c);
+                }
+                '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => {
+                    out.push_str(&format!("\\u{:04x}", c as u32));
+                }
+                _ => out.push(c),
+            }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
+        } else if !matches!(c, ' ' | '\t' | '\n' | '\r') {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A map key or string as `json.Marshal` writes it.
+fn quote(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            '\u{8}' => o.push_str("\\b"),
+            '\u{c}' => o.push_str("\\f"),
+            c if (c as u32) < 0x20 || matches!(c, '<' | '>' | '&' | '\u{2028}' | '\u{2029}') => {
+                o.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+fn render_map(map: &std::collections::BTreeMap<String, String>) -> String {
+    // Go sorts the keys as strings, byte by byte; a `String` orders the same way.
+    let members: Vec<String> = map
+        .iter()
+        .map(|(k, v)| format!("{}:{}", quote(k), compact(v)))
+        .collect();
+    format!("{{{}}}", members.join(","))
+}
+
+/// `json.Indent` with two spaces, on text that is already compact.
+fn indent(compact: &str) -> String {
+    let mut out = String::new();
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    let b: Vec<char> = compact.chars().collect();
+    let pad = |out: &mut String, d: usize| {
+        out.push('\n');
+        out.extend(std::iter::repeat_n(' ', d * 2));
+    };
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if in_string {
+            out.push(c);
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else {
+            match c {
+                '"' => {
+                    in_string = true;
+                    out.push(c);
+                }
+                '{' | '[' => {
+                    out.push(c);
+                    if matches!(b.get(i + 1), Some('}' | ']')) {
+                        out.push(b[i + 1]);
+                        i += 1;
+                    } else {
+                        depth += 1;
+                        pad(&mut out, depth);
+                    }
+                }
+                '}' | ']' => {
+                    depth = depth.saturating_sub(1);
+                    pad(&mut out, depth);
+                    out.push(c);
+                }
+                ',' => {
+                    out.push(c);
+                    pad(&mut out, depth);
+                }
+                ':' => out.push_str(": "),
+                _ => out.push(c),
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Renders an inventory, and refuses to produce one that would not load. `raw`
+/// is the inventory's object, `rows` the array of rows that goes under `key`.
+pub fn write_rows(raw: &str, key: &str, rows: &str) -> Result<Vec<u8>, String> {
+    let mut map = raw_map(raw)?;
+    let rows_text = {
+        let mut p = P {
+            s: rows.as_bytes(),
+            i: 0,
+        };
+        p.ws();
+        if p.s.get(p.i) == Some(&b'n') {
+            p.eat("null")?;
+            "null".to_string()
+        } else {
+            p.eat("[")?;
+            p.ws();
+            let mut items = Vec::new();
+            if p.s.get(p.i) == Some(&b']') {
+                p.i += 1;
+            } else {
+                loop {
+                    p.ws();
+                    let st = p.i;
+                    p.value(0)?;
+                    items.push(render_map(&raw_map(&rows[st..p.i])?));
+                    p.ws();
+                    match p.s.get(p.i) {
+                        Some(b',') => p.i += 1,
+                        Some(b']') => {
+                            p.i += 1;
+                            break;
+                        }
+                        _ => return Err("invalid JSON".into()),
+                    }
+                }
+            }
+            format!("[{}]", items.join(","))
+        }
+    };
+    map.insert(key.to_string(), rows_text);
+    let out = indent(&render_map(&map));
+    parse_inventory(out.as_bytes())?;
+    Ok((out + "\n").into_bytes())
+}

@@ -1,0 +1,150 @@
+[
+ {
+  "name": "rows.one-row-is-written-with-sorted-keys",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\", \"zeta\": 1, \"alpha\": 2}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"sessions\": [\n    {\n      \"alpha\": 2,\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"pane\": \"%1\",\n      \"zeta\": 1\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.other-keys-keep-their-place-by-sorting",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120, \"zzz\": [1, 2, {\"b\": 1, \"a\": 2}], \"aaa\": {\"y\": null, \"x\": \"é\"}}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\"}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"aaa\": {\n    \"y\": null,\n    \"x\": \"é\"\n  },\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"pane\": \"%1\"\n    }\n  ],\n  \"staleSeconds\": 300,\n  \"zzz\": [\n    1,\n    2,\n    {\n      \"b\": 1,\n      \"a\": 2\n    }\n  ]\n}\n"
+  }
+ },
+ {
+  "name": "rows.html-characters-are-escaped",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120, \"note\": \"x<y & z>w\"}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\", \"note\": \"a<b>&c\"}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"note\": \"x\\u003cy \\u0026 z\\u003ew\",\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"note\": \"a\\u003cb\\u003e\\u0026c\",\n      \"pane\": \"%1\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.line-separators-are-escaped",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\", \"note\": \"a b c\"}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"note\": \"a\\u2028b\\u2029c\",\n      \"pane\": \"%1\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.empty-rows-are-an-empty-list",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120}",
+  "rows": "[]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.nested-empty-containers",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120, \"e\": {}, \"l\": []}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\", \"extra\": {}, \"more\": []}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"e\": {},\n  \"l\": [],\n  \"loopSamples\": 6,\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"extra\": {},\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"more\": [],\n      \"pane\": \"%1\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.numbers-keep-their-text",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120, \"big\": 12345678901234567890, \"exp\": 1000.0}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\", \"window\": 3}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"big\": 12345678901234567890,\n  \"contextFraction\": 0.85,\n  \"exp\": 1000.0,\n  \"loopSamples\": 6,\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"pane\": \"%1\",\n      \"window\": 3\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.a-new-key-is-used-when-the-old-one-is-absent",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120, \"sessions\": []}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\"}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"pane\": \"%1\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.the-old-seats-key-is-kept-for-its-rows",
+  "key": "seats",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\"}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"seats\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"pane\": \"%1\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.a-row-that-would-not-load-is-refused",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"nope\"}]",
+  "want": {
+   "error": true
+  }
+ },
+ {
+  "name": "rows.two-rows-one-pane-is-refused",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\"}, {\"id\": \"b\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\"}]",
+  "want": {
+   "error": true
+  }
+ },
+ {
+  "name": "rows.control-characters-in-text",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120, \"s\": \"line\\nbreak \\u0001 \\\"q\\\" \\\\ /\"}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\", \"note\": \"a\\tb\"}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"s\": \"line\\nbreak \\u0001 \\\"q\\\" \\\\ /\",\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"note\": \"a\\tb\",\n      \"pane\": \"%1\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.unicode-text-is-kept",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\": 300, \"contextFraction\": 0.85, \"loopSamples\": 6, \"alertSeconds\": 120, \"s\": \"日本語 😀\"}",
+  "rows": "[{\"id\": \"a\", \"cli\": \"Codex\", \"host\": \"h\", \"pane\": \"%1\", \"note\": \"é-ü\"}]",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"s\": \"日本語 😀\",\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"note\": \"é-ü\",\n      \"pane\": \"%1\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+  }
+ },
+ {
+  "name": "rows.repeated-keys-and-odd-spacing",
+  "key": "sessions",
+  "raw": "{ \"staleSeconds\" : 300 ,\n \"contextFraction\":0.85,\"loopSamples\":6, \"alertSeconds\":120,\"x\":1,\t\"x\" : [ 1 , 2 ] ,\"sessions\":[]}",
+  "rows": " [ {\"id\" : \"a\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"pane\":\"%2\" } ] ",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"a\",\n      \"pane\": \"%2\"\n    }\n  ],\n  \"staleSeconds\": 300,\n  \"x\": [\n    1,\n    2\n  ]\n}\n"
+  }
+ },
+ {
+  "name": "rows.null-rows-render-as-null",
+  "key": "sessions",
+  "raw": "{\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}",
+  "rows": "null",
+  "want": {
+   "error": false,
+   "output": "{\n  \"alertSeconds\": 120,\n  \"contextFraction\": 0.85,\n  \"loopSamples\": 6,\n  \"sessions\": null,\n  \"staleSeconds\": 300\n}\n"
+  }
+ }
+]

@@ -827,3 +827,36 @@ func TestContractInventory(t *testing.T) {
 		}
 	}
 }
+
+// TestContractRows runs collector/rows.json: the text writeRows renders for an
+// inventory, byte for byte, or that it refuses to.
+func TestContractRows(t *testing.T) {
+	var cases []struct {
+		Name, Key string
+		Raw, Rows string
+		Want      struct {
+			Error  bool
+			Output string
+		}
+	}
+	contractCases(t, "collector/rows.json", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range cases {
+		var raw map[string]json.RawMessage
+		var rows []map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(c.Raw), &raw); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if err := json.Unmarshal([]byte(c.Rows), &rows); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		got, err := writeRows(raw, c.Key, rows)
+		if (err != nil) != c.Want.Error {
+			t.Errorf("%s: error %v, want error %v", c.Name, err, c.Want.Error)
+		} else if err == nil && string(got) != c.Want.Output {
+			t.Errorf("%s: wrote\n%s\nwant\n%s", c.Name, got, c.Want.Output)
+		}
+	}
+}

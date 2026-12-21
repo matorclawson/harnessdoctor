@@ -883,3 +883,21 @@ fn inventory() {
         }
     }
 }
+
+#[test]
+fn rows() {
+    use harnessdoctor_census::inventory::write_rows;
+    for c in cases("rows.json") {
+        let name = c["name"].text();
+        let got = write_rows(c["raw"].text(), c["key"].text(), c["rows"].text());
+        let want = &c["want"];
+        assert_eq!(got.is_err(), want["error"].flag(), "{name}: {got:?}");
+        if let Ok(out) = got {
+            assert_eq!(
+                String::from_utf8(out).unwrap(),
+                want["output"].text(),
+                "{name}"
+            );
+        }
+    }
+}
