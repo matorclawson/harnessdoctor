@@ -792,3 +792,38 @@ func TestContractSweep(t *testing.T) {
 		}
 	}
 }
+
+// TestContractInventory runs collector/inventory.json: what reading a session
+// inventory accepts and refuses, and which discovered rows it admits.
+func TestContractInventory(t *testing.T) {
+	var cases []struct {
+		Name      string
+		Inventory json.RawMessage
+		Want      struct {
+			Error      bool
+			IDs        []string
+			Registered int
+		}
+	}
+	contractCases(t, "collector/inventory.json", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range cases {
+		cfg, err := parseInventory(c.Inventory)
+		if (err != nil) != c.Want.Error {
+			t.Errorf("%s: error %v, want error %v", c.Name, err, c.Want.Error)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		ids := []string{}
+		for _, s := range cfg.Seats {
+			ids = append(ids, s.ID)
+		}
+		if !reflect.DeepEqual(ids, c.Want.IDs) || cfg.registered != c.Want.Registered {
+			t.Errorf("%s: rows %v registered %d, want %v and %d", c.Name, ids, cfg.registered, c.Want.IDs, c.Want.Registered)
+		}
+	}
+}
