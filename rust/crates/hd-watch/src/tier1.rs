@@ -54,7 +54,10 @@ fn held_rev(line: &str) -> bool {
     })
 }
 
-const PROMPTS: [&str; 9] = [
+const PROMPTS: [&str; 12] = [
+    "type something else",
+    "enter to select",
+    "to navigate",
     "yes, i trust this folder",
     "no, exit",
     "[y/n]",
@@ -65,6 +68,69 @@ const PROMPTS: [&str; 9] = [
     "allow once",
     "waiting for your approval",
 ];
+
+/// A line that is the harness's own furniture and not the seat's words: a box
+/// edge, a bare input prompt, a status or hint line.
+fn chrome(line: &str) -> bool {
+    let bare = line.trim_matches(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '│' | '─'
+                    | '╭'
+                    | '╮'
+                    | '╰'
+                    | '╯'
+                    | '┃'
+                    | '━'
+                    | '┌'
+                    | '┐'
+                    | '└'
+                    | '┘'
+                    | '|'
+            )
+    });
+    if bare.is_empty() || matches!(bare, ">" | "❯" | "›" | "$" | "%" | "#") {
+        return true;
+    }
+    let l = bare.to_lowercase();
+    [
+        "for shortcuts",
+        "bypass permissions",
+        "auto-accept",
+        "accept edits",
+        "shift+tab",
+        "ctrl+",
+        "esc to",
+        "tokens",
+        "context left",
+        "% context",
+    ]
+    .iter()
+    .any(|m| l.contains(m))
+}
+
+/// The last line of the seat's own output that is not furniture, if it is at the
+/// bottom of the screen and ends in a question mark, on a seat that is not at work.
+fn stalled_question(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
+    let bottom = &lines[lines.len().saturating_sub(12)..];
+    let at_work = bottom[bottom.len().saturating_sub(BOTTOM)..]
+        .iter()
+        .any(|l| {
+            let l = l.to_lowercase();
+            l.contains("esc to interrupt") || l.contains("working (")
+        });
+    if at_work {
+        return None;
+    }
+    let last = bottom.iter().rev().find(|l| !chrome(l))?;
+    let text = last
+        .trim()
+        .trim_start_matches(|c: char| !c.is_alphanumeric() && c != '"' && c != '\'')
+        .trim();
+    text.ends_with('?').then(|| text.to_string())
+}
 
 /// What the screen settles at once, or `None` if it settles nothing.
 pub fn reflex(screen: &str, pane_dead: bool) -> Option<Verdict> {
@@ -95,6 +161,15 @@ pub fn reflex(screen: &str, pane_dead: bool) -> Option<Verdict> {
             State::CtxExhausted,
             Action::FlushSession,
             "the context is used up",
+        ));
+    }
+    if let Some(q) = stalled_question(screen) {
+        return Some(Verdict::new(
+            State::PromptStuck,
+            Action::EscalateArchitect,
+            &format!(
+                "the seat stopped on a question on its screen; it should ask by mail instead: {q}"
+            ),
         ));
     }
     let tail = last_lines(screen, TAIL);
@@ -159,6 +234,45 @@ mod tests {
             State::PromptStuck,
             Action::EscalateArchitect,
         );
+    }
+
+    #[test]
+    fn a_question_the_seat_stopped_on_is_a_stalled_prompt() {
+        let v = reflex(
+            "I changed the parser.\nShould I also update the tests?\n╭──────╮\n│ >    │\n╰──────╯\n  ? for shortcuts",
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            (v.state, v.action),
+            (State::PromptStuck, Action::EscalateArchitect)
+        );
+        assert!(
+            v.blocker.contains("Should I also update the tests?"),
+            "{}",
+            v.blocker
+        );
+        is(
+            "Which one?\n❯ 1. Option A\n  2. Type something else\n",
+            State::PromptStuck,
+            Action::EscalateArchitect,
+        );
+    }
+
+    #[test]
+    fn a_question_is_not_a_stall_when_the_seat_is_at_work_or_has_said_more() {
+        assert_eq!(
+            reflex(
+                "Should I also update the tests?\n✻ Thinking… (3s · esc to interrupt)",
+                false
+            ),
+            None
+        );
+        assert_eq!(
+            reflex("Why did it fail?\nIt was the path. Fixed.\n", false),
+            None
+        );
+        assert_eq!(reflex("$ ls\nfile\n$", false), None);
     }
 
     #[test]
