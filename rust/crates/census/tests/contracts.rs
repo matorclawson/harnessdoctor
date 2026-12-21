@@ -6,7 +6,7 @@ mod json;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use harnessdoctor_census::find::{find_logs, Machine, Sample, SampledPane, Target};
+use harnessdoctor_census::find::{find_logs, Machine, Placement, Sample, SampledPane, Target};
 use harnessdoctor_census::logs::{
     claude_log, only_rollout, open_own, open_transcript, FileId, Transcript,
 };
@@ -394,6 +394,15 @@ fn find_logs_cases() {
                         .iter()
                         .map(|s| s.text().into())
                         .collect(),
+                },
+            );
+        }
+        for (id, p) in c["places"].object() {
+            sample.places.insert(
+                id.clone(),
+                Placement {
+                    pane: p["pane"].text().into(),
+                    rule: p["rule"].text().into(),
                 },
             );
         }

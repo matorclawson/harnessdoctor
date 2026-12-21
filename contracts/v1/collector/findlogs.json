@@ -1462,5 +1462,331 @@
         "started": 1000
       }
     }
+  },
+  {
+    "name": "the pane a row was found in now overrides the pane it was recorded in",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%9"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      },
+      "%9": {
+        "pid": 90,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": ""
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 90,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 91,
+        "parent": 90,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {
+      "a": {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "cli": "Codex",
+        "config": ".codex",
+        "model": "",
+        "unknown": false
+      }
+    }
+  },
+  {
+    "name": "a row found in no pane is not looked for in the pane it was recorded in",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "",
+        "rule": "pane.missing"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000
+    },
+    "want": {}
+  },
+  {
+    "name": "a placement with a rule is passed over, and the run its listener started is tried",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      }
+    },
+    "places": {
+      "a": {
+        "pane": "%1",
+        "rule": "pane.dead"
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "openagentinbox-client",
+        "args": [
+          "openagentinbox-client",
+          "--seat",
+          "a",
+          "listen"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-b.jsonl"
+      ],
+      "21": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000,
+      "21": 1000
+    },
+    "want": {
+      "a": {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "cli": "Codex",
+        "config": ".codex",
+        "model": "",
+        "unknown": false
+      }
+    }
+  },
+  {
+    "name": "a row with no placement entry keeps its recorded pane",
+    "files": [
+      {
+        "path": ".codex/sessions/2026/rollout-a.jsonl",
+        "text": ""
+      }
+    ],
+    "seats": [
+      {
+        "id": "a",
+        "cli": "Codex",
+        "pane": "%1"
+      },
+      {
+        "id": "b",
+        "cli": "Codex",
+        "pane": "%2"
+      }
+    ],
+    "panes": {
+      "%1": {
+        "pid": 10,
+        "sessions": [
+          "a"
+        ],
+        "dead": false
+      },
+      "%2": {
+        "pid": 20,
+        "sessions": [
+          "b"
+        ],
+        "dead": false
+      }
+    },
+    "places": {
+      "b": {
+        "pane": "%2",
+        "rule": ""
+      }
+    },
+    "processes": [
+      {
+        "pid": 10,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 11,
+        "parent": 10,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      },
+      {
+        "pid": 20,
+        "parent": 1,
+        "name": "zsh",
+        "args": [
+          "-zsh"
+        ]
+      },
+      {
+        "pid": 21,
+        "parent": 20,
+        "name": "codex",
+        "args": [
+          "codex"
+        ]
+      }
+    ],
+    "open": {
+      "11": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ],
+      "21": [
+        ".codex/sessions/2026/rollout-a.jsonl"
+      ]
+    },
+    "starts": {
+      "11": 1000,
+      "21": 1000
+    },
+    "want": {}
   }
 ]

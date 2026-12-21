@@ -31,11 +31,20 @@ pub struct SampledPane {
     pub sessions: Vec<String>,
 }
 
+/// Where a row's session was found in one sweep: a pane, or why none.
+#[derive(Clone, Debug, Default)]
+pub struct Placement {
+    pub pane: String,
+    pub rule: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Sample {
     pub panes: BTreeMap<String, SampledPane>,
     /// By row, the harness found running for a harness row.
     pub running: BTreeMap<String, String>,
+    /// By row; a row with no entry is looked for where it was recorded.
+    pub places: BTreeMap<String, Placement>,
 }
 
 /// What the machine can be asked: when processes began (Unix seconds; a process
@@ -59,6 +68,15 @@ fn session_name(t: &Target) -> &str {
 }
 
 impl Sample {
+    /// Where a row's session was found, or nowhere ("").
+    fn pane<'a>(&'a self, t: &'a Target) -> &'a str {
+        self.places.get(&t.id).map_or(&t.pane, |p| &p.pane)
+    }
+
+    fn placed(&self, t: &Target) -> bool {
+        self.places.get(&t.id).is_none_or(|p| p.rule.is_empty())
+    }
+
     /// A row as it runs now.
     fn live(&self, t: &Target) -> Target {
         let mut t = t.clone();
@@ -96,7 +114,11 @@ fn candidates(
     headless: &[Harness],
 ) -> Vec<(String, i64)> {
     let mut found = Vec::new();
-    if let Some(p) = sample.panes.get(&t.pane).filter(|p| !p.dead) {
+    if let Some(p) = sample
+        .panes
+        .get(sample.pane(t))
+        .filter(|p| !p.dead && sample.placed(t))
+    {
         let own: Vec<&[u8]> = [t.id.as_str(), session_name(t)]
             .into_iter()
             .chain(p.sessions.iter().map(String::as_str))

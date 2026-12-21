@@ -491,6 +491,7 @@ func TestContractFindLogs(t *testing.T) {
 			Sessions []string
 		}
 		Running   map[string]string
+		Places    map[string]struct{ Pane, Rule string }
 		Processes *[]struct {
 			PID, Parent int
 			Name        string
@@ -540,6 +541,12 @@ func TestContractFindLogs(t *testing.T) {
 			config.Seats = append(config.Seats, Target{ID: s.ID, CLI: s.CLI, Pane: s.Pane, Session: s.Session, Log: log})
 		}
 		sample := paneSample{panes: map[string]*sampledPane{}, running: c.Running}
+		if c.Places != nil {
+			sample.places = map[string]placement{}
+			for id, p := range c.Places {
+				sample.places[id] = placement{pane: p.Pane, rule: p.Rule}
+			}
+		}
 		for id, p := range c.Panes {
 			sample.panes[id] = &sampledPane{pid: p.PID, dead: p.Dead, sessions: p.Sessions}
 		}
