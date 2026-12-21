@@ -8,8 +8,13 @@
 //! [`ollama`] for a local model, asked only about the few turns the other two
 //! cannot settle.
 
+pub mod gate;
 pub mod json;
+pub mod ollama;
+pub mod prompt;
 pub mod sha256;
+pub mod source;
 pub mod state;
 pub mod tier1;
 pub mod tier2;
+pub mod watch;

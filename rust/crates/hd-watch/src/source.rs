@@ -1,0 +1,154 @@
+//! What is read from the host: tmux panes and their screens, git, and the
+//! vendor log directories. Everything here only reads.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, SystemTime};
+
+use crate::tier2::Truth;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pane {
+    pub id: String,
+    pub session: String,
+    pub dead: bool,
+    pub path: PathBuf,
+}
+
+fn run(cmd: &mut Command) -> Result<String, String> {
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Reads a `list-panes` listing in the format asked for below.
+pub fn parse_panes(listing: &str) -> Vec<Pane> {
+    listing
+        .lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.splitn(4, '\t').collect();
+            let numeric = f.first()?.strip_prefix('%')?;
+            (f.len() == 4 && !numeric.is_empty() && numeric.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| Pane {
+                    id: f[0].to_string(),
+                    session: f[2].to_string(),
+                    dead: f[1] == "1",
+                    path: PathBuf::from(f[3]),
+                })
+        })
+        .collect()
+}
+
+pub fn list_panes() -> Result<Vec<Pane>, String> {
+    let fmt = "#{pane_id}\t#{pane_dead}\t#{session_name}\t#{pane_current_path}";
+    run(Command::new("tmux").args(["list-panes", "-a", "-F", fmt])).map(|t| parse_panes(&t))
+}
+
+/// The last lines of a pane's screen, as text.
+pub fn capture(pane: &str) -> Result<String, String> {
+    run(Command::new("tmux").args(["capture-pane", "-p", "-t", pane, "-S", "-80"]))
+}
+
+/// What git says in a directory: the HEAD, the uncommitted change in short, and
+/// the last commit's subject. Empty where it is no repository.
+pub fn git_truth(dir: &Path) -> Truth {
+    let git = |args: &[&str]| {
+        run(Command::new("git").arg("-C").arg(dir).args(args))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    };
+    Truth {
+        head: git(&["rev-parse", "HEAD"]),
+        diff: git(&["diff", "--shortstat"]),
+        subject: git(&["log", "-1", "--format=%s"]),
+        oai_unread: None,
+    }
+}
+
+/// Whether no vendor transcript under `home` has been written for `quiet`:
+/// the Claude Code and Codex session logs are the host's own record of whether
+/// a seat is doing anything.
+pub fn logs_flat(home: &Path, quiet: Duration, now: SystemTime) -> bool {
+    fn newest(dir: &Path, depth: u32, seen: &mut u32) -> Option<SystemTime> {
+        let mut best: Option<SystemTime> = None;
+        for e in std::fs::read_dir(dir).ok()?.flatten() {
+            *seen += 1;
+            if *seen > 5000 {
+                break;
+            }
+            let Ok(m) = e.metadata() else { continue };
+            let t = if m.is_dir() && depth > 0 {
+                newest(&e.path(), depth - 1, seen)
+            } else if e.path().extension().is_some_and(|x| x == "jsonl") {
+                m.modified().ok()
+            } else {
+                None
+            };
+            best = best.max(t);
+        }
+        best
+    }
+    let mut seen = 0;
+    let latest = [home.join(".claude/projects"), home.join(".codex/sessions")]
+        .iter()
+        .filter_map(|d| newest(d, 4, &mut seen))
+        .max();
+    latest.is_none_or(|t| now.duration_since(t).unwrap_or_default() >= quiet)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panes_are_read_from_a_listing() {
+        let p = parse_panes(
+            "%1\t0\talpha\t/work/a\n%2\t1\tbeta\t/w\tb\njunk\n%x\t0\tc\t/\n%3\t0\tshort\n",
+        );
+        assert_eq!(p.len(), 2);
+        assert_eq!(
+            (p[0].id.as_str(), p[0].session.as_str(), p[0].dead),
+            ("%1", "alpha", false)
+        );
+        assert!(p[1].dead);
+        assert_eq!(p[1].path, PathBuf::from("/w\tb"));
+    }
+
+    #[test]
+    fn git_truth_of_something_that_is_no_repository_is_empty() {
+        assert_eq!(
+            git_truth(Path::new("/nonexistent-dir-for-hd-watch")),
+            Truth::default()
+        );
+    }
+
+    #[test]
+    fn logs_with_no_vendor_directory_are_flat() {
+        assert!(logs_flat(
+            Path::new("/nonexistent-dir-for-hd-watch"),
+            Duration::from_secs(90),
+            SystemTime::now()
+        ));
+    }
+
+    #[test]
+    fn a_log_written_just_now_is_not_flat() {
+        let home = PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/hd-watch-test-home"
+        ));
+        let _ = std::fs::remove_dir_all(&home);
+        let dir = home.join(".claude/projects/-work");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("s.jsonl"), "{}\n").unwrap();
+        let now = SystemTime::now();
+        assert!(!logs_flat(&home, Duration::from_secs(90), now));
+        assert!(logs_flat(
+            &home,
+            Duration::from_secs(90),
+            now + Duration::from_secs(600)
+        ));
+    }
+}
