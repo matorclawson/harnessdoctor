@@ -675,3 +675,97 @@ func TestContractJudge(t *testing.T) {
 		}
 	}
 }
+
+// TestContractSweep runs collector/sweep.json: reading a tmux listing of
+// panes, whether a row's session has closed, and whether the process table is
+// needed for a sweep.
+func TestContractSweep(t *testing.T) {
+	type pane struct {
+		PID      int
+		Dead     bool
+		Sessions []string
+		Path     string
+		Activity int64
+	}
+	type row struct {
+		ID, CLI, Pane, Session, Name, Tmux string
+		Followed                           bool
+	}
+	var cases struct {
+		Parse []struct {
+			Name, Listing, Server string
+			Panes                 map[string]pane
+		}
+		Closed []struct {
+			Name                string
+			Available, Blind    bool
+			Server              string
+			Row                 row
+			Panes               map[string]pane
+			Rule                string // of the row's place
+			Listening, Headless []string
+			Want                bool
+		}
+		Needs []struct {
+			Name  string
+			Rows  []row
+			Panes map[string]pane
+			Rules map[string]string
+			Want  bool
+		}
+	}
+	contractCases(t, "collector/sweep.json", &cases)
+	if len(cases.Parse) == 0 || len(cases.Closed) == 0 || len(cases.Needs) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range cases.Parse {
+		server, panes := parseSweep([]byte(c.Listing))
+		got := map[string]pane{}
+		for id, p := range panes {
+			if p.state != "unknown" || p.rule != "capture.unavailable" {
+				t.Errorf("%s: %s starts as %q %q", c.Name, id, p.state, p.rule)
+			}
+			got[id] = pane{p.pid, p.dead, p.sessions, p.path, p.activity}
+		}
+		if server != c.Server || !reflect.DeepEqual(got, c.Panes) && !(len(got) == 0 && len(c.Panes) == 0) {
+			t.Errorf("%s: %q %+v, want %q %+v", c.Name, server, got, c.Server, c.Panes)
+		}
+	}
+	target := func(r row) Target {
+		return Target{ID: r.ID, CLI: r.CLI, Pane: r.Pane, Session: r.Session, Name: r.Name, Server: r.Tmux, Followed: r.Followed}
+	}
+	samplePanes := func(m map[string]pane) map[string]*sampledPane {
+		out := map[string]*sampledPane{}
+		for id, p := range m {
+			out[id] = &sampledPane{pid: p.PID, dead: p.Dead, sessions: p.Sessions}
+		}
+		return out
+	}
+	set := func(names []string) map[string]bool {
+		m := map[string]bool{}
+		for _, n := range names {
+			m[n] = true
+		}
+		return m
+	}
+	for _, c := range cases.Closed {
+		s := paneSample{available: c.Available, blind: c.Blind, server: c.Server, panes: samplePanes(c.Panes),
+			places: map[string]placement{c.Row.ID: {rule: c.Rule}}, listening: set(c.Listening), headless: set(c.Headless)}
+		if got := s.closed(target(c.Row)); got != c.Want {
+			t.Errorf("%s: closed %v", c.Name, got)
+		}
+	}
+	for _, c := range cases.Needs {
+		s := paneSample{panes: samplePanes(c.Panes), places: map[string]placement{}}
+		var targets []Target
+		for _, r := range c.Rows {
+			targets = append(targets, target(r))
+		}
+		for id, rule := range c.Rules {
+			s.places[id] = placement{rule: rule}
+		}
+		if got := s.needsProcesses(targets); got != c.Want {
+			t.Errorf("%s: needs %v", c.Name, got)
+		}
+	}
+}

@@ -1,0 +1,725 @@
+{
+  "parse": [
+    {
+      "name": "a live pane alone in its window has its activity time",
+      "listing": "%1\t0\t10\t1767225600\t1\t4242.100\talpha\t/work/a\n",
+      "server": "4242.100",
+      "panes": {
+        "%1": {
+          "PID": 10,
+          "Dead": false,
+          "Sessions": [
+            "alpha"
+          ],
+          "Path": "/work/a",
+          "Activity": 1767225600
+        }
+      }
+    },
+    {
+      "name": "a pane that shares its window has no activity time of its own",
+      "listing": "%1\t0\t10\t1767225600\t2\t4242.100\talpha\t/w\n",
+      "server": "4242.100",
+      "panes": {
+        "%1": {
+          "PID": 10,
+          "Dead": false,
+          "Sessions": [
+            "alpha"
+          ],
+          "Path": "/w",
+          "Activity": 0
+        }
+      }
+    },
+    {
+      "name": "a dead pane is dead",
+      "listing": "%2\t1\t11\t5\t1\ts\tbeta\t/\n",
+      "server": "s",
+      "panes": {
+        "%2": {
+          "PID": 11,
+          "Dead": true,
+          "Sessions": [
+            "beta"
+          ],
+          "Path": "/",
+          "Activity": 5
+        }
+      }
+    },
+    {
+      "name": "a grouped session lists a pane once for each of its sessions",
+      "listing": "%1\t0\t10\t5\t1\ts\tone\t/\n%1\t0\t10\t5\t1\ts\ttwo\t/\n",
+      "server": "s",
+      "panes": {
+        "%1": {
+          "PID": 10,
+          "Dead": false,
+          "Sessions": [
+            "one",
+            "two"
+          ],
+          "Path": "/",
+          "Activity": 5
+        }
+      }
+    },
+    {
+      "name": "a line that is not a pane or has too few fields is passed over",
+      "listing": "junk\n%x\t0\t1\t0\t1\ts\ta\t/\n%1\t0\t10\n%3\t0\t12\t0\t1\ts9\tc\t/p\n\n",
+      "server": "s9",
+      "panes": {
+        "%3": {
+          "PID": 12,
+          "Dead": false,
+          "Sessions": [
+            "c"
+          ],
+          "Path": "/p",
+          "Activity": 0
+        }
+      }
+    },
+    {
+      "name": "a path with a tab stays whole in the last field",
+      "listing": "%4\t0\t13\t0\t1\ts\td\t/a\tb\n",
+      "server": "s",
+      "panes": {
+        "%4": {
+          "PID": 13,
+          "Dead": false,
+          "Sessions": [
+            "d"
+          ],
+          "Path": "/a\tb",
+          "Activity": 0
+        }
+      }
+    },
+    {
+      "name": "a process number that is no number is zero",
+      "listing": "%5\t0\tx\t0\t1\ts\te\t/\n",
+      "server": "s",
+      "panes": {
+        "%5": {
+          "PID": 0,
+          "Dead": false,
+          "Sessions": [
+            "e"
+          ],
+          "Path": "/",
+          "Activity": 0
+        }
+      }
+    },
+    {
+      "name": "an empty listing has no panes and no server",
+      "listing": "",
+      "server": "",
+      "panes": {}
+    },
+    {
+      "name": "a process number with a sign is read",
+      "listing": "%1\t0\t+5\t0\t1\ts\ta\t/\n",
+      "server": "s",
+      "panes": {
+        "%1": {
+          "PID": 5,
+          "Dead": false,
+          "Sessions": [
+            "a"
+          ],
+          "Path": "/",
+          "Activity": 0
+        }
+      }
+    },
+    {
+      "name": "a time past the range is the nearest number there is",
+      "listing": "%1\t0\t7\t99999999999999999999\t1\ts\ta\t/\n",
+      "server": "s",
+      "panes": {
+        "%1": {
+          "PID": 7,
+          "Dead": false,
+          "Sessions": [
+            "a"
+          ],
+          "Path": "/",
+          "Activity": 9223372036854775807
+        }
+      }
+    },
+    {
+      "name": "a process number that is only a sign is zero",
+      "listing": "%1\t0\t-\t0\t1\ts\ta\t/\n",
+      "server": "s",
+      "panes": {
+        "%1": {
+          "PID": 0,
+          "Dead": false,
+          "Sessions": [
+            "a"
+          ],
+          "Path": "/",
+          "Activity": 0
+        }
+      }
+    }
+  ],
+  "closed": [
+    {
+      "name": "a session that is gone while its server answers has closed",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [],
+      "want": true
+    },
+    {
+      "name": "a session that is still listed has not",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "a"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a sweep that could not be read proves nothing",
+      "available": false,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a sweep without the process table proves nothing",
+      "available": true,
+      "blind": true,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a followed row does not close",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s1",
+        "Followed": true
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a row with no pane does not close",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Session": "a",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a row not recorded on a server does not close",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a restarted server proves nothing about the row",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s0"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a row whose place is found has not closed",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "",
+      "listening": [],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a seat whose mail listener waits has not closed",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [
+        "a"
+      ],
+      "headless": [],
+      "want": false
+    },
+    {
+      "name": "a seat whose run its listener started has not closed",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Session": "a",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [],
+      "headless": [
+        "a"
+      ],
+      "want": false
+    },
+    {
+      "name": "a row answers to its name when it has no session",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Name": "n",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [
+        "x"
+      ],
+      "headless": [],
+      "want": true
+    },
+    {
+      "name": "a row's listener is looked for by that name",
+      "available": true,
+      "blind": false,
+      "server": "s1",
+      "row": {
+        "ID": "a",
+        "CLI": "Codex",
+        "Pane": "%1",
+        "Name": "n",
+        "Tmux": "s1"
+      },
+      "panes": {
+        "%9": {
+          "PID": 90,
+          "Dead": false,
+          "Sessions": [
+            "other"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rule": "pane.missing",
+      "listening": [
+        "n"
+      ],
+      "headless": [],
+      "want": false
+    }
+  ],
+  "needs": [
+    {
+      "name": "a missing session needs the table",
+      "rows": [
+        {
+          "ID": "a",
+          "CLI": "Codex",
+          "Pane": "%1",
+          "Session": "a",
+          "Tmux": "s1"
+        }
+      ],
+      "panes": {},
+      "rules": {
+        "a": "pane.missing"
+      },
+      "want": true
+    },
+    {
+      "name": "a dead pane needs it",
+      "rows": [
+        {
+          "ID": "a",
+          "CLI": "Codex",
+          "Pane": "%1",
+          "Session": "a",
+          "Tmux": "s1"
+        }
+      ],
+      "panes": {},
+      "rules": {
+        "a": "pane.dead"
+      },
+      "want": true
+    },
+    {
+      "name": "an ambiguous session needs it",
+      "rows": [
+        {
+          "ID": "a",
+          "CLI": "Codex",
+          "Pane": "%1",
+          "Session": "a",
+          "Tmux": "s1"
+        }
+      ],
+      "panes": {},
+      "rules": {
+        "a": "pane.ambiguous"
+      },
+      "want": true
+    },
+    {
+      "name": "a row with no pane needs it",
+      "rows": [
+        {
+          "ID": "a",
+          "CLI": "Codex",
+          "Session": "a",
+          "Tmux": "s1"
+        }
+      ],
+      "panes": {},
+      "rules": {},
+      "want": true
+    },
+    {
+      "name": "a harness row in a listed pane needs it",
+      "rows": [
+        {
+          "ID": "a",
+          "CLI": "Codex",
+          "Pane": "%1",
+          "Session": "a",
+          "Tmux": "s1"
+        }
+      ],
+      "panes": {
+        "%1": {
+          "PID": 10,
+          "Dead": false,
+          "Sessions": [
+            "a"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rules": {},
+      "want": true
+    },
+    {
+      "name": "a harness row whose pane is not listed does not",
+      "rows": [
+        {
+          "ID": "a",
+          "CLI": "Codex",
+          "Pane": "%1",
+          "Session": "a",
+          "Tmux": "s1"
+        }
+      ],
+      "panes": {
+        "%2": {
+          "PID": 10,
+          "Dead": false,
+          "Sessions": [
+            "a"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rules": {},
+      "want": false
+    },
+    {
+      "name": "a row that runs no harness in a found place does not",
+      "rows": [
+        {
+          "ID": "a",
+          "CLI": "none",
+          "Pane": "%1",
+          "Session": "a",
+          "Tmux": "s1"
+        }
+      ],
+      "panes": {
+        "%1": {
+          "PID": 10,
+          "Dead": false,
+          "Sessions": [
+            "a"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rules": {},
+      "want": false
+    },
+    {
+      "name": "no rows need nothing",
+      "rows": [],
+      "panes": {},
+      "rules": {},
+      "want": false
+    },
+    {
+      "name": "one row that needs it is enough",
+      "rows": [
+        {
+          "ID": "x",
+          "CLI": "none",
+          "Pane": "%1",
+          "Session": "a",
+          "Tmux": "s1"
+        },
+        {
+          "ID": "y",
+          "CLI": "Codex",
+          "Pane": "%1",
+          "Session": "a",
+          "Tmux": "s1"
+        }
+      ],
+      "panes": {
+        "%1": {
+          "PID": 10,
+          "Dead": false,
+          "Sessions": [
+            "a"
+          ],
+          "Path": "",
+          "Activity": 0
+        }
+      },
+      "rules": {},
+      "want": true
+    }
+  ]
+}

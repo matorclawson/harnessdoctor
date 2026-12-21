@@ -10,7 +10,7 @@ use harnessdoctor_census::find::{find_logs, Machine, Placement, Sample, SampledP
 use harnessdoctor_census::logs::{
     claude_log, only_rollout, open_own, open_transcript, FileId, Transcript,
 };
-use harnessdoctor_census::places::locate;
+use harnessdoctor_census::places::{locate, parse_sweep};
 use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
     activity::{activity_line, entry_activity},
@@ -395,6 +395,7 @@ fn find_logs_cases() {
                         .iter()
                         .map(|s| s.text().into())
                         .collect(),
+                    ..SampledPane::default()
                 },
             );
         }
@@ -558,6 +559,7 @@ fn judge() {
                         .iter()
                         .map(|s| s.text().into())
                         .collect(),
+                    ..SampledPane::default()
                 },
             );
         }
@@ -637,6 +639,125 @@ fn judge() {
             "{name}: listening"
         );
         assert_eq!(sample.blind, want["blind"].flag(), "{name}: blind");
+    }
+}
+
+fn sweep_target(r: &Json) -> Target {
+    Target {
+        id: r["ID"].text().into(),
+        cli: r["CLI"].text().into(),
+        pane: r["Pane"].text().into(),
+        session: r["Session"].text().into(),
+        name: r["Name"].text().into(),
+        server: r["Tmux"].text().into(),
+        followed: r["Followed"].flag(),
+        ..Target::default()
+    }
+}
+
+fn sweep_panes(panes: &Json) -> BTreeMap<String, SampledPane> {
+    panes
+        .object()
+        .iter()
+        .map(|(id, p)| {
+            (
+                id.clone(),
+                SampledPane {
+                    pid: p["PID"].number(),
+                    dead: p["Dead"].flag(),
+                    sessions: p["Sessions"]
+                        .list()
+                        .iter()
+                        .map(|s| s.text().into())
+                        .collect(),
+                    path: p["Path"].text().into(),
+                    activity: p["Activity"].number(),
+                },
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn sweep() {
+    let path = format!(
+        "{}/../../../contracts/v1/collector/sweep.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let all = json::parse(&std::fs::read_to_string(path).unwrap());
+    for c in all["parse"].list() {
+        let name = c["name"].text();
+        let (server, panes) = parse_sweep(c["listing"].text().as_bytes());
+        assert_eq!(server, c["server"].text(), "{name}: server");
+        let want = sweep_panes(&c["panes"]);
+        let got: Vec<_> = panes
+            .iter()
+            .map(|(i, p)| (i, p.pid, p.dead, &p.sessions, &p.path, p.activity))
+            .collect();
+        let wanted: Vec<_> = want
+            .iter()
+            .map(|(i, p)| (i, p.pid, p.dead, &p.sessions, &p.path, p.activity))
+            .collect();
+        assert_eq!(got, wanted, "{name}: panes");
+    }
+    for c in all["closed"].list() {
+        let sample = Sample {
+            available: c["available"].flag(),
+            blind: c["blind"].flag(),
+            server: c["server"].text().into(),
+            panes: sweep_panes(&c["panes"]),
+            places: [(
+                c["row"]["ID"].text().to_string(),
+                Placement {
+                    rule: c["rule"].text().into(),
+                    ..Placement::default()
+                },
+            )]
+            .into(),
+            listening: c["listening"]
+                .list()
+                .iter()
+                .map(|s| s.text().to_string())
+                .collect(),
+            headless: c["headless"]
+                .list()
+                .iter()
+                .map(|s| s.text().to_string())
+                .collect(),
+            ..Sample::default()
+        };
+        assert_eq!(
+            sample.closed(&sweep_target(&c["row"])),
+            c["want"].flag(),
+            "{}",
+            c["name"].text()
+        );
+    }
+    for c in all["needs"].list() {
+        let sample = Sample {
+            panes: sweep_panes(&c["panes"]),
+            places: c["rules"]
+                .object()
+                .iter()
+                .map(|(id, r)| {
+                    (
+                        id.clone(),
+                        Placement {
+                            rule: r.text().into(),
+                            ..Placement::default()
+                        },
+                    )
+                })
+                .collect(),
+            ..Sample::default()
+        };
+        let rows: Vec<Target> = c["rows"].list().iter().map(sweep_target).collect();
+        assert_eq!(
+            sample.needs_processes(&rows),
+            c["want"].flag(),
+            "{}",
+            c["name"].text()
+        );
     }
 }
 

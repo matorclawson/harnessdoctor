@@ -33,6 +33,10 @@ pub struct SampledPane {
     pub pid: i64,
     pub dead: bool,
     pub sessions: Vec<String>,
+    /// The pane's current directory.
+    pub path: String,
+    /// tmux's own time of the last output, or zero.
+    pub activity: i64,
 }
 
 /// Where a row's session was found in one sweep: a pane, or why none.
@@ -61,6 +65,8 @@ pub struct Sample {
     pub headless: std::collections::BTreeSet<String>,
     /// The process table was needed and could not be read.
     pub blind: bool,
+    /// tmux answered the sweep.
+    pub available: bool,
 }
 
 /// What the machine can be asked: when processes began (Unix seconds; a process

@@ -308,3 +308,87 @@ impl Sample {
             .all(|p| tree.only_shells(p.pid))
     }
 }
+
+/// `strconv.Atoi` without its error: text that is no number is zero, and one
+/// out of range is the nearest number there is.
+fn atoi(s: &str) -> i64 {
+    let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return 0;
+    }
+    s.parse().unwrap_or(if s.starts_with('-') {
+        i64::MIN
+    } else {
+        i64::MAX
+    })
+}
+
+/// Reads one `list-panes -a` in the sweep format, and the tmux server it came
+/// from. A grouped session lists a pane once for each of its sessions.
+pub fn parse_sweep(listing: &[u8]) -> (String, BTreeMap<String, SampledPane>) {
+    let (mut server, mut panes): (String, BTreeMap<String, SampledPane>) =
+        (String::new(), BTreeMap::new());
+    for line in String::from_utf8_lossy(listing).split('\n') {
+        let f: Vec<&str> = line.splitn(8, '\t').collect();
+        let exact = f.first().is_some_and(|id| {
+            id.strip_prefix('%')
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        });
+        if f.len() != 8 || !exact {
+            continue;
+        }
+        server = f[5].to_string();
+        if let Some(p) = panes.get_mut(f[0]) {
+            p.sessions.push(f[6].to_string());
+            continue;
+        }
+        panes.insert(
+            f[0].to_string(),
+            SampledPane {
+                pid: atoi(f[2]),
+                dead: f[1] == "1",
+                sessions: vec![f[6].to_string()],
+                path: f[7].to_string(),
+                // A window's activity time speaks for a pane only when it is alone there.
+                activity: if f[4] == "1" { atoi(f[3]) } else { 0 },
+            },
+        );
+    }
+    (server, panes)
+}
+
+impl Sample {
+    /// Whether a row's tmux session is gone: the server it was recorded on
+    /// answered and has no session of that name, and nothing waits or runs for
+    /// the seat outside it. A restarted server proves nothing about the row.
+    pub fn closed(&self, t: &Target) -> bool {
+        let name = session_name(t);
+        let rule = self.places.get(&t.id).map_or("", |p| p.rule.as_str());
+        if !self.available
+            || self.blind
+            || t.followed
+            || t.pane.is_empty()
+            || t.server.is_empty()
+            || t.server != self.server
+            || rule != "pane.missing"
+            || self.listening.contains(name)
+            || self.headless.contains(name)
+        {
+            return false;
+        }
+        !self
+            .panes
+            .values()
+            .any(|p| p.sessions.iter().any(|s| s == name))
+    }
+
+    /// Whether the process table has anything to say about a sweep.
+    pub fn needs_processes(&self, targets: &[Target]) -> bool {
+        targets.iter().any(|t| {
+            let rule = self.places.get(&t.id).map_or("", |p| p.rule.as_str());
+            matches!(rule, "pane.missing" | "pane.dead" | "pane.ambiguous")
+                || t.pane.is_empty()
+                || runs_harness(t) && self.panes.contains_key(self.pane(t))
+        })
+    }
+}
