@@ -575,7 +575,7 @@ pub fn write_rows(raw: &str, key: &str, rows: &str) -> Result<Vec<u8>, String> {
             i: 0,
         };
         p.ws();
-        if p.s.get(p.i) == Some(&b'n') {
+        let text = if p.s.get(p.i) == Some(&b'n') {
             p.eat("null")?;
             "null".to_string()
         } else {
@@ -602,7 +602,12 @@ pub fn write_rows(raw: &str, key: &str, rows: &str) -> Result<Vec<u8>, String> {
                 }
             }
             format!("[{}]", items.join(","))
+        };
+        p.ws();
+        if p.i != p.s.len() {
+            return Err("invalid JSON".into());
         }
+        text
     };
     map.insert(key.to_string(), rows_text);
     let out = indent(&render_map(&map));
