@@ -70,7 +70,7 @@ for bad in '{"version":"0.6.3-rc1","nonce":"0123456789abcdef0123456789abcdef","a
  check "shape '$bad': state" "$(state)" refused; check "shape: helper" "$(called)" no
 done
 
-fresh; release 0.6.3; python3 -c "print('x'*600)" > "$P/data/upgrade-request.json"; apply
+fresh; release 0.6.3; head -c 600 /dev/zero | tr '\0' x > "$P/data/upgrade-request.json"; apply
 check "oversize: state" "$(state)" refused; check "oversize: helper" "$(called)" no
 
 fresh; release 0.6.3; good 0.6.3 > "$P/elsewhere.json"; ln -s "$P/elsewhere.json" "$P/data/upgrade-request.json"; apply
