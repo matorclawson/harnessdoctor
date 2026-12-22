@@ -25,12 +25,23 @@ const unitName = "ac.zeo.harnessdoctor.collector.service"
 // legacyUnitName is what releases before the reverse-DNS standard installed on Linux.
 const legacyUnitName = "harnessdoctor-collector.service"
 
+// unitActive says whether a systemd user unit is running. A variable, so that the
+// choice of unit can be tested without systemd.
+var unitActive = func(unit string) bool {
+	return exec.Command("systemctl", "--user", "is-active", "--quiet", unit).Run() == nil
+}
+
 // collectorUnit is the systemd user unit this account uses for its collector: the
-// standard name, or the legacy one where only that is installed, so that setting up
-// or upgrading never starts a second collector beside the first.
+// standard name, or the legacy one where only that is installed or where both are
+// and only the legacy one is running, so that setting up or upgrading never starts
+// a second collector beside the first and always restarts the one that runs.
 func collectorUnit(home string) string {
 	dir := filepath.Join(home, ".config", "systemd", "user")
-	if !fileExists(filepath.Join(dir, unitName)) && fileExists(filepath.Join(dir, legacyUnitName)) {
+	legacy := fileExists(filepath.Join(dir, legacyUnitName))
+	if !legacy {
+		return unitName
+	}
+	if !fileExists(filepath.Join(dir, unitName)) || (unitActive(legacyUnitName) && !unitActive(unitName)) {
 		return legacyUnitName
 	}
 	return unitName
