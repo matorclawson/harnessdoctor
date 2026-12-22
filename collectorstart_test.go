@@ -74,7 +74,7 @@ func TestDevicesListIsPlain(t *testing.T) {
 	s.f.state.Devices["fedcba9876543210"] = &device{ID: "fedcba9876543210", Status: "approved"}
 	s.f.Unlock()
 	_, page := b.do("GET", "/devices", nil)
-	for _, want := range []string{`href="/devices/add">Add a device`, "Show 1 inactive device", "Expired", "Unnamed device (update its CLI to show a name)", "Last seen", "/install.sh"} {
+	for _, want := range []string{`href="/devices/add" data-dialog="setup">Add device / Setup`, `<dialog id="setup"`, "harnessdoctor register --harness", "Show 1 inactive device", "Expired", "Unnamed device (update its CLI to show a name)", "Last seen", "/install.sh"} {
 		if !strings.Contains(page, want) {
 			t.Fatal("devices page lacks", want)
 		}

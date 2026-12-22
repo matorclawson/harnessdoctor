@@ -260,6 +260,7 @@ export default function Board({initial}:{initial:PageData}) {
           <strong>{health.demo ? 'Demo workspace' : health.split?'Collector workspace':'Local workspace'}</strong>
           <small>Monitor {health.version ? 'v' + health.version : 'unavailable'}{health.collectorVersion && ' · Collector v' + health.collectorVersion}</small>
         </div>
+        <a className="help" href="/start">Help</a>
       </div>
     </aside>
     <main>
