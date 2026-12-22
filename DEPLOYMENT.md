@@ -231,6 +231,37 @@ To 0.4.4-hotfix.1: upgrade the server first, then each collector with `harnessdo
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ac.zeo.harnessdoctor.collector.plist
 ```
 
+## Upgrade from Settings
+
+Settings, then Updates & About, can show the latest release and ask for an upgrade with one click. The server itself installs nothing: the button writes a request (a version and a nonce) into the data directory, and a job that runs as root picks it up. The job does not trust any file the service writes. It fetches the release itself from `https://github.com/rodriveracom/harnessdoctor/releases/download`, checks it against that release's `SHA256SUMS` in a directory only root can write, and runs `harnessdoctor-upgrade` on it, so the backup, the health check and the rollback are the ones described above. Its progress is in `BASE/state/upgrade-status.json`, which only root can write and the page reads. Releases are not signed yet: the checksum shows the download is intact, not who published it.
+
+The button appears only after an administrator installs the job, once. **Run as:** an administrator, with sudo · **Where:** the server · **sudo:** yes
+
+```sh
+sudo install -o root -m 0755 /opt/harnessdoctor/current/upgrade-apply.sh /usr/local/bin/harnessdoctor-upgrade-apply
+```
+
+Then start it when the request appears. On Linux, `/etc/systemd/system/harnessdoctor-upgrade-apply.path`:
+
+```ini
+[Path]
+PathExists=/var/lib/harnessdoctor/upgrade-request.json
+[Install]
+WantedBy=multi-user.target
+```
+
+and `/etc/systemd/system/harnessdoctor-upgrade-apply.service`:
+
+```ini
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/harnessdoctor-upgrade-apply
+```
+
+then `sudo systemctl enable --now harnessdoctor-upgrade-apply.path`. On macOS, `/Library/LaunchDaemons/ac.zeo.harnessdoctor.upgrade-apply.plist` runs `/usr/local/bin/harnessdoctor-upgrade-apply` with `WatchPaths` set to `/var/lib/harnessdoctor/upgrade-request.json`, and is loaded with `sudo launchctl bootstrap system` that file. Use your own `HARNESSDOCTOR_DATA` for the path if it is not the default. Last, tell the page the job is there: `sudo touch /opt/harnessdoctor/state/upgrade-apply.installed`. Delete that file to take the button away.
+
+The job refuses, and says so on the page, a request that is not exactly the shape the server writes, a release that is not newer than the one running, a download that does not match its `SHA256SUMS`, and any file that is a link or belongs to an account other than the one that owns the data directory. Two requests make one upgrade, and a second job waits for the first.
+
 ## Delivery and operations
 
 The collector samples every six seconds by default. Set `--interval` to change this. It shares a tmux inventory, batched captures and process census across sessions. Repository scanning is off by default (`harnessdoctor repositories on` turns it on) and runs within the budget in [Using Harnessdoctor](docs/using.md#monitor-repository-work). Load test, on a build host: `HD_LOAD=1 go test -run TestRepositoryLoad -v -timeout 20m`. Capture text, local paths, changed filenames and process arguments stay on the collector. Wire observations contain session IDs, tmux session names where a collector follows its tmux server or discovers sessions (which adds the seat names of mail listeners), classification identifiers, fingerprints, counters, timestamps and Git identifiers, and for a session whose transcript is read its harness version, model, reasoning level and configuration folder (from `~`), plus the folder's config email only with `"configEmail": true`. Usage file identity and byte offsets stay in the collector's durable delivery checkpoints.

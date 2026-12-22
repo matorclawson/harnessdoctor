@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- Settings, Updates & About shows the latest release (read from GitHub, cached six hours, with a Check for updates button) and, where an administrator has installed the upgrade job once, an **Upgrade** button. The server only writes a request; a root job (`upgrade-apply.sh`) fetches the release from the fixed GitHub address, checks it against its SHA256SUMS in a root-owned directory and runs `harnessdoctor-upgrade`, which keeps its backup, health check and rollback. The page shows the job's status. Releases are not signed, so the checksum shows integrity only.
 - The collector's systemd user unit on Linux is named `ac.zeo.harnessdoctor.collector.service`, after the launchd label `ac.zeo.harnessdoctor.collector`. An account that already runs the earlier `harnessdoctor-collector.service` keeps it, so an upgrade or `collector pair` never starts a second collector; `harnessdoctor upgrade` restarts whichever unit the account has.
 
 - The side bar and Settings name the newest version a paired collector reports next to the server's own, so an upgrade that reached one side but not the other shows at a glance
