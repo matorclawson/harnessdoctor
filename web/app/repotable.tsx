@@ -105,14 +105,15 @@ function compare(a:Row,b:Row,key:Key,down:boolean){
 }
 const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'';
 
-export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:string)=>string}){
+// `github` is why GitHub cannot be read, empty when it can. Without it the two GitHub columns would say Unknown on every row, so they are left out and one banner says why.
+export function RepositoryTable({board,shown,github}:{board:RepositoryBoard;shown:(id:string)=>string;github?:string}){
  const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState(''),[showUnused,setShowUnused]=useState(false);
  const wanted=filter.trim().toLowerCase();
  const repos=board.Repos||[];
  const why=missing(repos),all=repositories(repos,board.At,shown,why);
  // Keep remote counts visible even before the first successful GitHub read.
  const known=(r:Row,k:Key)=>k==='name'||k==='harnesses'||(isTime(k)?r[k]>0:r[k]!==null);
- const shownColumns=columns.filter(([k])=>k==='onGitHub'||k==='open'||all.some(r=>known(r,k))||!all.length);
+ const shownColumns=columns.filter(([k])=>k==='onGitHub'||k==='open'?!github:all.some(r=>known(r,k))||!all.length);
  // A sort on a column that is left out falls back to Harnesses.
  const sortKey:Key=shownColumns.some(([k])=>k===key)?key:'harnesses';
  // A note on every row is said once above the table.
@@ -127,12 +128,13 @@ export function RepositoryTable({board,shown}:{board:RepositoryBoard;shown:(id:s
  const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?countTotal(rows.map(r=>r[k])):'';
  const named=(label:string,list:string[])=>list.length?label+': '+list.map(shown).join(', '):'';
  return <>
- <p className="repo-note">GitHub totals cover the repositories in this table, not necessarily every repository in your organizations. Counts are from the last successful GitHub read for each repository; see Notes for its age. Worktrees with no session and an old commit are not necessarily idle.</p>
+ {!!github&&<p className="repo-note" role="status">GitHub is not connected: {github} The branch and pull-request columns are hidden until it is.</p>}
+ {!github&&<p className="repo-note">GitHub totals cover the repositories in this table, not necessarily every repository in your organizations. Counts are from the last successful GitHub read for each repository; see Notes for its age. Worktrees with no session and an old commit are not necessarily idle.</p>}
  <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label></div>
  {!!board.Pending&&<p className="repo-note" role="status">{board.Pending} repositories found and not yet read; totals do not include them.</p>}
  {counted<local.length&&<p className="repo-note" role="status">Local counts have arrived for {counted} of {local.length} repositories.</p>}
  {!!board.WalkCut?.length&&<p className="repo-note" role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}
- {asked<hosted.length&&<p className="repo-note" role="status">Remote totals are incomplete. {asked?'GitHub figures cover '+asked+' of '+hosted.length+' repositories on GitHub':'No GitHub figures yet'}{why.length?': '+why.join(', '):''}.</p>}
+ {!github&&asked<hosted.length&&<p className="repo-note" role="status">Remote totals are incomplete. {asked?'GitHub figures cover '+asked+' of '+hosted.length+' repositories on GitHub':'No GitHub figures yet'}{why.length?': '+why.join(', '):''}.</p>}
  {!!common.length&&<p className="repo-note" role="status">Every repository: {common.join('. ')}.</p>}
  <div className="tablewrap repowrap"><table className="repotable">
  <thead><tr>{shownColumns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===sortKey?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===sortKey?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
