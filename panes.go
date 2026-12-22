@@ -129,7 +129,9 @@ func locate(targets []Target, server string, panes map[string]*sampledPane) map[
 		} else if len(sessions[want]) == 0 && !restarted && t.Server != "" && panes[t.Pane] != nil {
 			want = panes[t.Pane].sessions[0] // renamed, on the same tmux server
 		}
-		if !restarted && in(t.Pane, want) && !claimed[t.Pane] {
+		// A pane that has died is left for a live one of the same session, when
+		// there is one: a seat restarted in a new window of its session.
+		if !restarted && in(t.Pane, want) && !claimed[t.Pane] && !(panes[t.Pane].dead && hasLive(sessions[want], panes)) {
 			claimed[t.Pane] = true
 			out[t.ID] = placement{pane: t.Pane, session: want, server: server}
 			continue
@@ -162,6 +164,16 @@ func locate(targets []Target, server string, panes map[string]*sampledPane) map[
 		}
 	}
 	return out
+}
+
+// hasLive reports whether any of the panes is alive.
+func hasLive(ids []string, panes map[string]*sampledPane) bool {
+	for _, id := range ids {
+		if !panes[id].dead {
+			return true
+		}
+	}
+	return false
 }
 
 // absent is what a row is when no pane was found for it. A session that is

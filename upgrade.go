@@ -124,7 +124,8 @@ func restartCollector() bool {
 	if err != nil {
 		return false
 	}
-	definition := filepath.Join(home, ".config", "systemd", "user", unitName)
+	unit := collectorUnit(home)
+	definition := filepath.Join(home, ".config", "systemd", "user", unit)
 	if runtime.GOOS == "darwin" {
 		definition = filepath.Join(home, "Library", "LaunchAgents", serviceName+".plist")
 	}
@@ -132,16 +133,16 @@ func restartCollector() bool {
 		return false
 	}
 	if runtime.GOOS == "darwin" {
-		service := fmt.Sprintf("gui/%d/ac.zeo.harnessdoctor.collector", os.Getuid())
+		service := fmt.Sprintf("gui/%d/%s", os.Getuid(), serviceName)
 		if exec.Command("launchctl", "print", service).Run() != nil {
 			return false
 		}
 		return exec.Command("launchctl", "kickstart", "-k", service).Run() == nil
 	}
-	if exec.Command("systemctl", "--user", "is-active", "--quiet", "harnessdoctor-collector").Run() != nil {
+	if exec.Command("systemctl", "--user", "is-active", "--quiet", unit).Run() != nil {
 		return false
 	}
-	return exec.Command("systemctl", "--user", "restart", "harnessdoctor-collector").Run() == nil
+	return exec.Command("systemctl", "--user", "restart", unit).Run() == nil
 }
 
 func relink(link, target string) error {
