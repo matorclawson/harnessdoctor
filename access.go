@@ -44,6 +44,7 @@ type access struct {
 	flows    map[string]*flow
 	feed     *feed
 	fleet    *fleet
+	updates  updater
 	// passwords serializes password checks and changes, and guards attempts.
 	passwords sync.Mutex
 	attempts  []attempt
@@ -309,7 +310,7 @@ func (a *access) wrap(inner http.Handler, f *fleet) http.Handler {
 			return
 		}
 		path := r.URL.Path
-		if (path == "/settings" && f != nil) || path == "/account" || path == "/account/password" || path == "/account/activity" || path == "/devices" || path == "/connect" || path == "/activity" || path == "/collectors" || path == "/owner/sessions" || strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/collectors/") {
+		if ((path == "/settings" || strings.HasPrefix(path, "/settings/updates/")) && f != nil) || path == "/account" || path == "/account/password" || path == "/account/activity" || path == "/devices" || path == "/connect" || path == "/activity" || path == "/collectors" || path == "/owner/sessions" || strings.HasPrefix(path, "/devices/") || strings.HasPrefix(path, "/collectors/") {
 			if f == nil {
 				http.Error(w, "Start harnessdoctor server with an owner secret to pair devices.", 409)
 				return

@@ -456,6 +456,11 @@ func (a *access) ownerPages(w http.ResponseWriter, r *http.Request, f *fleet, to
 	case get && path == "/settings":
 		q := r.URL.Query()
 		a.showAccount(w, r, f, token, 200, accountView{Tab: settingsTab(q.Get("tab")), Next: q.Get("next"), Saved: q.Get("saved") != ""})
+	case post && path == "/settings/updates/check":
+		a.updates.latest(r.Context(), true)
+		http.Redirect(w, r, "/settings?tab=updates", 303)
+	case post && path == "/settings/updates/upgrade":
+		a.requestUpgrade(w, r, f)
 	case get && path == "/account":
 		q := r.URL.Query()
 		a.showAccount(w, r, f, token, 200, accountView{Next: q.Get("next"), Saved: q.Get("saved") != ""})

@@ -50,3 +50,4 @@ th.nomail,td.nomail{display:none!important}
 
 .tabs a{font-size:12px;border-radius:5px;padding:5px 10px;color:var(--muted)}.tabs a[aria-current=page]{background:var(--chosen);color:var(--ink)}
 .sidefoot a.help{margin-left:auto;font-size:13px;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+.relnotes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:16rem;overflow:auto;border:1px solid var(--line);border-radius:7px;background:var(--surface);padding:10px 12px;font:12px/1.5 var(--font-mono)}
