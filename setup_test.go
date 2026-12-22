@@ -74,3 +74,26 @@ func TestServiceNamesTheProfileDirectory(t *testing.T) {
 		t.Fatal(unit)
 	}
 }
+
+func TestCollectorUnitKeepsALegacyUnitAndNamesNewOnesByTheStandard(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config", "systemd", "user")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := collectorUnit(home); got != "ac.zeo.harnessdoctor.collector.service" {
+		t.Fatalf("fresh install: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, legacyUnitName), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := collectorUnit(home); got != legacyUnitName {
+		t.Fatalf("only the legacy unit installed: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, unitName), []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := collectorUnit(home); got != unitName {
+		t.Fatalf("both installed: %q", got)
+	}
+}
