@@ -239,6 +239,7 @@ export default function Board({initial}:{initial:PageData}) {
     return (direction === 'desc' ? -ascending : ascending) || label(a).localeCompare(label(b));
   });
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
+  const settingsTab = params.get('tab')==='updates' ? 'updates' : 'general';
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs input' : 'Sessions';
   // Get started helps until the first machine is connected; after that its commands live behind Add device.
   const showStart = health.split ? !health.collectors : !sessions.length;
@@ -273,20 +274,20 @@ export default function Board({initial}:{initial:PageData}) {
       </header>
       <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
         <h1>Settings</h1>
-        <section className="panel setting">
+        <nav className="tabs" aria-label="Settings sections">{[['general','General'],['updates','Updates & About']].map(([k,l])=><a key={k} href={'/settings?tab='+k} aria-current={settingsTab===k?'page':undefined}>{l}</a>)}</nav>
+        {settingsTab==='general'?<section className="panel setting">
           <h2>Appearance</h2>
           <p>Choose how Harnessdoctor looks on this device.</p>
           <div className="choices">{['System', 'Light', 'Dark'].map((v, i) => {
             const Icon = [Monitor, Sun, Moon][i]; return <button aria-pressed={theme === v} key={v} onClick={() => { setTheme(v); localStorage.setItem('hd-theme', v); document.documentElement.dataset.theme = v; }}>
               <Icon size={19} />{v}{theme === v && <Check size={14} />}</button>;
           })}</div>
-        </section>
-        <section className="panel setting">
+        </section>:<section className="panel setting">
           <h2>About</h2>
           <p>Version {health.version || '—'}{health.collectorVersion && <> · Newest collector {health.collectorVersion}</>} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
           <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
-        </section>
+        </section>}
       </> : selected ? <>
         <a className="back" href="/sessions">
           <ArrowLeft size={15} /> Sessions</a>
@@ -299,9 +300,9 @@ export default function Board({initial}:{initial:PageData}) {
             <Monitor size={15} />{hosts.size} {hosts.size === 1 ? 'host' : 'hosts'}</span>
         </div>
         {!focus && health.preAgyCollector && <section className="panel setting" role="alert"><h2>Collector upgrade needed for agy</h2><p>Collector build 92adcf2 predates agy support. Older collectors can show agy sessions as Codex or without a model; upgrade them to report agy accurately.</p></section>}
-        {focus && health.recovery && <p role="alert">{health.recovery}</p>}
-        {focus && health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
-        {focus && health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}
+        {health.recovery && <p role="alert">{health.recovery}</p>}
+        {health.conflicts?.map(c=><p key={c}>Session ID conflict · {c}</p>)}
+        {health.stale?.map(id=><p key={id}><a href="/devices">Collector {id} missed its heartbeat</a></p>)}
         {health.split && health.collectors===0 && <section className="panel setting"><h2>Connect your first machine</h2><p>No collector is paired yet, so there are no sessions to show.</p><a href="/connect"><strong>Connect a machine</strong> <ArrowUpRight size={14}/></a></section>}
         {[...new Set(sessions.filter(s=>s.State==='unknown'&&s.Rule.startsWith('tmux.')).map(s=>s.Host))].map(host=><section key={host} className="panel setting" role="alert"><h2>Collector degraded on {host}</h2><p>It cannot read tmux for {sessions.filter(s=>s.Host===host&&s.Rule.startsWith('tmux.')).length} of its sessions, so their states are unknown: {unknownWhy[sessions.find(s=>s.Host===host&&s.Rule.startsWith('tmux.'))!.Rule]?.[0]||'tmux could not be read'}.</p></section>)}
         {!focus && unrecognized.length*2>sessions.length && <section className="panel setting" role="alert"><h2>{unrecognized.length} of {sessions.length} sessions have an unknown state</h2><p>{[...new Set(unrecognized.map(s=>why(s)?.[0]||'No reason recorded'))].join(', ')}. If screens are not recognized, the state rules may be out of date for these harness versions; upgrade the collector. Open a session to see the rule and screen fingerprint.</p></section>}

@@ -631,7 +631,7 @@ func TestSessionRevocation(t *testing.T) {
 	s := newSite(t)
 	first, second := s.owner(), s.owner()
 	post := func(b *browser, action string) {
-		_, page := b.do("GET", "/owner/sessions", nil)
+		_, page := b.do("GET", "/settings?tab=security", nil)
 		b.do("POST", action, url.Values{"csrf": {b.match(page, `name="csrf" value="([^"]+)"`)}})
 	}
 	post(first, "/owner/logout")
