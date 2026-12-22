@@ -143,3 +143,45 @@ fn the_receipt_has_the_councils_tuple() {
         assert!(r.contains(k), "{k} in {r}");
     }
 }
+
+fn big(n: u32, len: usize) -> Vec<u8> {
+    let mut p = record(n);
+    p.truncate(p.len() - 1);
+    p.extend(format!(",\"Pad\":\"{}\"}}", "x".repeat(len)).into_bytes());
+    p
+}
+
+#[test]
+fn large_frames_make_smaller_batches_and_none_is_dropped_for_size() {
+    let (j, s) = (dir("g-j"), dir("g-s"));
+    let mut f = fs::File::create(j.join("journal.v1")).unwrap();
+    // Five checkpoint-sized frames among small ones: 64 of them would be over 300000 bytes.
+    for n in 0..64 {
+        let len = if n % 13 == 0 { 62_000 } else { 100 };
+        f.write_all(&frames::encode(&big(n, len))).unwrap();
+    }
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!(sh.m.offered_records, 64);
+    assert!(sh.m.persisted_batches >= 2, "{:?}", sh.m);
+    assert_eq!((sh.m.queue_drops, sh.m.oversize_frames), (0, 0));
+    sh.verify().unwrap();
+    assert_eq!(sh.m.reopen_parity_errors, 0);
+}
+
+#[test]
+fn a_frame_no_batch_can_hold_is_dropped_and_counted_with_its_reason() {
+    let (j, s) = (dir("h-j"), dir("h-s"));
+    let mut f = fs::File::create(j.join("journal.v1")).unwrap();
+    f.write_all(&frames::encode(&big(0, 100))).unwrap();
+    f.write_all(&frames::encode(&big(1, 400_000))).unwrap();
+    f.write_all(&frames::encode(&big(2, 100))).unwrap();
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!((sh.m.queue_drops, sh.m.oversize_frames), (1, 1));
+    assert_eq!(sh.m.offered_records, 2);
+    assert_eq!(sh.m.drop_reasons.get("frame larger than a batch"), Some(&1));
+    assert!(sh.receipt(0).contains("\"drop_reasons\":{\"frame larger than a batch\":1}"));
+}

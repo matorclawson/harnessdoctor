@@ -13,6 +13,9 @@ use crate::sha256;
 pub const STREAM_ID: &str = "hd-shadow-b64";
 /// The most a stream may hold: 32 MiB, the library's own ceiling.
 pub const QUOTA: u64 = 32 << 20;
+/// The most bytes of one batch: the stream takes at most 300000, and each frame
+/// adds four for its length.
+pub const BATCH_BYTES: usize = 250_000;
 /// Bytes read from the journal in one step.
 const CHUNK: u64 = 8 << 20;
 /// Hashes of mirrored frames kept to skip a frame seen again after the journal
@@ -35,6 +38,10 @@ pub struct Metrics {
     pub partial_batches: u64,
     pub persisted_batches: u64,
     pub queue_drops: u64,
+    /// Frames too large for any batch, each one counted as a drop.
+    pub oversize_frames: u64,
+    /// Why batches were dropped, with how many.
+    pub drop_reasons: std::collections::BTreeMap<String, u64>,
     pub bad_frames: u64,
     pub rewrites: u64,
     pub journal_missing_polls: u64,
@@ -265,10 +272,28 @@ impl Shadow {
         }
     }
 
-    /// Mirrors full batches; with `all`, the partial one too.
+    /// Mirrors full batches; with `all`, the partial one too. A batch is full at
+    /// `batch` frames or at `BATCH_BYTES`.
     pub fn flush(&mut self, all: bool) {
-        while self.buf.len() >= self.cfg.batch || (all && !self.buf.is_empty()) {
-            let n = self.buf.len().min(self.cfg.batch);
+        loop {
+            // A frame that no batch can hold is dropped and counted, not retried.
+            while self.buf.first().is_some_and(|f| f.0.len() + 4 > BATCH_BYTES) {
+                let (_, end) = self.buf.remove(0);
+                self.m.oversize_frames += 1;
+                self.m.queue_drops += 1;
+                *self.m.drop_reasons.entry("frame larger than a batch".into()).or_insert(0) += 1;
+                self.offset = end;
+                self.save_cursor();
+            }
+            let (mut n, mut bytes) = (0, 0);
+            while n < self.buf.len() && n < self.cfg.batch && bytes + self.buf[n].0.len() + 4 <= BATCH_BYTES {
+                bytes += self.buf[n].0.len() + 4;
+                n += 1;
+            }
+            let full = n >= self.cfg.batch || (n < self.buf.len() && n > 0);
+            if n == 0 || !(full || all) {
+                break;
+            }
             let taken: Vec<(Vec<u8>, u64)> = self.buf.drain(..n).collect();
             let end = taken.last().map_or(self.offset, |t| t.1);
             let data = pack(&taken.iter().map(|t| t.0.clone()).collect::<Vec<_>>());
@@ -295,7 +320,11 @@ impl Shadow {
                     let _ = self.ledger_file.sync_data();
                     self.ledger.insert(seq, h);
                 }
-                Err(_) => self.m.queue_drops += 1,
+                Err(e) => {
+                    self.m.queue_drops += 1;
+                    let why: String = e.to_string().chars().take(80).collect();
+                    *self.m.drop_reasons.entry(why).or_insert(0) += 1;
+                }
             }
             // A batch that could not be kept is dropped, not retried for ever.
             self.offset = end;
@@ -345,14 +374,24 @@ impl Shadow {
         let mut us = self.m.append_us.clone();
         us.sort_unstable();
         let m = &self.m;
+        let reasons = format!(
+            "{{{}}}",
+            m.drop_reasons
+                .iter()
+                .map(|(k, v)| format!("{}:{v}", quote(k)))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
         format!(
-            "{{\"schema\":\"hd.shadow.receipt.v1\",\"started\":{},\"at\":{},\"at_iso\":{},\"offered_batches\":{},\"persisted_batches\":{},\"queue_drops\":{},\"go_p99_us_before_vs_during\":{{\"before\":null,\"during\":null,\"note\":\"not measured: no collector latency source is defined\"}},\"reopen_parity_errors\":{},\"disk_quota_high_water_bytes\":{},\"offered_records\":{},\"partial_batches\":{},\"unconfirmed_batches\":{},\"parity_checks\":{},\"parity_verified_batches\":{},\"bad_frames\":{},\"rewrites\":{},\"journal_bytes\":{},\"mirrored_bytes\":{},\"queue_lag_bytes\":{},\"append_us\":{{\"p50\":{},\"p99\":{},\"max\":{}}},\"rss_kib_max\":{}}}\n",
+            "{{\"schema\":\"hd.shadow.receipt.v1\",\"started\":{},\"at\":{},\"at_iso\":{},\"offered_batches\":{},\"persisted_batches\":{},\"queue_drops\":{},\"oversize_frames\":{},\"drop_reasons\":{},\"go_p99_us_before_vs_during\":{{\"before\":null,\"during\":null,\"note\":\"not measured: no collector latency source is defined\"}},\"reopen_parity_errors\":{},\"disk_quota_high_water_bytes\":{},\"offered_records\":{},\"partial_batches\":{},\"unconfirmed_batches\":{},\"parity_checks\":{},\"parity_verified_batches\":{},\"bad_frames\":{},\"rewrites\":{},\"journal_bytes\":{},\"mirrored_bytes\":{},\"queue_lag_bytes\":{},\"append_us\":{{\"p50\":{},\"p99\":{},\"max\":{}}},\"rss_kib_max\":{}}}\n",
             started,
             now_secs(),
             quote(&iso(now_secs())),
             m.offered_batches,
             m.persisted_batches,
             m.queue_drops,
+            m.oversize_frames,
+            reasons,
             m.reopen_parity_errors,
             m.disk_quota_high_water_bytes,
             m.offered_records,
