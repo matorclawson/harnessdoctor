@@ -220,8 +220,8 @@ fn members<'a>(o: &'a [(String, J)], field: &'a str) -> impl Iterator<Item = &'a
         .map(|(_, v)| v)
 }
 
-fn text(o: &[(String, J)], name: &str) -> Result<String, String> {
-    let mut out = String::new();
+fn text(o: &[(String, J)], name: &str, cur: &str) -> Result<String, String> {
+    let mut out = cur.to_string();
     for v in members(o, name) {
         match v {
             J::Null => {}
@@ -233,7 +233,11 @@ fn text(o: &[(String, J)], name: &str) -> Result<String, String> {
 }
 
 fn flag(o: &[(String, J)], name: &str) -> Result<bool, String> {
-    let mut out = false;
+    flag_from(o, name, false)
+}
+
+fn flag_from(o: &[(String, J)], name: &str, cur: bool) -> Result<bool, String> {
+    let mut out = cur;
     for v in members(o, name) {
         match v {
             J::Null => {}
@@ -245,7 +249,11 @@ fn flag(o: &[(String, J)], name: &str) -> Result<bool, String> {
 }
 
 fn whole(o: &[(String, J)], name: &str) -> Result<i64, String> {
-    let mut out = 0;
+    whole_from(o, name, 0)
+}
+
+fn whole_from(o: &[(String, J)], name: &str, cur: i64) -> Result<i64, String> {
+    let mut out = cur;
     for v in members(o, name) {
         match v {
             J::Null => {}
@@ -265,41 +273,72 @@ fn fraction(o: &[(String, J)], name: &str) -> Result<f64, String> {
     for v in members(o, name) {
         match v {
             J::Null => {}
-            J::Num(n) => out = n.parse::<f64>().map_err(|_| "invalid fraction")?,
+            J::Num(n) => {
+                // A number too large for a float is an error, even when a later
+                // member is fine.
+                out = n.parse::<f64>().map_err(|_| "invalid fraction")?;
+                if out.is_infinite() {
+                    return Err(format!("{name} is out of range"));
+                }
+            }
             _ => return Err(format!("{name} is not a number")),
         }
     }
     Ok(out)
 }
 
-fn target(j: &J) -> Result<Target, String> {
+/// A row decoded onto what its slot already holds: a field the row does not
+/// name keeps its value, and `null` leaves the row as it is.
+fn target(j: &J, base: Target) -> Result<Target, String> {
     let o = match j {
+        J::Null => return Ok(base),
         J::Obj(o) => o,
         _ => return Err("a row is not an object".into()),
     };
     Ok(Target {
-        id: text(o, "id")?,
-        cli: text(o, "cli")?,
-        host: text(o, "host")?,
-        pane: text(o, "pane")?,
-        log: text(o, "log")?.into(),
-        process_name: text(o, "processname")?,
-        checkout: text(o, "checkout")?,
-        name: text(o, "name")?,
-        session: text(o, "session")?,
-        server: text(o, "tmux")?,
-        followed: flag(o, "followed")?,
-        window: whole(o, "window")?,
-        ..Target::default()
+        id: text(o, "id", &base.id)?,
+        cli: text(o, "cli", &base.cli)?,
+        host: text(o, "host", &base.host)?,
+        pane: text(o, "pane", &base.pane)?,
+        log: text(o, "log", &base.log.to_string_lossy())?.into(),
+        process_name: text(o, "processname", &base.process_name)?,
+        checkout: text(o, "checkout", &base.checkout)?,
+        name: text(o, "name", &base.name)?,
+        session: text(o, "session", &base.session)?,
+        server: text(o, "tmux", &base.server)?,
+        followed: flag_from(o, "followed", base.followed)?,
+        window: whole_from(o, "window", base.window)?,
+        ..base
     })
 }
 
+/// A list of rows as `encoding/json` fills a slice that is named more than
+/// once: a later array is decoded onto the elements an earlier one left, `null`
+/// and an empty array start the slice over.
 fn rows(o: &[(String, J)], name: &str) -> Result<Option<Vec<Target>>, String> {
+    let mut slots: Vec<Target> = Vec::new();
     let mut out = None;
     for v in members(o, name) {
         match v {
-            J::Null => out = None,
-            J::Arr(a) => out = Some(a.iter().map(target).collect::<Result<Vec<_>, _>>()?),
+            J::Null => {
+                slots.clear();
+                out = None;
+            }
+            J::Arr(a) if a.is_empty() => {
+                slots.clear();
+                out = Some(Vec::new());
+            }
+            J::Arr(a) => {
+                for (i, e) in a.iter().enumerate() {
+                    let t = target(e, slots.get(i).cloned().unwrap_or_default())?;
+                    if i < slots.len() {
+                        slots[i] = t;
+                    } else {
+                        slots.push(t);
+                    }
+                }
+                out = Some(slots[..a.len()].to_vec());
+            }
             _ => return Err(format!("{name} is not a list")),
         }
     }
