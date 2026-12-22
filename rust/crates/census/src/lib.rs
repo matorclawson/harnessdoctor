@@ -6,6 +6,7 @@ pub mod activity;
 pub mod command;
 pub mod facts;
 pub mod find;
+pub mod fleet;
 pub mod gateways;
 mod go;
 pub mod inventory;

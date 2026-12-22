@@ -257,7 +257,16 @@ pub fn nanoclaw_containers(listing: &str) -> Vec<NanoContainer> {
 /// A gateway as one JSON object, schema `hd.fleet.gateway.v1`, for the monitor
 /// that will read it. Hermes facts are added where there are some.
 pub fn row_json(g: &Gateway, hermes: Option<&HermesFacts>, at: i64) -> Vec<u8> {
-    use crate::json::{encode, Value};
+    crate::json::encode(&row_value(g, hermes, at))
+}
+
+/// The same row as a value, to be put in a list.
+pub fn row_value<'a>(
+    g: &'a Gateway,
+    hermes: Option<&'a HermesFacts>,
+    at: i64,
+) -> crate::json::Value<'a> {
+    use crate::json::Value;
     let mut o: Vec<(&'static str, Value)> = vec![
         ("schema", Value::Text(b"hd.fleet.gateway.v1")),
         ("kind", Value::Text(g.kind.as_bytes())),
@@ -294,5 +303,5 @@ pub fn row_json(g: &Gateway, hermes: Option<&HermesFacts>, at: i64) -> Vec<u8> {
             o.push(("heartbeat_age_s", Value::Number(a)));
         }
     }
-    encode(&Value::Object(o))
+    Value::Object(o)
 }

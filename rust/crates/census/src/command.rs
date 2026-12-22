@@ -53,7 +53,7 @@ fn options(args: &[OsString]) -> Option<Options> {
     Some(o)
 }
 
-enum Failure {
+pub(crate) enum Failure {
     Missing,
     TimedOut,
     Exited(ExitStatus, Vec<u8>),
@@ -107,7 +107,7 @@ fn collect(mut from: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
 /// allowed covers the whole of it: starting the program, its running, and the
 /// reading of everything it printed, including what a child of its own still
 /// holds open.
-fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
+pub(crate) fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
     if Instant::now() >= until {
         return Err(Failure::TimedOut);
     }
@@ -223,7 +223,7 @@ fn list_panes(
     (panes, read, problem)
 }
 
-fn process_rows(format: &str, until: Instant) -> Result<Rows, String> {
+pub(crate) fn process_rows(format: &str, until: Instant) -> Result<Rows, String> {
     let mut ps = Command::new("ps");
     ps.args(["-axww", "-o", &format!("pid=,ppid=,uid=,{format}=")]);
     output(&mut ps, until)
@@ -276,6 +276,9 @@ fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result
 
 /// Runs the census command and returns its exit status.
 pub fn run(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> u8 {
+    if args.first().is_some_and(|a| a == "gateways") {
+        return crate::fleet::run(&args[1..], out, log);
+    }
     match census(args, out, log) {
         Ok(()) => 0,
         Err(e) => {
