@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/hex"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -16,7 +17,10 @@ import (
 func TestContractActivity(t *testing.T) {
 	var cases struct {
 		Lines   []struct{ Name, Text, Line string }
-		Entries []struct{ Name, Harness, Entry, Line string }
+		Entries []struct {
+			Name, Harness, Entry, Line string
+			EntryHex                   string `json:"entry_hex"`
+		}
 	}
 	contractCases(t, "collector/activity.json", &cases)
 	if len(cases.Lines) == 0 || len(cases.Entries) == 0 {
@@ -32,7 +36,14 @@ func TestContractActivity(t *testing.T) {
 		}
 	}
 	for _, c := range cases.Entries {
-		if got := entryActivity([]byte(c.Entry), c.Harness); got != c.Line {
+		entry := []byte(c.Entry)
+		if c.EntryHex != "" {
+			var err error
+			if entry, err = hex.DecodeString(c.EntryHex); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := entryActivity(entry, c.Harness); got != c.Line {
 			t.Errorf("%s: %q", c.Name, got)
 		}
 	}

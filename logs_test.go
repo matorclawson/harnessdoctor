@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +15,7 @@ func TestContractUsage(t *testing.T) {
 	var cases []struct {
 		Name, CLI      string
 		Lines          []string
+		HexLines       []string // lines that are bytes, not text
 		Tokens, Window int
 		Model          *string
 	}
@@ -23,6 +25,13 @@ func TestContractUsage(t *testing.T) {
 		window := 0
 		for _, line := range c.Lines {
 			parseUsage([]byte(line), c.CLI, &u, &window)
+		}
+		for _, line := range c.HexLines {
+			b, err := hex.DecodeString(line)
+			if err != nil {
+				t.Fatal(err)
+			}
+			parseUsage(b, c.CLI, &u, &window)
 		}
 		if c.Model != nil && u.Model != *c.Model {
 			t.Errorf("%s: model %q, want %q", c.Name, u.Model, *c.Model)

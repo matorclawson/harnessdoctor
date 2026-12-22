@@ -5,9 +5,12 @@ mod json;
 
 use std::collections::BTreeMap;
 
+use harnessdoctor_census::usage::{parse_usage, Usage};
 use harnessdoctor_census::{
-    census_panes, fields, join_processes, listener_seat, ps_rows, take_census, Harness, Pane,
-    Process, Socket,
+    activity::{activity_line, entry_activity},
+    census_panes,
+    facts::session_facts,
+    fields, join_processes, listener_seat, ps_rows, take_census, Harness, Pane, Process, Socket,
 };
 use json::Json;
 
@@ -152,6 +155,82 @@ fn census() {
         );
         let listeners: Vec<Vec<u8>> = want["listeners"].list().iter().map(Json::bytes).collect();
         assert_eq!(got.listeners, listeners, "{name}: listeners");
+    }
+}
+
+#[test]
+fn facts() {
+    for c in cases("facts.json") {
+        let name = c["name"].text();
+        let cli = c["cli"].text();
+        let lines: Vec<Vec<u8>> = c["lines"].list().iter().map(|l| l.bytes()).collect();
+        let refs: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+        let held = c["held"].bytes();
+        let got = session_facts(cli, &refs, &held);
+        assert_eq!(got.model, c["model"].text(), "{name}: model");
+        assert_eq!(got.effort, c["effort"].text(), "{name}: effort");
+        assert_eq!(got.version, c["version"].text(), "{name}: version");
+        assert_eq!(got.at, c["at"].number(), "{name}: at");
+        assert_eq!(got.since, c["since"].number(), "{name}: since");
+        assert_eq!(got.open, c["open"].flag(), "{name}: open");
+    }
+}
+
+fn activity_cases() -> Json {
+    let path = format!(
+        "{}/../../../contracts/v1/collector/activity.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    json::parse(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}")))
+}
+
+#[test]
+fn activity_lines() {
+    let all = activity_cases();
+    assert!(!all["lines"].list().is_empty());
+    for c in all["lines"].list() {
+        let name = c["name"].text();
+        let got = activity_line(c["text"].text());
+        assert_eq!(got, c["line"].text(), "{name}");
+        assert!(got.chars().count() <= 120, "{name}: not bounded");
+        assert_eq!(
+            activity_line(&got),
+            got,
+            "{name}: cleaning again changes it"
+        );
+    }
+}
+
+#[test]
+fn activity_entries() {
+    let all = activity_cases();
+    assert!(!all["entries"].list().is_empty());
+    for c in all["entries"].list() {
+        let entry = match c["entry_hex"].text() {
+            "" => c["entry"].bytes(),
+            h => hex(h),
+        };
+        let got = entry_activity(&entry, c["harness"].text());
+        assert_eq!(got, c["line"].text(), "{}", c["name"].text());
+    }
+}
+
+#[test]
+fn usage() {
+    for c in cases("usage.json") {
+        let name = c["name"].text();
+        let (mut u, mut window) = (Usage::default(), 0);
+        for l in c["lines"].list() {
+            parse_usage(&l.bytes(), c["cli"].text(), &mut u, &mut window);
+        }
+        for l in c["hexlines"].list() {
+            parse_usage(&hex(l.text()), c["cli"].text(), &mut u, &mut window);
+        }
+        if !matches!(c["model"], Json::Null) {
+            assert_eq!(u.model, c["model"].text(), "{name}: model");
+        }
+        assert_eq!(u.tokens, c["tokens"].number(), "{name}: tokens");
+        assert_eq!(window, c["window"].number(), "{name}: window");
     }
 }
 
