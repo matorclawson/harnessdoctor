@@ -1011,3 +1011,120 @@ fn gateways() {
         }
     }
 }
+
+#[test]
+fn gateway_facts() {
+    use harnessdoctor_census::gateways::{hermes_facts, nanoclaw_containers};
+    for c in cases("gateway-facts.json") {
+        let name = c["name"].text();
+        let want = &c["want"];
+        match c["kind"].text() {
+            "hermes" => {
+                let got = hermes_facts(
+                    c["pid_file"].text().as_bytes(),
+                    c["state_file"].text().as_bytes(),
+                    c["now"].number(),
+                );
+                let Some(g) = got else {
+                    assert_eq!(want, &Json::Null, "{name}");
+                    continue;
+                };
+                assert_ne!(want, &Json::Null, "{name}: facts where none were wanted");
+                let opt_text = |j: &Json| match j {
+                    Json::Text(t) => Some(t.clone()),
+                    _ => None,
+                };
+                let opt_num = |j: &Json| match j {
+                    Json::Number(n) => Some(*n),
+                    _ => None,
+                };
+                assert_eq!(g.pid, opt_num(&want["pid"]), "{name} pid");
+                assert_eq!(g.gateway_state, want["state"].text(), "{name} state");
+                assert_eq!(
+                    g.exit_reason,
+                    opt_text(&want["exit_reason"]),
+                    "{name} reason"
+                );
+                assert_eq!(
+                    g.active_agents,
+                    want["active_agents"].number(),
+                    "{name} agents"
+                );
+                let plats: Vec<(String, String)> = want["platforms"]
+                    .list()
+                    .iter()
+                    .map(|p| {
+                        (
+                            p.list()[0].text().to_string(),
+                            p.list()[1].text().to_string(),
+                        )
+                    })
+                    .collect();
+                assert_eq!(g.platforms, plats, "{name} platforms");
+                assert_eq!(g.home, opt_text(&want["home"]), "{name} home");
+                assert_eq!(
+                    g.heartbeat_age_s,
+                    opt_num(&want["heartbeat_age_s"]),
+                    "{name} age"
+                );
+                assert_eq!(g.stale, want["stale"].flag(), "{name} stale");
+                // The command line in the pid file is never carried.
+                assert!(!format!("{g:?}").contains("SECRET"), "{name}");
+            }
+            "containers" => {
+                let got = nanoclaw_containers(c["listing"].text());
+                let want: Vec<(String, i64, bool)> = want
+                    .list()
+                    .iter()
+                    .map(|w| {
+                        (
+                            w["folder"].text().into(),
+                            w["started_ms"].number(),
+                            w["up"].flag(),
+                        )
+                    })
+                    .collect();
+                let got: Vec<(String, i64, bool)> = got
+                    .into_iter()
+                    .map(|c| (c.folder, c.started_ms, c.up))
+                    .collect();
+                assert_eq!(got, want, "{name}");
+            }
+            other => panic!("{name}: unknown kind {other}"),
+        }
+    }
+}
+
+#[test]
+fn gateway_rows_are_json_with_no_command_line() {
+    use harnessdoctor_census::gateways::{hermes_facts, recognise, row_json};
+    let table = vec![Process {
+        pid: 20,
+        parent: 1,
+        name: b"python3".to_vec(),
+        args: [
+            "python3",
+            "/x/hermes",
+            "gateway",
+            "run",
+            "--token",
+            "SECRET",
+        ]
+        .iter()
+        .map(|a| a.as_bytes().to_vec())
+        .collect(),
+        foreign: false,
+    }];
+    let g = &recognise(&table)[0];
+    let facts = hermes_facts(
+        b"{\"pid\":20,\"kind\":\"hermes-gateway\"}",
+        b"{\"gateway_state\":\"running\",\"active_agents\":1,\"platforms\":{\"telegram\":{\"state\":\"connected\"}},\"updated_at\":\"2026-12-22T14:00:00Z\"}",
+        1797948010,
+    );
+    let row = String::from_utf8(row_json(g, facts.as_ref(), 1797948010)).unwrap();
+    assert_eq!(
+        row,
+        "{\n \"schema\": \"hd.fleet.gateway.v1\",\n \"kind\": \"hermes\",\n \"role\": \"gateway\",\n \"pid\": 20,\n \"command\": \"hermes gateway run\",\n \"at\": 1797948010,\n \"state\": \"running\",\n \"active_agents\": 1,\n \"platforms\": [\n  {\n   \"name\": \"telegram\",\n   \"state\": \"connected\"\n  }\n ],\n \"heartbeat_age_s\": 10\n}\n"
+    );
+    assert!(!row.contains("SECRET") && !row.contains("--token"));
+}

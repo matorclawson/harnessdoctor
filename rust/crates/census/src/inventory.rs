@@ -19,7 +19,7 @@ pub struct Inventory {
     pub found: Vec<Target>,
 }
 
-enum J {
+pub(crate) enum J {
     Null,
     Bool(bool),
     Num(String),
@@ -187,7 +187,7 @@ impl P<'_> {
     }
 }
 
-fn parse_json(b: &[u8]) -> Result<J, String> {
+pub(crate) fn parse_json(b: &[u8]) -> Result<J, String> {
     let mut p = P { s: b, i: 0 };
     let v = p.value(0)?;
     p.ws();
