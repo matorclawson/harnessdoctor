@@ -12,7 +12,7 @@ try {
   await page.getByText('24 sessions',{exact:true}).waitFor();
   await page.getByRole('link',{name:/Context heavy/}).last().click();
   await page.getByRole('heading',{name:/% of the context window is in use/}).waitFor();
-  await page.getByRole('link',{name:'Session overview',exact:true}).last().click();
+  await page.getByRole('link',{name:'Sessions',exact:true}).last().click();
   await page.getByText('24 sessions',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Attention',exact:true}).click();
   if(await page.locator('tbody tr').count()!==6)throw Error('attention count');
@@ -24,7 +24,7 @@ try {
   await page.waitForFunction(()=>document.documentElement.dataset.theme==='Dark');
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Open navigation'}).click();
-  await page.getByRole('link',{name:'Session overview',exact:true}).click();
+  await page.getByRole('link',{name:'Sessions',exact:true}).click();
   await page.getByText('24 sessions',{exact:true}).waitFor();
   if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('mobile overflow');
   await page.getByPlaceholder('Search sessions…').fill('no-such-seat');
@@ -61,7 +61,7 @@ try {
   await page.goto(origin+'/#repository/example%2Fstorefront');await page.waitForURL(repoURL);
   const plain=await browser.newContext({javaScriptEnabled:false});
   const direct=await plain.newPage();
-  for(const [path,heading] of [['/start','Get started'],['/sessions','Session overview'],['/attention','Attention queue'],['/settings','Settings'],['/repositories','Repositories'],['/sessions/api-refactor','api-refactor'],[new URL(repoURL).pathname,'example/storefront'],[new URL(worktreeURL).pathname,null]]){
+  for(const [path,heading] of [['/start','Get started'],['/sessions','Sessions'],['/settings','Settings'],['/repositories','Repositories'],['/sessions/api-refactor','api-refactor'],[new URL(repoURL).pathname,'example/storefront'],[new URL(worktreeURL).pathname,null]]){
     const res=await direct.goto(origin+path);
     if(res.status()!==200||await direct.locator('h1').count()!==1)throw Error('missing HTML '+path);
     if(heading&&await direct.locator('h1').textContent()!==heading)throw Error('wrong HTML '+path);

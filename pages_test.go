@@ -37,7 +37,7 @@ func TestDedicatedDocuments(t *testing.T) {
 	h := handler(e, true, web)
 	repo := e.repoSnapshot().Repos[0]
 	tree := repo.Trees[0]
-	for _, c := range []struct{ path, heading string }{{"/start", "Get started"}, {"/sessions", "Session overview"}, {"/attention", "Attention queue"}, {"/settings", "Settings"}, {"/repositories", "Repositories"}, {sessionPath("api-refactor"), "api-refactor"}, {repoPath(repo.ID), repo.Name}, {treePath(repo.ID, tree.ID), tree.Branch}} {
+	for _, c := range []struct{ path, heading string }{{"/start", "Get started"}, {"/sessions", "Sessions"}, {"/settings", "Settings"}, {"/repositories", "Repositories"}, {sessionPath("api-refactor"), "api-refactor"}, {repoPath(repo.ID), repo.Name}, {treePath(repo.ID, tree.ID), tree.Branch}} {
 		rr := httptest.NewRecorder()
 		h.ServeHTTP(rr, httptest.NewRequest("GET", c.path, nil))
 		if rr.Code != 200 || !strings.Contains(rr.Body.String(), "<h1>"+c.heading+"</h1>") || !strings.Contains(rr.Body.String(), "<title>"+c.heading+" · Harnessdoctor</title>") {

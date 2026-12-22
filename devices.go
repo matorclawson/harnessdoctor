@@ -251,9 +251,20 @@ func (a *access) shellFor(f *fleet, title, chosen string) shellView {
 			}
 		}
 	}
+	// Account and Activity are parts of Settings.
+	if chosen == "account" || chosen == "activity" {
+		view.Chosen = "settings"
+	}
 	f.Lock()
 	defer f.Unlock()
 	view.Dot = f.status()
+	// Get started stays until a collector is connected.
+	view.ShowStart = true
+	for _, d := range f.state.Devices {
+		if d.Status == "approved" && !d.Owner {
+			view.ShowStart = false
+		}
+	}
 	return view
 }
 

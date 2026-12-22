@@ -1,4 +1,5 @@
 'use client';
+import {band,inTab} from './tabs';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
 import {clearSearchOnEscape} from './session-search';
@@ -105,7 +106,6 @@ const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:num
 ];};
 const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
 const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
-const band = (s: string) => s === 'no-runner' || s === 'offline' ? 'unknown' : ['working', 'idle-ok', 'unknown'].includes(s) ? s : 'attention';
 const age = (ts: number, t: number) => {
   if (!ts)
     return '—'; const n = Math.max(0, t - ts); return n < 60 ? n + 's' : n < 3600 ? Math.floor(n / 60) + 'm' : n < 86400 ? Math.floor(n / 3600) + 'h' : Math.floor(n / 86400) + 'd';
@@ -227,8 +227,8 @@ export default function Board({initial}:{initial:PageData}) {
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
   const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
-  const list = subset.filter(s => (s.State === 'offline' ? filter === 'offline' || filter === 'all' && !!query : filter === 'all' || band(s.State) === filter) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
-    const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3 }[band(s.State)] ?? 4);
+  const list = subset.filter(s => inTab(filter, s.State, !!query) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+    const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3, stopped: 5 }[band(s.State)] ?? 4);
     // Never seen active goes last, whichever way round.
     if (sort === 'Last active' && !a.Activity !== !b.Activity) return a.Activity ? -1 : 1;
     const ascending = sort === 'Context' ? a.Usage.Tokens - b.Usage.Tokens
@@ -239,19 +239,21 @@ export default function Board({initial}:{initial:PageData}) {
     return (direction === 'desc' ? -ascending : ascending) || label(a).localeCompare(label(b));
   });
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
-  const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Attention queue' : 'Session overview';
+  const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs input' : 'Sessions';
+  // Get started helps until the first machine is connected; after that its commands live behind Add device.
+  const showStart = health.split ? !health.collectors : !sessions.length;
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
   return <div className="shell">
     <header className="mobilehead">
       <button aria-label="Open navigation" onClick={() => setMobile(!mobile)}>
         <Menu />
       </button>
-      <img src="/mark.svg" alt="" />Harnessdoctor</header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => setMobile(false)} />}
+      <a className="brand" href="/"><img src="/mark.svg" alt="" />Harnessdoctor</a></header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => setMobile(false)} />}
     <aside className={mobile ? 'open' : ''}>
-      <div className="brand">
-        <img src="/mark.svg" alt="" />Harnessdoctor</div>
+      <a className="brand" href="/">
+        <img src="/mark.svg" alt="" />Harnessdoctor</a>
       <small className="sectionlabel">WORKSPACE</small>
-      <nav>{link('', 'Session overview', <Layers3 />)}{link('attention', 'Attention queue', <Activity />, attention.length)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{health?.split && link('activity', 'Activity', <Fingerprint/>)}{link('settings', 'Settings', <Settings2 />)}{link('start','Get started',<Terminal/>)}{health?.split && link('account','Account',<KeyRound/>)}</nav>
+      <nav>{link('', 'Sessions', <Layers3 />)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{link('settings', 'Settings', <Settings2 />)}{showStart && link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
         <Radio size={17} />
         <div>
@@ -286,7 +288,7 @@ export default function Board({initial}:{initial:PageData}) {
         </section>
       </> : selected ? <>
         <a className="back" href="/sessions">
-          <ArrowLeft size={15} /> Session overview</a>
+          <ArrowLeft size={15} /> Sessions</a>
         <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>
@@ -310,9 +312,9 @@ export default function Board({initial}:{initial:PageData}) {
               const group=sessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)));
               return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={band(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
             })}</div>
-            <div className="legend">{[['attention','Attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
+            <div className="legend">{[['attention','Needs input',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
           </section>
-          <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open attention queue" href="/attention"><ArrowUpRight size={18}/></a></div>
+          <section className="review-card"><div className="card-head"><h2>Needs input</h2><a aria-label="Open sessions that need input" href="/sessions?status=attention"><ArrowUpRight size={18}/></a></div>
           {attention.length||stuck.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/attention?q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}{stuck.length>0&&<a href={stuck.length===1?sessionURL(stuck[0].ID):'/?status=unknown'}><CirclePause size={16}/><span>Screen not recognized for 3 minutes or more</span><b>{stuck.length}</b></a>}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
           </section>
         </div>}
@@ -336,7 +338,7 @@ export default function Board({initial}:{initial:PageData}) {
           </label>
         </div>
         {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }}>Clear search</button></p>}
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{v==='offline'?sessions.filter(s=>s.State==='offline').length:v==='all'?sessions.filter(s=>s.State!=='offline').length:sessions.filter(s=>s.State!=='offline'&&band(s.State)===v).length}</small></button>)}</div>}
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Needs input'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{sessions.filter(s=>inTab(v,s.State,false)).length}</small></button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
