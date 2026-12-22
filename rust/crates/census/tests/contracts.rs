@@ -978,3 +978,36 @@ fn edits_are_serialised() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "100\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gateways() {
+    use harnessdoctor_census::gateways::recognise;
+    for c in cases("gateways.json") {
+        let table: Vec<Process> = c["processes"].list().iter().map(process).collect();
+        let got: Vec<(i64, String, String, String)> = recognise(&table)
+            .into_iter()
+            .map(|g| (g.pid, g.kind.into(), g.role.into(), g.command))
+            .collect();
+        let want: Vec<(i64, String, String, String)> = c["want"]
+            .list()
+            .iter()
+            .map(|w| {
+                (
+                    w["pid"].number(),
+                    w["kind"].text().into(),
+                    w["role"].text().into(),
+                    w["command"].text().into(),
+                )
+            })
+            .collect();
+        assert_eq!(got, want, "{}", c["name"].text());
+        // A secret in a command line is never carried into what is kept.
+        for (_, _, _, command) in &got {
+            assert!(
+                !command.contains("SECRET") && !command.contains("hunter2"),
+                "{command}"
+            );
+            assert!(!command.contains("--"), "{command}");
+        }
+    }
+}
