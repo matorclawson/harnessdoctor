@@ -135,11 +135,10 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 			}
 			state = "offline"
 		}
-		// So is one whose process stopped: it is not listed among the live ones.
-		if s.State == "gone" {
-			if x := q.Get("status"); x != "stopped" && !((x == "" || x == "all") && q.Get("q") != "") {
-				continue
-			}
+		// A session whose process stopped is dead: it is listed under Stopped only,
+		// never among the live ones, a search or not.
+		if s.State == "gone" && q.Get("status") != "stopped" {
+			continue
 		}
 		if focus && state != "attention" {
 			continue
@@ -365,7 +364,7 @@ func pageRoutes(m *http.ServeMux, e *Engine, demo bool, web string) {
 		}))
 	}
 	m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		// The attention queue is the Needs input tab of Sessions.
+		// The attention queue is the Needs attention tab of Sessions.
 		if r.URL.Path == "/attention" {
 			q := r.URL.Query()
 			q.Set("status", "attention")

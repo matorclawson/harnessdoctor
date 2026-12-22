@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -59,6 +60,34 @@ func TestSettingsHasThreeTabsAndTheOwnerPagesAreInIt(t *testing.T) {
 	for _, want := range []string{`data-dialog="setup"`, `<dialog id="setup"`, "Connect a host", "Register a session", `href="/settings?tab=security"`} {
 		if !strings.Contains(devices, want) {
 			t.Errorf("Devices lacks %q", want)
+		}
+	}
+}
+
+func TestStoppedSessionsAreOnlyUnderStopped(t *testing.T) {
+	rows := []Seat{{ID: "live", State: "working"}, {ID: "dead", State: "gone"}, {ID: "away", State: "offline"}}
+	ids := func(q url.Values) string {
+		var out []string
+		for _, s := range visibleRows(rows, RepoBoard{}, false, q) {
+			out = append(out, s.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	for _, c := range []struct {
+		q    url.Values
+		want string
+	}{
+		{url.Values{}, "live"},
+		{url.Values{"status": {"all"}}, "live"},
+		// A search finds an offline session in All, never a stopped one.
+		{url.Values{"q": {"a"}}, "away"},
+		{url.Values{"q": {"dead"}}, ""},
+		{url.Values{"status": {"stopped"}}, "dead"},
+		{url.Values{"status": {"offline"}}, "away"},
+		{url.Values{"status": {"attention"}}, ""},
+	} {
+		if got := ids(c.q); got != c.want {
+			t.Errorf("%v: %q, want %q", c.q, got, c.want)
 		}
 	}
 }

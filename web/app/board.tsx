@@ -240,7 +240,7 @@ export default function Board({initial}:{initial:PageData}) {
   });
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
   const settingsTab = params.get('tab')==='updates' ? 'updates' : 'general';
-  const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs input' : 'Sessions';
+  const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs attention' : 'Sessions';
   // Get started helps until the first machine is connected; after that its commands live behind Add device.
   const showStart = health.split ? !health.collectors : !sessions.length;
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
@@ -314,9 +314,9 @@ export default function Board({initial}:{initial:PageData}) {
               const group=sessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)));
               return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={band(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
             })}</div>
-            <div className="legend">{[['attention','Needs input',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
+            <div className="legend">{[['attention','Needs attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
           </section>
-          <section className="review-card"><div className="card-head"><h2>Needs input</h2><a aria-label="Open sessions that need input" href="/sessions?status=attention"><ArrowUpRight size={18}/></a></div>
+          <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open sessions that need attention" href="/sessions?status=attention"><ArrowUpRight size={18}/></a></div>
           {attention.length||stuck.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/attention?q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}{stuck.length>0&&<a href={stuck.length===1?sessionURL(stuck[0].ID):'/?status=unknown'}><CirclePause size={16}/><span>Screen not recognized for 3 minutes or more</span><b>{stuck.length}</b></a>}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
           </section>
         </div>}
@@ -340,7 +340,7 @@ export default function Board({initial}:{initial:PageData}) {
           </label>
         </div>
         {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }}>Clear search</button></p>}
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Needs input'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{sessions.filter(s=>inTab(v,s.State,false)).length}</small></button>)}</div>}
+        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{sessions.filter(s=>inTab(v,s.State,false)).length}</small></button>)}</div>}
         {list.length ? <div className="tablewrap">
           <table>
             <thead>

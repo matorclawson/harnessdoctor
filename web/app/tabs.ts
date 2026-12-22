@@ -11,7 +11,7 @@ export function band(state: string): Band {
   return state === 'working' || state === 'idle-ok' || state === 'unknown' ? state : 'attention';
 }
 
-/** States the main list leaves out until its own tab is chosen, or a search is typed. */
+/** Offline sessions are left out of the main list until their own tab is chosen or a search is typed; stopped ones only ever appear under Stopped. */
 export const apart = (state: string) => state === 'offline' || state === 'gone';
 
 /** The tab a state is listed under: its own for the two kinds kept apart, else its band. */
@@ -19,6 +19,8 @@ export const tabOf = (state: string) => (state === 'offline' ? 'offline' : band(
 
 /** Whether the list under `tab` holds a session of this state, given whether a search is typed. */
 export function inTab(tab: string, state: string, searching: boolean): boolean {
+  // A stopped process is dead: it is never in the main list, not even when a search is typed.
+  if (state === 'gone') return tab === 'stopped';
   if (apart(state)) return tab === tabOf(state) || (tab === 'all' && searching);
   return tab === 'all' || band(state) === tab;
 }

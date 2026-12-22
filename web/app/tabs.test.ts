@@ -11,12 +11,13 @@ test('a stopped process is in its own band, not among those that need input', ()
   assert.equal(band('no-runner'),'unknown');
   assert.equal(band('offline'),'unknown');
 });
-test('stopped and offline sessions leave the main list but not their own tab or a search', () => {
+test('stopped sessions are only under Stopped, offline ones also in a search', () => {
   assert.equal(inTab('all','gone',false),false);
-  assert.equal(inTab('all','gone',true),true);
+  assert.equal(inTab('all','gone',true),false);
   assert.equal(inTab('stopped','gone',false),true);
   assert.equal(inTab('attention','gone',false),false);
   assert.equal(inTab('all','offline',false),false);
+  assert.equal(inTab('all','offline',true),true);
   assert.equal(inTab('offline','offline',false),true);
   assert.equal(tabOf('gone'),'stopped');
 });
