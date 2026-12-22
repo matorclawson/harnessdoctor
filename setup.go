@@ -20,7 +20,32 @@ import (
 // tmux sessions, installs and starts the background service and reports.
 
 const serviceName = "ac.zeo.harnessdoctor.collector"
-const unitName = "harnessdoctor-collector.service"
+const unitName = "ac.zeo.harnessdoctor.collector.service"
+
+// legacyUnitName is what releases before the reverse-DNS standard installed on Linux.
+const legacyUnitName = "harnessdoctor-collector.service"
+
+// unitActive says whether a systemd user unit is running. A variable, so that the
+// choice of unit can be tested without systemd.
+var unitActive = func(unit string) bool {
+	return exec.Command("systemctl", "--user", "is-active", "--quiet", unit).Run() == nil
+}
+
+// collectorUnit is the systemd user unit this account uses for its collector: the
+// standard name, or the legacy one where only that is installed or where both are
+// and only the legacy one is running, so that setting up or upgrading never starts
+// a second collector beside the first and always restarts the one that runs.
+func collectorUnit(home string) string {
+	dir := filepath.Join(home, ".config", "systemd", "user")
+	legacy := fileExists(filepath.Join(dir, legacyUnitName))
+	if !legacy {
+		return unitName
+	}
+	if !fileExists(filepath.Join(dir, unitName)) || (unitActive(legacyUnitName) && !unitActive(unitName)) {
+		return legacyUnitName
+	}
+	return unitName
+}
 
 // harnessOf guesses what runs a pane from its current command.
 func harnessOf(command string) string {
@@ -136,7 +161,8 @@ func installService(args []string, profile string, out io.Writer) error {
 		return err
 	}
 	env := serviceEnv(profile)
-	path := filepath.Join(home, ".config", "systemd", "user", unitName)
+	unit := collectorUnit(home)
+	path := filepath.Join(home, ".config", "systemd", "user", unit)
 	content := systemdUnit(args, env)
 	if runtime.GOOS == "darwin" {
 		path = filepath.Join(home, "Library", "LaunchAgents", serviceName+".plist")
@@ -160,7 +186,7 @@ func installService(args []string, profile string, out io.Writer) error {
 		_ = exec.Command("launchctl", "bootstrap", domain, path).Run()
 		return exec.Command("launchctl", "kickstart", "-k", domain+"/"+serviceName).Run()
 	}
-	for _, step := range [][]string{{"daemon-reload"}, {"enable", unitName}, {"restart", unitName}} {
+	for _, step := range [][]string{{"daemon-reload"}, {"enable", unit}, {"restart", unit}} {
 		if err = exec.Command("systemctl", append([]string{"--user"}, step...)...).Run(); err != nil {
 			return err
 		}

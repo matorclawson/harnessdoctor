@@ -4,6 +4,8 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- The collector's systemd user unit on Linux is named `ac.zeo.harnessdoctor.collector.service`, after the launchd label `ac.zeo.harnessdoctor.collector`. An account that already runs the earlier `harnessdoctor-collector.service` keeps it, so an upgrade or `collector pair` never starts a second collector; `harnessdoctor upgrade` restarts whichever unit the account has.
+
 - The side bar and Settings name the newest version a paired collector reports next to the server's own, so an upgrade that reached one side but not the other shows at a glance
 - Repositories: repositories that no session works in or was seen on are folded behind one line ("Show the 50 repositories no session works in") until asked for or a filter is typed; the totals still count them. Devices: a **Version** column says which version each collector reports, so an upgrade can be followed.
 - Activity says which side was upgraded ("Server upgraded 0.6.0 → 0.6.1", "Collector upgraded ..."); the account page's note on activity lines is three short paragraphs, the same facts; on the overview, the counts on the filter tabs match what each tab lists (All sessions and Unknown no longer count offline sessions the list hides, Unknown counts the sessions with no runner it lists).
