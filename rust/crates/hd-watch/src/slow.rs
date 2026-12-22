@@ -62,7 +62,10 @@ impl Slow {
     pub fn start(model: Model) -> Slow {
         Slow::start_with(Arc::new(move |s: &Snapshot| {
             let nonce = prompt::fresh_nonce();
-            ollama::ask(&model.url, &model.model, &nonce, s, model.timeout)
+            match &model.jev {
+                Some(jev) => crate::jev::ask(jev, &nonce, s, model.timeout),
+                None => ollama::ask(&model.url, &model.model, &nonce, s, model.timeout),
+            }
         }))
     }
 

@@ -9,6 +9,7 @@
 //! cannot settle.
 
 pub mod gate;
+pub mod jev;
 pub mod json;
 pub mod ollama;
 pub mod prompt;

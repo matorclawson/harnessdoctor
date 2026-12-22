@@ -13,8 +13,8 @@ use hd_watch::state::Observation;
 use hd_watch::watch::{parse_duration, Look, Model, Seat, COOLDOWN};
 
 const USAGE: &str = "usage:
-  hd-watch watch [--interval 300s] [--ollama-url URL --model NAME] [--out FILE] [--once]
-  hd-watch fleet-status --json [--ollama-url URL --model NAME]
+  hd-watch watch [--interval 300s] [--classifier ollama|jev] [--ollama-url URL --model NAME] [--out FILE] [--once]
+  hd-watch fleet-status --json [--classifier ollama|jev] [--ollama-url URL --model NAME]
 
 watch looks at every tmux pane every 10 seconds (screen reflexes), every 30 seconds
 (statistics and git), and asks the model, if one is given, about unclear or
@@ -22,6 +22,11 @@ claiming turns, on a worker of its own that the 10-second loop never waits for,
 at most once an --interval (default 300s) for a seat, sooner (a minute) only for a
 turn that claims to be done. It writes one
 hd.seat.observation.v1 JSON object per line to --out, or to the standard output.
+--classifier jev asks TypeSafe Jev (api.typesafe.ai, through /usr/bin/curl) in place
+of an Ollama: the key is read from the file named by JEV_API_KEY_FILE (default
+/Users/Shared/zeo/state/harnessdoctor/jev-api-key, mode 0600) and given to curl on
+its standard input, and secrets are cut out of a screen before it is sent. Ollama
+stays the default and keeps everything on the machine or its tailnet.
 It only reads: it never types into a seat or changes one.";
 
 struct Args {
@@ -42,7 +47,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
         once: false,
         json: false,
     };
-    let (mut url, mut name) = (None, None);
+    let (mut url, mut name, mut classifier) = (None, None, "ollama".to_string());
     let mut it = args.iter();
     a.cmd = it.next().cloned().ok_or("no command")?;
     while let Some(f) = it.next() {
@@ -53,17 +58,36 @@ fn parse(args: &[String]) -> Result<Args, String> {
             }
             "--ollama-url" => url = Some(value()?),
             "--model" => name = Some(value()?),
+            "--classifier" => classifier = value()?,
             "--out" => a.out = Some(PathBuf::from(value()?)),
             "--once" => a.once = true,
             "--json" => a.json = true,
             other => return Err(format!("unknown option {other}")),
         }
     }
+    if !matches!(classifier.as_str(), "ollama" | "jev") {
+        return Err("--classifier is ollama or jev".into());
+    }
+    if classifier == "jev" {
+        if url.is_some() || name.is_some() {
+            return Err("--classifier jev takes no --ollama-url or --model".into());
+        }
+        let jev = hd_watch::jev::Jev::from_env();
+        hd_watch::jev::check(&jev)?;
+        a.model = Some(Model {
+            url: String::new(),
+            model: hd_watch::jev::MODEL.into(),
+            timeout: Duration::from_secs(hd_watch::jev::MAX_TIME),
+            jev: Some(jev),
+        });
+        return Ok(a);
+    }
     a.model = match (url, name) {
         (Some(url), Some(model)) => Some(Model {
             url,
             model,
             timeout: Duration::from_secs(30),
+            jev: None,
         }),
         (None, None) => None,
         _ => return Err("--ollama-url and --model go together".into()),

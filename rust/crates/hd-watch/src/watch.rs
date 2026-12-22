@@ -16,6 +16,8 @@ pub struct Model {
     pub url: String,
     pub model: String,
     pub timeout: Duration,
+    /// The Jev classifier, in place of the Ollama at `url`, when it is set.
+    pub jev: Option<crate::jev::Jev>,
 }
 
 /// The seconds a seat is left alone by the model after it was asked about it.
