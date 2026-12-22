@@ -1,0 +1,19 @@
+# hd-shadow: the read-only shadow pilot of Dostoevsky v42.28 for the collector's
+# outbox journal. It is not a member of the rust/ workspace on purpose: it builds
+# inside the extracted, council-qualified Dostoevsky-v42.28 workspace
+# (see build.sh), so that its dependencies are that workspace's locked set and
+# nothing is added to this repository's lockfile.
+[package]
+name = "hd-shadow"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.89"
+license = "MIT"
+publish = false
+
+[dependencies]
+# The stream is behind these two features, as in the qualified v42.28 runs.
+dostoevsky-memory = { workspace = true, features = ["experimental-v42", "native-live"] }
+
+[lints.rust]
+unsafe_code = "forbid"

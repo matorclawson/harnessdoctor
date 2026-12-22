@@ -1,0 +1,145 @@
+use std::fs;
+use std::io::Write;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use hd_shadow::frames;
+use hd_shadow::shadow::{Config, Shadow};
+
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("hd-shadow-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn cfg(journal: &PathBuf, state: &PathBuf, batch: usize) -> Config {
+    Config {
+        journal: journal.clone(),
+        state: state.clone(),
+        batch,
+        idle_flush: Duration::from_millis(0),
+        metrics_every: Duration::from_secs(3600),
+        parity_every: Duration::from_secs(3600),
+    }
+}
+
+fn record(n: u32) -> Vec<u8> {
+    format!("{{\"Record\":{{\"Topic\":\"obs\",\"Number\":0,\"Key\":\"seat-{n}\",\"Value\":\"AAAA\",\"ID\":\"e{n}\",\"Offset\":{n}}}}}").into_bytes()
+}
+
+fn append(journal: &PathBuf, from: u32, to: u32) {
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(journal.join("journal.v1")).unwrap();
+    for n in from..to {
+        f.write_all(&frames::encode(&record(n))).unwrap();
+    }
+}
+
+#[test]
+fn a_journal_is_mirrored_in_batches_of_64_and_replays_clean() {
+    let (j, s) = (dir("a-j"), dir("a-s"));
+    append(&j, 0, 150);
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    assert!(sh.poll_journal());
+    // Two full batches are in; 22 frames wait for the idle flush.
+    assert_eq!((sh.m.offered_batches, sh.m.persisted_batches, sh.m.partial_batches), (2, 2, 0));
+    sh.tick(0);
+    assert_eq!((sh.m.offered_batches, sh.m.persisted_batches, sh.m.partial_batches), (3, 3, 1));
+    assert_eq!(sh.m.offered_records, 150);
+    sh.verify().unwrap();
+    assert_eq!((sh.m.parity_verified_batches, sh.m.reopen_parity_errors, sh.m.queue_drops), (3, 0, 0));
+    // The journal was only read.
+    assert_eq!(fs::read_dir(&j).unwrap().count(), 1);
+}
+
+#[test]
+fn a_frame_being_written_waits_and_is_taken_when_whole() {
+    let (j, s) = (dir("b-j"), dir("b-s"));
+    append(&j, 0, 3);
+    let whole = frames::encode(&record(3));
+    let mut f = fs::OpenOptions::new().append(true).open(j.join("journal.v1")).unwrap();
+    f.write_all(&whole[..whole.len() - 5]).unwrap();
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!(sh.m.offered_records, 3);
+    f.write_all(&whole[whole.len() - 5..]).unwrap();
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!(sh.m.offered_records, 4);
+    assert_eq!(sh.m.bad_frames, 0);
+}
+
+#[test]
+fn a_restart_goes_on_where_the_mirror_stopped() {
+    let (j, s) = (dir("c-j"), dir("c-s"));
+    let st = s.join("state");
+    append(&j, 0, 64);
+    {
+        let mut sh = Shadow::open(cfg(&j, &st, 64)).unwrap();
+        sh.poll_journal();
+        assert_eq!(sh.m.persisted_batches, 1);
+    }
+    append(&j, 64, 128);
+    let mut sh = Shadow::open(cfg(&j, &st, 64)).unwrap();
+    sh.poll_journal();
+    assert_eq!((sh.m.offered_records, sh.m.persisted_batches), (64, 1), "only the new frames");
+    sh.verify().unwrap();
+    assert_eq!((sh.m.parity_verified_batches, sh.m.reopen_parity_errors), (2, 0));
+}
+
+#[test]
+fn a_replaced_journal_is_read_again_without_sending_frames_twice() {
+    let (j, s) = (dir("d-j"), dir("d-s"));
+    append(&j, 0, 64);
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    sh.poll_journal();
+    // The collector compacts: a new file, holding the last 10 frames and 54 new ones.
+    let mut f = fs::File::create(j.join("journal.new")).unwrap();
+    for n in 54..118 {
+        f.write_all(&frames::encode(&record(n))).unwrap();
+    }
+    fs::rename(j.join("journal.new"), j.join("journal.v1")).unwrap();
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!(sh.m.rewrites, 1);
+    assert_eq!(sh.m.offered_records, 64 + 54);
+}
+
+#[test]
+fn a_bad_frame_is_counted_once_and_stops_nothing_before_it() {
+    let (j, s) = (dir("e-j"), dir("e-s"));
+    append(&j, 0, 2);
+    let mut f = fs::OpenOptions::new().append(true).open(j.join("journal.v1")).unwrap();
+    let mut bad = frames::encode(&record(2));
+    let n = bad.len();
+    bad[n - 1] ^= 1;
+    f.write_all(&bad).unwrap();
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    for _ in 0..5 {
+        sh.poll_journal();
+        sh.tick(0);
+    }
+    assert_eq!((sh.m.offered_records, sh.m.bad_frames), (2, 1));
+}
+
+#[test]
+fn the_receipt_has_the_councils_tuple() {
+    let (j, s) = (dir("f-j"), dir("f-s"));
+    append(&j, 0, 64);
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    sh.poll_journal();
+    sh.verify().unwrap();
+    sh.write_receipt(1);
+    let r = fs::read_to_string(s.join("state").join("receipt.json")).unwrap();
+    for k in [
+        "\"offered_batches\":1",
+        "\"persisted_batches\":1",
+        "\"queue_drops\":0",
+        "\"go_p99_us_before_vs_during\"",
+        "\"reopen_parity_errors\":0",
+        "\"disk_quota_high_water_bytes\":",
+    ] {
+        assert!(r.contains(k), "{k} in {r}");
+    }
+}
