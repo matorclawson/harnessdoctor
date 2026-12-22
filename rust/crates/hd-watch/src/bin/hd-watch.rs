@@ -101,7 +101,9 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-fn look_at<'a>(pane: &'a source::Pane, screen: &'a str, tick: u64) -> Look<'a> {
+type Conns = Option<source::Connections>;
+
+fn look_at<'a>(pane: &'a source::Pane, screen: &'a str, tick: u64, conns: &Conns) -> Look<'a> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
@@ -111,6 +113,9 @@ fn look_at<'a>(pane: &'a source::Pane, screen: &'a str, tick: u64) -> Look<'a> {
         dead: pane.dead,
         truth: source::git_truth(&pane.path),
         log_flat: source::logs_flat(&home, Duration::from_secs(90), SystemTime::now()),
+        dead_conns: conns
+            .as_ref()
+            .map(|(ps, held)| source::dead_connections(pane.pid, ps, held)),
         at_shell: pane.at_shell(),
         at_harness: pane.at_harness(),
         command: &pane.command,
@@ -127,6 +132,12 @@ fn sweep(
     tick: u64,
 ) -> Result<Vec<Result<Observation, String>>, String> {
     let mut out = Vec::new();
+    // Read once a sweep, and only when tier 2 is due: it is the slower look.
+    let conns = if tick % 3 == 2 {
+        source::read_connections()
+    } else {
+        None
+    };
     for pane in source::list_panes()? {
         let screen = if pane.dead {
             Ok(String::new())
@@ -138,7 +149,7 @@ fn sweep(
                 let seat = seats
                     .entry(pane.id.clone())
                     .or_insert_with(|| Seat::new(cooldown));
-                Ok(seat.observe(&look_at(&pane, &screen, tick), &pane.id, slow))
+                Ok(seat.observe(&look_at(&pane, &screen, tick, &conns), &pane.id, slow))
             }
             // A screen that could not be read is not an idle one.
             Err(e) => Err(error_line(&pane.session, &e)),

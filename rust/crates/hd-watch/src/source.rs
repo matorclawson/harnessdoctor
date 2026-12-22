@@ -14,6 +14,8 @@ pub struct Pane {
     pub dead: bool,
     /// What runs in the pane in the foreground, as tmux names it.
     pub command: String,
+    /// The process that tmux started in the pane.
+    pub pid: i64,
     /// The pane's directory, as the bytes tmux gave: not always text.
     pub path: PathBuf,
 }
@@ -59,15 +61,16 @@ pub fn parse_panes(listing: &[u8]) -> Vec<Pane> {
     listing
         .split(|&b| b == b'\n')
         .filter_map(|l| {
-            let f: Vec<&[u8]> = l.splitn(5, |&b| b == b'\t').collect();
+            let f: Vec<&[u8]> = l.splitn(6, |&b| b == b'\t').collect();
             let numeric = f.first()?.strip_prefix(b"%")?;
-            (f.len() == 5 && !numeric.is_empty() && numeric.iter().all(u8::is_ascii_digit)).then(
+            (f.len() == 6 && !numeric.is_empty() && numeric.iter().all(u8::is_ascii_digit)).then(
                 || Pane {
                     id: text(f[0]),
                     dead: f[1] == b"1",
                     session: text(f[2]),
                     command: text(f[3]),
-                    path: PathBuf::from(std::ffi::OsStr::from_bytes(f[4])),
+                    pid: text(f[4]).trim().parse().unwrap_or(0),
+                    path: PathBuf::from(std::ffi::OsStr::from_bytes(f[5])),
                 },
             )
         })
@@ -76,8 +79,82 @@ pub fn parse_panes(listing: &[u8]) -> Vec<Pane> {
 
 pub fn list_panes() -> Result<Vec<Pane>, String> {
     let fmt =
-        "#{pane_id}\t#{pane_dead}\t#{session_name}\t#{pane_current_command}\t#{pane_current_path}";
+        "#{pane_id}\t#{pane_dead}\t#{session_name}\t#{pane_current_command}\t#{pane_pid}\t#{pane_current_path}";
     run_bytes(Command::new("tmux").args(["list-panes", "-a", "-F", fmt])).map(|t| parse_panes(&t))
+}
+
+/// `ps -axo pid=,ppid=` as pairs of a process and its parent.
+pub fn parse_ps(text: &str) -> Vec<(i64, i64)> {
+    text.lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?))
+        })
+        .collect()
+}
+
+/// `lsof -Fpf` over sockets that have reached CLOSE_WAIT: how many each process
+/// holds. A `p` line names a process and each `f` line after it one socket.
+pub fn parse_lsof(text: &str) -> std::collections::BTreeMap<i64, u32> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut pid = None;
+    for l in text.lines() {
+        if let Some(n) = l.strip_prefix('p') {
+            pid = n.trim().parse().ok();
+        } else if l.starts_with('f') {
+            if let Some(p) = pid {
+                *out.entry(p).or_insert(0) += 1;
+            }
+        }
+    }
+    out
+}
+
+/// How many sockets the server has closed that a pane's processes still hold: those
+/// of the pane's own process and every process below it.
+pub fn dead_connections(
+    pane_pid: i64,
+    ps: &[(i64, i64)],
+    held: &std::collections::BTreeMap<i64, u32>,
+) -> u32 {
+    if pane_pid <= 0 {
+        return 0;
+    }
+    let mut tree = vec![pane_pid];
+    let mut i = 0;
+    while i < tree.len() && tree.len() < 4096 {
+        let at = tree[i];
+        let kids: Vec<i64> = ps
+            .iter()
+            .filter(|(p, parent)| *parent == at && !tree.contains(p))
+            .map(|(p, _)| *p)
+            .collect();
+        tree.extend(kids);
+        i += 1;
+    }
+    tree.iter().filter_map(|p| held.get(p)).sum()
+}
+
+/// The process table (process, parent) and how many sockets in CLOSE_WAIT each
+/// process holds.
+pub type Connections = (Vec<(i64, i64)>, std::collections::BTreeMap<i64, u32>);
+
+/// The process table and the sockets in CLOSE_WAIT, or `None` where either could
+/// not be read: nothing is then known, which is not the same as none.
+pub fn read_connections() -> Option<Connections> {
+    let ps = run(Command::new("ps").args(["-axo", "pid=,ppid="])).ok()?;
+    // lsof exits 1 when it finds nothing: that is an answer, if it is silent.
+    let out = Command::new("lsof")
+        .args(["-nP", "-iTCP", "-sTCP:CLOSE_WAIT", "-Fpf"])
+        .output()
+        .ok()?;
+    if !out.status.success() && !(out.stdout.is_empty() && out.stderr.is_empty()) {
+        return None;
+    }
+    Some((
+        parse_ps(&ps),
+        parse_lsof(&String::from_utf8_lossy(&out.stdout)),
+    ))
 }
 
 /// The last lines of a pane's screen, as text.
@@ -138,7 +215,7 @@ mod tests {
 
     #[test]
     fn panes_are_read_from_a_listing() {
-        let p = parse_panes(b"%1\t0\talpha\tzsh\t/work/a\n%2\t1\tbeta\tclaude\t/w\tb\njunk\n%x\t0\tc\tzsh\t/\n%3\t0\tshort\n");
+        let p = parse_panes(b"%1\t0\talpha\tzsh\t100\t/work/a\n%2\t1\tbeta\tclaude\t200\t/w\tb\njunk\n%x\t0\tc\tzsh\t1\t/\n%3\t0\tshort\n");
         assert_eq!(p.len(), 2);
         assert_eq!(
             (p[0].id.as_str(), p[0].session.as_str(), p[0].dead),
@@ -146,13 +223,28 @@ mod tests {
         );
         assert!(p[0].at_shell() && !p[1].at_shell() && p[1].at_harness() && !p[0].at_harness());
         assert!(p[1].dead);
+        assert_eq!((p[0].pid, p[1].pid), (100, 200));
         assert_eq!(p[1].path, PathBuf::from("/w\tb"));
+    }
+
+    #[test]
+    fn closed_sockets_are_counted_below_a_pane_process() {
+        let ps = parse_ps(" 10 1\n 11 10\n 12 11\n 20 1\n 21 20\nbad\n");
+        let held = parse_lsof("p12\nf5\nf6\np21\nf3\np99\nf1\n");
+        assert_eq!(held[&12], 2);
+        assert_eq!(dead_connections(10, &ps, &held), 2);
+        assert_eq!(dead_connections(20, &ps, &held), 1);
+        assert_eq!(dead_connections(11, &ps, &held), 2);
+        assert_eq!(dead_connections(0, &ps, &held), 0);
+        assert_eq!(dead_connections(77, &ps, &held), 0);
+        // A loop in the table cannot hang it.
+        assert_eq!(dead_connections(1, &[(1, 2), (2, 1)], &held), 0);
     }
 
     #[test]
     fn a_path_that_is_not_text_keeps_its_bytes() {
         use std::os::unix::ffi::OsStrExt;
-        let p = parse_panes(b"%1\t0\ta\tzsh\t/work/a\xffb\n");
+        let p = parse_panes(b"%1\t0\ta\tzsh\t5\t/work/a\xffb\n");
         assert_eq!(p[0].path.as_os_str().as_bytes(), b"/work/a\xffb");
     }
 

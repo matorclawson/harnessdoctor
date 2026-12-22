@@ -32,9 +32,17 @@ pub struct Input<'a> {
     /// Whether the vendor log tails (`~/.claude/projects`, `~/.codex/sessions`)
     /// have stopped growing; `None` where there are none to read.
     pub log_flat: Option<bool>,
+    /// How many sockets the server closed that the seat's processes still hold
+    /// (CLOSE_WAIT); `None` where that could not be read.
+    pub dead_conns: Option<u32>,
 }
 
 const SIMILAR: f64 = 0.85;
+
+/// Ticks of looking active with no change, with a closed connection still held,
+/// before that is called a stalled stream: a minute at 10 seconds. A held
+/// closed connection is more than silence, so it needs less of it.
+pub const DEAD_CONN_TICKS: u32 = 6;
 
 /// Ticks of looking active with no change anywhere before that is called a
 /// spin: 5 minutes at 10 seconds. A long build changes nothing for a while, and
@@ -110,6 +118,20 @@ pub fn classify(i: &Input) -> Option<Verdict> {
     // logs that cannot be read, say nothing.
     let unchanged =
         !i.now.head.is_empty() && i.now.head == i.before.head && i.now.diff == i.before.diff;
+    if i.active_ticks >= DEAD_CONN_TICKS
+        && unchanged
+        && i.log_flat != Some(false)
+        && i.dead_conns.is_some_and(|n| n > 0)
+    {
+        return Some(Verdict::new(
+            State::ZombieSpin,
+            Action::Investigate,
+            &format!(
+                "shown as active, nothing changes, and {} connection(s) the server closed are still held",
+                i.dead_conns.unwrap_or(0)
+            ),
+        ));
+    }
     if i.active_ticks >= STILL_TICKS && unchanged && i.log_flat == Some(true) {
         return Some(if i.now.oai_unread.unwrap_or(0) > 0 {
             Verdict::new(
@@ -147,11 +169,46 @@ mod tests {
             before,
             active_ticks: ticks,
             log_flat: flat,
+            dead_conns: None,
         }
     }
 
     fn t(s: &[&str]) -> Vec<String> {
         s.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn a_closed_connection_held_with_nothing_changing_is_a_stalled_stream() {
+        let h = Truth {
+            head: "a".into(),
+            ..Truth::default()
+        };
+        let mut i = input(&[], &[], &h, &h, DEAD_CONN_TICKS, None);
+        assert_eq!(classify(&i), None, "no connection read, nothing known");
+        i.dead_conns = Some(0);
+        assert_eq!(classify(&i), None);
+        i.dead_conns = Some(2);
+        let v = classify(&i).unwrap();
+        assert_eq!(
+            (v.state, v.action),
+            (State::ZombieSpin, Action::Investigate)
+        );
+        assert!(v.blocker.contains("2 connection(s)"), "{}", v.blocker);
+        // Logs still growing: the seat is working, whatever it holds.
+        i.log_flat = Some(false);
+        assert_eq!(classify(&i), None);
+        // Not yet a minute of looking active.
+        let mut early = input(&[], &[], &h, &h, DEAD_CONN_TICKS - 1, None);
+        early.dead_conns = Some(2);
+        assert_eq!(classify(&early), None);
+        // The git head moved: that is progress.
+        let moved = Truth {
+            head: "b".into(),
+            ..Truth::default()
+        };
+        let mut m = input(&[], &[], &moved, &h, DEAD_CONN_TICKS, None);
+        m.dead_conns = Some(2);
+        assert_eq!(classify(&m), None);
     }
 
     #[test]

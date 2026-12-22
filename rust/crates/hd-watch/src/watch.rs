@@ -61,6 +61,8 @@ pub struct Look<'a> {
     pub dead: bool,
     pub truth: Truth,
     pub log_flat: Option<bool>,
+    /// Closed sockets the seat's processes still hold, where that was read.
+    pub dead_conns: Option<u32>,
     /// Nothing but a shell is at the pane's foreground.
     pub at_shell: bool,
     /// A coding-agent harness is at the foreground.
@@ -137,6 +139,7 @@ impl Seat {
                 before: &self.before,
                 active_ticks: self.active_ticks,
                 log_flat: look.log_flat,
+                dead_conns: look.dead_conns,
             };
             decided = tier2::classify(&input);
             if self.active_ticks == 0 || look.truth != self.before {
@@ -232,6 +235,7 @@ mod tests {
             dead: false,
             truth: Truth::default(),
             log_flat: None,
+            dead_conns: None,
             at_shell: true,
             at_harness: false,
             command: "zsh",
