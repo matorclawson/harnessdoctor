@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -131,26 +132,30 @@ func agyConversation(files []string) string {
 }
 
 // agyTurn is the model, reasoning level, context and time of the latest reply in
-// a transcript. Only its end is read, and of a record only those four.
-func agyTurn(path string) (model, effort string, tokens int, at int64) {
+// a transcript. Only its end is read, and of a record only those four. file and
+// end say which record it is: whole seconds cannot tell a new one from one
+// already read.
+func agyTurn(path string) (model, effort string, tokens int, at int64, file uint64, end int64) {
 	f := openOwn(path)
 	if f == nil {
-		return "", "", 0, 0
+		return "", "", 0, 0, 0, 0
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return "", "", 0, 0
+		return "", "", 0, 0, 0, 0
 	}
 	const part = 1 << 20
+	start := int64(0)
 	if info.Size() > part {
-		if _, err = f.Seek(info.Size()-part, io.SeekStart); err != nil {
-			return "", "", 0, 0
+		if start, err = f.Seek(info.Size()-part, io.SeekStart); err != nil {
+			return "", "", 0, 0, 0, 0
 		}
 	}
 	text, _ := io.ReadAll(io.LimitReader(f, part))
 	lines := bytes.Split(text, []byte("\n"))
-	for i := len(lines) - 1; i >= 0; i-- {
+	stop := start + int64(len(text))
+	for i := len(lines) - 1; i >= 0; i, stop = i-1, stop-int64(len(lines[i]))-1 {
 		var v struct {
 			Model   string `json:"model"`
 			Created string `json:"created_at"`
@@ -171,7 +176,7 @@ func agyTurn(path string) (model, effort string, tokens int, at int64) {
 				break
 			}
 		}
-		return model, effort, v.Input + v.Cached, t.Unix()
+		return model, effort, v.Input + v.Cached, t.Unix(), info.Sys().(*syscall.Stat_t).Ino, stop
 	}
-	return "", "", 0, 0
+	return "", "", 0, 0, 0, 0
 }

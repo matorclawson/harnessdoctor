@@ -136,4 +136,12 @@ func TestASecondAgyReplyInTheSameSecondCounts(t *testing.T) {
 	if next := read(line("1", "100")+line("2", "200"), first); first.Usage.Tokens != 100 || next.Usage.Tokens != 200 {
 		t.Fatalf("%d then %d", first.Usage.Tokens, next.Usage.Tokens)
 	}
+	// The same transcript read again leaves a switch made within that second.
+	two := line("1", "100") + line("2", "200")
+	switched := read(two, first)
+	showStatus(&switched.Usage, "agy", "gemini-argon", "medium", switched.Usage.ModelAt)
+	switched.Started = 7
+	if again := read(two+`{"created_at":"2026-12-23T10:00:00.3Z","type":"TOOL"}`+"\n", switched); again.Usage.Model != "gemini-argon" || again.Usage.Effort != "medium" {
+		t.Fatalf("%+v", again.Usage)
+	}
 }
