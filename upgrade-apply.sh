@@ -131,6 +131,12 @@ ended() {
  exit "$code"
 }
 trap ended EXIT
+# A signal ends the run through the same trap in every shell: dash runs no EXIT trap
+# for a signal it was not told to handle. SIGKILL cannot be caught, and the next run
+# reports that as interrupted.
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
 : > "$logfile"
 # refuse WHY: the request is taken and nothing is changed.
 refuse() { note "Refused: $*"; write_status refused; rm -f "$req"; echo "$*" >&2; exit 0; }

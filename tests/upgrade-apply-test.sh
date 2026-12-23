@@ -166,6 +166,14 @@ chmod 700 "$P/base/state"
 fresh; release 0.6.3; { printf '%s' "$(good 0.6.3)"; head -c 4000 /dev/zero | tr '\0' ' '; } > "$P/data/upgrade-request.json"; chmod 600 "$P/data/upgrade-request.json"; apply
 check "padded request: state" "$(state)" refused; check "padded request: helper" "$(called)" no
 
+# A run told to stop (SIGTERM) while the helper works ends through the trap: failed, request taken.
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo 5 > "$P/pause"
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_LOCKED=1 sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
+n=0; while [ ! -e "$P/helper-called" ] && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done
+kill -TERM "$job" 2>/dev/null; wait "$job" 2>/dev/null || true
+check "terminated: state" "$(state)" failed; check "terminated: request taken" "$(taken)" taken
+sleep 6
+
 # An untrusted settings file is refused outright.
 fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/upgrade.env"; apply
 check "writable settings: exit" "$([ "$rc" != 0 ] && echo refused || echo ran)" refused; check "writable settings: helper" "$(called)" no
