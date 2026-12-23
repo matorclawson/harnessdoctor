@@ -174,6 +174,10 @@ kill -TERM "$job" 2>/dev/null; wait "$job" 2>/dev/null || true
 check "terminated: state" "$(state)" failed; check "terminated: request taken" "$(taken)" taken
 sleep 6
 
+# A request that is not a plain file is refused without being opened (a FIFO would block).
+fresh; release 0.6.3; mkfifo "$P/data/upgrade-request.json"; apply
+check "fifo request: state" "$(state)" refused; check "fifo request: helper" "$(called)" no
+
 # An untrusted settings file is refused outright.
 fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/upgrade.env"; apply
 check "writable settings: exit" "$([ "$rc" != 0 ] && echo refused || echo ran)" refused; check "writable settings: helper" "$(called)" no

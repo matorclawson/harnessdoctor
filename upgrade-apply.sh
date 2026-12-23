@@ -162,12 +162,24 @@ safe "$helper" || refuse "the upgrade helper must be a regular file owned by the
 
 # The request: a regular file the service account owns, small, and exactly the
 # shape the server writes.
-[ ! -L "$req" ] && [ -f "$req" ] || refuse 'the request is not a regular file'
+# The request is opened once, and everything below is judged on that open descriptor, not
+# on the path, which the service account can swap at any moment: it must still be the
+# same file the path names (inode, owner and size agree; not a link put in its place), a regular file, owned by the
+# account that owns the data, and no more than 512 bytes were read from it.
+[ ! -L "$req" ] || refuse 'the request is a link'
+[ -f "$req" ] || refuse 'the request is not a regular file'
+( : < "$req" ) 2>/dev/null || refuse 'the request could not be opened'
+exec 3< "$req"
+same=$(stat_of '%i:%u:%z' "$req" '%i:%u:%s')
+held=$(stat_of '%i:%u:%z' /dev/fd/3 '%i:%u:%s')
+[ -n "$same" ] && [ "$same" = "$held" ] || refuse 'the request changed while it was being opened'
+[ -f /dev/fd/3 ] || refuse 'the request is not a regular file'
 owner_of() { stat_of '%u' "$1" '%u'; }
-[ "$(owner_of "$req")" = "$(owner_of "$data")" ] || refuse 'the request is not owned by the account that owns the data'
-# Read once, at most one byte past the limit: the file belongs to the service account
-# and can change between a size check and a read, so the limit is on what was read.
-body=$(head -c 513 "$req")
+[ "$(owner_of /dev/fd/3)" = "$(owner_of "$data")" ] || refuse 'the request is not owned by the account that owns the data'
+# Read at most one byte past the limit: the limit is on what was read, not on a size
+# checked before.
+body=$(head -c 513 <&3)
+exec 3<&-
 [ "${#body}" -le 512 ] || refuse 'the request is too large'
 
 want=$(printf '%s' "$body" | sed -n 's/^{"version":"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)","nonce":"\([0-9a-f]\{32\}\)","at":[0-9][0-9]*,"by":"[a-z][a-z]*"}$/\1/p')
