@@ -5,5 +5,6 @@
 //! and where the processes could not be read the answer is unknown.
 
 pub mod detail;
+pub mod helper;
 pub mod live;
 pub mod reason;

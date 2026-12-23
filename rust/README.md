@@ -15,7 +15,8 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
-one is idle from the end of its last reply. Nothing runs it yet: there is no Rust collector or receiver around it.
+one is idle from the end of its last reply. It marks a harness's own processes by
+what they run, so that a waiting session with them can read idle; a tool server or Codex's code-mode host is not one. Nothing runs it yet: there is no Rust collector or receiver around it.
 
 Expected output is what a Go 1.27 build prints.
 
