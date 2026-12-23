@@ -16,7 +16,10 @@
 set -eu
 umask 077
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
-die() { echo "$*" >&2; exit 1; }
+# A request that was left waiting would fire the job again and again and show the owner
+# "waiting" for ever, so a refusal that cannot write a status still takes the request.
+drop=
+die() { echo "$*" >&2; [ -z "$drop" ] || rm -f "$drop" 2>/dev/null || true; exit 1; }
 prefix=${HARNESSDOCTOR_TEST_PREFIX:-}
 if [ -n "$prefix" ]; then
  [ "$(id -u)" != 0 ] || die 'A test run must not be root.'
@@ -53,14 +56,13 @@ if [ -e "$settings" ] || [ -L "$settings" ]; then
 fi
 base=${HARNESSDOCTOR_BASE:-/opt/harnessdoctor}
 data=${HARNESSDOCTOR_DATA:-/var/lib/harnessdoctor}
+drop=$data/upgrade-request.json
 if [ -n "$prefix" ]; then
  for path in "$base" "$data"; do case "$path" in "$prefix"/*) ;; *) die "A test run keeps every path under $prefix: $path";; esac; done
 fi
 trusted_dir "$base"
 trusted_dir "$base/state"
 [ -d "$data" ] && [ ! -L "$data" ] || die "No data directory at $data."
-safe "$helper" || die "Refusing $helper: it must be a regular file owned by the trusted account, not writable by others."
-[ -x "$helper" ] || die "$helper is not executable."
 origin=https://github.com/rodriveracom/harnessdoctor/releases/download
 req=$data/upgrade-request.json
 status=$base/state/upgrade-status.json
@@ -78,6 +80,7 @@ now() { date +%s; }
 if [ -z "${HARNESSDOCTOR_APPLY_LOCKED:-}" ]; then
  gate=$base/state/upgrade-apply.flock
  [ ! -L "$gate" ] || die "Refusing $gate: it is a link."
+ ( : >> "$gate" ) 2>/dev/null || die "Cannot open $gate."
  HARNESSDOCTOR_APPLY_LOCKED=1; export HARNESSDOCTOR_APPLY_LOCKED
  if command -v flock >/dev/null 2>&1; then
   if flock -n -E 75 "$gate" sh "$0" "$@"; then rc=0; else rc=$?; fi
@@ -92,14 +95,12 @@ fi
 stage=
 beat=
 cleanup() {
- [ -z "$beat" ] || kill "$beat" 2>/dev/null || true
+ [ -z "$beat" ] || { pkill -P "$beat" 2>/dev/null; kill "$beat" 2>/dev/null; } || true
  [ -z "$stage" ] || rm -rf "$stage"
 }
-trap cleanup EXIT
 
 from=unknown to=unknown
 logfile=$base/state/upgrade-apply.log
-: > "$logfile"
 # note LINE: a line for the log, as plain text the status can hold.
 note() { printf '%s\n' "$*" | tr -cd 'A-Za-z0-9 .,:;/_=()+-' | cut -c1-200 >> "$logfile"; }
 # write_status STATE: the file the service reads, replaced as a whole.
@@ -113,6 +114,24 @@ write_status() {
  chmod 644 "$tmp"
  mv -f "$tmp" "$status"
 }
+# Whatever stops this run past here, the request is taken and the status says so: an
+# error in a write, a failed command, a signal. A request left behind would fire the
+# job until its start limit and show "waiting" with nothing to clear it.
+ended() {
+ code=$?
+ trap - EXIT
+ cleanup
+ if [ -e "$req" ] || [ -L "$req" ]; then
+  if safe_dir "$base" && safe_dir "$base/state"; then
+   note "The upgrade stopped on an error before it finished (exit $code). Check the server: sudo harnessdoctor-upgrade." 2>/dev/null || true
+   write_status failed 2>/dev/null || true
+  fi
+  rm -f "$req"
+ fi
+ exit "$code"
+}
+trap ended EXIT
+: > "$logfile"
 # refuse WHY: the request is taken and nothing is changed.
 refuse() { note "Refused: $*"; write_status refused; rm -f "$req"; echo "$*" >&2; exit 0; }
 
@@ -131,13 +150,20 @@ case "$prev" in
   exit 0;;
 esac
 
+# The helper is checked where a refusal can be written down.
+safe "$helper" || refuse "the upgrade helper must be a regular file owned by the trusted account, not writable by others"
+[ -x "$helper" ] || refuse "the upgrade helper is not executable"
+
 # The request: a regular file the service account owns, small, and exactly the
 # shape the server writes.
 [ ! -L "$req" ] && [ -f "$req" ] || refuse 'the request is not a regular file'
 owner_of() { stat_of '%u' "$1" '%u'; }
 [ "$(owner_of "$req")" = "$(owner_of "$data")" ] || refuse 'the request is not owned by the account that owns the data'
-[ "$(wc -c < "$req" | tr -d ' ')" -le 512 ] || refuse 'the request is too large'
-body=$(cat "$req")
+# Read once, at most one byte past the limit: the file belongs to the service account
+# and can change between a size check and a read, so the limit is on what was read.
+body=$(head -c 513 "$req")
+[ "${#body}" -le 512 ] || refuse 'the request is too large'
+
 want=$(printf '%s' "$body" | sed -n 's/^{"version":"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)","nonce":"\([0-9a-f]\{32\}\)","at":[0-9][0-9]*,"by":"[a-z][a-z]*"}$/\1/p')
 [ -n "$want" ] || refuse 'the request is not in the shape the server writes'
 printf '%s\n' "$want" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' || refuse 'the version is not a plain release number'

@@ -152,6 +152,20 @@ check "after applying: state" "$(state)" interrupted; check "after applying: not
 check "after applying: request taken" "$(taken)" taken
 check "after applying: the log says why" "$(grep -c 'stopped before it finished' "$P/base/state/upgrade-status.json")" 1
 
+# A refusal before any status can be written still takes the request, so nothing fires again.
+fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 777 "$P/bin/harnessdoctor-upgrade"; apply
+check "unsafe helper: state" "$(state)" refused; check "unsafe helper: request taken" "$(taken)" taken; check "unsafe helper: helper" "$(called)" no
+fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 777 "$P/base/state"; apply
+check "unsafe state dir: exit" "$([ "$rc" != 0 ] && echo refused || echo ran)" refused; check "unsafe state dir: request taken" "$(taken)" taken; check "unsafe state dir: helper" "$(called)" no
+chmod 700 "$P/base/state"
+# An error past the lock (the state directory cannot be written) still takes the request and runs nothing.
+fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 500 "$P/base/state"; apply
+check "write error: exit" "$([ "$rc" != 0 ] && echo failed || echo ran)" failed; check "write error: request taken" "$(taken)" taken; check "write error: helper" "$(called)" no
+chmod 700 "$P/base/state"
+# The request is read once and bounded: a file that grows after its size was checked is refused as too large.
+fresh; release 0.6.3; { printf '%s' "$(good 0.6.3)"; head -c 4000 /dev/zero | tr '\0' ' '; } > "$P/data/upgrade-request.json"; chmod 600 "$P/data/upgrade-request.json"; apply
+check "padded request: state" "$(state)" refused; check "padded request: helper" "$(called)" no
+
 # An untrusted settings file is refused outright.
 fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/upgrade.env"; apply
 check "writable settings: exit" "$([ "$rc" != 0 ] && echo refused || echo ran)" refused; check "writable settings: helper" "$(called)" no
