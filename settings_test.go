@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
+	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -89,5 +93,55 @@ func TestStoppedSessionsAreOnlyUnderStopped(t *testing.T) {
 		if got := ids(c.q); got != c.want {
 			t.Errorf("%v: %q, want %q", c.q, got, c.want)
 		}
+	}
+}
+
+// Without scripts the Sessions page has links to its states, and Stopped is one of them.
+func TestStoppedSessionsCanBeReachedWithoutScripts(t *testing.T) {
+	dir := t.TempDir()
+	e, err := open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	ctx := context.Background()
+	for _, s := range []Seat{
+		{ID: "live-one", Host: "mac", CLI: "Codex", Rule: "turn.progress", State: "working", Since: 1, At: 2},
+		{ID: "dead-one", Host: "mac", CLI: "Codex", Rule: "process.stopped", State: "gone", Since: 1, At: 3},
+	} {
+		if err := e.put(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	web := t.TempDir()
+	os.Mkdir(filepath.Join(web, "sessions"), 0700)
+	os.WriteFile(filepath.Join(web, "sessions", "index.html"), []byte("<html><head><title>x</title></head><body><!--HD_DOCUMENT--></body></html>"), 0600)
+	get := func(path string) string {
+		w := httptest.NewRecorder()
+		handler(e, false, web).ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		return w.Body.String()
+	}
+	// What the page lists, not the data it carries for the web app.
+	list := func(body string) string {
+		i := strings.Index(body, "<h2>Sessions</h2>")
+		j := strings.Index(body[i:], "</section>")
+		return body[i : i+j]
+	}
+	all := get("/sessions")
+	if l := list(all); !strings.Contains(l, "live-one") || strings.Contains(l, "dead-one") {
+		t.Fatalf("the main list: %s", l)
+	}
+	for _, link := range []string{`href="?status=stopped"`, `href="?status=attention"`, `href="?status=offline"`} {
+		if !strings.Contains(all, link) {
+			t.Errorf("no link %s", link)
+		}
+	}
+	stopped := get("/sessions?status=stopped")
+	if l := list(stopped); !strings.Contains(l, "dead-one") || strings.Contains(l, "live-one") || !strings.Contains(stopped, `aria-current="page">Stopped`) {
+		t.Fatalf("the Stopped list: %s", l)
+	}
+	// A search keeps its state.
+	if q := get("/sessions?status=stopped&q=dead"); !strings.Contains(list(q), "dead-one") || !strings.Contains(q, `href="?status=attention&amp;q=dead"`) {
+		t.Fatalf("a search: %s", q)
 	}
 }
