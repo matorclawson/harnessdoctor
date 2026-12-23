@@ -78,12 +78,10 @@ try {
     if((await direct.goto(origin+path)).status()!==404)throw Error('missing 404 '+path);
   }
   await page.goto(origin+'/start');
-  await page.getByRole('button',{name:'Claude Code',exact:true}).click();
-  await page.getByText('harnessdoctor register --harness claude-code',{exact:true}).waitFor();
+  await page.getByText('harnessdoctor register --harness none',{exact:true}).waitFor();
   if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('onboarding mobile overflow');
   if(process.env.SCREENSHOT_DIR){
     await page.setViewportSize({width:1440,height:1000});
-    await page.getByRole('button',{name:'Codex',exact:true}).click();
     await page.screenshot({path:process.env.SCREENSHOT_DIR+'/harnessdoctor-get-started.png',fullPage:true});
     await page.goto(origin+'/sessions');
     await page.getByText('24 sessions',{exact:true}).waitFor();
