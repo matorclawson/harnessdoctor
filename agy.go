@@ -98,15 +98,26 @@ func agyRead(path string, now time.Time) (email string, resets int64, ok bool) {
 // is, and its model from the arguments. The log's contents are read per sweep.
 func agyTranscript(h censusHarness, args []string, files []string) transcript {
 	home, log := agyLog(files)
-	return transcript{cli: "agy", path: log, home: home, model: agyModel(args)}
+	return transcript{cli: "agy", path: log, home: home, model: agyModel(args), talk: agyConversation(files)}
 }
 
 // readAgy fills a row from the agy process it runs: its model, and from its log
 // the account (where the owner asked for accounts) and a used-up quota with when
 // it returns. What an earlier sweep showed stands where the log cannot be read.
 func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
-	s.Usage.Model = log.model
+	// What the same process showed before stands until a newer reply or status
+	// line says otherwise.
+	if prev.Started == log.started {
+		s.Usage = prev.Usage
+	}
 	s.Started = log.started
+	if model, effort, tokens, at := agyTurn(log.talk); model != "" && at > s.Usage.At {
+		s.Usage.ran(model, effort, at)
+		s.Usage.At, s.Usage.Tokens = at, tokens
+	}
+	if s.Usage.Model == "" {
+		s.Usage.Model = log.model
+	}
 	email, resets, ok := agyRead(log.path, time.Now())
 	if !ok {
 		// A log that cannot be read says nothing: what was shown stands, as

@@ -43,8 +43,9 @@ type usageLine struct {
 	}
 	IsSidechain bool
 	Message     struct {
-		Model string
-		Usage *counts
+		Model   string
+		Usage   *counts
+		Content json.RawMessage
 	}
 }
 
@@ -92,6 +93,14 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 			*window = v.Payload.Info.Window
 		}
 	case "Claude Code":
+		// A switch of model shows before the next reply names it.
+		if v.Type == "user" && !v.IsSidechain {
+			if model := claudeSwitch(v.Message.Content); model != "" {
+				*window = claudeWindow(model)
+				u.ran(model, u.Effort, t.Unix())
+			}
+			return
+		}
 		if v.Type != "assistant" || v.Message.Usage == nil || v.IsSidechain || v.Message.Model == "<synthetic>" {
 			return
 		}
@@ -268,7 +277,9 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	return out, err
 }
-func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
+// paneFacts sets the row's state from its pane, and returns the model and
+// reasoning level its status line shows, where it shows them.
+func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) (model, effort string) {
 	if sample, ok := ctx.Value(paneKey{}).(paneSample); ok {
 		s.State, s.Rule = "unknown", "pane.unavailable"
 		if !sample.available {
@@ -281,42 +292,42 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 			case t.Pane == "" && sample.listening[sessionName(t)]:
 				s.State, s.Rule = "no-runner", "runner.absent"
 			}
-			return
+			return "", ""
 		}
 		if found := sample.places[t.ID]; found.rule != "" {
 			if sample.blind && (found.rule == "pane.missing" || found.rule == "pane.dead") {
 				s.Rule = "processes.unavailable"
-				return
+				return "", ""
 			}
 			s.State, s.Rule = absent(found.rule, sample.listening[sessionName(t)])
 			if found.rule != "pane.ambiguous" && sample.headless[sessionName(t)] {
 				s.State, s.Rule = "working", "runner.headless"
 			}
-			return
+			return "", ""
 		}
 		p := sample.panes[sample.pane(t)]
 		if p == nil {
 			s.State, s.Rule = "gone", "pane.missing"
-			return
+			return "", ""
 		}
 		s.PID, s.Activity = p.pid, min(p.activity, s.At)
 		if (p.dead || sample.exited[sample.pane(t)]) && sample.headless[sessionName(t)] {
 			s.State, s.Rule = "working", "runner.headless"
-			return
+			return "", ""
 		}
 		if p.dead {
 			s.State, s.Rule = "gone", "pane.dead"
 			if sample.blind { // a run outside the pane cannot be ruled out
 				s.State, s.Rule = "unknown", "processes.unavailable"
 			}
-			return
+			return "", ""
 		}
 		if sample.exited[sample.pane(t)] && runsHarness(t) {
 			s.State, s.Rule = "gone", "harness.exited"
-			return
+			return "", ""
 		}
 		s.State, s.Rule, s.Hash = p.state, p.rule, p.hash
-		return
+		return p.shows(s.CLI)
 	}
 	p, err := tmux(ctx, "display-message", "-p", "-t", t.Pane, "#{pane_dead} #{pane_pid} #{pane_id}")
 	fields := strings.Fields(string(p))
@@ -339,21 +350,22 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 				}
 			}
 		}
-		return
+		return "", ""
 	}
 	s.PID, _ = strconv.Atoi(fields[1])
 	if fields[0] == "1" {
 		s.State = "gone"
 		s.Rule = "pane.dead"
-		return
+		return "", ""
 	}
 	screen, err := tmux(ctx, "capture-pane", "-p", "-t", fields[2])
 	if err != nil {
 		s.State = "unknown"
 		s.Rule = "capture.unavailable"
-		return
+		return "", ""
 	}
 	s.State, s.Rule, s.Hash = r.classify(screen)
+	return statusModel(s.CLI, screen)
 }
 
 type observer interface {
@@ -447,7 +459,8 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		readFound(ctx, t, e.held().carried(t.ID, found[t.ID].unknown, prev, s.At), &s)
 	}
 	s.Mail = mailOf(ctx, c, t)
-	paneFacts(ctx, t, r, &s)
+	model, effort := paneFacts(ctx, t, r, &s)
+	showStatus(&s.Usage, s.CLI, model, effort, s.At)
 	count, cpu, matched, observed := e.processes().sample(ctx, s.PID, t.ProcessName)
 	s.ProcessCount = count
 	s.CPUTimeMS = cpu
