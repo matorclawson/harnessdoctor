@@ -8,7 +8,7 @@ try {
   const page=await browser.newPage({viewport:{width:1350,height:900}});
   const errors=[];
   // Worktree rows sit in collapsed <details>; open them the way a person would.
-  const openRows=async()=>{for(const s of await page.locator('details:not([open])>summary').all())await s.click()};
+  const openRows=async()=>{const closed=page.locator('details:not([open])>summary');while(await closed.count())await closed.first().click()};
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(process.env.DOCTOR_URL || 'http://127.0.0.1:8812');
   await page.getByText('24 sessions',{exact:true}).waitFor();
