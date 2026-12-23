@@ -48,6 +48,14 @@ fn captured_screens() {
 }
 
 #[test]
+fn captured_agy_screens() {
+    let idle = include_str!("../../../../tests/screens/agy-idle.txt");
+    let trust = include_str!("../../../../tests/screens/agy-trust-modal.txt");
+    assert_eq!(state(idle), State::Idle);
+    assert_eq!(state(trust), State::Modal);
+}
+
+#[test]
 fn work_outranks_a_prompt() {
     for (screen, work) in [
         (
@@ -178,6 +186,7 @@ fn a_prompt_in_output_is_not_the_input_line() {
     assert_eq!(state("some output with no prompt\n"), State::Unknown);
     assert_eq!(state("$ cat notes\n>\nmore output\n"), State::Unknown);
     assert_eq!(state("a diff ends here\n>\n"), State::Unknown);
+    assert_eq!(state("> a quoted line\n"), State::Unknown);
     assert_eq!(
         state("❯ an earlier message\n⏺ Reading files\n"),
         State::Unknown

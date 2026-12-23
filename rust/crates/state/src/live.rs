@@ -97,7 +97,8 @@ pub fn read(screen: &str, pane: Pane, processes: Option<&[Process]>) -> Live {
 
 /// An input line with nothing under it but what a harness draws there: a line
 /// that only looks like one, in the middle of output, has output under it. A
-/// bare ">" must also stand against the rule of its box.
+/// ">" line, as agy draws and as quotations do, must also stand against the
+/// rule of its box.
 fn waiting_for_input(bottom: &[&str]) -> bool {
     let Some(at) = bottom.iter().rposition(|l| prompt(l)) else {
         return false;
@@ -107,7 +108,7 @@ fn waiting_for_input(bottom: &[&str]) -> bool {
             .get(i)
             .is_some_and(|l| l.trim_start().starts_with('─'))
     };
-    if bottom[at].trim() == ">" && !(at > 0 && boxed(at - 1) || boxed(at + 1)) {
+    if bottom[at].trim_start().starts_with('>') && !(at > 0 && boxed(at - 1) || boxed(at + 1)) {
         return false;
     }
     bottom[at + 1..].iter().all(|l| furniture(l))
@@ -128,10 +129,7 @@ fn furniture(line: &str) -> bool {
 /// A cursor on a numbered or yes-and-no choice is not one.
 fn prompt(line: &str) -> bool {
     let l = line.trim_start();
-    if l.trim_end() == ">" {
-        return true;
-    }
-    let Some(rest) = l.strip_prefix('❯').or_else(|| l.strip_prefix('›')) else {
+    let Some(rest) = l.strip_prefix(['❯', '›', '>']) else {
         return false;
     };
     (rest.is_empty() || rest.starts_with(char::is_whitespace)) && !choice(rest.trim())
@@ -155,7 +153,7 @@ fn modal(bottom: &[&str]) -> bool {
 
 fn asks(line: &str) -> bool {
     let l = line
-        .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '❯' | '›'))
+        .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '❯' | '›' | '>'))
         .to_lowercase();
     let l = l.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, '.' | ' '));
     [
