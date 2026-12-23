@@ -13,6 +13,10 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 5 | `harnessdoctor-census` | what a transcript line says of context and turns: tokens, window, latency, model, level, version (`parse_usage`; `session_facts` now runs on it) | reading the transcript files and finding them |
 | 6 | `harnessdoctor-census` | following a transcript by offset: whole lines, the 4 MiB sweep, long lines passed over, the Codex start version (`tail`) | finding which transcript a process runs |
 
+`harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
+and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
+one is idle from the end of its last reply. Nothing runs it yet: there is no Rust collector or receiver around it.
+
 Expected output is what a Go 1.27 build prints.
 
 Where the Rust command differs from Go on purpose: it asks `/usr/bin/id` or `/bin/id` for the real user id (Go reads it itself), so a machine with `id` at neither exits 1 without a report; and it gives up on a program whose child still holds its output open at the deadline, where Go waits for it.

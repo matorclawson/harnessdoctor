@@ -1,0 +1,269 @@
+//! Why an idle session is idle, from the end of its last reply. The reason is
+//! a closed code with at most a request number, a seat name the caller knows
+//! and a time of day: no words of the reply are kept, so none can leave.
+
+/// How many of the last sentences are read: what a reply ends on is current.
+const LAST: usize = 6;
+
+/// In the order one outranks another where a reply gives several.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Code {
+    BlockedRuling,
+    BlockedOperator,
+    WaitingSeat,
+    WaitingReview,
+    WaitingMerge,
+    WaitingHost,
+    DoneReady,
+}
+
+const CODES: [(Code, &str, &[&str]); 7] = [
+    (
+        Code::BlockedRuling,
+        "blocked_ruling",
+        &[
+            "ruling needed",
+            "needs a ruling",
+            "need a ruling",
+            "waiting on a ruling",
+            "one decision",
+            "your decision",
+        ],
+    ),
+    (
+        Code::BlockedOperator,
+        "blocked_operator",
+        &[
+            "operator needs to",
+            "needs the operator",
+            "waiting on the operator",
+            "waiting for the operator",
+            "operator run",
+            "operator rehearsal",
+            "needs you to",
+        ],
+    ),
+    (Code::WaitingSeat, "waiting_seat", &[]),
+    (
+        Code::WaitingReview,
+        "waiting_review",
+        &[
+            "waiting on review",
+            "waiting for review",
+            "waiting on re-review",
+            "waiting for re-review",
+            "awaiting review",
+            "waiting on pair",
+            "waiting on the verdict",
+            "waiting for a verdict",
+            "waiting on both reviewers",
+        ],
+    ),
+    (
+        Code::WaitingMerge,
+        "waiting_merge",
+        &[
+            "waiting on merge",
+            "waiting to merge",
+            "waiting for the merge",
+            "waiting on the council",
+            "waiting on approval",
+            "council/approve",
+        ],
+    ),
+    (
+        Code::WaitingHost,
+        "waiting_host",
+        &[
+            "host lock",
+            "host-lock",
+            "waiting for the host",
+            "waiting for a build slot",
+            "load is below",
+        ],
+    ),
+    (
+        Code::DoneReady,
+        "done_ready",
+        &[
+            "nothing to do",
+            "no assigned work left",
+            "all merged",
+            "queue clear",
+        ],
+    ),
+];
+
+impl Code {
+    pub fn name(self) -> &'static str {
+        CODES[self as usize].1
+    }
+
+    pub fn from_name(name: &str) -> Option<Code> {
+        CODES.iter().find(|c| c.1 == name).map(|c| c.0)
+    }
+
+    /// Whether a person is needed: these go to the attention queue.
+    pub fn needs_attention(self) -> bool {
+        matches!(self, Code::BlockedRuling | Code::BlockedOperator)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reason {
+    pub code: Code,
+    /// A request number of the sentence that gave the code.
+    pub request: Option<u32>,
+    /// A seat of `seats`, never text of the reply's own.
+    pub seat: Option<String>,
+    /// Hours and minutes, UTC.
+    pub until: Option<(u8, u8)>,
+}
+
+impl Reason {
+    pub fn label(&self) -> String {
+        match self.code {
+            Code::BlockedRuling => "Blocked · needs ruling".into(),
+            Code::BlockedOperator => "Blocked · operator".into(),
+            Code::WaitingSeat => format!("Waiting · {}", self.seat.as_deref().unwrap_or("seat")),
+            Code::WaitingReview => "Waiting · review".into(),
+            Code::WaitingMerge => "Waiting · merge".into(),
+            Code::WaitingHost => "Waiting · host or lock".into(),
+            Code::DoneReady => "Done · ready for next task".into(),
+        }
+    }
+
+    /// The one line shown, made of the fields above and fixed words only.
+    pub fn summary(&self) -> String {
+        let mut line = self.label();
+        if let Some(n) = self.request {
+            line.push_str(&format!(" (#{n})"));
+        }
+        if let Some((h, m)) = self.until {
+            line.push_str(&format!(" until {h:02}:{m:02}Z"));
+        }
+        line
+    }
+}
+
+/// The reason the last reply gives, or `None`. `seats` are the names on the board.
+pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
+    let sentences = sentences(reply);
+    let last = &sentences[sentences.len().saturating_sub(LAST)..];
+    let mut best: Option<Reason> = None;
+    for sentence in last {
+        let l = sentence.to_lowercase();
+        if over(&l) {
+            continue;
+        }
+        let waited = seats.iter().find(|s| waits_for(&l, &s.to_lowercase()));
+        for (code, _, phrases) in CODES {
+            let hit = match code {
+                Code::WaitingSeat => waited.is_some(),
+                _ => phrases.iter().any(|p| l.contains(p)),
+            };
+            // A later sentence of the same rank replaces an earlier one.
+            if hit && best.as_ref().is_none_or(|b| code <= b.code) {
+                best = Some(Reason {
+                    code,
+                    request: request(&l),
+                    seat: waited
+                        .filter(|_| code == Code::WaitingSeat)
+                        .map(|s| s.to_string()),
+                    until: until(&l),
+                });
+            }
+        }
+    }
+    best
+}
+
+/// Sentences of the reply's own words: code blocks, quotations, quoted and
+/// backquoted spans and hook or command notices are left out.
+fn sentences(reply: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut fenced = false;
+    for line in reply.lines() {
+        let l = line.trim();
+        if l.starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        let noise = ["hook failed", "hook error", "Update installed", "/model"];
+        if fenced || l.starts_with('>') || noise.iter().any(|n| l.contains(n)) {
+            continue;
+        }
+        let mut plain = String::new();
+        let mut quote = None;
+        for c in l.chars() {
+            match (quote, c) {
+                (None, '`' | '"') => quote = Some(c),
+                (None, '“') => quote = Some('”'),
+                (None, _) => plain.push(c),
+                (Some(q), c) if c == q => quote = None,
+                _ => {}
+            }
+        }
+        for s in plain.split_inclusive(['.', '!', '?', ';']) {
+            if !s.trim().is_empty() {
+                out.push(s.trim().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Whether the sentence speaks of a wait that is past or denied.
+fn over(l: &str) -> bool {
+    [
+        "was waiting",
+        "were waiting",
+        "was blocked",
+        "had been",
+        "no longer",
+        "not waiting",
+        "not blocked",
+        "not all merged",
+        "not needed",
+    ]
+    .iter()
+    .any(|p| l.contains(p))
+}
+
+fn waits_for(l: &str, seat: &str) -> bool {
+    !seat.is_empty()
+        && ["waiting on ", "waiting for "].iter().any(|w| {
+            l.match_indices(w).any(|(i, _)| {
+                l[i + w.len()..].strip_prefix(seat).is_some_and(|rest| {
+                    !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-')
+                })
+            })
+        })
+}
+
+fn request(l: &str) -> Option<u32> {
+    l.match_indices('#').find_map(|(i, _)| {
+        let digits: String = l[i + 1..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        (1..=6)
+            .contains(&digits.len())
+            .then(|| digits.parse().ok())
+            .flatten()
+    })
+}
+
+/// "until 19:33Z".
+fn until(l: &str) -> Option<(u8, u8)> {
+    let at = l.find("until ")? + "until ".len();
+    let t = l.get(at..at + 6)?.as_bytes();
+    let two = |a: u8, b: u8| {
+        (a.is_ascii_digit() && b.is_ascii_digit()).then(|| (a - b'0') * 10 + (b - b'0'))
+    };
+    if t[2] != b':' || t[5] != b'z' {
+        return None;
+    }
+    let (h, m) = (two(t[0], t[1])?, two(t[3], t[4])?);
+    (h < 24 && m < 60).then_some((h, m))
+}
