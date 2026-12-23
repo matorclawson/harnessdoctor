@@ -6,6 +6,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 - A transcript on a volume that does not answer (macOS withholding removable volumes from the collector, or a hung mount) no longer stops the collector. Each read has a two-second deadline, the row keeps what it last showed, the log says why, and every other session is reported.
 - A Google agy row shows its model, reasoning level and context tokens from the conversation its process holds open, and a model switch in agy, Codex or Claude Code shows before the next reply.
+- Settings, Updates & About shows the latest release (read from GitHub, cached six hours, with a Check for updates button) and, where an administrator has installed the upgrade job once, an **Upgrade** button. The server only writes a request; a root job (`upgrade-apply.sh`) fetches the release from the fixed GitHub address, checks it against its SHA256SUMS in a root-owned directory and runs `harnessdoctor-upgrade`, which keeps its backup, health check and rollback. The page shows the job's status. Releases are not signed, so the checksum shows integrity only.
 
 ## 0.6.3 · 22 December 2026
 
