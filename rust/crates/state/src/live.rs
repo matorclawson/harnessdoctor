@@ -226,19 +226,28 @@ fn jobs(bottom: &[&str]) -> u32 {
 
 /// Reads the processes under the pane's first one.
 fn under(pane: Pane, all: &[Process]) -> Under {
-    let harness = pane
+    // The harness counts only if its parents lead to this pane's first process:
+    // one reparented, or of another pane, says nothing about this one. It and
+    // the processes between are no task of it.
+    let mut own = Vec::new();
+    let mut up = pane
         .harness
         .and_then(|pid| all.iter().find(|p| p.pid == pid));
-    // The harness and the processes between it and the pane are no task of it.
-    let mut own = Vec::new();
-    let mut up = harness;
+    let mut connected = false;
     while let Some(p) = up.filter(|p| !own.contains(&p.pid)) {
         own.push(p.pid);
+        connected = p.pid == pane.pid || p.parent == pane.pid;
+        if connected {
+            break;
+        }
         up = all.iter().find(|q| q.pid == p.parent);
+    }
+    if !connected {
+        own.clear();
     }
     let mut found = vec![pane.pid];
     let mut at = 0;
-    let mut told = harness.is_some();
+    let mut told = connected;
     while at < found.len() {
         let parent = found[at];
         at += 1;

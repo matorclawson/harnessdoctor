@@ -158,6 +158,22 @@ fn processes_under_the_pane() {
 }
 
 #[test]
+fn the_harness_must_be_under_the_pane() {
+    let state = |table: &[Process], harness| {
+        let pane = Pane { harness, ..PANE };
+        live::read(CLAUDE_IDLE, pane, Some(table)).state
+    };
+    let wrapped = [process(11, 10, "zsh"), process(12, 11, "claude")];
+    assert_eq!(state(&wrapped, Some(12)), State::Idle);
+    assert_eq!(state(&[process(10, 1, "claude")], Some(10)), State::Idle);
+    // Missing, reparented, and in another pane.
+    assert_eq!(state(&[], Some(11)), State::Unknown);
+    assert_eq!(state(&[process(11, 1, "claude")], Some(11)), State::Unknown);
+    let other = [process(20, 1, "zsh"), process(21, 20, "claude")];
+    assert_eq!(state(&other, Some(21)), State::Unknown);
+}
+
+#[test]
 fn a_prompt_in_output_is_not_the_input_line() {
     assert_eq!(state("some output with no prompt\n"), State::Unknown);
     assert_eq!(state("$ cat notes\n>\nmore output\n"), State::Unknown);
@@ -190,6 +206,18 @@ fn reasons() {
         (
             "Waiting on review. Review completed; queue clear.",
             Code::DoneReady,
+        ),
+        (
+            "Waiting on the operator. The build completed.",
+            Code::BlockedOperator,
+        ),
+        (
+            "Waiting on review of #5. Review of #3 completed.",
+            Code::WaitingReview,
+        ),
+        (
+            "Waiting on merge. The review was approved.",
+            Code::WaitingMerge,
         ),
     ] {
         assert_eq!(code(text), Some(want), "{text}");

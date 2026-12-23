@@ -152,12 +152,20 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
     let last = &sentences[sentences.len().saturating_sub(LAST)..];
     let mut waits: Vec<Reason> = Vec::new();
     let mut done: Option<Reason> = None;
+    let mut unclear = false;
     for sentence in last {
         let l = sentence.to_lowercase();
-        // A wait that is said to be over, or denied, ends what came before it.
+        // A sentence that says something is over, or denies it, ends the waits
+        // it speaks of and no others. One that only says "it" may mean any.
         if over(&l) {
-            waits.clear();
-            done = None;
+            let before = waits.len();
+            waits.retain(|w| !speaks_of(&l, w));
+            if before == waits.len() && before > 0 {
+                unclear |= ["it ", "that ", "this "].iter().any(|p| l.starts_with(p));
+            }
+            if l.contains("not ") || l.contains("no longer") {
+                done = None;
+            }
             continue;
         }
         let waited = seats.iter().find(|s| waits_for(&l, &s.to_lowercase()));
@@ -184,7 +192,7 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
         }
     }
     // Done after a wait that nothing says is over: the reply does not tell which holds.
-    if done.is_some() && !waits.is_empty() {
+    if unclear || done.is_some() && !waits.is_empty() {
         return None;
     }
     // By rank; of two of one rank, the later.
@@ -224,6 +232,29 @@ fn sentences(reply: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether a sentence is about what a wait waits for: the same request, or else
+/// the same kind of thing.
+fn speaks_of(l: &str, wait: &Reason) -> bool {
+    if let (Some(a), Some(b)) = (request(l), wait.request) {
+        return a == b;
+    }
+    let words: &[&str] = match wait.code {
+        Code::BlockedRuling => &["ruling", "decision"],
+        Code::BlockedOperator => &["operator", "rehearsal"],
+        Code::WaitingSeat => {
+            return wait
+                .seat
+                .as_deref()
+                .is_some_and(|s| l.contains(&s.to_lowercase()))
+        }
+        Code::WaitingReview => &["review", "verdict"],
+        Code::WaitingMerge => &["merge", "council"],
+        Code::WaitingHost => &["host", "lock", "slot"],
+        Code::DoneReady => &[],
+    };
+    words.iter().any(|w| l.contains(w))
 }
 
 /// Whether the sentence speaks of a wait that is past or denied.
