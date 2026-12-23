@@ -110,6 +110,19 @@ impl Seat {
         let changed = screen_hash != self.last_hash;
         let active = changed || busy(look.screen);
         self.active_ticks = if active { self.active_ticks + 1 } else { 0 };
+        // The sockets are read on the scheduled looks only, and every one of them is
+        // recorded here, before any tier can decide and return: a held connection counts
+        // when it is seen on read after read. A read that finds none, a seat that is not
+        // looking active, and any look at all that finds the seat idle, start the count
+        // over.
+        if self.active_ticks == 0 {
+            self.dead_conn_reads = 0;
+        } else if look.tier2_due {
+            self.dead_conn_reads = match look.dead_conns {
+                Some(n) if n > 0 => self.dead_conn_reads + 1,
+                _ => 0,
+            };
+        }
         if changed {
             self.turns.push(tail.clone());
             self.writes.push(count_writes(&tail));
@@ -135,13 +148,6 @@ impl Seat {
         }
         let mut decided = None;
         if look.tier2_due {
-            // The sockets are read on these looks only. A held connection counts when it
-            // is seen again and again; nothing seen, or a seat that stopped looking
-            // active, starts the count over.
-            self.dead_conn_reads = match look.dead_conns {
-                Some(n) if n > 0 && self.active_ticks > 0 => self.dead_conn_reads + 1,
-                _ => 0,
-            };
             let input = tier2::Input {
                 turns: &self.turns,
                 writes: &self.writes,
@@ -314,6 +320,79 @@ mod tests {
             "{}",
             gone.verdict.blocker
         );
+    }
+
+    /// Looks of one seat that is busy and unchanged in git, with the sockets read on the
+    /// scheduled ones. Returns what each look reported.
+    fn run_looks(plan: &[(bool, bool, Option<u32>)]) -> Vec<String> {
+        let truth = Truth {
+            head: "a".into(),
+            ..Truth::default()
+        };
+        let mut s = Seat::new(300);
+        let mut out = Vec::new();
+        for (tick, (idle, dead_pane, conns)) in plan.iter().enumerate() {
+            let screen = if *idle {
+                "ready"
+            } else {
+                "working (12s) esc to interrupt"
+            };
+            let mut l = look(screen, 100 + tick as i64 * 10, conns.is_some());
+            l.truth = truth.clone();
+            l.dead_conns = *conns;
+            l.log_flat = Some(true);
+            l.dead = *dead_pane;
+            out.push(s.observe(&l, "%1", None).verdict.blocker);
+        }
+        out
+    }
+
+    #[test]
+    fn a_look_a_lower_tier_decides_still_counts_as_a_read() {
+        // Three scheduled reads with a connection held would call it; here the second
+        // read finds none, but a dead pane (tier 1) decides that look. The count must
+        // still start over, so the next positive read is only the first.
+        let held = Some(2);
+        let none = Some(0);
+        let out = run_looks(&[
+            (false, false, None),
+            (false, false, None),
+            (false, false, held),
+            (false, false, None),
+            (false, false, None),
+            (false, false, held),
+            (false, false, None),
+            (false, false, None),
+            (false, true, none), // tier 1 decides; the read still resets the count
+            (false, false, None),
+            (false, false, None),
+            (false, false, held),
+        ]);
+        assert!(!out.last().unwrap().contains("looks in a row"), "{:?}", out);
+    }
+
+    #[test]
+    fn a_stop_of_activity_between_reads_starts_the_count_over() {
+        let held = Some(2);
+        let out = run_looks(&[
+            (false, false, None),
+            (false, false, None),
+            (false, false, held),
+            (false, false, None),
+            (false, false, None),
+            (false, false, held),
+            (true, false, None), // the seat is idle on an unscheduled look
+            (true, false, None),
+            (false, false, None),
+            (false, false, None),
+            (false, false, None),
+            (false, false, None),
+            (false, false, None),
+            (false, false, None),
+            (false, false, None),
+            (false, false, held), // active again for long enough, but only one read since
+        ]);
+        assert!(!out.last().unwrap().contains("looks in a row"), "{:?}", out);
     }
 
     #[test]
