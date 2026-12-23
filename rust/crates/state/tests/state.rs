@@ -10,13 +10,13 @@ const CLAUDE_WORKING: &str = include_str!("../../../../tests/screens/claude-work
 const CODEX_IDLE: &str = include_str!("../../../../tests/screens/codex-idle.txt");
 const CODEX_RECAP: &str = include_str!("../../../../tests/screens/codex-idle-recap.txt");
 
-fn process(pid: i64, parent: i64, name: &str, started: i64) -> Process {
+fn process(pid: i64, parent: i64, name: &str) -> Process {
     Process {
         pid,
         parent,
         name: name.into(),
         halted: false,
-        started,
+        helper: false,
     }
 }
 
@@ -28,7 +28,7 @@ const PANE: Pane = Pane {
 
 /// The screen over a pane that runs its harness and nothing else.
 fn read(screen: &str) -> Live {
-    live::read(screen, PANE, Some(&[process(11, 10, "claude", 1000)]))
+    live::read(screen, PANE, Some(&[process(11, 10, "claude")]))
 }
 
 fn state(screen: &str) -> State {
@@ -117,38 +117,34 @@ fn a_modal_is_not_idle_and_keeps_its_jobs() {
 
 #[test]
 fn processes_under_the_pane() {
-    let harness = process(11, 10, "claude", 1000);
+    let harness = process(11, 10, "claude");
     let with = |more: &[Process]| {
         let mut table = vec![harness.clone()];
         table.extend_from_slice(more);
         live::read(CLAUDE_IDLE, PANE, Some(&table)).state
     };
-    let shell = process(12, 11, "zsh", 2000);
+    let shell = process(12, 11, "zsh");
     assert_eq!(
-        with(&[shell.clone(), process(13, 12, "/usr/bin/cargo", 2000)]),
+        with(&[shell.clone(), process(13, 12, "/usr/bin/cargo")]),
         State::Working(Work::Process)
     );
     // A script, a remote build, a sleeping shell: not known to be work, never idle.
     for name in ["python3", "node", "ssh", "sleep"] {
         assert_eq!(
-            with(&[shell.clone(), process(13, 12, name, 2000)]),
+            with(&[shell.clone(), process(13, 12, name)]),
             State::Unknown,
             "{name}"
         );
-        assert_eq!(
-            with(&[process(13, 11, name, 2000)]),
-            State::Unknown,
-            "{name}"
-        );
+        assert_eq!(with(&[process(13, 11, name)]), State::Unknown, "{name}");
     }
-    // A helper that began with the harness, a stopped build and another pane's.
-    let mut stopped = process(15, 11, "cargo", 2000);
+    // A task given as soon as the harness began is no helper for being early.
+    assert_eq!(with(&[process(13, 11, "python3")]), State::Unknown);
+    // A known helper, a stopped build and another pane's.
+    let mut helper = process(14, 11, "node");
+    helper.helper = true;
+    let mut stopped = process(15, 11, "cargo");
     stopped.halted = true;
-    let others = [
-        process(14, 11, "node", 1002),
-        stopped,
-        process(21, 20, "cargo", 2000),
-    ];
+    let others = [helper, stopped, process(21, 20, "cargo")];
     assert_eq!(with(&others), State::Idle);
     assert_eq!(live::read(CLAUDE_IDLE, PANE, None).state, State::Unknown);
     let unfound = Pane {

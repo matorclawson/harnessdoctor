@@ -5,10 +5,6 @@
 /// How many of the last lines that are not blank are looked at.
 const BOTTOM: usize = 14;
 
-/// How soon after its harness a process starts to be one of its helpers, as
-/// against a task it was later given. In seconds.
-const HELPER: i64 = 30;
-
 /// Programs that always mean work when they run under a pane.
 const BUILDERS: [&str; 7] = ["cargo", "rustc", "make", "pytest", "vitest", "ffmpeg", "go"];
 
@@ -47,8 +43,10 @@ pub struct Process {
     pub parent: i64,
     pub name: String,
     pub halted: bool,
-    /// When it began, in Unix seconds.
-    pub started: i64,
+    /// The collector has established what it is and that it is no task: the
+    /// harness's own second process, or a helper the harness is set up to run.
+    /// Never set from a name or an age alone.
+    pub helper: bool,
 }
 
 /// The pane's first process and the harness the census found under it.
@@ -63,7 +61,7 @@ pub struct Pane {
 #[derive(Clone, Copy, PartialEq)]
 enum Under {
     Building,
-    /// Only the harness and what started with it.
+    /// Only the harness and what is known to be its helper.
     Quiet,
     /// Something runs that may be a task or an idle helper.
     Untold,
@@ -255,7 +253,7 @@ fn under(pane: Pane, all: &[Process]) -> Under {
             if BUILDERS.contains(&p.name.rsplit('/').next().unwrap_or("")) {
                 return Under::Building;
             }
-            told &= harness.is_some_and(|h| (h.started..=h.started + HELPER).contains(&p.started));
+            told &= p.helper;
         }
     }
     if told {
