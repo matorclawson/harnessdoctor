@@ -64,3 +64,38 @@ fn a_pattern_it_cannot_read_is_an_error() {
         assert!(Rule::new("r", "s", 1, pattern).is_err(), "{pattern}");
     }
 }
+
+#[test]
+fn folding_and_size_are_go_s_or_refused() {
+    let matches = |pattern: &str, screen: &str| {
+        let rule = Rule::new("r", "s", 0, pattern).unwrap_or_else(|e| panic!("{pattern}: {e}"));
+        classify(&[rule], screen).1 == "r"
+    };
+    // What Go folds an ASCII letter to.
+    for (pattern, screen) in [
+        ("(?i)k", "\u{212a}"),
+        ("(?i)[a-z]", "\u{17f}"),
+        ("(?i)S", "\u{17f}"),
+        ("(?i)you’ve ⚠", "YOU’VE ⚠"),
+        ("(a{100}){10}", &"a".repeat(1000)),
+    ] {
+        assert!(matches(pattern, screen), "{pattern}");
+    }
+    assert!(!matches("(?i)[^s]", "\u{17f}"));
+    let deep = "(".repeat(100_000);
+    for pattern in [
+        "(?i)é",
+        "(?i)\u{212a}",
+        "(?i)\u{17f}",
+        "(?i)[à-ö]",
+        "(?i)[^é]",
+        "(a{1000}){1000}",
+        "((a{10}){10}){11}",
+        "(a{100,}){11}",
+        "((((a{1000}){1000}){1000}){1000}){1000}",
+        &"a{1000}".repeat(20),
+        &deep,
+    ] {
+        assert!(Rule::new("r", "s", 1, pattern).is_err(), "{pattern:.40}");
+    }
+}

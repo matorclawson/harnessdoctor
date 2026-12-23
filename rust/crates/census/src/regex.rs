@@ -3,7 +3,8 @@
 //! with no outside crate. It reads the subset those patterns use: literals, `.`,
 //! classes, `^ $ \b`, `\s \S \d \p{Zs} \t \n \r \f`, groups, `|`, `? * +` and
 //! `{n} {n,} {n,m}`, each greedy or lazy, and leading `(?ims)` flags. Anything
-//! else is an error, never read as something it does not say.
+//! else is an error, never read as something it does not say: so is folding the
+//! case of anything but ASCII, and a pattern too deep or too large.
 
 #[derive(Clone, Debug)]
 struct Set {
@@ -71,6 +72,7 @@ struct Parser<'a> {
     fold: bool,
     multiline: bool,
     dot_newline: bool,
+    depth: u32,
 }
 
 /// Unicode's space separators, `\p{Zs}`.
@@ -186,7 +188,12 @@ impl Parser<'_> {
                 if self.eat('?') && !self.eat(':') {
                     return Err("an unsupported group".into());
                 }
+                self.depth += 1;
+                if self.depth > DEPTH {
+                    return Err("nested too deeply".into());
+                }
                 let inner = self.alt()?;
+                self.depth -= 1;
                 if !self.eat(')') {
                     return Err("an unclosed group".into());
                 }
@@ -209,11 +216,26 @@ impl Parser<'_> {
                 }
                 e => {
                     let c = escaped(e)?;
+                    self.folds(c, c)?;
                     self.set(false, self.fold, &[(c, c)])
                 }
             },
-            c => self.set(false, self.fold, &[(c, c)]),
+            c => {
+                self.folds(c, c)?;
+                self.set(false, self.fold, &[(c, c)])
+            }
         })
+    }
+
+    /// Folding is read for ASCII, whose two other forms `Set::hit` knows, and
+    /// for a character with no case. Go folds more than that.
+    fn folds(&self, lo: char, hi: char) -> Result<(), String> {
+        let caseless = |c: char| c.to_lowercase().eq([c]) && c.to_uppercase().eq([c]);
+        if !self.fold || hi.is_ascii() || (lo == hi && caseless(lo)) {
+            Ok(())
+        } else {
+            Err("folding the case of more than ASCII".into())
+        }
     }
 
     /// The one category read, `{Zs}`.
@@ -270,6 +292,7 @@ impl Parser<'_> {
                     return Err("a range backwards".into());
                 }
             }
+            self.folds(lo, hi)?;
             ranges.push((lo, hi));
         }
         Ok(Node::Set(Set {
@@ -277,6 +300,38 @@ impl Parser<'_> {
             fold: self.fold,
             ranges,
         }))
+    }
+}
+
+/// Groups within groups.
+const DEPTH: u32 = 100;
+/// Go's limit on counted repeats within one another, multiplied out.
+const REPEATS: u64 = 1000;
+/// Instructions of one pattern. Go allows far more; no rule needs it.
+const SIZE: u64 = 10_000;
+
+/// The product of the repeat counts on the heaviest path.
+fn repeats(n: &Node) -> u64 {
+    match n {
+        Node::Set(_) | Node::Assert(_) => 1,
+        Node::Cat(parts) | Node::Alt(parts) => parts.iter().map(repeats).max().unwrap_or(1),
+        Node::Rep(sub, min, max, _) => {
+            u64::from(max.unwrap_or(*min).max(1)).saturating_mul(repeats(sub))
+        }
+    }
+}
+
+/// How many instructions `emit` would make, or more.
+fn size(n: &Node) -> u64 {
+    match n {
+        Node::Set(_) | Node::Assert(_) => 1,
+        Node::Cat(parts) | Node::Alt(parts) => parts.iter().fold(0, |sum: u64, p| {
+            sum.saturating_add(size(p).saturating_add(2))
+        }),
+        Node::Rep(sub, min, max, _) => {
+            let copies = u64::from(max.unwrap_or(min.saturating_add(1)));
+            size(sub).saturating_add(2).saturating_mul(copies)
+        }
     }
 }
 
@@ -373,6 +428,7 @@ impl Regex {
             fold: false,
             multiline: false,
             dot_newline: false,
+            depth: 0,
         };
         if pattern.starts_with("(?") && !pattern.starts_with("(?:") {
             parser.at = 2;
@@ -389,6 +445,9 @@ impl Regex {
         let tree = parser.alt()?;
         if parser.at != chars.len() {
             return Err("an unopened group".into());
+        }
+        if repeats(&tree) > REPEATS || size(&tree) > SIZE {
+            return Err("too large a pattern".into());
         }
         let mut prog = Vec::new();
         emit(&mut prog, &tree);
