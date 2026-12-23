@@ -1,7 +1,9 @@
-//! The few regular expressions the activity line needs, matched the way Go's
-//! `regexp` does (leftmost-first, in time linear in the text) and with no outside
-//! crate. It reads the subset those patterns use: literals, `.`, classes,
-//! `\b \s \S \d`, groups, `|`, `? * +`, `{n} {n,} {n,m}` and a leading `(?i)`.
+//! The regular expressions the activity line and the screen rules need, matched
+//! the way Go's `regexp` does (leftmost-first, in time linear in the text) and
+//! with no outside crate. It reads the subset those patterns use: literals, `.`,
+//! classes, `^ $ \b`, `\s \S \d \p{Zs} \t \n \r \f`, groups, `|`, `? * +` and
+//! `{n} {n,} {n,m}`, each greedy or lazy, and leading `(?ims)` flags. Anything
+//! else is an error, never read as something it does not say.
 
 #[derive(Clone, Debug)]
 struct Set {
@@ -35,19 +37,28 @@ impl Set {
 #[derive(Clone, Debug)]
 enum Node {
     Set(Set),
-    Boundary,
+    Assert(Assert),
     Cat(Vec<Node>),
     Alt(Vec<Node>),
-    Rep(Box<Node>, u32, Option<u32>),
+    /// The last field is true for a greedy repeat.
+    Rep(Box<Node>, u32, Option<u32>, bool),
 }
 
 #[derive(Clone, Debug)]
 enum Inst {
     Char(Set),
-    Boundary,
+    Assert(Assert),
     Split(usize, usize),
     Jmp(usize),
     Match,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Assert {
+    Boundary,
+    /// `^` and `$`: of the text, or of any line under the `m` flag.
+    Start(bool),
+    End(bool),
 }
 
 pub(crate) struct Regex {
@@ -58,7 +69,22 @@ struct Parser<'a> {
     p: &'a [char],
     at: usize,
     fold: bool,
+    multiline: bool,
+    dot_newline: bool,
 }
+
+/// Unicode's space separators, `\p{Zs}`.
+const SEPARATORS: [(char, char); 7] = [
+    (' ', ' '),
+    ('\u{a0}', '\u{a0}'),
+    ('\u{1680}', '\u{1680}'),
+    ('\u{2000}', '\u{200a}'),
+    ('\u{202f}', '\u{202f}'),
+    ('\u{205f}', '\u{205f}'),
+    ('\u{3000}', '\u{3000}'),
+];
+
+type Parsed<T> = Result<T, String>;
 
 const SPACE: [(char, char); 3] = [('\t', '\n'), ('\x0c', '\r'), (' ', ' ')];
 
@@ -67,165 +93,209 @@ impl Parser<'_> {
         self.p.get(self.at).copied()
     }
 
-    fn alt(&mut self) -> Node {
-        let mut arms = vec![self.cat()];
-        while self.peek() == Some('|') {
-            self.at += 1;
-            arms.push(self.cat());
-        }
-        if arms.len() == 1 {
-            arms.pop().unwrap()
-        } else {
-            Node::Alt(arms)
-        }
+    fn next(&mut self) -> Parsed<char> {
+        let c = self.peek().ok_or("the pattern ends early")?;
+        self.at += 1;
+        Ok(c)
     }
 
-    fn cat(&mut self) -> Node {
+    fn eat(&mut self, c: char) -> bool {
+        let found = self.peek() == Some(c);
+        self.at += usize::from(found);
+        found
+    }
+
+    fn alt(&mut self) -> Parsed<Node> {
+        let mut arms = vec![self.cat()?];
+        while self.eat('|') {
+            arms.push(self.cat()?);
+        }
+        Ok(if arms.len() == 1 {
+            arms.remove(0)
+        } else {
+            Node::Alt(arms)
+        })
+    }
+
+    fn cat(&mut self) -> Parsed<Node> {
         let mut parts = Vec::new();
         while let Some(c) = self.peek() {
             if c == '|' || c == ')' {
                 break;
             }
-            let atom = self.atom();
-            parts.push(self.repeat(atom));
+            let atom = self.atom()?;
+            parts.push(self.repeat(atom)?);
         }
-        Node::Cat(parts)
+        Ok(Node::Cat(parts))
     }
 
-    fn number(&mut self) -> u32 {
-        let mut n = 0;
-        while let Some(d) = self.peek().and_then(|c| c.to_digit(10)) {
-            n = n * 10 + d;
+    fn number(&mut self) -> Parsed<u32> {
+        let mut digits = String::new();
+        while let Some(d) = self.peek().filter(char::is_ascii_digit) {
+            digits.push(d);
             self.at += 1;
         }
-        n
+        // Go allows no more than 1000.
+        match digits.parse() {
+            Ok(n) if n <= 1000 => Ok(n),
+            _ => Err("bad repeat count".into()),
+        }
     }
 
-    fn repeat(&mut self, atom: Node) -> Node {
+    fn repeat(&mut self, atom: Node) -> Parsed<Node> {
         let (min, max) = match self.peek() {
             Some('?') => (0, Some(1)),
             Some('*') => (0, None),
             Some('+') => (1, None),
             Some('{') => {
                 self.at += 1;
-                let min = self.number();
-                let max = if self.peek() == Some(',') {
-                    self.at += 1;
-                    if self.peek() == Some('}') {
-                        None
-                    } else {
-                        Some(self.number())
-                    }
-                } else {
+                let min = self.number()?;
+                let max = if !self.eat(',') {
                     Some(min)
+                } else if self.peek() == Some('}') {
+                    None
+                } else {
+                    Some(self.number()?)
                 };
-                assert_eq!(self.peek(), Some('}'), "bad repeat");
+                if self.peek() != Some('}') || max.is_some_and(|max| max < min) {
+                    return Err("bad repeat".into());
+                }
                 (min, max)
             }
-            _ => return atom,
+            _ => return Ok(atom),
         };
         self.at += 1;
-        Node::Rep(Box::new(atom), min, max)
+        let greedy = !self.eat('?');
+        if matches!(self.peek(), Some('?' | '*' | '+' | '{')) {
+            return Err("a repeat of a repeat".into());
+        }
+        Ok(Node::Rep(Box::new(atom), min, max, greedy))
     }
 
-    fn literal(&self, c: char) -> Node {
+    fn set(&self, negated: bool, fold: bool, ranges: &[(char, char)]) -> Node {
         Node::Set(Set {
-            negated: false,
-            fold: self.fold,
-            ranges: vec![(c, c)],
+            negated,
+            fold,
+            ranges: ranges.to_vec(),
         })
     }
 
-    fn atom(&mut self) -> Node {
-        let c = self.peek().expect("atom");
-        self.at += 1;
-        match c {
+    fn atom(&mut self) -> Parsed<Node> {
+        Ok(match self.next()? {
             '(' => {
-                if self.p[self.at..].starts_with(&['?', ':']) {
-                    self.at += 2;
+                if self.eat('?') && !self.eat(':') {
+                    return Err("an unsupported group".into());
                 }
-                let inner = self.alt();
-                assert_eq!(self.peek(), Some(')'), "unclosed group");
-                self.at += 1;
+                let inner = self.alt()?;
+                if !self.eat(')') {
+                    return Err("an unclosed group".into());
+                }
                 inner
             }
-            '[' => self.class(),
-            '.' => Node::Set(Set {
-                negated: true,
-                fold: false,
-                ranges: vec![('\n', '\n')],
-            }),
-            '\\' => {
-                let e = self.peek().expect("escape");
-                self.at += 1;
-                match e {
-                    'b' => Node::Boundary,
-                    's' => Node::Set(Set {
-                        negated: false,
-                        fold: false,
-                        ranges: SPACE.to_vec(),
-                    }),
-                    'S' => Node::Set(Set {
-                        negated: true,
-                        fold: false,
-                        ranges: SPACE.to_vec(),
-                    }),
-                    'd' => Node::Set(Set {
-                        negated: false,
-                        fold: false,
-                        ranges: vec![('0', '9')],
-                    }),
-                    _ => self.literal(e),
+            '[' => self.class()?,
+            '.' if self.dot_newline => self.set(true, false, &[]),
+            '.' => self.set(true, false, &[('\n', '\n')]),
+            '^' => Node::Assert(Assert::Start(self.multiline)),
+            '$' => Node::Assert(Assert::End(self.multiline)),
+            c @ ('?' | '*' | '+' | '{') => return Err(format!("nothing before {c}")),
+            '\\' => match self.next()? {
+                'b' => Node::Assert(Assert::Boundary),
+                's' => self.set(false, false, &SPACE),
+                'S' => self.set(true, false, &SPACE),
+                'd' => self.set(false, false, &[('0', '9')]),
+                'p' => {
+                    let ranges = self.separators()?;
+                    self.set(false, false, ranges)
                 }
-            }
-            _ => self.literal(c),
-        }
+                e => {
+                    let c = escaped(e)?;
+                    self.set(false, self.fold, &[(c, c)])
+                }
+            },
+            c => self.set(false, self.fold, &[(c, c)]),
+        })
     }
 
-    fn class(&mut self) -> Node {
-        let negated = self.peek() == Some('^');
-        if negated {
-            self.at += 1;
+    /// The one category read, `{Zs}`.
+    fn separators(&mut self) -> Parsed<&'static [(char, char)]> {
+        for c in ['{', 'Z', 's', '}'] {
+            if !self.eat(c) {
+                return Err("an unsupported category".into());
+            }
         }
+        Ok(&SEPARATORS)
+    }
+
+    fn class(&mut self) -> Parsed<Node> {
+        let negated = self.eat('^');
         let mut ranges = Vec::new();
+        // A "]" that opens a class is one of it.
+        let mut first = true;
         loop {
-            let c = self.peek().expect("unclosed class");
-            self.at += 1;
-            if c == ']' {
+            let c = self.next()?;
+            if c == ']' && !first {
                 break;
             }
+            first = false;
+            if c == '[' && self.peek() == Some(':') {
+                return Err("an unsupported named class".into());
+            }
             let lo = if c == '\\' {
-                let e = self.peek().expect("escape");
-                self.at += 1;
-                if e == 's' {
-                    ranges.extend(SPACE);
-                    continue;
+                match self.next()? {
+                    's' => {
+                        ranges.extend(SPACE);
+                        continue;
+                    }
+                    'd' => {
+                        ranges.push(('0', '9'));
+                        continue;
+                    }
+                    'p' => {
+                        ranges.extend(self.separators()?);
+                        continue;
+                    }
+                    e => escaped(e)?,
                 }
-                e
             } else {
                 c
             };
+            let mut hi = lo;
             if self.peek() == Some('-') && self.p.get(self.at + 1).is_some_and(|&n| n != ']') {
                 self.at += 1;
-                let hi = self.peek().unwrap();
-                self.at += 1;
-                ranges.push((lo, hi));
-            } else {
-                ranges.push((lo, lo));
+                hi = match self.next()? {
+                    '\\' => escaped(self.next()?)?,
+                    c => c,
+                };
+                if hi < lo {
+                    return Err("a range backwards".into());
+                }
             }
+            ranges.push((lo, hi));
         }
-        Node::Set(Set {
+        Ok(Node::Set(Set {
             negated,
             fold: self.fold,
             ranges,
-        })
+        }))
     }
+}
+
+/// An escaped character that stands for itself or for a control.
+fn escaped(e: char) -> Parsed<char> {
+    Ok(match e {
+        't' => '\t',
+        'n' => '\n',
+        'r' => '\r',
+        'f' => '\x0c',
+        c if c.is_ascii_punctuation() => c,
+        c => return Err(format!("unsupported escape \\{c}")),
+    })
 }
 
 fn emit(prog: &mut Vec<Inst>, n: &Node) {
     match n {
         Node::Set(s) => prog.push(Inst::Char(s.clone())),
-        Node::Boundary => prog.push(Inst::Boundary),
+        Node::Assert(a) => prog.push(Inst::Assert(*a)),
         Node::Cat(parts) => parts.iter().for_each(|p| emit(prog, p)),
         Node::Alt(arms) => {
             let mut jumps = Vec::new();
@@ -247,29 +317,36 @@ fn emit(prog: &mut Vec<Inst>, n: &Node) {
                 prog[j] = Inst::Jmp(end);
             }
         }
-        Node::Rep(sub, min, max) => {
+        Node::Rep(sub, min, max, greedy) => {
+            // The arm tried first is the one listed first.
+            let split = |body: usize, end: usize| {
+                if *greedy {
+                    Inst::Split(body, end)
+                } else {
+                    Inst::Split(end, body)
+                }
+            };
             for _ in 0..*min {
                 emit(prog, sub);
             }
             match max {
                 None => {
-                    let split = prog.len();
-                    prog.push(Inst::Split(split + 1, 0));
+                    let at = prog.len();
+                    prog.push(Inst::Match);
                     emit(prog, sub);
-                    prog.push(Inst::Jmp(split));
-                    let end = prog.len();
-                    prog[split] = Inst::Split(split + 1, end);
+                    prog.push(Inst::Jmp(at));
+                    prog[at] = split(at + 1, prog.len());
                 }
                 Some(max) => {
                     let mut splits = Vec::new();
                     for _ in *min..*max {
                         splits.push(prog.len());
-                        prog.push(Inst::Split(0, 0));
+                        prog.push(Inst::Match);
                         emit(prog, sub);
                     }
                     let end = prog.len();
                     for s in splits {
-                        prog[s] = Inst::Split(s + 1, end);
+                        prog[s] = split(s + 1, end);
                     }
                 }
             }
@@ -282,24 +359,41 @@ fn word(c: char) -> bool {
 }
 
 impl Regex {
+    /// A pattern that is part of the program.
     pub(crate) fn new(pattern: &str) -> Regex {
+        Regex::parse(pattern).expect("a built-in pattern")
+    }
+
+    /// A pattern from outside, such as a rules file.
+    pub(crate) fn parse(pattern: &str) -> Result<Regex, String> {
         let chars: Vec<char> = pattern.chars().collect();
-        let (fold, at) = if pattern.starts_with("(?i)") {
-            (true, 4)
-        } else {
-            (false, 0)
-        };
         let mut parser = Parser {
             p: &chars,
-            at,
-            fold,
+            at: 0,
+            fold: false,
+            multiline: false,
+            dot_newline: false,
         };
-        let tree = parser.alt();
-        assert_eq!(parser.at, chars.len(), "trailing pattern");
+        if pattern.starts_with("(?") && !pattern.starts_with("(?:") {
+            parser.at = 2;
+            loop {
+                match parser.next()? {
+                    'i' => parser.fold = true,
+                    'm' => parser.multiline = true,
+                    's' => parser.dot_newline = true,
+                    ')' => break,
+                    _ => return Err("unsupported flags".into()),
+                }
+            }
+        }
+        let tree = parser.alt()?;
+        if parser.at != chars.len() {
+            return Err("an unopened group".into());
+        }
         let mut prog = Vec::new();
         emit(&mut prog, &tree);
         prog.push(Inst::Match);
-        Regex { prog }
+        Ok(Regex { prog })
     }
 
     fn follow(
@@ -323,10 +417,17 @@ impl Regex {
                     stack.push(*b);
                     stack.push(*a);
                 }
-                Inst::Boundary => {
-                    let before = at > 0 && word(text[at - 1]);
-                    let after = at < text.len() && word(text[at]);
-                    if before != after {
+                Inst::Assert(kind) => {
+                    let holds = match *kind {
+                        Assert::Boundary => {
+                            let before = at > 0 && word(text[at - 1]);
+                            let after = at < text.len() && word(text[at]);
+                            before != after
+                        }
+                        Assert::Start(line) => at == 0 || (line && text[at - 1] == '\n'),
+                        Assert::End(line) => at == text.len() || (line && text[at] == '\n'),
+                    };
+                    if holds {
                         stack.push(pc + 1);
                     }
                 }

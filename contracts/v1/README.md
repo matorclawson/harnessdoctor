@@ -56,6 +56,10 @@ Input: an `answer` of the mail-counts command, the time `at` and the `stale` lim
 
 Input: the harness `cli`, transcript `lines`, and in `held` a model already noted by a release that recorded no time for it. Expected: the `model`, reasoning level `effort` and harness `version` of the latest turn, `""` where unknown, the time `at` of the record naming them, the time `since` which that model and level have run unbroken, and `open` where they may have run before it. A subagent's turns are not the session's.
 
+## `collector/screen-rules.json`: what a screen says
+
+Input: a `screen`, matched against the rules of `config/rules.json`. Expected: the `state` and `rule` of the first rule that matches its last lines, or `unknown` and `screen.unrecognized`. Only the Rust port runs these; the expected values are what Go's `regexp` gives.
+
 ## `server/sources.json`: what a state was read from
 
 Input: the state's `rule`. Expected: the `source` shown, and as `time` the reading it is dated by: the row's own (`at`), the transcript's latest usage (`usage`), or when the state began (`since`).
