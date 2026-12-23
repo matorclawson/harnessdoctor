@@ -76,6 +76,11 @@ so the queue can never be longer than the number of seats; one worker thread ask
 the answer is reported at the next look at that seat, as tier 3. A hundred screens take under 5 ms
 for tiers 1 and 2 in a release build.
 
+Every command the watcher runs (`tmux`, `git`, `ps`, `lsof`) is given 10 seconds and killed if it
+has not ended: a stuck one never holds up the look at the other seats. A process table or socket
+listing that did not finish leaves the connection evidence unknown for that look, which is not
+the same as none.
+
 A screen that cannot be captured is reported as a `hd.seat.error.v1` line, not as an idle seat.
 With only a shell at the foreground and a quiet screen a seat is `IDLE_CLEAN`; with another
 command at the foreground it is `PROGRESSING` ("a command is running"), as waiting on a running local

@@ -1,9 +1,11 @@
 //! What is read from the host: tmux panes and their screens, git, and the
 //! vendor log directories. Everything here only reads.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::tier2::Truth;
 
@@ -42,8 +44,78 @@ impl Pane {
     }
 }
 
+/// The longest any command run here may take. One that has not finished by then is
+/// killed and reported as failed: a stuck `ps`, `lsof`, `tmux` or `git` must never hold
+/// up the loop that looks at every seat.
+pub const COMMAND_LIMIT: Duration = Duration::from_secs(10);
+
+/// The most of a command's output that is kept.
+const OUTPUT_CAP: u64 = 16 << 20;
+
+/// What a bounded command wrote and how it ended.
+pub struct Ran {
+    pub status: std::process::ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Runs a command with no input, and kills it if it has not ended within `limit`.
+pub fn run_bounded(cmd: &mut Command, limit: Duration) -> Result<Ran, String> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    // Each pipe is drained on a thread of its own, so that a command with a lot to say
+    // is not stopped by a full pipe while this one waits for it to end.
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(p) = pipe {
+                let _ = p.take(OUTPUT_CAP).read_to_end(&mut buf);
+            }
+            let _ = tx.send(buf);
+        });
+        rx
+    };
+    let out = drain(
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let err = drain(
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    );
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) => break status,
+            None if start.elapsed() >= limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("timed out after {} s", limit.as_secs_f32()));
+            }
+            None => std::thread::sleep(Duration::from_millis(10)),
+        }
+    };
+    // The command has ended; its output is already in the pipes, unless something it
+    // started still holds them open, in which case what came is not waited for for long.
+    let grace = Duration::from_millis(500);
+    Ok(Ran {
+        status,
+        stdout: out.recv_timeout(grace).unwrap_or_default(),
+        stderr: err.recv_timeout(grace).unwrap_or_default(),
+    })
+}
+
 fn run_bytes(cmd: &mut Command) -> Result<Vec<u8>, String> {
-    let out = cmd.output().map_err(|e| e.to_string())?;
+    let out = run_bounded(cmd, COMMAND_LIMIT)?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -142,17 +214,32 @@ pub type Connections = (Vec<(i64, i64)>, std::collections::BTreeMap<i64, u32>);
 /// The process table and the sockets in CLOSE_WAIT, or `None` where either could
 /// not be read: nothing is then known, which is not the same as none.
 pub fn read_connections() -> Option<Connections> {
-    let ps = run(Command::new("ps").args(["-axo", "pid=,ppid="])).ok()?;
+    read_connections_with(
+        Command::new("ps").args(["-axo", "pid=,ppid="]),
+        Command::new("lsof").args(["-nP", "-iTCP", "-sTCP:CLOSE_WAIT", "-Fpf"]),
+        COMMAND_LIMIT,
+    )
+}
+
+/// `read_connections` with the two commands and the time they are given named, so
+/// that a test can stall them. A command that does not end in time is killed and
+/// nothing is known.
+pub fn read_connections_with(
+    ps: &mut Command,
+    lsof: &mut Command,
+    limit: Duration,
+) -> Option<Connections> {
+    let ps = run_bounded(ps, limit).ok()?;
+    if !ps.status.success() {
+        return None;
+    }
     // lsof exits 1 when it finds nothing: that is an answer, if it is silent.
-    let out = Command::new("lsof")
-        .args(["-nP", "-iTCP", "-sTCP:CLOSE_WAIT", "-Fpf"])
-        .output()
-        .ok()?;
+    let out = run_bounded(lsof, limit).ok()?;
     if !out.status.success() && !(out.stdout.is_empty() && out.stderr.is_empty()) {
         return None;
     }
     Some((
-        parse_ps(&ps),
+        parse_ps(&String::from_utf8_lossy(&ps.stdout)),
         parse_lsof(&String::from_utf8_lossy(&out.stdout)),
     ))
 }
@@ -212,6 +299,60 @@ pub fn logs_flat(home: &Path, quiet: Duration, now: SystemTime) -> Option<bool> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stalled_command_is_killed_at_its_limit() {
+        let start = Instant::now();
+        let r = run_bounded(Command::new("sleep").arg("30"), Duration::from_millis(300));
+        assert!(r.is_err_and(|e| e.contains("timed out")), "no timeout");
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_command_with_a_lot_to_say_is_not_stopped_by_a_full_pipe() {
+        // About 1 MiB: far more than a pipe holds before the reader takes it.
+        let r = run_bounded(
+            Command::new("sh").args(["-c", "head -c 1048576 /dev/zero | tr '\\0' x"]),
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert!(r.status.success());
+        assert_eq!(r.stdout.len(), 1 << 20);
+    }
+
+    #[test]
+    fn a_stuck_socket_listing_leaves_the_sample_unknown_and_returns() {
+        let start = Instant::now();
+        let got = read_connections_with(
+            Command::new("sh").args(["-c", "echo '1 0'"]),
+            Command::new("sleep").arg("30"),
+            Duration::from_millis(300),
+        );
+        assert!(got.is_none(), "a sample that never finished is not known");
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+        // And a stuck process table does the same.
+        let got = read_connections_with(
+            Command::new("sleep").arg("30"),
+            Command::new("sh").args(["-c", "true"]),
+            Duration::from_millis(300),
+        );
+        assert!(got.is_none());
+        // Both answering is a sample.
+        let ok = read_connections_with(
+            Command::new("sh").args(["-c", "echo '5 1'"]),
+            Command::new("sh").args(["-c", "true"]),
+            Duration::from_secs(5),
+        );
+        assert!(ok.is_some());
+    }
 
     #[test]
     fn panes_are_read_from_a_listing() {
