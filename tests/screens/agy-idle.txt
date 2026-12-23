@@ -3,18 +3,3 @@
 > Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ? for shortcuts                                                          auto · Example Model · high
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

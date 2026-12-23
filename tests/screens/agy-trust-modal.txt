@@ -11,20 +11,3 @@ Antigravity CLI requires permission to read, edit, and execute files here.
 
   ↑/↓ Navigate · enter Confirm
                                                                          auto · Example Model · high
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

@@ -173,7 +173,7 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
         let waited = seats.iter().find(|s| waits_for(l, &s.to_lowercase()));
         let found = CODES.iter().find(|(code, _, phrases)| match code {
             Code::WaitingSeat => waited.is_some(),
-            _ => phrases.iter().any(|p| l.contains(p)),
+            _ => phrases.iter().any(|p| has(l, p)),
         });
         let Some(&(code, _, _)) = found else {
             continue;
@@ -236,9 +236,19 @@ fn sentences(reply: &str) -> Vec<String> {
                 _ => {}
             }
         }
-        for s in plain.split_inclusive(['.', '!', '?', ';']) {
-            if !s.trim().is_empty() {
-                out.push(s.trim().to_string());
+        // A mark ends a sentence where a space or the line's end follows: not
+        // inside a name or a number.
+        let mut from = 0;
+        for (i, c) in plain.char_indices() {
+            let end = i + c.len_utf8();
+            let ends = matches!(c, '.' | '!' | '?' | ';')
+                && plain[end..].chars().next().is_none_or(char::is_whitespace);
+            if ends || end == plain.len() {
+                let s = plain[from..end].trim();
+                if !s.is_empty() {
+                    out.push(s.to_string());
+                }
+                from = end;
             }
         }
     }
@@ -270,7 +280,7 @@ fn speaks_of(l: &str, wait: &Reason) -> bool {
 
 /// Whether the sentence speaks of a wait that is past or denied.
 fn over(l: &str) -> bool {
-    [
+    let denied = [
         "was waiting",
         "were waiting",
         "was blocked",
@@ -281,6 +291,11 @@ fn over(l: &str) -> bool {
         "not all merged",
         "not needed",
         "not required",
+    ];
+    if denied.iter().any(|p| has(l, p)) {
+        return true;
+    }
+    let done = [
         "resolved",
         "completed",
         "came in",
@@ -289,9 +304,21 @@ fn over(l: &str) -> bool {
         "is approved",
         "was merged",
         "has merged",
-    ]
-    .iter()
-    .any(|p| l.contains(p))
+    ];
+    // Said of what has not happened, or may, the same words end nothing.
+    let not_yet = [
+        "not", "still", "yet", "never", "unless", "until", "once", "when", "before", "after", "if",
+        "to be",
+    ];
+    done.iter().any(|p| has(l, p)) && !l.contains("n't") && !not_yet.iter().any(|p| has(l, p))
+}
+
+/// `words` in `l` as whole words: "resolved" is not in "unresolved".
+fn has(l: &str, words: &str) -> bool {
+    l.match_indices(words).any(|(i, _)| {
+        !l[..i].ends_with(char::is_alphanumeric)
+            && !l[i + words.len()..].starts_with(char::is_alphanumeric)
+    })
 }
 
 fn waits_for(l: &str, seat: &str) -> bool {
@@ -299,7 +326,10 @@ fn waits_for(l: &str, seat: &str) -> bool {
         && ["waiting on ", "waiting for "].iter().any(|w| {
             l.match_indices(w).any(|(i, _)| {
                 l[i + w.len()..].strip_prefix(seat).is_some_and(|rest| {
+                    // A dot or an underscore with more after it is the name going on.
+                    let after = rest.strip_prefix(['.', '_']).unwrap_or(rest);
                     !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-')
+                        && (after.len() == rest.len() || !after.starts_with(char::is_alphanumeric))
                 })
             })
         })

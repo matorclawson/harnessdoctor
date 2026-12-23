@@ -225,6 +225,44 @@ fn a_prompt_in_output_is_not_the_input_line() {
 }
 
 #[test]
+fn a_halted_harness_and_a_bullet_in_a_reply() {
+    let mut stopped = process(11, 10, "claude");
+    stopped.halted = true;
+    assert_eq!(
+        live::read(CLAUDE_IDLE, PANE, Some(&[stopped])).state,
+        State::Unknown
+    );
+    for body in [
+        "* Read the rest of the file…",
+        "· and so on…",
+        "* See the notes (all of them)…",
+    ] {
+        assert_eq!(state(&claude(body, "auto mode on")), State::Idle, "{body}");
+    }
+    let spinner = claude("* Billowing… (1m 36s · ↓ 8.8k tokens)", "auto mode on");
+    assert_eq!(state(&spinner), State::Working(Work::Screen));
+}
+
+#[test]
+fn unresolved_wording_and_dotted_names() {
+    let code = |text: &str| reason::read(text, &[]).map(|r| r.code);
+    for text in [
+        "Waiting on review of #118. Review of #118 is still unresolved.",
+        "Waiting on review of #118. The review is not yet completed.",
+        "Waiting on review of #118. It will merge when the review is completed.",
+        "Waiting on review of #118. The review hasn't been resolved.",
+    ] {
+        assert_eq!(code(text), Some(Code::WaitingReview), "{text}");
+    }
+    let found = reason::read("Waiting on reviewer.one.", &["reviewer", "reviewer.one"]).unwrap();
+    assert_eq!(found.seat.as_deref(), Some("reviewer.one"));
+    assert_eq!(
+        reason::read("Waiting on reviewer_two.", &["reviewer"]),
+        None
+    );
+}
+
+#[test]
 fn reasons() {
     let code = |text: &str| reason::read(text, &["build-reviewer-1"]).map(|r| r.code);
     for (text, want) in [

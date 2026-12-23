@@ -183,8 +183,14 @@ fn running(line: &str) -> bool {
     // Claude Code: "✳ Billowing… (1m 36s · ↓ 8.8k tokens)".
     if "·✢✳✶✻✽∗*".contains(first) && l == line {
         let end = l.trim_end();
-        return end.find('…').is_some_and(|i| i < 100)
-            && (end.ends_with('…') || end.ends_with(')'));
+        let turn = end.find('…').is_some_and(|i| i < 100);
+        // A reply's own list and notes use some of these: those need the timer.
+        return turn
+            && if "·∗*".contains(first) {
+                end.ends_with(')') && timed(end)
+            } else {
+                end.ends_with('…') || end.ends_with(')')
+            };
     }
     // Codex: "• Working (34s • esc to interrupt)".
     if matches!(first, '•' | '◦') {
@@ -197,6 +203,16 @@ fn running(line: &str) -> bool {
             && !l.starts_with('⏺')
             && !l.contains("Enter to select"))
         || l.starts_with("Press up to edit queued messages")
+}
+
+/// Whether a status line counts its time or offers to stop it: "(12s", "(1m".
+fn timed(line: &str) -> bool {
+    line.contains("esc to interrupt")
+        || line.match_indices('(').any(|(i, _)| {
+            let rest = &line[i + 1..];
+            let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+            digits > 0 && rest[digits..].starts_with(['h', 'm', 's'])
+        })
 }
 
 /// The background jobs a harness counts in its footer: "· 2 shells ·",
@@ -249,9 +265,13 @@ fn under(pane: Pane, all: &[Process]) -> Under {
     if !connected {
         own.clear();
     }
+    // A stopped or ended harness shows its last screen, not what it waits for.
+    let live = !own
+        .iter()
+        .any(|&id| all.iter().any(|p| p.pid == id && p.halted));
     let mut found = vec![pane.pid];
     let mut at = 0;
-    let mut told = connected;
+    let mut told = connected && live;
     while at < found.len() {
         let parent = found[at];
         at += 1;
