@@ -218,23 +218,38 @@ type activityAnswer struct {
 	Grant string `json:"grant,omitempty"`
 }
 
-func activityLines(targets []Target, found map[string]transcript) []sharedLine {
+func activityLines(ctx context.Context, targets []Target, found map[string]transcript) []sharedLine {
 	lines := []sharedLine{}
 	for _, t := range targets {
-		var f *os.File
-		cli := t.CLI
-		if t.Log != "" {
-			f, _ = os.Open(t.Log)
-		} else if log := found[t.ID]; log.path != "" {
-			f, cli = openTranscript(log), log.cli
+		if ctx.Err() != nil {
+			break // the collector is stopping
 		}
-		if f == nil {
+		path, log := t.Log, found[t.ID]
+		if path == "" {
+			path = log.path
+		}
+		if path == "" {
 			continue
 		}
-		if line := latestActivity(f, cli); line != "" && len(lines) < activityRows {
+		// A read that does not return would end all later reports and hold up
+		// the collector's stop.
+		line, _ := byDeadline(path, "reading the activity of "+t.ID, func() string {
+			var f *os.File
+			cli := t.CLI
+			if t.Log != "" {
+				f, _ = os.Open(t.Log)
+			} else {
+				f, cli = openTranscript(log), log.cli
+			}
+			if f == nil {
+				return ""
+			}
+			defer f.Close()
+			return latestActivity(f, cli)
+		})
+		if line != "" && len(lines) < activityRows {
 			lines = append(lines, sharedLine{t.ID, line})
 		}
-		f.Close()
 	}
 	return lines
 }
@@ -272,7 +287,7 @@ func (a *activitySharer) step(ctx context.Context, p profile, targets []Target, 
 		defer a.done.Done()
 		answer, err := post(ctx, p, activityReport{Lines: []sharedLine{}})
 		if err == nil && answer.On && answer.Grant != "" {
-			answer, err = post(ctx, p, activityReport{answer.Grant, activityLines(targets, found)})
+			answer, err = post(ctx, p, activityReport{answer.Grant, activityLines(ctx, targets, found)})
 		}
 		a.Lock()
 		defer a.Unlock()

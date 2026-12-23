@@ -150,7 +150,7 @@ func compareCommand(ctx context.Context, e *json.Encoder, inventory, socket stri
 		}
 		var s Seat // what the board would show of it, by the board's own rules
 		readFound(reading, targets[rows[i].Row], Seat{}, &s)
-		if s.Usage.File == 0 {
+		if s.Usage.File == 0 || log.cli == "agy" {
 			continue
 		}
 		rows[i].Tokens, rows[i].Window, rows[i].Found = s.Usage.Tokens, s.Window, true

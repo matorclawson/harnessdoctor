@@ -74,3 +74,43 @@ func TestServiceNamesTheProfileDirectory(t *testing.T) {
 		t.Fatal(unit)
 	}
 }
+
+func TestCollectorUnitKeepsALegacyUnitAndNamesNewOnesByTheStandard(t *testing.T) {
+	was := unitActive
+	defer func() { unitActive = was }()
+	cases := []struct {
+		name         string
+		old, new     bool // the unit files that exist
+		oldUp, newUp bool // the units that are running
+		want         string
+	}{
+		{"fresh install", false, false, false, false, unitName},
+		{"only the standard unit", false, true, false, true, unitName},
+		{"only the legacy unit, running", true, false, true, false, legacyUnitName},
+		{"only the legacy unit, stopped", true, false, false, false, legacyUnitName},
+		{"both files, both stopped", true, true, false, false, unitName},
+		{"both files, the standard one running", true, true, false, true, unitName},
+		{"both files, only the legacy one running", true, true, true, false, legacyUnitName},
+		{"both files, both running", true, true, true, true, unitName},
+	}
+	for _, c := range cases {
+		home := t.TempDir()
+		dir := filepath.Join(home, ".config", "systemd", "user")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for name, there := range map[string]bool{legacyUnitName: c.old, unitName: c.new} {
+			if there {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		unitActive = func(unit string) bool {
+			return (unit == legacyUnitName && c.oldUp) || (unit == unitName && c.newUp)
+		}
+		if got := collectorUnit(home); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

@@ -359,7 +359,7 @@ func TestPasswordDoesNotOutliveWhoSetIt(t *testing.T) {
 	if code, page := owner.choose("owner", "", testPassword); code != 303 {
 		t.Fatal(code, page)
 	}
-	for _, path := range []string{"/account", "/devices"} {
+	for _, path := range []string{"/account", "/settings?tab=security"} {
 		if _, page := owner.do("GET", path, nil); !strings.Contains(page, "Sign out everywhere and turn off the password") {
 			t.Fatal("the button does not say what it does on", path)
 		}

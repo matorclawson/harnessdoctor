@@ -300,7 +300,7 @@ as_collector(){
 # This run makes the account, so it removes it and what was left in it.
 remove_collector(){
   local id
-  as_collector systemctl --user stop harnessdoctor-collector.service || true
+  as_collector systemctl --user stop ac.zeo.harnessdoctor.collector.service || true
   as_collector tmux -S "$socket" kill-server || true
   loginctl disable-linger "$collector" || true
   if id=$(id -u "$collector"); then systemctl stop "user@$id.service" || true; fi
@@ -317,8 +317,8 @@ wait_for test -S "$runtime/bus"
 as_collector tmux -f /dev/null -S "$socket" new-session -d -s fixture 'sleep 90'
 handshake "$work/resign.log" "$base/current/run" login --recovery-key-file "$work/config/owner.key" "$url"
 handshake "$work/generated-pair.log" as_collector "$base/current/run" collector pair --tmux-socket "$socket" "$url"
-test -f "$home/.config/systemd/user/harnessdoctor-collector.service"
-as_collector systemctl --user is-active --quiet harnessdoctor-collector.service
+test -f "$home/.config/systemd/user/ac.zeo.harnessdoctor.collector.service"
+as_collector systemctl --user is-active --quiet ac.zeo.harnessdoctor.collector.service
 delivered(){ as_collector "$base/current/run" collector status | grep -Fxq live; }
 wait_for delivered
 printf '%s\n' 'PASS generated systemd user unit is active and the fresh collector delivered data'

@@ -357,7 +357,11 @@ func onboardingCommand(command string, args []string) (any, error) {
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode == 401 {
-			return nil, fmt.Errorf("this monitor requires the owner to sign in; run harnessdoctor login %s and use the browser, as status sends no credential", strings.TrimRight(*base, "/"))
+			server := strings.TrimRight(*base, "/")
+			if readerKeyFor(server) {
+				return nil, fmt.Errorf("this monitor requires a credential, and plain status sends none; this account has a read-only key for it, so read the board with: harnessdoctor status --json --url %s", server)
+			}
+			return nil, fmt.Errorf("this monitor requires the owner to sign in; for read-only access run harnessdoctor reader pair %s and have the owner allow it, then harnessdoctor status --json; the owner can run harnessdoctor login %s and use the browser, as plain status sends no credential", server, server)
 		}
 		if resp.StatusCode != 200 {
 			return nil, fmt.Errorf("monitor returned HTTP %d for %s", resp.StatusCode, path)

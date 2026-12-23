@@ -5,6 +5,7 @@ web:
 	cd web && npm ci --ignore-scripts && npm run build
 test:
 	go test -race ./...
+	sh tests/upgrade-apply-test.sh
 demo: build
 	bin/harnessdoctor -demo
 
@@ -26,6 +27,7 @@ verify:
 	@out=$$(gofmt -l *.go) || { echo 'gofmt did not run'; exit 1; }; test -z "$$out" || { echo 'Run gofmt on Go source'; exit 1; }
 	go vet ./...
 	go test -race ./...
+	sh tests/upgrade-apply-test.sh
 	$(MAKE) build
 	node scripts/web-dependencies.mjs check
 	node --test web/app/*.test.ts

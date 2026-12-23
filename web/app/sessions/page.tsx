@@ -1,3 +1,3 @@
 import Document from '../document';
-export const metadata={title:'Session overview · Harnessdoctor'};
+export const metadata={title:'Sessions · Harnessdoctor'};
 export default Document;

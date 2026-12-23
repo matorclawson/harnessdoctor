@@ -2,7 +2,16 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.4 · unreleased
+
+- A transcript on a volume that does not answer (macOS withholding removable volumes from the collector, or a hung mount) no longer stops the collector. Each read has a two-second deadline, the row keeps what it last showed, the log says why, and every other session is reported.
+- A Google agy row shows its model, reasoning level and context tokens from the conversation its process holds open, and a model switch in agy, Codex or Claude Code shows before the next reply.
+- Settings, Updates & About shows the latest release (read from GitHub, cached six hours, with a Check for updates button) and, where an administrator has installed the upgrade job once, an **Upgrade** button. The server only writes a request; a root job (`upgrade-apply.sh`) fetches the release from the fixed GitHub address, checks it against its SHA256SUMS in a root-owned directory and runs `harnessdoctor-upgrade`, which keeps its backup, health check and rollback. The page shows the job's status. Releases are not signed, so the checksum shows integrity only.
+
+## 0.6.3 · 22 December 2026
+
+- A seat that was restarted in a new window of its tmux session, so that its old pane is dead and a live pane of the same session runs it, shows at the live pane. Before, the row stayed on the dead pane and the board showed the seat as gone (a Google agy session was missed this way). With two or more live panes in the session the row is ambiguous, as before.
+- The collector's systemd user unit on Linux is named `ac.zeo.harnessdoctor.collector.service`, after the launchd label `ac.zeo.harnessdoctor.collector`. An account that already runs the earlier `harnessdoctor-collector.service` keeps it, so an upgrade or `collector pair` never starts a second collector; `harnessdoctor upgrade` restarts whichever unit the account has.
 
 - The side bar and Settings name the newest version a paired collector reports next to the server's own, so an upgrade that reached one side but not the other shows at a glance
 - Repositories: repositories that no session works in or was seen on are folded behind one line ("Show the 50 repositories no session works in") until asked for or a filter is typed; the totals still count them. Devices: a **Version** column says which version each collector reports, so an upgrade can be followed.
@@ -10,7 +19,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Session overview: a session whose screen has not been recognized for three minutes or more is listed under **Needs attention** instead of the card saying nothing needs attention; the Model and Context columns show a dash, not "unknown" and an empty second line, where nothing was read; the filter tabs show how many sessions each holds.
 - A Claude Code session waiting on its folder-trust question ("Is this a directory you created or one you trust?") shows **Waiting for approval**, not Idle, and a Google agy session on its sign-in screen (the URL to open and the code to paste) shows **Sign-in required**, not "Screen not recognized". Both are rules (revision 2026-12-10).
 - A Google agy session whose process holds no log open still shows its model and when it started, instead of nothing. The census command gives no account for an agy log that two processes hold, and no longer carries an unused argument. A restarted agy process does not inherit the account or quota time its predecessor showed.
-- The Rust port's second row: the `census` command (arguments, tmux sockets, running `ps` and tmux, exit status) is a `harnessdoctor-census` program held to the same cases as the Go command; Go still ships it.
+- The Rust port's second row: the `census` command (arguments, tmux sockets, running `ps` and tmux, exit status) is a `harnessdoctor-census` program held to the same cases as the Go command; Go still ships it. Rows 3 to 6 follow (session facts, the activity line, usage, following a transcript), each held to the shared cases and to the Go program on generated input; Go still ships.
 
 ## 0.6.2 · 10 December 2026
 

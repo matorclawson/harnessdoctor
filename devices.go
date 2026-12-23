@@ -251,9 +251,20 @@ func (a *access) shellFor(f *fleet, title, chosen string) shellView {
 			}
 		}
 	}
+	// Account and Activity are parts of Settings.
+	if chosen == "account" || chosen == "activity" {
+		view.Chosen = "settings"
+	}
 	f.Lock()
 	defer f.Unlock()
 	view.Dot = f.status()
+	// Get started stays until a collector is connected.
+	view.ShowStart = true
+	for _, d := range f.state.Devices {
+		if d.Status == "approved" && !d.Owner {
+			view.ShowStart = false
+		}
+	}
 	return view
 }
 
@@ -442,6 +453,14 @@ func (a *access) ownerPages(w http.ResponseWriter, r *http.Request, f *fleet, to
 	get, post := r.Method == "GET", r.Method == "POST"
 	parts := strings.Split(strings.TrimPrefix(path, "/devices/add/"), "/")
 	switch {
+	case get && path == "/settings":
+		q := r.URL.Query()
+		a.showAccount(w, r, f, token, 200, accountView{Tab: settingsTab(q.Get("tab")), Next: q.Get("next"), Saved: q.Get("saved") != ""})
+	case post && path == "/settings/updates/check":
+		a.updates.latest(r.Context(), true)
+		http.Redirect(w, r, "/settings?tab=updates", 303)
+	case post && path == "/settings/updates/upgrade":
+		a.requestUpgrade(w, r, f)
 	case get && path == "/account":
 		q := r.URL.Query()
 		a.showAccount(w, r, f, token, 200, accountView{Next: q.Get("next"), Saved: q.Get("saved") != ""})
@@ -454,7 +473,7 @@ func (a *access) ownerPages(w http.ResponseWriter, r *http.Request, f *fleet, to
 	case get && (path == "/devices" || path == "/collectors" || path == "/owner/sessions"):
 		a.devices(w, r, f, a.mac(token))
 	case get && path == "/activity":
-		render(w, 200, a.shellFor(f, "Activity", "activity"), activityPage, a.feedHTML())
+		a.showAccount(w, r, f, token, 200, accountView{})
 	case get && path == "/devices/events":
 		a.ownerStream(w, r, f, token)
 	case get && path == "/connect":

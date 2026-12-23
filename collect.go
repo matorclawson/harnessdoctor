@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,8 +44,9 @@ type usageLine struct {
 	}
 	IsSidechain bool
 	Message     struct {
-		Model string
-		Usage *counts
+		Model   string
+		Usage   *counts
+		Content json.RawMessage
 	}
 }
 
@@ -70,6 +72,12 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 		if model := modelName(v.Payload.ThreadSettings.Model); model != "" {
 			u.ran(model, effortName(v.Payload.ThreadSettings.Effort), t.Unix())
 		}
+		return
+	// A switch of model shows before the next reply names it. It starts no turn.
+	case cli == "Claude Code" && v.Type == "user" && !v.IsSidechain && claudeSwitch(v.Message.Content) != "":
+		model := claudeSwitch(v.Message.Content)
+		*window = claudeWindow(model)
+		u.ran(model, u.Effort, t.Unix())
 		return
 	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_started", cli == "Claude Code" && v.Type == "user":
 		u.TurnStart = t.UnixMilli()
@@ -268,7 +276,10 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	return out, err
 }
-func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
+
+// paneFacts sets the row's state from its pane, and returns the model and
+// reasoning level its status line shows, where it shows them.
+func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) (model, effort string) {
 	if sample, ok := ctx.Value(paneKey{}).(paneSample); ok {
 		s.State, s.Rule = "unknown", "pane.unavailable"
 		if !sample.available {
@@ -281,42 +292,42 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 			case t.Pane == "" && sample.listening[sessionName(t)]:
 				s.State, s.Rule = "no-runner", "runner.absent"
 			}
-			return
+			return "", ""
 		}
 		if found := sample.places[t.ID]; found.rule != "" {
 			if sample.blind && (found.rule == "pane.missing" || found.rule == "pane.dead") {
 				s.Rule = "processes.unavailable"
-				return
+				return "", ""
 			}
 			s.State, s.Rule = absent(found.rule, sample.listening[sessionName(t)])
 			if found.rule != "pane.ambiguous" && sample.headless[sessionName(t)] {
 				s.State, s.Rule = "working", "runner.headless"
 			}
-			return
+			return "", ""
 		}
 		p := sample.panes[sample.pane(t)]
 		if p == nil {
 			s.State, s.Rule = "gone", "pane.missing"
-			return
+			return "", ""
 		}
 		s.PID, s.Activity = p.pid, min(p.activity, s.At)
 		if (p.dead || sample.exited[sample.pane(t)]) && sample.headless[sessionName(t)] {
 			s.State, s.Rule = "working", "runner.headless"
-			return
+			return "", ""
 		}
 		if p.dead {
 			s.State, s.Rule = "gone", "pane.dead"
 			if sample.blind { // a run outside the pane cannot be ruled out
 				s.State, s.Rule = "unknown", "processes.unavailable"
 			}
-			return
+			return "", ""
 		}
 		if sample.exited[sample.pane(t)] && runsHarness(t) {
 			s.State, s.Rule = "gone", "harness.exited"
-			return
+			return "", ""
 		}
 		s.State, s.Rule, s.Hash = p.state, p.rule, p.hash
-		return
+		return p.shows(s.CLI)
 	}
 	p, err := tmux(ctx, "display-message", "-p", "-t", t.Pane, "#{pane_dead} #{pane_pid} #{pane_id}")
 	fields := strings.Fields(string(p))
@@ -339,21 +350,22 @@ func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) {
 				}
 			}
 		}
-		return
+		return "", ""
 	}
 	s.PID, _ = strconv.Atoi(fields[1])
 	if fields[0] == "1" {
 		s.State = "gone"
 		s.Rule = "pane.dead"
-		return
+		return "", ""
 	}
 	screen, err := tmux(ctx, "capture-pane", "-p", "-t", fields[2])
 	if err != nil {
 		s.State = "unknown"
 		s.Rule = "capture.unavailable"
-		return
+		return "", ""
 	}
 	s.State, s.Rule, s.Hash = r.classify(screen)
+	return statusModel(s.CLI, screen)
 }
 
 type observer interface {
@@ -414,6 +426,26 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	}
 }
 
+// unread completes a row whose transcript was not read. What the same process
+// showed stands: its start, account and a used-up quota not yet past. A process
+// known to be another inherits nothing.
+func unread(ctx context.Context, t Target, log transcript, prev Seat, s *Seat) {
+	if prev.CLI != s.CLI {
+		return
+	}
+	if log.started != 0 && prev.Started != 0 && log.started != prev.Started {
+		s.Usage, s.Window, s.Started = Usage{}, t.Window, log.started
+		return
+	}
+	s.Started, s.Config = prev.Started, prev.Config
+	if asked, _ := ctx.Value(emailKey{}).(bool); asked {
+		s.ConfigEmail = prev.ConfigEmail
+	}
+	if prev.Resets > now() {
+		s.Resets = prev.Resets
+	}
+}
+
 type freshSweepKey struct{}
 
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
@@ -434,9 +466,20 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		s.Usage, s.Window = Usage{}, t.Window // another harness's figures
 	}
 	if t.Log != "" {
-		var err error
-		s.Usage, err = tail(t.Log, t.CLI, s.Usage, &s.Window)
-		if err != nil {
+		usage, window := s.Usage, s.Window
+		got, ok := byDeadline(t.Log, "reading the log of "+t.ID, func() (got struct {
+			usage  Usage
+			window int
+			err    error
+		}) {
+			got.window = window
+			got.usage, got.err = tail(t.Log, t.CLI, usage, &got.window)
+			return got
+		})
+		if ok {
+			s.Usage, s.Window = got.usage, got.window
+		}
+		if !ok || got.err != nil {
 			s.Usage = prev.Usage
 		}
 		if t.Window > 0 && t.CLI == "Claude Code" {
@@ -444,10 +487,23 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		}
 	} else {
 		found, _ := ctx.Value(logKey{}).(map[string]transcript)
-		readFound(ctx, t, e.held().carried(t.ID, found[t.ID].unknown, prev, s.At), &s)
+		log := found[t.ID]
+		kept, row := e.held().carried(t.ID, log.unknown, prev, s.At), s
+		read, ok := byDeadline(cmp.Or(log.path, log.talk, log.home), "reading the transcript of "+t.ID, func() Seat {
+			v := row
+			readFound(ctx, t, kept, &v)
+			return v
+		})
+		if ok {
+			s = read
+		}
+		if !ok || log.unknown {
+			unread(ctx, t, log, prev, &s)
+		}
 	}
 	s.Mail = mailOf(ctx, c, t)
-	paneFacts(ctx, t, r, &s)
+	model, effort := paneFacts(ctx, t, r, &s)
+	showStatus(&s.Usage, s.CLI, model, effort, s.At)
 	count, cpu, matched, observed := e.processes().sample(ctx, s.PID, t.ProcessName)
 	s.ProcessCount = count
 	s.CPUTimeMS = cpu
