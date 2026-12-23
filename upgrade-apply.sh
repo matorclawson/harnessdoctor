@@ -206,7 +206,7 @@ beatfile=$base/state/upgrade-heartbeat
 every=5
 [ -z "$prefix" ] || every=${HARNESSDOCTOR_APPLY_BEAT:-5}
 parent=$$
-( while kill -0 "$parent" 2>/dev/null; do now > "$beatfile.$parent" && chmod 644 "$beatfile.$parent" && mv -f "$beatfile.$parent" "$beatfile"; sleep "$every"; done ) &
+( while kill -0 "$parent" 2>/dev/null; do now > "$beatfile.$parent" && chmod 644 "$beatfile.$parent" && mv -f "$beatfile.$parent" "$beatfile"; sleep "$every"; done ) 8>&- &
 beat=$!
 write_status running
 note "Fetching $to from github.com/rodriveracom/harnessdoctor"

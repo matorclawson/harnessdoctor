@@ -212,4 +212,10 @@ check 'hook service: second apply' "$([ "$rc" = 75 ] && echo locked-out || echo 
 check 'hook service: helper runs' "$(wc -l < "$P/services" | tr -d ' ')" 2
 while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$P/services"
 
+# The lock is free the moment the job ends: nothing left behind may hold it, with or
+# without pkill to end the heartbeat's sleep.
+fresh; release 0.6.3; request "$(good 0.6.3)"
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=20 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 || true
+check 'ended job: apply lock' "$(perl -e 'use Fcntl qw(:flock); open(my $f, ">>", shift) or exit 1; print flock($f, LOCK_EX|LOCK_NB) ? "free" : "held"' "$P/base/state/upgrade-apply.flock")" free
+
 [ "$fail" = 0 ] && echo PASS upgrade-apply || { echo FAILED; exit 1; }
