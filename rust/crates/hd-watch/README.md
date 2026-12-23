@@ -83,6 +83,10 @@ because something it started still holds the pipe open, is an error and the grou
 A process table or socket listing that did not finish leaves the connection evidence unknown for
 that look, which is not the same as none.
 
+Two limits of that. Output over 16 MiB is an error, never a shortened answer. And a descendant that
+leaves the group on purpose (`setsid`) cannot be killed from here: the look still returns, with the
+sample unknown, but one reader thread stays blocked until that process lets go of the pipe.
+
 A screen that cannot be captured is reported as a `hd.seat.error.v1` line, not as an idle seat.
 With only a shell at the foreground and a quiet screen a seat is `IDLE_CLEAN`; with another
 command at the foreground it is `PROGRESSING` ("a command is running"), as waiting on a running local

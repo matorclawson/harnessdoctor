@@ -50,7 +50,8 @@ impl Pane {
 /// up the loop that looks at every seat.
 pub const COMMAND_LIMIT: Duration = Duration::from_secs(10);
 
-/// The most of a command's output that is kept.
+/// The most of a command's output that is read. A command that says more than this has
+/// not given an answer that fits: that is an error, never a shortened answer.
 const OUTPUT_CAP: u64 = 16 << 20;
 
 /// What a bounded command wrote and how it ended.
@@ -64,7 +65,9 @@ pub struct Ran {
 /// group of its own, and the whole group is killed.
 fn kill_group(pid: u32) {
     let _ = Command::new("/bin/sh")
-        .args(["-c", &format!("kill -KILL -- -{pid} 2>/dev/null")])
+        // No `--`: dash, the shell of Debian and Ubuntu, rejects it ("Illegal number"),
+        // so the group would never be killed there.
+        .args(["-c", &format!("kill -KILL -{pid} 2>/dev/null")])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -89,7 +92,13 @@ pub fn run_bounded(cmd: &mut Command, limit: Duration) -> Result<Ran, String> {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
             if let Some(p) = pipe {
-                let _ = p.take(OUTPUT_CAP).read_to_end(&mut buf);
+                // One byte more than the cap is read, to tell a command that said exactly
+                // the cap from one that said more.
+                let mut p = p;
+                let _ = (&mut p).take(OUTPUT_CAP + 1).read_to_end(&mut buf);
+                // The rest is read and thrown away, so that the command is never held by
+                // a full pipe and can end; the answer is already known to be too long.
+                let _ = std::io::copy(&mut p, &mut std::io::sink());
             }
             let _ = tx.send(buf);
         });
@@ -125,6 +134,12 @@ pub fn run_bounded(cmd: &mut Command, limit: Duration) -> Result<Ran, String> {
     // no answer, and what is left running is ended.
     let grace = Duration::from_millis(500);
     match (out.recv_timeout(grace), err.recv_timeout(grace)) {
+        (Ok(stdout), Ok(stderr))
+            if stdout.len() as u64 > OUTPUT_CAP || stderr.len() as u64 > OUTPUT_CAP =>
+        {
+            kill_group(child.id());
+            Err("its output is over the limit that is read".into())
+        }
         (Ok(stdout), Ok(stderr)) => Ok(Ran {
             status,
             stdout,
@@ -411,6 +426,25 @@ mod tests {
         }
         assert!(gone, "the descendant {pid} is still running");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn output_over_the_cap_is_an_error_and_exactly_the_cap_is_not() {
+        let over = run_bounded(
+            Command::new("sh").args(["-c", "head -c 16777217 /dev/zero"]),
+            Duration::from_secs(20),
+        );
+        assert!(
+            over.as_ref().is_err_and(|e| e.contains("over the limit")),
+            "{:?}",
+            over.map(|r| r.stdout.len())
+        );
+        let exact = run_bounded(
+            Command::new("sh").args(["-c", "head -c 16777216 /dev/zero"]),
+            Duration::from_secs(20),
+        )
+        .unwrap();
+        assert_eq!(exact.stdout.len(), 16 << 20);
     }
 
     #[test]
