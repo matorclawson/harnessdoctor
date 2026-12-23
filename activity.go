@@ -218,9 +218,12 @@ type activityAnswer struct {
 	Grant string `json:"grant,omitempty"`
 }
 
-func activityLines(targets []Target, found map[string]transcript) []sharedLine {
+func activityLines(ctx context.Context, targets []Target, found map[string]transcript) []sharedLine {
 	lines := []sharedLine{}
 	for _, t := range targets {
+		if ctx.Err() != nil {
+			break // the collector is stopping
+		}
 		path, log := t.Log, found[t.ID]
 		if path == "" {
 			path = log.path
@@ -284,7 +287,7 @@ func (a *activitySharer) step(ctx context.Context, p profile, targets []Target, 
 		defer a.done.Done()
 		answer, err := post(ctx, p, activityReport{Lines: []sharedLine{}})
 		if err == nil && answer.On && answer.Grant != "" {
-			answer, err = post(ctx, p, activityReport{answer.Grant, activityLines(targets, found)})
+			answer, err = post(ctx, p, activityReport{answer.Grant, activityLines(ctx, targets, found)})
 		}
 		a.Lock()
 		defer a.Unlock()

@@ -378,12 +378,14 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 				return logOf(home, h, began, open)
 			}
 			t := agyTranscript(h, tree.byPID[h.PID].Args, open[h.PID])
-			t.started = began[h.PID].Unix()
+			t.started = startOf(began, h.PID)
 			return t
 		})
 		switch {
 		case !ok:
 			unknown = append(unknown, id)
+			// The process is still known, so another one is not taken for it.
+			found[id] = transcript{unknown: true, started: startOf(began, h.PID)}
 		case t.path != "":
 			found[id] = t
 		case h.CLI == "agy":
@@ -392,7 +394,25 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 			unknown = append(unknown, id)
 		}
 	}
+	// Rows whose lookup was late are kept apart from the files to compare.
+	missed := map[string]transcript{}
+	for _, id := range unknown {
+		if t, ok := found[id]; ok && t.unknown {
+			missed[id] = t
+			delete(found, id)
+		}
+	}
+	started := map[string]int64{}
+	for id, t := range found {
+		started[id] = t.started
+	}
 	found, late := unshared(found, c)
+	for _, id := range late {
+		missed[id] = transcript{unknown: true, started: started[id]}
+	}
+	for id, t := range missed {
+		found[id] = t
+	}
 	unknown = append(unknown, late...)
 	for id, t := range pathless {
 		found[id] = t // no file, so nothing to share
@@ -403,6 +423,14 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 		}
 	}
 	return found
+}
+
+// startOf is when a process began, as Unix seconds, or 0 where that was not read.
+func startOf(began map[int]time.Time, pid int) int64 {
+	if at, ok := began[pid]; ok {
+		return at.Unix()
+	}
+	return 0
 }
 
 // findPath is where finding a process's transcript will read, as far as that is

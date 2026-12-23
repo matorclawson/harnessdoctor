@@ -426,6 +426,26 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	}
 }
 
+// unread completes a row whose transcript was not read. What the same process
+// showed stands: its start, account and a used-up quota not yet past. A process
+// known to be another inherits nothing.
+func unread(ctx context.Context, t Target, log transcript, prev Seat, s *Seat) {
+	if prev.CLI != s.CLI {
+		return
+	}
+	if log.started != 0 && prev.Started != 0 && log.started != prev.Started {
+		s.Usage, s.Window, s.Started = Usage{}, t.Window, log.started
+		return
+	}
+	s.Started, s.Config = prev.Started, prev.Config
+	if asked, _ := ctx.Value(emailKey{}).(bool); asked {
+		s.ConfigEmail = prev.ConfigEmail
+	}
+	if prev.Resets > now() {
+		s.Resets = prev.Resets
+	}
+}
+
 type freshSweepKey struct{}
 
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
@@ -476,6 +496,9 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		})
 		if ok {
 			s = read
+		}
+		if !ok || log.unknown {
+			unread(ctx, t, log, prev, &s)
 		}
 	}
 	s.Mail = mailOf(ctx, c, t)

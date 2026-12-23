@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,7 +57,7 @@ func TestAnOpenThatNeverReturnsHoldsUpNoOtherRow(t *testing.T) {
 		}
 	}
 	// The activity reader gives up on it too, and reads the other rows.
-	activityLines([]Target{{ID: "stuck"}, {ID: "fine"}}, map[string]transcript{"stuck": stuckLog, "fine": fine})
+	activityLines(context.Background(), []Target{{ID: "stuck"}, {ID: "fine"}}, map[string]transcript{"stuck": stuckLog, "fine": fine})
 	if n := opens.Load(); n != 1 {
 		t.Fatalf("%d opens of the stuck place, want 1", n)
 	}
@@ -102,4 +103,60 @@ func (s *stuck) outOf(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.out[key] > 0
+}
+
+// A quota used up stays on the row of the same process while its transcript
+// cannot be read, and is not handed to another process.
+func TestAQuotaStandsWhileTheTranscriptCannotBeRead(t *testing.T) {
+	e, err := open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.node.Close()
+	row := Target{ID: "queue", CLI: "agy", Host: "test"}
+	reset := now() + 600
+	previous := Seat{ID: row.ID, CLI: row.CLI, Host: row.Host, State: "quota-exhausted",
+		Rule: "quota.agy", At: now() - 1, Resets: reset, Started: 42}
+	home := t.TempDir()
+	path := filepath.Join(home, "cli-1.log")
+	release := make(chan struct{})
+	real, limit, retry := openFile, readLimit, readRetry
+	readLimit, readRetry = 50*time.Millisecond, 0
+	openFile = func(name string, flag int, mode os.FileMode) (*os.File, error) {
+		if name == path {
+			<-release
+		}
+		return real(name, flag, mode)
+	}
+	defer func() {
+		close(release)
+		for reads.outOf(volumeKey(path)) {
+			time.Sleep(time.Millisecond)
+		}
+		openFile, readLimit, readRetry = real, limit, retry
+	}()
+
+	for _, c := range []struct {
+		name string
+		log  transcript
+		kept bool
+	}{
+		{"the read is late", transcript{cli: "agy", home: home, path: path, started: 42}, true},
+		{"the lookup was late", transcript{unknown: true, started: 42}, true},
+		{"the process is not told", transcript{unknown: true}, true},
+		{"another process", transcript{unknown: true, started: 43}, false},
+	} {
+		if err := e.put(context.Background(), previous); err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.WithValue(context.Background(), logKey{}, map[string]transcript{row.ID: c.log})
+		ctx = context.WithValue(ctx, paneKey{}, paneSample{})
+		if err := collect(ctx, row, Config{LoopSamples: 8}, Rules{}, e); err != nil {
+			t.Fatal(err)
+		}
+		got := e.prior(row.ID)
+		if kept := got.State == "quota-exhausted" && got.Resets == reset && got.Started == 42; kept != c.kept {
+			t.Fatalf("%s: state %q, resets %d, started %d", c.name, got.State, got.Resets, got.Started)
+		}
+	}
 }
