@@ -14,7 +14,7 @@ try {
   await page.getByRole('heading',{name:/% of the context window is in use/}).waitFor();
   await page.getByRole('link',{name:'Sessions',exact:true}).last().click();
   await page.getByText('24 sessions',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Attention',exact:true}).click();
+  await page.getByRole('button',{name:/^Needs attention/}).click();
   if(await page.locator('tbody tr').count()!==6)throw Error('attention count');
   await page.locator('tbody a').first().click();
   await page.getByText('Status history').waitFor();
