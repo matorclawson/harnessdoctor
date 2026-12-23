@@ -101,4 +101,18 @@ func TestAgyConversationGivesModelAndContext(t *testing.T) {
 	if next.Usage.Model != "gemini-argon" || next.Usage.Tokens != 328465 {
 		t.Fatalf("%+v", next.Usage)
 	}
+	// A reply between the last one read and the status line counts its context
+	// and does not bring the old model back.
+	switched := next.Usage.ModelAt
+	more := lines + `{"created_at":"2026-12-23T10:00:30Z","model":"gemini-4-neon-high","input_tokens":1,"cache_read_tokens":400000}
+`
+	if err := os.WriteFile(path, []byte(more), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next.Started = 7
+	var later Seat
+	readAgy(context.Background(), log, next, &later)
+	if u := later.Usage; u.Model != "gemini-argon" || u.Effort != "medium" || u.ModelAt != switched || u.Tokens != 400001 {
+		t.Fatalf("%+v", u)
+	}
 }

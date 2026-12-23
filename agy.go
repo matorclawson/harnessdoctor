@@ -111,9 +111,15 @@ func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
 		s.Usage = prev.Usage
 	}
 	s.Started = log.started
-	if model, effort, tokens, at := agyTurn(log.talk); model != "" && at > s.Usage.At {
-		s.Usage.ran(model, effort, at)
-		s.Usage.At, s.Usage.Tokens = at, tokens
+	// The model and the context are ordered apart: a status line moves the model
+	// ahead of the replies, which still count their context.
+	if model, effort, tokens, at := agyTurn(log.talk); model != "" {
+		if at > s.Usage.ModelAt {
+			s.Usage.ran(model, effort, at)
+		}
+		if at > s.Usage.At {
+			s.Usage.At, s.Usage.Tokens = at, tokens
+		}
 	}
 	if s.Usage.Model == "" {
 		s.Usage.Model = log.model
