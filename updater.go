@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -168,11 +169,20 @@ func (u *updater) view(now time.Time) checked {
 	return c
 }
 
+// beforePublish is called, in tests, with the request written and synced under a
+// temporary name and not yet published.
+var beforePublish func()
+
 // requestUpgrade writes the intent to install version, and nothing else: no path,
 // no URL, no file. The helper checks the version itself and fetches the release
 // from the fixed origin. It is refused unless version is the latest release this
-// server has read, is newer than the running one, and no request is waiting.
-func (u *updater) requestUpgrade(dir, version string, owner string) error {
+// server has read, is newer than the running one, no request is waiting, and the
+// helper is not at work on an earlier one (base is where its status is kept).
+//
+// The request appears under its watched name complete or not at all: it is written
+// and synced under another name, then linked to the watched one, which fails if one
+// is there already.
+func (u *updater) requestUpgrade(dir, base, version string, owner string) error {
 	u.mu.Lock()
 	info := u.info
 	u.mu.Unlock()
@@ -181,6 +191,9 @@ func (u *updater) requestUpgrade(dir, version string, owner string) error {
 	}
 	if !before(currentVersion(), version) {
 		return errors.New("that release is not newer than the one running")
+	}
+	if s := readUpgradeStatus(base); s != nil && (s.State == "queued" || s.State == "running") {
+		return errors.New("an upgrade is already running")
 	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
@@ -192,24 +205,30 @@ func (u *updater) requestUpgrade(dir, version string, owner string) error {
 		At      int64  `json:"at"`
 		By      string `json:"by"`
 	}{version, hex.EncodeToString(nonce), time.Now().Unix(), owner})
-	// Exclusive: a request that is waiting is not replaced, so two clicks make one request.
-	f, err := os.OpenFile(filepath.Join(dir, requestName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	tmp, err := os.CreateTemp(dir, ".upgrade-request-*")
 	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(body); err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if beforePublish != nil {
+		beforePublish()
+	}
+	if err = os.Link(tmp.Name(), filepath.Join(dir, requestName)); err != nil {
 		if os.IsExist(err) {
 			return errors.New("an upgrade is already waiting to be applied")
 		}
 		return err
 	}
-	if _, err = f.Write(body); err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(filepath.Join(dir, requestName))
-	}
-	return err
+	return nil
 }
 
 // currentVersion is the version running; a variable in tests.
@@ -217,17 +236,26 @@ var currentVersion = func() string { return version }
 
 // upgradeStatus is what the root helper wrote of the last upgrade it ran.
 type upgradeStatus struct {
-	State string   `json:"state"` // queued, running, succeeded, rolled-back, rollback-failed, refused
+	State string   `json:"state"` // queued, running, succeeded, rolled-back, rollback-failed, refused, interrupted
 	From  string   `json:"from"`
 	To    string   `json:"to"`
 	At    int64    `json:"at"`
 	Log   []string `json:"log"`
 }
 
+// beatFresh is how recent the helper's heartbeat must be for it to be at work.
+const beatFresh = 90 * time.Second
+
 // readUpgradeStatus reads the helper's status file, which lives in a root-owned
 // directory: base/state/upgrade-status.json. Nothing there, or something that is not
-// a status, is no status.
+// a status, is no status. A run the file says is working (queued or running) whose
+// heartbeat, kept beside it, is missing or older than 90 seconds is reported as
+// interrupted: a stale "running" is never read as success, nor as still going.
 func readUpgradeStatus(base string) *upgradeStatus {
+	return readUpgradeStatusAt(base, time.Now())
+}
+
+func readUpgradeStatusAt(base string, now time.Time) *upgradeStatus {
 	path := filepath.Join(base, "state", "upgrade-status.json")
 	f, err := os.Open(path)
 	if err != nil {
@@ -243,14 +271,34 @@ func readUpgradeStatus(base string) *upgradeStatus {
 		return nil
 	}
 	switch s.State {
-	case "queued", "running", "succeeded", "rolled-back", "rollback-failed", "refused":
+	case "queued", "running", "succeeded", "rolled-back", "rollback-failed", "refused", "interrupted":
 	default:
 		return nil
 	}
 	if len(s.Log) > 40 {
 		s.Log = s.Log[len(s.Log)-40:]
 	}
+	if s.State == "queued" || s.State == "running" {
+		beat := beatAt(filepath.Join(base, "state", "upgrade-heartbeat"))
+		if beat.IsZero() || now.Sub(beat) > beatFresh {
+			s.State = "interrupted"
+			s.Log = append(s.Log, "The upgrade job has not reported for a while: it stopped before it finished.")
+		}
+	}
 	return &s
+}
+
+// beatAt is the time in the heartbeat file, or the zero time.
+func beatAt(path string) time.Time {
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) > 32 {
+		return time.Time{}
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil || n <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
 }
 
 // waitingRequest says whether an upgrade request is waiting to be applied.

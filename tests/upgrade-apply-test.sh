@@ -17,8 +17,10 @@ fresh() {
  # the helper stub: its mode is in $P/mode
  cat > "$P/bin/harnessdoctor-upgrade" <<S
 #!/bin/sh
-echo called > "$P/helper-called"
+echo called > "$P/helper-called"; echo x >> "$P/calls"
+[ ! -f "$P/pause" ] || sleep "\$(cat "$P/pause")"
 case "\$(cat "$P/mode")" in
+ killapply) kill -9 \$PPID; sleep 1;;
  ok) v=\$(basename "\$1" .zip); v=\${v#harnessdoctor-}
      mkdir -p "$P/base/releases/\$v"; printf '#!/bin/sh\necho "{\\\\"version\\\\":\\\\"%s\\\\"}"\n' "\$v" > "$P/base/releases/\$v/run"; chmod 700 "$P/base/releases/\$v/run"
      ln -sfn "releases/\$v" "$P/base/current"; echo "Upgraded to \$v";;
@@ -29,6 +31,7 @@ S
  chmod 700 "$P/bin/harnessdoctor-upgrade"; echo ok > "$P/mode"
  cat > "$P/fetch" <<S
 #!/bin/sh
+[ ! -f "$P/killfetch" ] || kill -9 \$PPID
 [ -f "$P/fix/\$1" ] || exit 1
 cp "$P/fix/\$1" "\$2"
 S
@@ -41,7 +44,7 @@ release() { # VERSION [wrong-sum]
 }
 request() { printf '%s' "$1" > "$P/data/upgrade-request.json"; chmod 600 "$P/data/upgrade-request.json"; }
 good() { printf '{"version":"%s","nonce":"0123456789abcdef0123456789abcdef","at":1797950000,"by":"owner"}' "$1"; }
-apply() { HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 && rc=0 || rc=$?; }
+apply() { HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 && rc=0 || rc=$?; }
 state() { sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$P/base/state/upgrade-status.json" 2>/dev/null || true; }
 version() { "$P/base/current/run" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 called() { [ -e "$P/helper-called" ] && echo yes || echo no; }
@@ -91,11 +94,44 @@ check "no request: exit" "$rc" 0; check "no request: no status" "$(state)" ""
 
 # A lock held by a live process is waited for; one a dead process left is taken over.
 fresh; release 0.6.3; request "$(good 0.6.3)"; sleep 30 & live=$!
-mkdir "$P/base/state/upgrade-apply.lock"; echo "$live" > "$P/base/state/upgrade-apply.lock/pid"; apply
+ln -s "$live" "$P/base/state/upgrade-apply.lock"; apply
 check "lock held: exit" "$rc" 75; check "lock held: request kept" "$(taken)" kept; check "lock held: helper" "$(called)" no
 kill "$live" 2>/dev/null || true; wait "$live" 2>/dev/null || true
-echo 99999999 > "$P/base/state/upgrade-apply.lock/pid"; apply
+rm -f "$P/base/state/upgrade-apply.lock"; ln -s 99999999 "$P/base/state/upgrade-apply.lock"; apply
 check "stale lock: state" "$(state)" succeeded; check "stale lock: released" "$([ -e "$P/base/state/upgrade-apply.lock" ] && echo held || echo free)" free
+
+
+# Eight runs started at once: one does the work.
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo 1 > "$P/pause"
+pids=
+for i in 1 2 3 4 5 6 7 8; do HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out.$i" 2>&1 & pids="$pids $!"; done
+for p in $pids; do wait "$p" || true; done
+check "concurrent: helper runs" "$(wc -l < "$P/calls" | tr -d ' ')" 1
+check "concurrent: state" "$(state)" succeeded; check "concurrent: running" "$(version)" 0.6.3
+check "concurrent: no lock left" "$([ -e "$P/base/state/upgrade-apply.lock" ] || [ -L "$P/base/state/upgrade-apply.lock" ] && echo left || echo none)" none
+
+# While the work is under way the request stays, the status says running and a beat is kept.
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo 3 > "$P/pause"
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
+n=0; while [ ! -e "$P/helper-called" ] && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done
+check "in flight: request still there" "$(taken)" kept; check "in flight: status" "$(state)" running
+check "in flight: beat kept" "$([ -f "$P/base/state/upgrade-heartbeat" ] && echo yes || echo no)" yes
+wait "$job" || true
+check "in flight: done" "$(state)" succeeded; check "in flight: request taken at the end" "$(taken)" taken
+
+# A run killed at the download or while applying leaves running, never success; the next run says interrupted and does not run it again.
+fresh; release 0.6.3; request "$(good 0.6.3)"; touch "$P/killfetch"; apply
+check "killed in the download: state" "$(state)" running; check "killed in the download: request kept" "$(taken)" kept
+rm -f "$P/killfetch"; apply
+check "after the download: state" "$(state)" interrupted; check "after the download: request taken" "$(taken)" taken
+check "after the download: not run" "$(called)" no; check "after the download: version" "$(version)" 0.6.2
+check "after the download: staging cleaned" "$(ls "$P/base/state" | grep -c '^apply\.' || true)" 0
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo killapply > "$P/mode"; apply
+check "killed while applying: state" "$(state)" running; check "killed while applying: helper once" "$(wc -l < "$P/calls" | tr -d ' ')" 1
+echo ok > "$P/mode"; apply
+check "after applying: state" "$(state)" interrupted; check "after applying: not run again" "$(wc -l < "$P/calls" | tr -d ' ')" 1
+check "after applying: request taken" "$(taken)" taken
+check "after applying: the log says why" "$(grep -c 'stopped before it finished' "$P/base/state/upgrade-status.json")" 1
 
 # An untrusted settings file is refused outright.
 fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/upgrade.env"; apply

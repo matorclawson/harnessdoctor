@@ -70,19 +70,33 @@ now() { date +%s; }
 # Nothing waiting is not an error: the job may run for a file that was already taken.
 [ -e "$req" ] || [ -L "$req" ] || exit 0
 
-# One apply at a time, whatever starts it: a lock only root controls, left by a dead
-# process is taken over, one held by a live one is waited for by the next run.
+# One apply at a time, whatever starts it. The lock is a link whose target is the
+# holder's process number: creating it is one step, so there is no moment at which a
+# lock exists without saying who holds it. A lock whose holder is dead is moved
+# away in one step and only if it still names the holder judged dead.
 lock=$base/state/upgrade-apply.lock
-if ! mkdir "$lock" 2>/dev/null; then
- other=$(cat "$lock/pid" 2>/dev/null || true)
+take() { ln -s "$$" "$lock" 2>/dev/null; }
+if ! take; then
+ other=$(readlink "$lock" 2>/dev/null || true)
  case "$other" in ''|*[!0-9]*) other=;; esac
- if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then echo "An upgrade is already being applied (pid $other)." >&2; exit 75; fi
- rm -rf "$lock"
- mkdir "$lock" || exit 75
+ if [ -z "$other" ] || kill -0 "$other" 2>/dev/null; then echo "An upgrade is already being applied (pid ${other:-unknown})." >&2; exit 75; fi
+ gone=$lock.dead.$$
+ mv "$lock" "$gone" 2>/dev/null || exit 75
+ if [ "$(readlink "$gone" 2>/dev/null || true)" != "$other" ]; then
+  # That was another run's live lock, taken in the moment between looking and moving.
+  mv -n "$gone" "$lock" 2>/dev/null || true
+  exit 75
+ fi
+ rm -f "$gone"
+ take || exit 75
 fi
-echo $$ > "$lock/pid"
 stage=
-cleanup() { [ -z "$stage" ] || rm -rf "$stage"; rm -rf "$lock"; }
+beat=
+cleanup() {
+ [ -z "$beat" ] || kill "$beat" 2>/dev/null || true
+ [ -z "$stage" ] || rm -rf "$stage"
+ if [ "$(readlink "$lock" 2>/dev/null || true)" = "$$" ]; then rm -f "$lock"; fi
+}
 trap cleanup EXIT
 
 from=unknown to=unknown
@@ -103,6 +117,21 @@ write_status() {
 }
 # refuse WHY: the request is taken and nothing is changed.
 refuse() { note "Refused: $*"; write_status refused; rm -f "$req"; echo "$*" >&2; exit 0; }
+
+# A run that holds the lock is the only one. If the status still says an earlier run
+# was working, that run died without finishing (the lock was its, and it is gone):
+# say so, never guess how far it got, and do not run the request again by itself.
+prev=$(sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$status" 2>/dev/null | head -n 1 || true)
+case "$prev" in
+ running|queued)
+  from=$(sed -n 's/.*"from":"\([^"]*\)".*/\1/p' "$status" | head -n 1); to=$(sed -n 's/.*"to":"\([^"]*\)".*/\1/p' "$status" | head -n 1)
+  [ -n "$from" ] || from=unknown; [ -n "$to" ] || to=unknown
+  note "An earlier upgrade stopped before it finished. Check the server, then ask again."
+  write_status interrupted
+  rm -rf "$base"/state/apply.* 2>/dev/null || true
+  rm -f "$req"
+  exit 0;;
+esac
 
 # The request: a regular file the service account owns, small, and exactly the
 # shape the server writes.
@@ -132,6 +161,14 @@ get() {
  else curl --proto '=https' --tlsv1.2 -fsSL --max-time 600 --max-filesize 67108864 -o "$stage/$1" "$origin/v$to/$1"
  fi
 }
+# While this run works it says so every few seconds, in a file only root writes, so
+# that a status of running with no recent beat is known to be a dead run.
+beatfile=$base/state/upgrade-heartbeat
+every=5
+[ -z "$prefix" ] || every=${HARNESSDOCTOR_APPLY_BEAT:-5}
+parent=$$
+( while kill -0 "$parent" 2>/dev/null; do now > "$beatfile.$parent" && chmod 644 "$beatfile.$parent" && mv -f "$beatfile.$parent" "$beatfile"; sleep "$every"; done ) &
+beat=$!
 write_status running
 note "Fetching $to from github.com/rodriveracom/harnessdoctor"
 get "$sums" >/dev/null 2>&1 || { note "Could not fetch $sums"; write_status refused; rm -f "$req"; exit 0; }
@@ -141,7 +178,6 @@ listed=$(awk -v n="$zip" '$2==n||$2=="*"n{print $1}' "$stage/$sums" | head -n 1)
 note "Checked $zip against $sums"
 # The release's own checksums file is named as harnessdoctor-upgrade expects it.
 cp "$stage/$sums" "$stage/SHA256SUMS" 2>/dev/null || true
-rm -f "$req"
 out=$base/state/upgrade-apply.out
 if "$helper" "$stage/$zip" > "$out" 2>&1; then rc=0; else rc=$?; fi
 while IFS= read -r line; do note "$line"; done < "$out"
@@ -150,3 +186,5 @@ if [ "$rc" = 0 ] && [ "$now_version" = "$to" ]; then write_status succeeded
 elif grep -q 'ROLLBACK FAILED' "$out"; then write_status rollback-failed
 else write_status rolled-back
 fi
+# The request is the claim on this upgrade, and it stays until the work is done.
+rm -f "$req"

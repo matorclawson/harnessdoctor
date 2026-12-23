@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -108,17 +109,17 @@ func TestOnlyTheLatestNewerReleaseCanBeRequestedAndOnlyOnce(t *testing.T) {
 	currentVersion = func() string { return "0.6.2" }
 	defer func() { currentVersion = was }()
 	u := &updater{fetch: func(context.Context, string) ([]byte, error) { return release("v0.6.3", ""), nil }}
-	dir := t.TempDir()
-	if err := u.requestUpgrade(dir, "0.6.3", "owner"); err == nil {
+	dir, base := t.TempDir(), t.TempDir()
+	if err := u.requestUpgrade(dir, base, "0.6.3", "owner"); err == nil {
 		t.Fatal("a release nothing has read was accepted")
 	}
 	u.latest(context.Background(), false)
 	for _, v := range []string{"0.6.4", "0.6.2", "0.6.1", "../0.6.3", "0.6.3 ", "v0.6.3", ""} {
-		if err := u.requestUpgrade(dir, v, "owner"); err == nil {
+		if err := u.requestUpgrade(dir, base, v, "owner"); err == nil {
 			t.Errorf("%q was accepted", v)
 		}
 	}
-	if err := u.requestUpgrade(dir, "0.6.3", "owner"); err != nil {
+	if err := u.requestUpgrade(dir, base, "0.6.3", "owner"); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, requestName))
@@ -133,7 +134,7 @@ func TestOnlyTheLatestNewerReleaseCanBeRequestedAndOnlyOnce(t *testing.T) {
 	if info, _ := os.Stat(filepath.Join(dir, requestName)); info.Mode().Perm() != 0600 {
 		t.Fatalf("mode %o", info.Mode().Perm())
 	}
-	if err := u.requestUpgrade(dir, "0.6.3", "owner"); err == nil || !strings.Contains(err.Error(), "already waiting") {
+	if err := u.requestUpgrade(dir, base, "0.6.3", "owner"); err == nil || !strings.Contains(err.Error(), "already waiting") {
 		t.Fatalf("a second request: %v", err)
 	}
 	if !waitingRequest(dir) {
@@ -182,12 +183,12 @@ func TestUpgradeStatusIsReadOnlyFromTheRootOwnedFile(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		many = append(many, "line")
 	}
-	b, _ := json.Marshal(map[string]any{"state": "running", "log": many})
+	b, _ := json.Marshal(map[string]any{"state": "succeeded", "log": many})
 	write(string(b))
 	if s := readUpgradeStatus(base); s == nil || len(s.Log) != 40 {
 		t.Fatalf("%+v", s)
 	}
-	write(`{"state":"running","log":["` + strings.Repeat("x", 70<<10) + `"]}`)
+	write(`{"state":"succeeded","log":["` + strings.Repeat("x", 70<<10) + `"]}`)
 	if readUpgradeStatus(base) != nil {
 		t.Fatal("an oversize file was read")
 	}
@@ -229,5 +230,116 @@ func TestOnlyTheOwnerWithTheFormTokenCanCheckOrRequest(t *testing.T) {
 	}
 	if code, _ := b.do("POST", "/settings/updates/check", url.Values{"csrf": {csrf}}); code != 303 {
 		t.Errorf("check: %d", code)
+	}
+}
+
+func TestTheRequestAppearsWholeOrNotAtAll(t *testing.T) {
+	was := currentVersion
+	currentVersion = func() string { return "0.6.2" }
+	defer func() { currentVersion = was; beforePublish = nil }()
+	u := &updater{fetch: func(context.Context, string) ([]byte, error) { return release("v0.6.3", ""), nil }}
+	u.latest(context.Background(), false)
+	dir, base := t.TempDir(), t.TempDir()
+	// While the request is written and synced under another name, a job watching the
+	// real name sees nothing; once published, what it reads is the whole request.
+	beforePublish = func() {
+		if waitingRequest(dir) {
+			t.Error("the request was visible before it was complete")
+		}
+	}
+	if err := u.requestUpgrade(dir, base, "0.6.3", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, requestName))
+	var m map[string]any
+	if json.Unmarshal(b, &m) != nil || len(m) != 4 {
+		t.Fatalf("what the job reads: %q", b)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Fatalf("a temporary file was left: %v", entries)
+	}
+	// Many clicks at once make one request.
+	os.Remove(filepath.Join(dir, requestName))
+	beforePublish = nil
+	results := make(chan error, 12)
+	for i := 0; i < 12; i++ {
+		go func() { results <- u.requestUpgrade(dir, base, "0.6.3", "owner") }()
+	}
+	won := 0
+	for i := 0; i < 12; i++ {
+		if <-results == nil {
+			won++
+		}
+	}
+	if won != 1 {
+		t.Fatalf("%d requests were accepted", won)
+	}
+	if entries, _ = os.ReadDir(dir); len(entries) != 1 {
+		t.Fatalf("temporary files were left: %v", entries)
+	}
+}
+
+func writeStatus(t *testing.T, base, state string, beat time.Time) {
+	t.Helper()
+	os.MkdirAll(filepath.Join(base, "state"), 0755)
+	os.WriteFile(filepath.Join(base, "state", "upgrade-status.json"), []byte(`{"state":"`+state+`","from":"0.6.2","to":"0.6.3","at":1,"log":["x"]}`), 0644)
+	hb := filepath.Join(base, "state", "upgrade-heartbeat")
+	os.Remove(hb)
+	if !beat.IsZero() {
+		os.WriteFile(hb, []byte(strconv.FormatInt(beat.Unix(), 10)+"\n"), 0644)
+	}
+}
+
+func TestAWorkingStatusWithoutARecentBeatIsInterruptedNeverSuccess(t *testing.T) {
+	base := t.TempDir()
+	now := time.Now()
+	for _, c := range []struct {
+		name  string
+		state string
+		beat  time.Time
+		want  string
+	}{
+		{"running with a fresh beat", "running", now.Add(-10 * time.Second), "running"},
+		{"running with an old beat", "running", now.Add(-5 * time.Minute), "interrupted"},
+		{"running with no beat", "running", time.Time{}, "interrupted"},
+		{"queued with no beat", "queued", time.Time{}, "interrupted"},
+		{"succeeded needs no beat", "succeeded", time.Time{}, "succeeded"},
+		{"rolled back needs no beat", "rolled-back", time.Time{}, "rolled-back"},
+		{"the helper's own interrupted", "interrupted", time.Time{}, "interrupted"},
+	} {
+		writeStatus(t, base, c.state, c.beat)
+		s := readUpgradeStatusAt(base, now)
+		if s == nil || s.State != c.want {
+			t.Errorf("%s: %+v", c.name, s)
+		}
+	}
+	// A beat that is not a time is no beat.
+	writeStatus(t, base, "running", time.Time{})
+	os.WriteFile(filepath.Join(base, "state", "upgrade-heartbeat"), []byte("soon"), 0644)
+	if s := readUpgradeStatusAt(base, now); s.State != "interrupted" {
+		t.Errorf("a made-up beat: %+v", s)
+	}
+}
+
+func TestNoRequestWhileTheHelperIsAtWork(t *testing.T) {
+	was := currentVersion
+	currentVersion = func() string { return "0.6.2" }
+	defer func() { currentVersion = was }()
+	u := &updater{fetch: func(context.Context, string) ([]byte, error) { return release("v0.6.3", ""), nil }}
+	u.latest(context.Background(), false)
+	dir, base := t.TempDir(), t.TempDir()
+	// The helper has taken the request and is applying it: no request file, a fresh beat.
+	writeStatus(t, base, "running", time.Now())
+	if err := u.requestUpgrade(dir, base, "0.6.3", "owner"); err == nil || !strings.Contains(err.Error(), "already running") {
+		t.Fatalf("a second request during the apply: %v", err)
+	}
+	if waitingRequest(dir) {
+		t.Fatal("a request was written")
+	}
+	// Once it is interrupted, or done, a new request is accepted.
+	writeStatus(t, base, "running", time.Now().Add(-10*time.Minute))
+	if err := u.requestUpgrade(dir, base, "0.6.3", "owner"); err != nil {
+		t.Fatalf("after an interruption: %v", err)
 	}
 }

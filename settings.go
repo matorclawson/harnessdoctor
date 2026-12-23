@@ -87,7 +87,7 @@ func (a *access) updateView(r *http.Request, f *fleet) updateView {
 // requestUpgrade is the owner's click on Upgrade: the intent to install the latest
 // release, written for the helper. The caller has checked the owner and the form token.
 func (a *access) requestUpgrade(w http.ResponseWriter, r *http.Request, f *fleet) {
-	if err := a.updates.requestUpgrade(filepath.Dir(f.path), r.FormValue("version"), "owner"); err != nil {
+	if err := a.updates.requestUpgrade(filepath.Dir(f.path), upgradeBase(), r.FormValue("version"), "owner"); err != nil {
 		a.showAccount(w, r, f, a.session(r, "owner"), 409, accountView{Tab: "updates", Message: err.Error()})
 		return
 	}
