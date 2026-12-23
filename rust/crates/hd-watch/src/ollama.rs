@@ -330,10 +330,11 @@ mod tests {
             let mut buf = [0u8; 4096];
             let _ = c.read(&mut buf);
             let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n");
-            // It trickles for 30 seconds if it is not given up on. The ceiling below
-            // sits far from both that and the deadline, so a loaded host does not
-            // decide the result: the client must give up near its deadline, not
-            // when the server runs out.
+            // It trickles for 30 seconds if it is not given up on. What the test proves
+            // is that the client stops at its deadline, with the error saying so, and
+            // does not read the whole stream: it returns within 15 seconds, half what
+            // the stream would take, with room for a loaded host. It does not prove
+            // how near to the 1 second deadline the client returns.
             for _ in 0..300 {
                 if c.write_all(b"x").is_err() {
                     break;
