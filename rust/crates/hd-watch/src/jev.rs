@@ -272,11 +272,13 @@ pub fn request(nonce: &str, q: &Snapshot) -> Json {
     truth.subject = String::new();
     let mut before = q.before.clone();
     before.subject = String::new();
-    let chars: Vec<char> = q.screen.chars().collect();
-    let tail: String = chars[chars.len().saturating_sub(HOSTED_SCREEN_CHARS)..]
+    // The whole screen has its secrets cut out first, and only then is its end taken, so
+    // that no secret can be cut in two with its tail left in the part that is sent.
+    let clean: Vec<char> = redact(&q.screen).chars().collect();
+    let tail: String = clean[clean.len().saturating_sub(HOSTED_SCREEN_CHARS)..]
         .iter()
         .collect();
-    let state = prompt::user(nonce, &seat_label(&q.seat), &redact(&tail), &truth, &before);
+    let state = prompt::user(nonce, &seat_label(&q.seat), &tail, &truth, &before);
     Json::Obj(vec![
         ("model".into(), Json::Str(MODEL.into())),
         ("state".into(), Json::Str(state)),
@@ -490,6 +492,26 @@ mod tests {
             "{}",
             body.matches('x').count()
         );
+    }
+
+    #[test]
+    fn a_secret_that_straddles_the_cut_is_redacted_first() {
+        // The secret begins before the last 2000 characters and ends inside them.
+        let secret = "Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZjEyMzQ";
+        // 43 characters long, with 23 of them inside the end that is kept: 1977 more follow.
+        let screen = format!("a a a token {secret} {}\nlast line", "b ".repeat(983));
+        let q = Snapshot {
+            seat: "s".into(),
+            screen,
+            truth: Truth::default(),
+            before: Truth::default(),
+            evidence: String::new(),
+            at: 0,
+        };
+        let body = request("n", &q).encode();
+        assert!(!body.contains("2Nzg5MGFiY2RlZjEyMzQ"), "{body}");
+        assert!(!body.contains("Zm9vYmFy"), "{body}");
+        assert!(body.contains("last line"), "{body}");
     }
 
     #[test]
