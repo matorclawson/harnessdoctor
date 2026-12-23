@@ -72,6 +72,12 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 			u.ran(model, effortName(v.Payload.ThreadSettings.Effort), t.Unix())
 		}
 		return
+	// A switch of model shows before the next reply names it. It starts no turn.
+	case cli == "Claude Code" && v.Type == "user" && !v.IsSidechain && claudeSwitch(v.Message.Content) != "":
+		model := claudeSwitch(v.Message.Content)
+		*window = claudeWindow(model)
+		u.ran(model, u.Effort, t.Unix())
+		return
 	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_started", cli == "Claude Code" && v.Type == "user":
 		u.TurnStart = t.UnixMilli()
 		return
@@ -93,14 +99,6 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 			*window = v.Payload.Info.Window
 		}
 	case "Claude Code":
-		// A switch of model shows before the next reply names it.
-		if v.Type == "user" && !v.IsSidechain {
-			if model := claudeSwitch(v.Message.Content); model != "" {
-				*window = claudeWindow(model)
-				u.ran(model, u.Effort, t.Unix())
-			}
-			return
-		}
 		if v.Type != "assistant" || v.Message.Usage == nil || v.IsSidechain || v.Message.Model == "<synthetic>" {
 			return
 		}
