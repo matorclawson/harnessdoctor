@@ -271,6 +271,7 @@ type transcript struct {
 	config          string // the folder its harness is configured from, if told
 	started         int64  // when the process asked about it began
 	model           string // of an agy process, from its arguments
+	talk            string // the transcript of the conversation an agy process holds
 	// unknown: the lookup could not be made (the process table or a process's
 	// start time was unreadable), as against made and finding no transcript.
 	unknown bool
