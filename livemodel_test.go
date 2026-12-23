@@ -116,3 +116,24 @@ func TestAgyConversationGivesModelAndContext(t *testing.T) {
 		t.Fatalf("%+v", u)
 	}
 }
+
+func TestASecondAgyReplyInTheSameSecondCounts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	line := func(at, tokens string) string {
+		return `{"created_at":"2026-12-23T10:00:00.` + at + `Z","model":"gemini-4-neon-high","input_tokens":` + tokens + "}\n"
+	}
+	log := transcript{cli: "agy", talk: path, started: 7}
+	read := func(text string, prev Seat) Seat {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var s Seat
+		readAgy(context.Background(), log, prev, &s)
+		return s
+	}
+	first := read(line("1", "100"), Seat{})
+	first.Started = 7
+	if next := read(line("1", "100")+line("2", "200"), first); first.Usage.Tokens != 100 || next.Usage.Tokens != 200 {
+		t.Fatalf("%d then %d", first.Usage.Tokens, next.Usage.Tokens)
+	}
+}

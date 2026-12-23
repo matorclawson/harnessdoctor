@@ -114,10 +114,12 @@ func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
 	// The model and the context are ordered apart: a status line moves the model
 	// ahead of the replies, which still count their context.
 	if model, effort, tokens, at := agyTurn(log.talk); model != "" {
-		if at > s.Usage.ModelAt {
+		// Times are whole seconds, and the latest record of the transcript is
+		// the newest of its second.
+		if at >= s.Usage.ModelAt {
 			s.Usage.ran(model, effort, at)
 		}
-		if at > s.Usage.At {
+		if at >= s.Usage.At {
 			s.Usage.At, s.Usage.Tokens = at, tokens
 		}
 	}
