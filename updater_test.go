@@ -203,7 +203,7 @@ func TestOnlyTheOwnerWithTheFormTokenCanCheckOrRequest(t *testing.T) {
 	b := s.owner()
 	s.pair(b, true)
 	_, page := b.do("GET", "/settings?tab=updates", nil)
-	for _, want := range []string{"Version 0.6.3 is available.", "Notes here", "Check for updates", "not installed on this server"} {
+	for _, want := range []string{"Version 0.6.3 is available.", "Notes here", "Check for updates", "not installed on this server", "SHA-256 integrity verified, not signed."} {
 		if !strings.Contains(page, want) {
 			t.Errorf("Updates lacks %q", want)
 		}
