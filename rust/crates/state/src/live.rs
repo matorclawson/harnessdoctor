@@ -191,10 +191,11 @@ fn running(line: &str) -> bool {
         return rest.starts_with("Working (")
             || rest.starts_with("Waiting for background terminal (");
     }
-    // agy: the hint at the end of its status line, and its queue.
-    (l.trim_end().ends_with("esc to cancel")
-        && !l.starts_with('⏺')
-        && !l.contains("Enter to select"))
+    // agy: the hint that opens or ends its status line, and its queue.
+    l.starts_with("esc to cancel ")
+        || (l.trim_end().ends_with("esc to cancel")
+            && !l.starts_with('⏺')
+            && !l.contains("Enter to select"))
         || l.starts_with("Press up to edit queued messages")
 }
 

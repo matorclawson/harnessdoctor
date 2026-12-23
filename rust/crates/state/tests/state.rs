@@ -53,6 +53,16 @@ fn captured_agy_screens() {
     let trust = include_str!("../../../../tests/screens/agy-trust-modal.txt");
     assert_eq!(state(idle), State::Idle);
     assert_eq!(state(trust), State::Modal);
+    let working = State::Working(Work::Screen);
+    let cancel = include_str!("../../../../tests/screens/agy-cancel.txt");
+    assert_eq!(state(cancel), working);
+    // Its status line says so without the spinner too.
+    assert_eq!(state(&cancel.replace('⣷', " ")), working);
+    let queued = include_str!("../../../../tests/screens/agy-queued.txt");
+    assert_eq!(state(queued), working);
+    assert_eq!(state(&queued.replace('⣻', " ")), working);
+    let finished = include_str!("../../../../tests/screens/agy-finished-thought.txt");
+    assert_eq!(state(finished), State::Idle);
 }
 
 #[test]
