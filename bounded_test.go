@@ -160,3 +160,65 @@ func TestAQuotaStandsWhileTheTranscriptCannotBeRead(t *testing.T) {
 		}
 	}
 }
+
+// The collector and the activity reader start reads side by side: one still
+// running counts against the cap as much as one that is late.
+func TestReadsRunningCountAgainstTheCap(t *testing.T) {
+	before, limit, retry := reads, readLimit, readRetry
+	reads = &stuck{out: map[string]int{}, until: map[string]time.Time{}, taken: readsOut - 1}
+	readLimit, readRetry = 50*time.Millisecond, 0
+	release, started, first := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(first)
+		byDeadline("/Volumes/one/log", "a test read", func() int { close(started); <-release; return 1 })
+	}()
+	<-started
+	if _, ok := byDeadline("/Volumes/two/log", "a test read", func() int { t.Error("started over the cap"); return 1 }); ok {
+		t.Fatal("admitted over the cap")
+	}
+	<-first
+	close(release)
+	for reads.outOf("/Volumes/one") {
+		time.Sleep(time.Millisecond)
+	}
+	if _, ok := byDeadline("/Volumes/two/log", "a test read", func() int { return 1 }); !ok {
+		t.Fatal("the slot was not given back")
+	}
+	reads, readLimit, readRetry = before, limit, retry
+}
+
+func TestTheStoppingCollectorDoesNotWaitForAnActivityRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	started, release := make(chan struct{}), make(chan struct{})
+	real, limit, retry := openFile, readLimit, readRetry
+	readLimit, readRetry = 50*time.Millisecond, 0
+	openFile = func(name string, flag int, mode os.FileMode) (*os.File, error) {
+		if name == path {
+			close(started)
+			<-release
+		}
+		return real(name, flag, mode)
+	}
+	defer func() {
+		close(release)
+		for reads.outOf(volumeKey(path)) {
+			time.Sleep(time.Millisecond)
+		}
+		openFile, readLimit, readRetry = real, limit, retry
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sharer := &activitySharer{post: func(ctx context.Context, _ profile, _ activityReport) (activityAnswer, error) {
+		return activityAnswer{On: true, Grant: "test"}, ctx.Err()
+	}}
+	sharer.step(ctx, profile{}, []Target{{ID: "a"}}, map[string]transcript{"a": {cli: "Codex", path: path}}, time.Now())
+	<-started
+	cancel()
+	stopped := make(chan struct{})
+	go func() { sharer.done.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(20 * readLimit):
+		t.Fatal("the stop waits for the read")
+	}
+}

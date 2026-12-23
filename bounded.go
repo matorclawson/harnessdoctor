@@ -20,14 +20,14 @@ var (
 	readRetry = 30 * time.Second // after a late job has returned
 )
 
-// Jobs left behind, over all volumes, before no more are started: each holds a
-// thread of this process.
+// Jobs that have not returned, over all volumes, before no more are started:
+// each left behind holds a thread of this process.
 const readsOut = 16
 
 type stuck struct {
 	mu    sync.Mutex
 	out   map[string]int // by volume, jobs past their deadline and not returned
-	late  int            // the sum of out
+	taken int            // jobs started and not returned, late or not
 	until map[string]time.Time
 }
 
@@ -49,9 +49,12 @@ func volumeKey(path string) string {
 // it for the log.
 func byDeadline[T any](path, what string, job func() T) (T, bool) {
 	var none T
-	key := volumeKey(path)
+	key, reads := volumeKey(path), reads // tests replace it
 	reads.mu.Lock()
-	refused := reads.out[key] > 0 || reads.late >= readsOut || time.Now().Before(reads.until[key])
+	refused := reads.out[key] > 0 || reads.taken >= readsOut || time.Now().Before(reads.until[key])
+	if !refused {
+		reads.taken++ // under the same lock as the check
+	}
 	reads.mu.Unlock()
 	if refused {
 		return none, false
@@ -62,8 +65,8 @@ func byDeadline[T any](path, what string, job func() T) (T, bool) {
 		reads.mu.Lock()
 		defer reads.mu.Unlock()
 		done <- v
+		reads.taken--
 		if behind {
-			reads.late--
 			if reads.out[key]--; reads.out[key] == 0 {
 				delete(reads.out, key)
 				reads.until[key] = time.Now().Add(readRetry)
@@ -86,7 +89,6 @@ func byDeadline[T any](path, what string, job func() T) (T, bool) {
 	default:
 	}
 	behind = true
-	reads.late++
 	reads.out[key]++
 	log.Printf("collector: %s timed out, so %s is left alone until it answers; on macOS check Privacy & Security, Files and Folders, Removable Volumes. Its rows keep what they showed", what, key)
 	return none, false
