@@ -219,6 +219,16 @@ fn reasons() {
             "Waiting on merge. The review was approved.",
             Code::WaitingMerge,
         ),
+        (
+            "The build completed and I am waiting on the operator.",
+            Code::BlockedOperator,
+        ),
+        ("Review completed, waiting on merge.", Code::WaitingMerge),
+        (
+            "I was waiting on review, but now I am waiting on merge.",
+            Code::WaitingMerge,
+        ),
+        ("All merged, waiting on review.", Code::WaitingReview),
     ] {
         assert_eq!(code(text), Some(want), "{text}");
     }
@@ -235,9 +245,13 @@ fn reasons() {
         "Waiting on review. Queue clear.",
         "Review is not required; waiting on review was resolved.",
         "Waiting on merge. It has landed.",
+        "Waiting on review, queue clear.",
+        "Waiting on merge and it has landed.",
     ] {
         assert_eq!(code(text), None, "{text}");
     }
+    let split = reason::read("#117 is ready, waiting on merge until 19:33Z.", &[]).unwrap();
+    assert_eq!((split.request, split.until), (Some(117), Some((19, 33))));
     let old = "Waiting on review. One. Two. Three. Four. Five. Six.";
     assert_eq!(code(old), None);
 }

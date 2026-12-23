@@ -153,13 +153,15 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
     let mut waits: Vec<Reason> = Vec::new();
     let mut done: Option<Reason> = None;
     let mut unclear = false;
-    for sentence in last {
-        let l = sentence.to_lowercase();
+    // A sentence can report one thing as over and another as current, so each of
+    // its clauses is read by itself.
+    let last: Vec<String> = last.iter().map(|s| s.to_lowercase()).collect();
+    for (whole, l) in last.iter().flat_map(|s| clauses(s).map(move |c| (s, c))) {
         // A sentence that says something is over, or denies it, ends the waits
         // it speaks of and no others. One that only says "it" may mean any.
-        if over(&l) {
+        if over(l) {
             let before = waits.len();
-            waits.retain(|w| !speaks_of(&l, w));
+            waits.retain(|w| !speaks_of(l, w));
             if before == waits.len() && before > 0 {
                 unclear |= ["it ", "that ", "this "].iter().any(|p| l.starts_with(p));
             }
@@ -168,7 +170,7 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
             }
             continue;
         }
-        let waited = seats.iter().find(|s| waits_for(&l, &s.to_lowercase()));
+        let waited = seats.iter().find(|s| waits_for(l, &s.to_lowercase()));
         let found = CODES.iter().find(|(code, _, phrases)| match code {
             Code::WaitingSeat => waited.is_some(),
             _ => phrases.iter().any(|p| l.contains(p)),
@@ -178,11 +180,16 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
         };
         let reason = Reason {
             code,
-            request: request(&l),
+            // A number of another clause counts only if it is the sentence's one.
+            request: request(l).or_else(|| {
+                (whole.matches('#').count() == 1)
+                    .then(|| request(whole))
+                    .flatten()
+            }),
             seat: waited
                 .filter(|_| code == Code::WaitingSeat)
                 .map(|s| s.to_string()),
-            until: until(&l),
+            until: until(l).or_else(|| until(whole)),
         };
         if code == Code::DoneReady {
             done = Some(reason);
@@ -197,6 +204,15 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
     }
     // By rank; of two of one rank, the later.
     waits.into_iter().rev().min_by_key(|r| r.code).or(done)
+}
+
+fn clauses(sentence: &str) -> impl Iterator<Item = &str> {
+    sentence
+        .split(", ")
+        .flat_map(|c| c.split(" and "))
+        .flat_map(|c| c.split(" but "))
+        .flat_map(|c| c.split(" so "))
+        .map(str::trim)
 }
 
 /// Sentences of the reply's own words: code blocks, quotations, quoted and
