@@ -22,10 +22,10 @@ type stuck struct {
 
 var reads = &stuck{out: map[string]bool{}}
 
-// bounded runs a job and waits for it no longer than readLimit. The job must
+// byDeadline runs a job and waits for it no longer than readLimit. The job must
 // only read what it is given and return what it found: one that is left behind
 // finishes, if ever, with nobody listening. what names it for the log.
-func bounded[T any](key, what string, job func() T) (T, bool) {
+func byDeadline[T any](key, what string, job func() T) (T, bool) {
 	var none T
 	reads.mu.Lock()
 	waiting := reads.out[key]

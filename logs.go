@@ -373,7 +373,7 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	found, unknown := map[string]transcript{}, []string{}
 	pathless := map[string]transcript{} // an agy process with no log open still has its model and start
 	for id, h := range rows {
-		t, ok := bounded("find "+h.CLI+" "+strconv.Itoa(h.PID), "finding the transcript of "+id, func() transcript {
+		t, ok := byDeadline("find "+h.CLI+" "+strconv.Itoa(h.PID), "finding the transcript of "+id, func() transcript {
 			if h.CLI != "agy" {
 				return logOf(home, h, began, open)
 			}
@@ -433,7 +433,7 @@ func unshared(found map[string]transcript, c Config) (map[string]transcript, []s
 	rows := map[fileID]int{}
 	for _, t := range c.Seats {
 		if t.Log != "" {
-			v, _ := bounded("stat "+t.Log, "looking at the log of "+t.ID, func() fileID {
+			v, _ := byDeadline("stat "+t.Log, "looking at the log of "+t.ID, func() fileID {
 				if info, err := os.Stat(t.Log); err == nil {
 					v, _ := identity(info)
 					return v
@@ -448,7 +448,7 @@ func unshared(found map[string]transcript, c Config) (map[string]transcript, []s
 	files := map[string]fileID{}
 	var late []string
 	for id, t := range found {
-		v, ok := bounded("open "+t.path, "opening the transcript of "+id, func() fileID {
+		v, ok := byDeadline("open "+t.path, "opening the transcript of "+id, func() fileID {
 			f := openTranscript(t)
 			if f == nil {
 				return fileID{}

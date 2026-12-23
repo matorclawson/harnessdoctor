@@ -446,7 +446,7 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 	}
 	if t.Log != "" {
 		usage, window := s.Usage, s.Window
-		got, ok := bounded("tail "+t.Log, "reading the log of "+t.ID, func() (got struct {
+		got, ok := byDeadline("tail "+t.Log, "reading the log of "+t.ID, func() (got struct {
 			usage  Usage
 			window int
 			err    error
@@ -468,7 +468,7 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		found, _ := ctx.Value(logKey{}).(map[string]transcript)
 		log := found[t.ID]
 		kept, row := e.held().carried(t.ID, log.unknown, prev, s.At), s
-		read, ok := bounded("read "+t.ID+" "+log.path+" "+log.talk, "reading the transcript of "+t.ID, func() Seat {
+		read, ok := byDeadline("read "+t.ID+" "+log.path+" "+log.talk, "reading the transcript of "+t.ID, func() Seat {
 			v := row
 			readFound(ctx, t, kept, &v)
 			return v
