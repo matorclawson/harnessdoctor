@@ -250,8 +250,25 @@ fn reasons() {
     ] {
         assert_eq!(code(text), None, "{text}");
     }
-    let split = reason::read("#117 is ready, waiting on merge until 19:33Z.", &[]).unwrap();
-    assert_eq!((split.request, split.until), (Some(117), Some((19, 33))));
+    // A number and a time belong to the clause that names them, and to no other.
+    for (text, want) in [
+        (
+            "#117 is merged, waiting on review of #118 until 19:33Z.",
+            (Some(118), Some((19, 33))),
+        ),
+        (
+            "#117 is merged, waiting on review until 19:33Z.",
+            (None, Some((19, 33))),
+        ),
+        (
+            "The build runs until 19:33Z, waiting on review of #118.",
+            (Some(118), None),
+        ),
+        ("Waiting on merge of #5 after #6.", (None, None)),
+    ] {
+        let found = reason::read(text, &[]).unwrap();
+        assert_eq!((found.request, found.until), want, "{text}");
+    }
     let old = "Waiting on review. One. Two. Three. Four. Five. Six.";
     assert_eq!(code(old), None);
 }

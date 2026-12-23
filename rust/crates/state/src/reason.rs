@@ -156,7 +156,7 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
     // A sentence can report one thing as over and another as current, so each of
     // its clauses is read by itself.
     let last: Vec<String> = last.iter().map(|s| s.to_lowercase()).collect();
-    for (whole, l) in last.iter().flat_map(|s| clauses(s).map(move |c| (s, c))) {
+    for l in last.iter().flat_map(|s| clauses(s)) {
         // A sentence that says something is over, or denies it, ends the waits
         // it speaks of and no others. One that only says "it" may mean any.
         if over(l) {
@@ -180,16 +180,11 @@ pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
         };
         let reason = Reason {
             code,
-            // A number of another clause counts only if it is the sentence's one.
-            request: request(l).or_else(|| {
-                (whole.matches('#').count() == 1)
-                    .then(|| request(whole))
-                    .flatten()
-            }),
+            request: request(l),
             seat: waited
                 .filter(|_| code == Code::WaitingSeat)
                 .map(|s| s.to_string()),
-            until: until(l).or_else(|| until(whole)),
+            until: until(l),
         };
         if code == Code::DoneReady {
             done = Some(reason);
@@ -310,8 +305,9 @@ fn waits_for(l: &str, seat: &str) -> bool {
         })
 }
 
+/// The request a clause names, where it names one and no other.
 fn request(l: &str) -> Option<u32> {
-    l.match_indices('#').find_map(|(i, _)| {
+    let mut found = l.match_indices('#').filter_map(|(i, _)| {
         let digits: String = l[i + 1..]
             .chars()
             .take_while(char::is_ascii_digit)
@@ -320,7 +316,9 @@ fn request(l: &str) -> Option<u32> {
             .contains(&digits.len())
             .then(|| digits.parse().ok())
             .flatten()
-    })
+    });
+    let first = found.next()?;
+    found.all(|n| n == first).then_some(first)
 }
 
 /// "until 19:33Z".
