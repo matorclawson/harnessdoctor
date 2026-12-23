@@ -31,6 +31,8 @@ pub struct Seat {
     writes: Vec<u32>,
     before: Truth,
     active_ticks: u32,
+    /// Looks in a row, at the reads of the sockets, that showed a closed connection held.
+    dead_conn_reads: u32,
 }
 
 /// Write-tool calls on a screen, counted from the tool names the harnesses print.
@@ -90,6 +92,7 @@ impl Seat {
             writes: Vec::new(),
             before: Truth::default(),
             active_ticks: 0,
+            dead_conn_reads: 0,
         }
     }
 
@@ -132,6 +135,13 @@ impl Seat {
         }
         let mut decided = None;
         if look.tier2_due {
+            // The sockets are read on these looks only. A held connection counts when it
+            // is seen again and again; nothing seen, or a seat that stopped looking
+            // active, starts the count over.
+            self.dead_conn_reads = match look.dead_conns {
+                Some(n) if n > 0 && self.active_ticks > 0 => self.dead_conn_reads + 1,
+                _ => 0,
+            };
             let input = tier2::Input {
                 turns: &self.turns,
                 writes: &self.writes,
@@ -140,6 +150,7 @@ impl Seat {
                 active_ticks: self.active_ticks,
                 log_flat: look.log_flat,
                 dead_conns: look.dead_conns,
+                dead_conn_reads: self.dead_conn_reads,
             };
             decided = tier2::classify(&input);
             if self.active_ticks == 0 || look.truth != self.before {
@@ -242,6 +253,67 @@ mod tests {
             now,
             tier2_due,
         }
+    }
+
+    #[test]
+    fn a_connection_that_first_shows_on_the_sixth_tick_is_not_a_stalled_stream() {
+        let busy = "working (12s) esc to interrupt";
+        let truth = Truth {
+            head: "a".into(),
+            ..Truth::default()
+        };
+        let mut s = Seat::new(300);
+        let at = |s: &mut Seat, tick: u32, conns: Option<u32>| {
+            let mut l = look(busy, 100 + tick as i64 * 10, tick % 3 == 2);
+            l.truth = truth.clone();
+            l.dead_conns = conns;
+            l.log_flat = Some(true);
+            s.observe(&l, "%1", None)
+        };
+        // Ticks 0 to 4: nothing is held. On tick 5 (the sixth) a connection appears.
+        for tick in 0..5 {
+            let o = at(&mut s, tick, if tick % 3 == 2 { Some(0) } else { None });
+            assert!(
+                !o.verdict.blocker.contains("looks in a row"),
+                "{}",
+                o.verdict.blocker
+            );
+        }
+        let sixth = at(&mut s, 5, Some(2));
+        assert!(
+            !sixth.verdict.blocker.contains("looks in a row"),
+            "{}",
+            sixth.verdict.blocker
+        );
+        // Seen again on the next two reads, it has been held for a minute.
+        for tick in 6..8 {
+            at(&mut s, tick, None);
+        }
+        let seventh = at(&mut s, 8, Some(2));
+        assert!(
+            !seventh.verdict.blocker.contains("looks in a row"),
+            "{}",
+            seventh.verdict.blocker
+        );
+        for tick in 9..11 {
+            at(&mut s, tick, None);
+        }
+        let held = at(&mut s, 11, Some(2));
+        assert!(
+            held.verdict.blocker.contains("3 looks in a row"),
+            "{}",
+            held.verdict.blocker
+        );
+        // A read that finds none starts the count over.
+        for tick in 12..14 {
+            at(&mut s, tick, None);
+        }
+        let gone = at(&mut s, 14, Some(0));
+        assert!(
+            !gone.verdict.blocker.contains("looks in a row"),
+            "{}",
+            gone.verdict.blocker
+        );
     }
 
     #[test]

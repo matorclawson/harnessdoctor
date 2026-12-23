@@ -35,6 +35,9 @@ pub struct Input<'a> {
     /// How many sockets the server closed that the seat's processes still hold
     /// (CLOSE_WAIT); `None` where that could not be read.
     pub dead_conns: Option<u32>,
+    /// On how many looks in a row, the latest included, a closed connection was seen
+    /// held. A connection that has only just appeared is not a stalled stream.
+    pub dead_conn_reads: u32,
 }
 
 const SIMILAR: f64 = 0.85;
@@ -43,6 +46,10 @@ const SIMILAR: f64 = 0.85;
 /// before that is called a stalled stream: a minute at 10 seconds. A held
 /// closed connection is more than silence, so it needs less of it.
 pub const DEAD_CONN_TICKS: u32 = 6;
+
+/// Looks in a row that must each show a closed connection still held. The sockets are
+/// read every third tick, so three reads span a minute.
+pub const DEAD_CONN_READS: u32 = 3;
 
 /// Ticks of looking active with no change anywhere before that is called a
 /// spin: 5 minutes at 10 seconds. A long build changes nothing for a while, and
@@ -122,13 +129,15 @@ pub fn classify(i: &Input) -> Option<Verdict> {
         && unchanged
         && i.log_flat != Some(false)
         && i.dead_conns.is_some_and(|n| n > 0)
+        && i.dead_conn_reads >= DEAD_CONN_READS
     {
         return Some(Verdict::new(
             State::ZombieSpin,
             Action::Investigate,
             &format!(
-                "shown as active, nothing changes, and {} connection(s) the server closed are still held",
-                i.dead_conns.unwrap_or(0)
+                "shown as active, nothing changes, and {} connection(s) the server closed were seen still held on {} looks in a row",
+                i.dead_conns.unwrap_or(0),
+                i.dead_conn_reads
             ),
         ));
     }
@@ -170,6 +179,7 @@ mod tests {
             active_ticks: ticks,
             log_flat: flat,
             dead_conns: None,
+            dead_conn_reads: DEAD_CONN_READS,
         }
     }
 
@@ -194,6 +204,14 @@ mod tests {
             (State::ZombieSpin, Action::Investigate)
         );
         assert!(v.blocker.contains("2 connection(s)"), "{}", v.blocker);
+        assert!(v.blocker.contains("3 looks in a row"), "{}", v.blocker);
+        // A connection first seen on this look has not been held for a minute.
+        let mut fresh = input(&[], &[], &h, &h, DEAD_CONN_TICKS, None);
+        fresh.dead_conns = Some(2);
+        fresh.dead_conn_reads = 1;
+        assert_eq!(classify(&fresh), None);
+        fresh.dead_conn_reads = DEAD_CONN_READS - 1;
+        assert_eq!(classify(&fresh), None);
         // Logs still growing: the seat is working, whatever it holds.
         i.log_flat = Some(false);
         assert_eq!(classify(&i), None);

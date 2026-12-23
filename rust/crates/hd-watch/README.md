@@ -22,6 +22,10 @@ Three tiers, cheapest first:
    turns in a row), a collapse in reply length with no write calls, and the host's own
    ground truth: git HEAD and diff, unread mail where it can be counted, and whether the
    vendor transcripts (`~/.claude/projects`, `~/.codex/sessions`) have stopped growing.
+   A stalled stream is called only when a socket the server closed (CLOSE_WAIT) is seen still
+   held by the seat's processes on three reads in a row, about a minute, while the seat looks active
+   and nothing in git changes; one that has only just appeared is not enough, and the sockets are
+   counted, not followed one by one.
 3. **On demand, on a worker of its own** (`gate`, `prompt`, `ollama`): only with
    `--ollama-url`, at most once an `--interval` (default 300 s) for a seat, or once a minute for a turn that
    claims to be done, only for a turn the first two tiers left unclear or that claims it is
