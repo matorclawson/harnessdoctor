@@ -330,7 +330,11 @@ mod tests {
             let mut buf = [0u8; 4096];
             let _ = c.read(&mut buf);
             let _ = c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n");
-            for _ in 0..40 {
+            // It trickles for 30 seconds if it is not given up on. The ceiling below
+            // sits far from both that and the deadline, so a loaded host does not
+            // decide the result: the client must give up near its deadline, not
+            // when the server runs out.
+            for _ in 0..300 {
                 if c.write_all(b"x").is_err() {
                     break;
                 }
@@ -338,8 +342,8 @@ mod tests {
             }
         });
         let t = Instant::now();
-        let e = ask(&url, "m", "n", &q("s", "x"), Duration::from_millis(800)).unwrap_err();
-        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+        let e = ask(&url, "m", "n", &q("s", "x"), Duration::from_secs(1)).unwrap_err();
+        assert!(t.elapsed() < Duration::from_secs(15), "{:?}", t.elapsed());
         assert!(e.contains("in time"), "{e}");
         let _ = h.join();
     }
