@@ -61,6 +61,21 @@ pub struct Ran {
     pub stderr: Vec<u8>,
 }
 
+/// Reads a pipe to its end: up to one byte more than the cap is kept, to tell a command
+/// that said exactly the cap from one that said more, and the rest is read and thrown
+/// away, so that the command is never held by a full pipe and can end. A read that
+/// fails is an error; what had been read before it is dropped, not returned as if it
+/// were the whole.
+fn drain_all(mut p: impl Read) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    (&mut p)
+        .take(OUTPUT_CAP + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    std::io::copy(&mut p, &mut std::io::sink()).map_err(|e| e.to_string())?;
+    Ok(buf)
+}
+
 /// Ends a command and everything it started: each one runs as the leader of a process
 /// group of its own, and the whole group is killed.
 fn kill_group(pid: u32) {
@@ -90,17 +105,11 @@ pub fn run_bounded(cmd: &mut Command, limit: Duration) -> Result<Ran, String> {
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            if let Some(p) = pipe {
-                // One byte more than the cap is read, to tell a command that said exactly
-                // the cap from one that said more.
-                let mut p = p;
-                let _ = (&mut p).take(OUTPUT_CAP + 1).read_to_end(&mut buf);
-                // The rest is read and thrown away, so that the command is never held by
-                // a full pipe and can end; the answer is already known to be too long.
-                let _ = std::io::copy(&mut p, &mut std::io::sink());
-            }
-            let _ = tx.send(buf);
+            let got = match pipe {
+                Some(p) => drain_all(p),
+                None => Ok(Vec::new()),
+            };
+            let _ = tx.send(got);
         });
         rx
     };
@@ -134,13 +143,19 @@ pub fn run_bounded(cmd: &mut Command, limit: Duration) -> Result<Ran, String> {
     // no answer, and what is left running is ended.
     let grace = Duration::from_millis(500);
     match (out.recv_timeout(grace), err.recv_timeout(grace)) {
-        (Ok(stdout), Ok(stderr))
+        // A read that failed, part of the way through or at the start, is no answer: what
+        // was read before it is not the whole of the output.
+        (Ok(Err(e)), _) | (_, Ok(Err(e))) => {
+            kill_group(child.id());
+            Err(format!("its output could not be read to the end: {e}"))
+        }
+        (Ok(Ok(stdout)), Ok(Ok(stderr)))
             if stdout.len() as u64 > OUTPUT_CAP || stderr.len() as u64 > OUTPUT_CAP =>
         {
             kill_group(child.id());
             Err("its output is over the limit that is read".into())
         }
-        (Ok(stdout), Ok(stderr)) => Ok(Ran {
+        (Ok(Ok(stdout)), Ok(Ok(stderr))) => Ok(Ran {
             status,
             stdout,
             stderr,
@@ -426,6 +441,44 @@ mod tests {
         }
         assert!(gone, "the descendant {pid} is still running");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A reader that returns some bytes, then fails.
+    struct FailsAfter {
+        data: &'static [u8],
+        sent: bool,
+        fail_at_start: bool,
+    }
+
+    impl Read for FailsAfter {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.sent && !self.fail_at_start {
+                self.sent = true;
+                let n = self.data.len().min(buf.len());
+                buf[..n].copy_from_slice(&self.data[..n]);
+                return Ok(n);
+            }
+            Err(std::io::Error::other("the pipe broke"))
+        }
+    }
+
+    #[test]
+    fn a_pipe_that_fails_after_partial_data_is_an_error_not_a_short_answer() {
+        let partial = FailsAfter {
+            data: b"1 0\n2 1\n",
+            sent: false,
+            fail_at_start: false,
+        };
+        let e = drain_all(partial).unwrap_err();
+        assert!(e.contains("pipe broke"), "{e}");
+        let at_start = FailsAfter {
+            data: b"",
+            sent: false,
+            fail_at_start: true,
+        };
+        assert!(drain_all(at_start).is_err());
+        // A pipe that simply ends is the whole answer.
+        assert_eq!(drain_all(&b"ok"[..]).unwrap(), b"ok");
     }
 
     #[test]
