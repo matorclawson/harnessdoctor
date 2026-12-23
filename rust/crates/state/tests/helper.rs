@@ -6,7 +6,7 @@ fn words(line: &str) -> Vec<String> {
 }
 
 /// Whether process 2, a child of `parent`, is marked beside harness 1.
-fn marked(cli: &str, parent: i64, path: &str, args: &str, declared: &[&str]) -> bool {
+fn marked(cli: &str, parent: i64, path: &str, args: &str) -> bool {
     let mut all = [Process {
         pid: 2,
         parent,
@@ -14,6 +14,11 @@ fn marked(cli: &str, parent: i64, path: &str, args: &str, declared: &[&str]) -> 
         halted: false,
         helper: false,
     }];
+    mark(cli, &mut all, path, args);
+    all[0].helper
+}
+
+fn mark(cli: &str, all: &mut [Process], path: &str, args: &str) {
     let images = [
         Image {
             pid: 1,
@@ -26,22 +31,14 @@ fn marked(cli: &str, parent: i64, path: &str, args: &str, declared: &[&str]) -> 
             args: words(args),
         },
     ];
-    let declared: Vec<_> = declared.iter().map(|l| words(l)).collect();
-    helper::mark(cli, 1, &mut all, &images, &declared);
-    all[0].helper
+    helper::mark(cli, 1, all, &images);
 }
 
 #[test]
 fn a_harnesss_own_processes() {
     let host = "/opt/codex/bin/codex-code-mode-host";
-    assert!(marked("Codex", 1, host, "--listen x", &[]));
-    assert!(marked(
-        "Claude Code",
-        1,
-        "/usr/bin/caffeinate",
-        "-i -t 300",
-        &[]
-    ));
+    assert!(marked("Codex", 1, host, "--listen x"));
+    assert!(marked("Claude Code", 1, "/usr/bin/caffeinate", "-i -t 300"));
     for (cli, parent, path, args) in [
         // Started by a shell of the harness, or for another harness.
         ("Codex", 9, host, "--listen x"),
@@ -54,34 +51,30 @@ fn a_harnesss_own_processes() {
         ("Claude Code", 1, "/usr/bin/caffeinate", "-i make"),
         ("Claude Code", 1, "/usr/bin/caffeinate", "-i -t 300 make"),
     ] {
-        assert!(!marked(cli, parent, path, args, &[]), "{path} {args}");
+        assert!(!marked(cli, parent, path, args), "{path} {args}");
     }
 }
 
 #[test]
-fn declared_tool_servers() {
+fn a_tool_server_is_no_helper() {
     let node = "/opt/homebrew/bin/node";
-    let by_path = "/opt/homebrew/bin/node /srv/mail.mjs mcp";
-    for line in [by_path, "node /srv/mail.mjs mcp"] {
-        assert!(marked("Claude Code", 1, node, "/srv/mail.mjs mcp", &[line]));
+    for cli in ["Claude Code", "Codex"] {
+        assert!(!marked(cli, 1, node, "/srv/mail.mjs mcp"));
     }
-    for (args, line) in [
-        ("/srv/mail.mjs watch", by_path),
-        ("/srv/mail.mjs mcp extra", by_path),
-        ("/srv/build.mjs", "node /srv/mail.mjs mcp"),
-        ("/srv/mail.mjs mcp", "/usr/bin/node /srv/mail.mjs mcp"),
-        ("/srv/mail.mjs mcp", "node"),
-    ] {
-        assert!(
-            !marked("Claude Code", 1, node, args, &[line]),
-            "{args} {line}"
-        );
-    }
-    assert!(!marked(
-        "Claude Code",
-        9,
-        node,
-        "/srv/mail.mjs mcp",
-        &[by_path]
-    ));
+}
+
+#[test]
+fn a_mark_does_not_outlive_its_image() {
+    // The same entry after an exec, or a process given the same number.
+    let mut all = [Process {
+        pid: 2,
+        parent: 1,
+        name: String::new(),
+        halted: false,
+        helper: false,
+    }];
+    mark("Claude Code", &mut all, "/usr/bin/caffeinate", "-i -t 300");
+    assert!(all[0].helper);
+    mark("Claude Code", &mut all, "/bin/sleep", "300");
+    assert!(!all[0].helper);
 }
