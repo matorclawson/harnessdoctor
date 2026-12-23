@@ -53,6 +53,8 @@ struct Shared {
 }
 
 pub struct Slow {
+    /// When set, only these seats are ever put in the queue.
+    only: Option<Vec<String>>,
     shared: Arc<(Mutex<Shared>, Condvar)>,
     worker: Option<JoinHandle<()>>,
 }
@@ -60,13 +62,16 @@ pub struct Slow {
 impl Slow {
     /// A worker that asks the Ollama at `model`.
     pub fn start(model: Model) -> Slow {
-        Slow::start_with(Arc::new(move |s: &Snapshot| {
+        let only = model.jev.as_ref().map(|j| j.seats.clone());
+        let mut slow = Slow::start_with(Arc::new(move |s: &Snapshot| {
             let nonce = prompt::fresh_nonce();
             match &model.jev {
                 Some(jev) => crate::jev::ask(jev, &nonce, s, model.timeout),
                 None => ollama::ask(&model.url, &model.model, &nonce, s, model.timeout),
             }
-        }))
+        }));
+        slow.only = only;
+        slow
     }
 
     /// A worker that asks with `ask`; the tests use it.
@@ -101,6 +106,7 @@ impl Slow {
             }
         });
         Slow {
+            only: None,
             shared,
             worker: Some(worker),
         }
@@ -108,6 +114,13 @@ impl Slow {
 
     /// Puts a snapshot of a seat in, in place of an older one that is still waiting.
     pub fn submit(&self, key: &str, snap: Snapshot) {
+        if self
+            .only
+            .as_ref()
+            .is_some_and(|only| !only.contains(&snap.seat))
+        {
+            return;
+        }
         let (lock, cv) = &*self.shared;
         let mut g = lock.lock().unwrap();
         if g.pending.insert(key.to_string(), snap).is_some() {
@@ -149,6 +162,27 @@ mod tests {
     use crate::state::{Action, State};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_seat_that_was_not_named_never_enters_the_queue() {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let n = Arc::clone(&asked);
+        let mut slow = Slow::start_with(Arc::new(move |_| {
+            n.fetch_add(1, Ordering::SeqCst);
+            Err("no".into())
+        }));
+        slow.only = Some(vec!["named".into()]);
+        slow.submit("%2", snap("other", "screen"));
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(asked.load(Ordering::SeqCst), 0);
+        assert_eq!(slow.backlog(), (0, 0));
+        slow.submit("%1", snap("named", "screen"));
+        let start = Instant::now();
+        while asked.load(Ordering::SeqCst) == 0 && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+    }
 
     fn snap(seat: &str, screen: &str) -> Snapshot {
         Snapshot {

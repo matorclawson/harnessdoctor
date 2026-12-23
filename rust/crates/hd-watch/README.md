@@ -8,8 +8,8 @@ dependency, and it takes no outside crates, so it can be folded into another
 program as a library (`hd_watch`) without a rewrite.
 
 ```
-hd-watch watch [--interval 300s] [--classifier ollama|jev] [--ollama-url URL --model NAME] [--out FILE] [--once]
-hd-watch fleet-status --json [--classifier ollama|jev] [--ollama-url URL --model NAME]
+hd-watch watch [--interval 300s] [--classifier ollama|jev] [--jev-seat NAME]... [--ollama-url URL --model NAME] [--out FILE] [--once]
+hd-watch fleet-status --json [--classifier ollama|jev] [--jev-seat NAME]... [--ollama-url URL --model NAME]
 ```
 
 Three tiers, cheapest first:
@@ -46,12 +46,20 @@ seat's name and the host's git evidence to the Ollama you name. The URL is `http
 hostname or an IPv4 address, such as a machine on your own network or tailnet; an IPv6 literal or a
 URL with a user name in it is refused, and so is anything that is not plain `http`.
 
-`--classifier jev` sends the same to a **hosted service**, TypeSafe Jev at `api.typesafe.ai`,
-through `/usr/bin/curl` over HTTPS. It is off unless you pass it, and it takes no `--ollama-url`.
-Before a screen is sent, text that looks like a secret is cut out of it. That filter is a
-best-effort pattern match: it will miss a secret it does not recognise, so do not use the hosted
-classifier on seats whose screens may show source, customer data or credentials you would not send
-to that service. The key is read from the file named by `JEV_API_KEY_FILE` (default
+`--classifier jev` sends to a **hosted service**, TypeSafe Jev at `api.typesafe.ai`, through
+`/usr/bin/curl` over HTTPS. It is off unless you pass it, it takes no `--ollama-url`, and it is
+**opt-in for each seat**: only a seat named with `--jev-seat NAME` (repeat it for more) is ever
+sent, and with none named the command refuses to start. A seat you did not name is dropped before
+it reaches the queue.
+
+What is sent for a named seat is a short allowlist and nothing else:
+the host's own evidence (the git HEAD now and when the stretch of work began, the diff's
+shortstat, an unread count); a label for the seat that is not its name (`seat-` and eight hex
+digits of the SHA-256 of the name); and the last 2000 characters of its screen with text that looks
+like a secret cut out. The seat's name and the last commit's subject, which a seat or a repository
+can write, are **not** sent. The secret filter is a best-effort pattern match: it will miss a
+secret it does not recognise, so name only seats whose last screenful you would send to that
+service. The key is read from the file named by `JEV_API_KEY_FILE` (default
 `/Users/Shared/zeo/state/harnessdoctor/jev-api-key`, mode 0600) and handed to curl on its standard
 input, never on a command line or in the environment. Each request has one deadline of at most
 10 seconds, and an answer is used only for the snapshot it was asked about.
