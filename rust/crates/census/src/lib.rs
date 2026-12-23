@@ -9,6 +9,7 @@ mod go;
 mod json;
 mod parse;
 mod regex;
+pub mod screen;
 pub mod tail;
 mod unicode;
 pub mod usage;
