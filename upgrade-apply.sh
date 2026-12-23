@@ -73,25 +73,24 @@ now() { date +%s; }
 [ -e "$req" ] || [ -L "$req" ] || exit 0
 
 # One apply at a time, whatever starts it. The lock is a kernel lock on a file in the
-# root-owned state directory, held by this script's own run and every process it
-# starts: it is released by the kernel when the last of them ends, however it ends,
-# so there is no lock left behind to judge dead and take over, and no moment at which
-# two runs can both think they hold it. The script runs itself again under the lock.
-if [ -z "${HARNESSDOCTOR_APPLY_LOCKED:-}" ]; then
- gate=$base/state/upgrade-apply.flock
- [ ! -L "$gate" ] || die "Refusing $gate: it is a link."
- ( : >> "$gate" ) 2>/dev/null || die "Cannot open $gate."
- HARNESSDOCTOR_APPLY_LOCKED=1; export HARNESSDOCTOR_APPLY_LOCKED
- if command -v flock >/dev/null 2>&1; then
-  if flock -n -E 75 "$gate" sh "$0" "$@"; then rc=0; else rc=$?; fi
- elif command -v perl >/dev/null 2>&1; then
-  if perl -e 'use Fcntl qw(:flock F_SETFD); open(my $f, ">>", shift) or exit 1; flock($f, LOCK_EX|LOCK_NB) or exit 75; fcntl($f, F_SETFD, 0); my $r = system(@ARGV); exit($r == -1 ? 1 : ($r & 127 ? 128 + ($r & 127) : $r >> 8))' "$gate" sh "$0" "$@"; then rc=0; else rc=$?; fi
- else
-  die 'Neither flock nor perl is installed, so one apply at a time cannot be kept.'
- fi
- [ "$rc" != 75 ] || echo 'An upgrade is already being applied.' >&2
- exit "$rc"
+# root-owned state directory, taken on descriptor 8 of this shell: it is held while
+# this run or any process it starts is alive and is released by the kernel when the
+# last of them ends, however it ends, so there is no lock left behind to judge dead
+# and take over, and no moment at which two runs can both think they hold it. The
+# number is fixed so that the upgrade command can close it before it starts a service.
+gate=$base/state/upgrade-apply.flock
+[ ! -L "$gate" ] || die "Refusing $gate: it is a link."
+( : >> "$gate" ) 2>/dev/null || die "Cannot open $gate."
+exec 8>>"$gate"
+if command -v flock >/dev/null 2>&1; then
+ if flock -n -E 75 8; then rc=0; else rc=$?; fi
+elif command -v perl >/dev/null 2>&1; then
+ if perl -e 'use Fcntl qw(:flock); open(my $f, ">>&=", 8) or exit 1; flock($f, LOCK_EX|LOCK_NB) or exit 75'; then rc=0; else rc=$?; fi
+else
+ die 'Neither flock nor perl is installed, so one apply at a time cannot be kept.'
 fi
+[ "$rc" != 75 ] || { echo 'An upgrade is already being applied.' >&2; exit 75; }
+[ "$rc" = 0 ] || die "Cannot lock $gate."
 stage=
 beat=
 cleanup() {

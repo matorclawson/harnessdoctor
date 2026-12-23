@@ -109,8 +109,8 @@ semver() { printf '%s\n' "$1" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|
 
 control() {
  # A service started from here must not keep a lock open: this run's on 9, or the
- # one the apply job holds and hands down on a low descriptor.
- if [ -n "$hook" ]; then "$hook" "$1" 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+ # apply job's, which it hands down on 8.
+ if [ -n "$hook" ]; then "$hook" "$1" 8>&- 9>&-
  elif [ "$(uname -s)" = Darwin ]; then
   if [ "$1" = stop ]; then launchctl bootout "system/$service"; else launchctl bootstrap system "$unit"; fi
  else systemctl "$1" "$service"

@@ -168,7 +168,7 @@ check "padded request: state" "$(state)" refused; check "padded request: helper"
 
 # A run told to stop (SIGTERM) while the helper works ends through the trap: failed, request taken.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 5 > "$P/pause"
-HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_LOCKED=1 sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
 n=0; while [ ! -e "$P/helper-called" ] && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done
 kill -TERM "$job" 2>/dev/null; wait "$job" 2>/dev/null || true
 check "terminated: state" "$(state)" failed; check "terminated: request taken" "$(taken)" taken
@@ -195,15 +195,21 @@ fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/upgrade.env"; a
 check "writable settings: exit" "$([ "$rc" != 0 ] && echo refused || echo ran)" refused; check "writable settings: helper" "$(called)" no
 
 # A service that a custom service command starts must not keep the apply job's lock,
-# or every later upgrade says one is already being applied. The lock is handed down
-# the way the job does it, and upgrade.sh's own control() starts the service.
-L=$(mktemp -d)
-sed -n '/^control() {/,/^}/p' upgrade.sh > "$L/control.sh"
-printf '#!/bin/sh\nsleep 30 </dev/null >/dev/null 2>&1 &\necho $! > "%s/pid"\n' "$L" > "$L/hook"; chmod 700 "$L/hook"
-perl -e 'use Fcntl qw(:flock F_SETFD); open(my $f, ">>", shift) or exit 1; flock($f, LOCK_EX) or exit 1; fcntl($f, F_SETFD, 0); exit(system(@ARGV) >> 8)' \
- "$L/lock" sh -c '. "$1/control.sh"; hook=$1/hook; control start' sh "$L"
-check 'hook service: running' "$(kill -0 "$(cat "$L/pid")" 2>/dev/null && echo yes || echo no)" yes
-check 'hook service: apply lock' "$(perl -e 'use Fcntl qw(:flock); open(my $f, ">>", shift) or exit 1; print flock($f, LOCK_EX|LOCK_NB) ? "free" : "held"' "$L/lock")" free
-kill "$(cat "$L/pid")" 2>/dev/null || true; rm -rf "$L"
+# or every later upgrade says one is already being applied. The job takes its lock,
+# and the helper starts the service with upgrade.sh's own control().
+fresh; release 0.6.3; request "$(good 0.6.3)"
+sed -n '/^control() {/,/^}/p' upgrade.sh > "$P/control.sh"
+printf '#!/bin/sh\nsleep 30 </dev/null >/dev/null 2>&1 &\necho $! >> "%s/services"\n' "$P" > "$P/hook"; chmod 700 "$P/hook"
+cat > "$P/bin/harnessdoctor-upgrade" <<'HELPER'
+#!/bin/sh
+P=$(cd "$(dirname "$0")/.." && pwd -P)
+. "$P/control.sh"; hook=$P/hook; control start
+HELPER
+apply
+check 'hook service: running' "$(kill -0 "$(tail -n 1 "$P/services")" 2>/dev/null && echo yes || echo no)" yes
+request "$(good 0.6.3)"; apply
+check 'hook service: second apply' "$([ "$rc" = 75 ] && echo locked-out || echo ran)" ran
+check 'hook service: helper runs' "$(wc -l < "$P/services" | tr -d ' ')" 2
+while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$P/services"
 
 [ "$fail" = 0 ] && echo PASS upgrade-apply || { echo FAILED; exit 1; }
