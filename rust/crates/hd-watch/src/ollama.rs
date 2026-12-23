@@ -23,6 +23,9 @@ pub fn split_url(url: &str) -> Result<(String, u16), String> {
     if authority.is_empty() {
         return Err("the URL has no host".into());
     }
+    if authority.contains('@') || authority.contains('[') || authority.contains(']') {
+        return Err("the URL may not hold a user name or an IPv6 address; use a host name or an IPv4 address".into());
+    }
     match authority.rsplit_once(':') {
         Some((h, p)) if !h.is_empty() => Ok((
             h.to_string(),
@@ -214,6 +217,8 @@ mod tests {
         assert!(split_url("https://x:1").is_err());
         assert!(split_url("http://").is_err());
         assert!(split_url("http://h:port").is_err());
+        assert!(split_url("http://user:pw@host:1").is_err());
+        assert!(split_url("http://[::1]:11434").is_err());
     }
 
     #[test]

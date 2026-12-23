@@ -8,8 +8,8 @@ dependency, and it takes no outside crates, so it can be folded into another
 program as a library (`hd_watch`) without a rewrite.
 
 ```
-hd-watch watch [--interval 60s] [--ollama-url URL --model NAME] [--out FILE] [--once]
-hd-watch fleet-status --json [--ollama-url URL --model NAME]
+hd-watch watch [--interval 300s] [--classifier ollama|jev] [--ollama-url URL --model NAME] [--out FILE] [--once]
+hd-watch fleet-status --json [--classifier ollama|jev] [--ollama-url URL --model NAME]
 ```
 
 Three tiers, cheapest first:
@@ -36,6 +36,25 @@ Every line carries `tier` (1, 2 or 3), `state`, `claim_matches_evidence`, `block
 
 Not done yet: a count of unread mail (`oai_unread` is empty until a source is wired), a
 socket for `--out`, and the other directories vendors keep their logs in.
+
+## What leaves the machine
+
+With no model option, nothing leaves it: tiers 1 and 2 run on the host alone.
+
+`--ollama-url URL --model NAME` sends the tail of a seat's screen, the last commit's subject, the
+seat's name and the host's git evidence to the Ollama you name. The URL is `http://host:port` with a
+hostname or an IPv4 address, such as a machine on your own network or tailnet; an IPv6 literal or a
+URL with a user name in it is refused, and so is anything that is not plain `http`.
+
+`--classifier jev` sends the same to a **hosted service**, TypeSafe Jev at `api.typesafe.ai`,
+through `/usr/bin/curl` over HTTPS. It is off unless you pass it, and it takes no `--ollama-url`.
+Before a screen is sent, text that looks like a secret is cut out of it. That filter is a
+best-effort pattern match: it will miss a secret it does not recognise, so do not use the hosted
+classifier on seats whose screens may show source, customer data or credentials you would not send
+to that service. The key is read from the file named by `JEV_API_KEY_FILE` (default
+`/Users/Shared/zeo/state/harnessdoctor/jev-api-key`, mode 0600) and handed to curl on its standard
+input, never on a command line or in the environment. Each request has one deadline of at most
+10 seconds, and an answer is used only for the snapshot it was asked about.
 
 ## The queue
 
