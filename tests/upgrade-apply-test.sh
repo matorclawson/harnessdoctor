@@ -194,4 +194,16 @@ done
 fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/upgrade.env"; apply
 check "writable settings: exit" "$([ "$rc" != 0 ] && echo refused || echo ran)" refused; check "writable settings: helper" "$(called)" no
 
+# A service that a custom service command starts must not keep the apply job's lock,
+# or every later upgrade says one is already being applied. The lock is handed down
+# the way the job does it, and upgrade.sh's own control() starts the service.
+L=$(mktemp -d)
+sed -n '/^control() {/,/^}/p' upgrade.sh > "$L/control.sh"
+printf '#!/bin/sh\nsleep 30 </dev/null >/dev/null 2>&1 &\necho $! > "%s/pid"\n' "$L" > "$L/hook"; chmod 700 "$L/hook"
+perl -e 'use Fcntl qw(:flock F_SETFD); open(my $f, ">>", shift) or exit 1; flock($f, LOCK_EX) or exit 1; fcntl($f, F_SETFD, 0); exit(system(@ARGV) >> 8)' \
+ "$L/lock" sh -c '. "$1/control.sh"; hook=$1/hook; control start' sh "$L"
+check 'hook service: running' "$(kill -0 "$(cat "$L/pid")" 2>/dev/null && echo yes || echo no)" yes
+check 'hook service: apply lock' "$(perl -e 'use Fcntl qw(:flock); open(my $f, ">>", shift) or exit 1; print flock($f, LOCK_EX|LOCK_NB) ? "free" : "held"' "$L/lock")" free
+kill "$(cat "$L/pid")" 2>/dev/null || true; rm -rf "$L"
+
 [ "$fail" = 0 ] && echo PASS upgrade-apply || { echo FAILED; exit 1; }
