@@ -162,25 +162,23 @@ safe "$helper" || refuse "the upgrade helper must be a regular file owned by the
 
 # The request: a regular file the service account owns, small, and exactly the
 # shape the server writes.
-# The request is opened once, and everything below is judged on that open descriptor, not
-# on the path, which the service account can swap at any moment: it must still be the
-# same file the path names (inode, owner and size agree; not a link put in its place), a regular file, owned by the
-# account that owns the data, and no more than 512 bytes were read from it.
-[ ! -L "$req" ] || refuse 'the request is a link'
-[ -f "$req" ] || refuse 'the request is not a regular file'
-( : < "$req" ) 2>/dev/null || refuse 'the request could not be opened'
-exec 3< "$req"
-same=$(stat_of '%i:%u:%z' "$req" '%i:%u:%s')
-held=$(stat_of '%i:%u:%z' /dev/fd/3 '%i:%u:%s')
-[ -n "$same" ] && [ "$same" = "$held" ] || refuse 'the request changed while it was being opened'
-[ -f /dev/fd/3 ] || refuse 'the request is not a regular file'
+# The request is opened exactly once, with one open that cannot block and cannot follow
+# a link (O_NONBLOCK and O_NOFOLLOW), and is judged on that open descriptor, never on
+# the path, which the service account can swap at any moment: it must be a regular file
+# owned by the account that owns the data, and at most 512 bytes. The same process reads
+# it, so nothing is opened twice. A file swapped for a FIFO or a link before the open is
+# refused, and a FIFO cannot hold this job.
+command -v perl >/dev/null 2>&1 || refuse 'perl is needed to read the request safely'
 owner_of() { stat_of '%u' "$1" '%u'; }
-[ "$(owner_of /dev/fd/3)" = "$(owner_of "$data")" ] || refuse 'the request is not owned by the account that owns the data'
-# Read at most one byte past the limit: the limit is on what was read, not on a size
-# checked before.
-body=$(head -c 513 <&3)
-exec 3<&-
-[ "${#body}" -le 512 ] || refuse 'the request is too large'
+[ -z "$prefix" ] || [ -z "${HARNESSDOCTOR_APPLY_BEFORE_OPEN:-}" ] || "$HARNESSDOCTOR_APPLY_BEFORE_OPEN"
+if body=$(perl -e 'use Fcntl qw(:DEFAULT :mode); my ($p, $uid) = @ARGV; sysopen(my $f, $p, O_RDONLY|O_NONBLOCK|O_NOFOLLOW) or exit 2; my @s = stat($f); S_ISREG($s[2]) or exit 3; $s[4] == $uid or exit 4; my $n = sysread($f, my $b, 513); defined $n or exit 2; $n <= 512 or exit 5; binmode STDOUT; print $b' "$req" "$(owner_of "$data")"); then :; else
+ case $? in
+  3) refuse 'the request is not a regular file';;
+  4) refuse 'the request is not owned by the account that owns the data';;
+  5) refuse 'the request is too large';;
+  *) refuse 'the request could not be opened (it may be a link)';;
+ esac
+fi
 
 want=$(printf '%s' "$body" | sed -n 's/^{"version":"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)","nonce":"\([0-9a-f]\{32\}\)","at":[0-9][0-9]*,"by":"[a-z][a-z]*"}$/\1/p')
 [ -n "$want" ] || refuse 'the request is not in the shape the server writes'

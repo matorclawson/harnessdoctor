@@ -174,9 +174,21 @@ kill -TERM "$job" 2>/dev/null; wait "$job" 2>/dev/null || true
 check "terminated: state" "$(state)" failed; check "terminated: request taken" "$(taken)" taken
 sleep 6
 
-# A request that is not a plain file is refused without being opened (a FIFO would block).
-fresh; release 0.6.3; mkfifo "$P/data/upgrade-request.json"; apply
-check "fifo request: state" "$(state)" refused; check "fifo request: helper" "$(called)" no
+# The request is swapped just before it is opened (the hook runs in that exact gap): for a FIFO or a link the
+# job is neither blocked nor led elsewhere, and the request is taken.
+for swap in 'fifo' 'link' 'link-in-place'; do
+ fresh; release 0.6.3; request "$(good 0.6.3)"
+ case $swap in
+  fifo) printf '#!/bin/sh\nrm -f "%s" && mkfifo "%s"\n' "$P/data/upgrade-request.json" "$P/data/upgrade-request.json" > "$P/swap";;
+  link) good 0.6.3 > "$P/elsewhere.json"; printf '#!/bin/sh\nrm -f "%s" && ln -s "%s" "%s"\n' "$P/data/upgrade-request.json" "$P/elsewhere.json" "$P/data/upgrade-request.json" > "$P/swap";;
+  link-in-place) good 0.6.3 > "$P/elsewhere.json"; rm -f "$P/data/upgrade-request.json"; ln -s "$P/elsewhere.json" "$P/data/upgrade-request.json"; printf '#!/bin/sh\nexit 0\n' > "$P/swap";;
+ esac
+ chmod 700 "$P/swap"
+ ( HARNESSDOCTOR_APPLY_BEFORE_OPEN=$P/swap HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 ) & job=$!
+ n=0; while kill -0 "$job" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done
+ if kill -0 "$job" 2>/dev/null; then echo "FAIL $swap: the job is blocked"; fail=1; pkill -P "$job" 2>/dev/null; kill -9 "$job" 2>/dev/null; else wait "$job" || true; fi
+ check "$swap swap: state" "$(state)" refused; check "$swap swap: request taken" "$(taken)" taken; check "$swap swap: helper" "$(called)" no
+done
 
 # An untrusted settings file is refused outright.
 fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/upgrade.env"; apply
