@@ -66,6 +66,22 @@ fn captured_agy_screens() {
 }
 
 #[test]
+fn captured_background_jobs() {
+    let claude_live = include_str!("../../../../tests/screens/claude-shell-live.txt");
+    let claude_done = include_str!("../../../../tests/screens/claude-shell-exited.txt");
+    let codex_live = include_str!("../../../../tests/screens/codex-terminal-live.txt");
+    let codex_done = include_str!("../../../../tests/screens/codex-terminal-exited.txt");
+    let live = read(claude_live);
+    assert_eq!(
+        (live.state, live.jobs),
+        (State::Working(Work::Background), 1)
+    );
+    assert_eq!(state(claude_done), State::Idle);
+    assert_eq!(state(codex_live), State::Working(Work::Screen));
+    assert_eq!(state(codex_done), State::Idle);
+}
+
+#[test]
 fn work_outranks_a_prompt() {
     for (screen, work) in [
         (
