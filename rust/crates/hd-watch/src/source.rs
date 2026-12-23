@@ -2,6 +2,7 @@
 //! vendor log directories. Everything here only reads.
 
 use std::io::Read;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -59,9 +60,23 @@ pub struct Ran {
     pub stderr: Vec<u8>,
 }
 
-/// Runs a command with no input, and kills it if it has not ended within `limit`.
+/// Ends a command and everything it started: each one runs as the leader of a process
+/// group of its own, and the whole group is killed.
+fn kill_group(pid: u32) {
+    let _ = Command::new("/bin/sh")
+        .args(["-c", &format!("kill -KILL -- -{pid} 2>/dev/null")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Runs a command with no input, and kills it, and whatever it started, if it has not
+/// ended within `limit`. Output that is not complete when it ends, because something
+/// it started still holds a pipe open, is an error, not an empty answer.
 pub fn run_bounded(cmd: &mut Command, limit: Duration) -> Result<Ran, String> {
     let mut child = cmd
+        .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -97,6 +112,7 @@ pub fn run_bounded(cmd: &mut Command, limit: Duration) -> Result<Ran, String> {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => break status,
             None if start.elapsed() >= limit => {
+                kill_group(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!("timed out after {} s", limit.as_secs_f32()));
@@ -105,13 +121,20 @@ pub fn run_bounded(cmd: &mut Command, limit: Duration) -> Result<Ran, String> {
         }
     };
     // The command has ended; its output is already in the pipes, unless something it
-    // started still holds them open, in which case what came is not waited for for long.
+    // started still holds them open. Then what came is not the whole of it, so there is
+    // no answer, and what is left running is ended.
     let grace = Duration::from_millis(500);
-    Ok(Ran {
-        status,
-        stdout: out.recv_timeout(grace).unwrap_or_default(),
-        stderr: err.recv_timeout(grace).unwrap_or_default(),
-    })
+    match (out.recv_timeout(grace), err.recv_timeout(grace)) {
+        (Ok(stdout), Ok(stderr)) => Ok(Ran {
+            status,
+            stdout,
+            stderr,
+        }),
+        _ => {
+            kill_group(child.id());
+            Err("its output was not complete: something it started still holds it open".into())
+        }
+    }
 }
 
 fn run_bytes(cmd: &mut Command) -> Result<Vec<u8>, String> {
@@ -310,6 +333,84 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    fn output_held_open_by_a_descendant_is_an_error_and_the_descendant_is_ended() {
+        let dir = std::env::temp_dir().join(format!("hd-watch-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pidfile = dir.join("pid");
+        // The parent exits at once, and the sleep it started keeps its output open.
+        let script = format!("sleep 30 & echo $! > {}; echo hello", pidfile.display());
+        let start = Instant::now();
+        let r = run_bounded(
+            Command::new("sh").args(["-c", &script]),
+            Duration::from_secs(5),
+        );
+        assert!(
+            r.as_ref().is_err_and(|e| e.contains("not complete")),
+            "{:?}",
+            r.map(|r| r.stdout)
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+        let pid: i32 = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // The group was killed: the descendant is gone (give the kernel a moment).
+        let mut gone = false;
+        for _ in 0..50 {
+            let alive = Command::new("sh")
+                .args(["-c", &format!("kill -0 {pid} 2>/dev/null")])
+                .status()
+                .unwrap()
+                .success();
+            if !alive {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(gone, "the descendant {pid} is still running");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_stalled_command_takes_its_descendants_with_it() {
+        let dir = std::env::temp_dir().join(format!("hd-watch-stall-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pidfile = dir.join("pid");
+        let script = format!("sleep 30 & echo $! > {}; wait", pidfile.display());
+        let r = run_bounded(
+            Command::new("sh").args(["-c", &script]),
+            Duration::from_millis(400),
+        );
+        assert!(r.is_err_and(|e| e.contains("timed out")));
+        let pid: i32 = std::fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let mut gone = false;
+        for _ in 0..50 {
+            let alive = Command::new("sh")
+                .args(["-c", &format!("kill -0 {pid} 2>/dev/null")])
+                .status()
+                .unwrap()
+                .success();
+            if !alive {
+                gone = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(gone, "the descendant {pid} is still running");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
