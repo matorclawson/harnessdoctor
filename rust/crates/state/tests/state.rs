@@ -109,9 +109,12 @@ fn work_outranks_a_prompt() {
             Work::Background,
         ),
         ("⣟ Generating\n> \n".into(), Work::Screen),
-        ("Thinking  esc to cancel\n> \n".into(), Work::Screen),
         (
-            "Press up to edit queued messages\n> \n".into(),
+            "────\n>\n────\nesc to cancel    auto · model\n".into(),
+            Work::Screen,
+        ),
+        (
+            "────\n>\n────\n  Press up to edit queued messages    auto · model\n".into(),
             Work::Screen,
         ),
     ] {
@@ -260,6 +263,26 @@ fn unresolved_wording_and_dotted_names() {
         reason::read("Waiting on reviewer_two.", &["reviewer"]),
         None
     );
+}
+
+#[test]
+fn words_that_only_look_like_a_status() {
+    for body in [
+        "* The cache stays warm… (1month retention)",
+        "* Kept for a while… (3hops away)",
+        "  Press Ctrl-C or esc to cancel",
+        "  esc to cancel closes the dialog",
+        "  Press up to edit queued messages is the hint.",
+    ] {
+        assert_eq!(state(&claude(body, "auto mode on")), State::Idle, "{body}");
+    }
+    let found = reason::read(
+        "Waiting on review of #118. The review hasn\u{2019}t been resolved.",
+        &[],
+    );
+    assert_eq!(found.map(|r| r.code), Some(Code::WaitingReview));
+    let trust = " This session hasn\u{2019}t worked here before.\n ❯ No, exit\n";
+    assert_eq!(state(trust), State::Modal);
 }
 
 #[test]

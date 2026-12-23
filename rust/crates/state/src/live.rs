@@ -75,13 +75,14 @@ pub fn read(screen: &str, pane: Pane, processes: Option<&[Process]>) -> Live {
             jobs: 0,
         };
     }
+    let screen = screen.replace('’', "'");
     let lines: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
     let bottom = &lines[lines.len().saturating_sub(BOTTOM)..];
     let jobs = jobs(bottom);
     let under = processes.map(|all| under(pane, all));
     let state = if modal(bottom) {
         State::Modal
-    } else if bottom.iter().any(|l| running(l)) {
+    } else if bottom.iter().any(|l| running(l)) || hinted(bottom) {
         State::Working(Work::Screen)
     } else if jobs > 0 {
         State::Working(Work::Background)
@@ -168,6 +169,17 @@ fn asks(line: &str) -> bool {
     .any(|m| l.starts_with(m))
 }
 
+/// agy's status line, under its input box: a reply that says the same is above.
+fn hinted(bottom: &[&str]) -> bool {
+    let Some(at) = bottom.iter().rposition(|l| prompt(l)) else {
+        return false;
+    };
+    bottom[at + 1..].iter().any(|l| {
+        let l = l.trim();
+        l.starts_with("esc to cancel ") || l.starts_with("Press up to edit queued messages")
+    })
+}
+
 /// A status line of a turn under way. Each form is anchored where the harness
 /// draws it, so that the same words in a reply say nothing.
 fn running(line: &str) -> bool {
@@ -197,12 +209,7 @@ fn running(line: &str) -> bool {
         return rest.starts_with("Working (")
             || rest.starts_with("Waiting for background terminal (");
     }
-    // agy: the hint that opens or ends its status line, and its queue.
-    l.starts_with("esc to cancel ")
-        || (l.trim_end().ends_with("esc to cancel")
-            && !l.starts_with('⏺')
-            && !l.contains("Enter to select"))
-        || l.starts_with("Press up to edit queued messages")
+    false
 }
 
 /// Whether a status line counts its time or offers to stop it: "(12s", "(1m".
@@ -211,7 +218,11 @@ fn timed(line: &str) -> bool {
         || line.match_indices('(').any(|(i, _)| {
             let rest = &line[i + 1..];
             let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-            digits > 0 && rest[digits..].starts_with(['h', 'm', 's'])
+            // A whole time, "12s" or "1m", and not the start of a word.
+            digits > 0
+                && rest[digits..]
+                    .strip_prefix(['h', 'm', 's'])
+                    .is_some_and(|after| !after.starts_with(char::is_alphanumeric))
         })
 }
 

@@ -216,6 +216,7 @@ fn sentences(reply: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut fenced = false;
     for line in reply.lines() {
+        let line = line.replace('’', "'");
         let l = line.trim();
         if l.starts_with("```") {
             fenced = !fenced;
