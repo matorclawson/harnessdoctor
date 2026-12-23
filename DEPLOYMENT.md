@@ -241,6 +241,8 @@ The button appears only after an administrator installs the job, once. **Run as:
 sudo install -o root -m 0755 /opt/harnessdoctor/current/upgrade-apply.sh /usr/local/bin/harnessdoctor-upgrade-apply
 ```
 
+The job needs `perl` on the server, on Linux and on macOS: it reads the request with one open that cannot block and cannot follow a link, which the shell cannot do. macOS includes `perl`; on Debian and Ubuntu it is `perl-base`, which is installed by default; on a minimal image, install it first. Without it the job refuses the request and the page shows "refused" with the reason. It also keeps one apply at a time with `flock` from util-linux where that exists, and with `perl` otherwise.
+
 Then start it when the request appears. On Linux, `/etc/systemd/system/harnessdoctor-upgrade-apply.path`:
 
 ```ini
