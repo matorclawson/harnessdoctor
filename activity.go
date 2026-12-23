@@ -221,20 +221,32 @@ type activityAnswer struct {
 func activityLines(targets []Target, found map[string]transcript) []sharedLine {
 	lines := []sharedLine{}
 	for _, t := range targets {
-		var f *os.File
-		cli := t.CLI
-		if t.Log != "" {
-			f, _ = os.Open(t.Log)
-		} else if log := found[t.ID]; log.path != "" {
-			f, cli = openTranscript(log), log.cli
+		path, log := t.Log, found[t.ID]
+		if path == "" {
+			path = log.path
 		}
-		if f == nil {
+		if path == "" {
 			continue
 		}
-		if line := latestActivity(f, cli); line != "" && len(lines) < activityRows {
+		// A read that does not return would end all later reports and hold up
+		// the collector's stop.
+		line, _ := byDeadline(path, "reading the activity of "+t.ID, func() string {
+			var f *os.File
+			cli := t.CLI
+			if t.Log != "" {
+				f, _ = os.Open(t.Log)
+			} else {
+				f, cli = openTranscript(log), log.cli
+			}
+			if f == nil {
+				return ""
+			}
+			defer f.Close()
+			return latestActivity(f, cli)
+		})
+		if line != "" && len(lines) < activityRows {
 			lines = append(lines, sharedLine{t.ID, line})
 		}
-		f.Close()
 	}
 	return lines
 }

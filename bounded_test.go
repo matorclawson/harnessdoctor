@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,8 +30,8 @@ func TestAnOpenThatNeverReturnsHoldsUpNoOtherRow(t *testing.T) {
 
 	release := make(chan struct{})
 	var opens atomic.Int32
-	real, limit := openFile, readLimit
-	readLimit = 50 * time.Millisecond
+	real, limit, retry := openFile, readLimit, readRetry
+	readLimit, readRetry = 50*time.Millisecond, 0
 	openFile = func(path string, flag int, mode os.FileMode) (*os.File, error) {
 		if strings.Contains(path, "/stuck/") {
 			opens.Add(1)
@@ -41,9 +42,9 @@ func TestAnOpenThatNeverReturnsHoldsUpNoOtherRow(t *testing.T) {
 	waiting := func() bool {
 		reads.mu.Lock()
 		defer reads.mu.Unlock()
-		return reads.out["open "+stuckLog.path]
+		return reads.out[volumeKey(stuckLog.path)] > 0
 	}
-	defer func() { openFile, readLimit = real, limit }()
+	defer func() { openFile, readLimit, readRetry = real, limit, retry }()
 
 	for range 3 {
 		found, late := unshared(map[string]transcript{"stuck": stuckLog, "fine": fine}, Config{})
@@ -51,8 +52,18 @@ func TestAnOpenThatNeverReturnsHoldsUpNoOtherRow(t *testing.T) {
 			t.Fatal(found, late)
 		}
 	}
+	// Other files of the same place are not tried while one is out.
+	for i := range 40 {
+		other := stuckLog
+		other.path = filepath.Join(filepath.Dir(stuckLog.path), fmt.Sprintf("cli-%d.log", i+2))
+		if _, late := unshared(map[string]transcript{"other": other}, Config{}); len(late) != 1 {
+			t.Fatal(late)
+		}
+	}
+	// The activity reader gives up on it too, and reads the other rows.
+	activityLines([]Target{{ID: "stuck"}, {ID: "fine"}}, map[string]transcript{"stuck": stuckLog, "fine": fine})
 	if n := opens.Load(); n != 1 {
-		t.Fatalf("%d opens of the stuck path, want 1", n)
+		t.Fatalf("%d opens of the stuck place, want 1", n)
 	}
 	close(release)
 	for end := time.Now().Add(5 * time.Second); waiting(); time.Sleep(time.Millisecond) {
@@ -64,5 +75,23 @@ func TestAnOpenThatNeverReturnsHoldsUpNoOtherRow(t *testing.T) {
 	found, late := unshared(map[string]transcript{"stuck": stuckLog}, Config{})
 	if found["stuck"].path != stuckLog.path || len(late) != 0 {
 		t.Fatal(found, late)
+	}
+}
+
+func TestTheActivityReaderDoesNotWaitForARead(t *testing.T) {
+	release := make(chan struct{})
+	limit, retry := readLimit, readRetry
+	readLimit, readRetry = 50*time.Millisecond, 0
+	defer func() { readLimit, readRetry = limit, retry }()
+	defer close(release)
+	start := time.Now()
+	if _, ok := byDeadline("/Volumes/away/a", "a test read", func() int { <-release; return 1 }); ok || time.Since(start) > 2*time.Second {
+		t.Fatal("waited")
+	}
+	if _, ok := byDeadline("/Volumes/away/b/c", "a test read", func() int { return 1 }); ok {
+		t.Fatal("read a volume that is out")
+	}
+	if v, ok := byDeadline("/Volumes/here/a", "a test read", func() int { return 1 }); !ok || v != 1 {
+		t.Fatal("another volume was held up")
 	}
 }

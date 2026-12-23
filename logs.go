@@ -373,7 +373,7 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	found, unknown := map[string]transcript{}, []string{}
 	pathless := map[string]transcript{} // an agy process with no log open still has its model and start
 	for id, h := range rows {
-		t, ok := byDeadline("find "+h.CLI+" "+strconv.Itoa(h.PID), "finding the transcript of "+id, func() transcript {
+		t, ok := byDeadline(findPath(home, h, open), "finding the transcript of "+id, func() transcript {
 			if h.CLI != "agy" {
 				return logOf(home, h, began, open)
 			}
@@ -405,6 +405,20 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	return found
 }
 
+// findPath is where finding a process's transcript will read, as far as that is
+// told without reading: a log it holds open, or the account's home.
+func findPath(home string, h censusHarness, open map[int][]string) string {
+	if _, log := agyLog(open[h.PID]); h.CLI == "agy" && log != "" {
+		return log
+	}
+	for _, f := range open[h.PID] {
+		if h.CLI == "Codex" && rollout.MatchString(f) {
+			return f
+		}
+	}
+	return filepath.Join(home, ".")
+}
+
 // logOf is the transcript of one harness process, given when processes began and
 // what those of Codex hold open.
 func logOf(home string, h censusHarness, began map[int]time.Time, open map[int][]string) transcript {
@@ -433,7 +447,7 @@ func unshared(found map[string]transcript, c Config) (map[string]transcript, []s
 	rows := map[fileID]int{}
 	for _, t := range c.Seats {
 		if t.Log != "" {
-			v, _ := byDeadline("stat "+t.Log, "looking at the log of "+t.ID, func() fileID {
+			v, _ := byDeadline(t.Log, "looking at the log of "+t.ID, func() fileID {
 				if info, err := os.Stat(t.Log); err == nil {
 					v, _ := identity(info)
 					return v
@@ -448,7 +462,7 @@ func unshared(found map[string]transcript, c Config) (map[string]transcript, []s
 	files := map[string]fileID{}
 	var late []string
 	for id, t := range found {
-		v, ok := byDeadline("open "+t.path, "opening the transcript of "+id, func() fileID {
+		v, ok := byDeadline(t.path, "opening the transcript of "+id, func() fileID {
 			f := openTranscript(t)
 			if f == nil {
 				return fileID{}
