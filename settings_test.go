@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -143,5 +144,27 @@ func TestStoppedSessionsCanBeReachedWithoutScripts(t *testing.T) {
 	// A search keeps its state.
 	if q := get("/sessions?status=stopped&q=dead"); !strings.Contains(list(q), "dead-one") || !strings.Contains(q, `href="?status=attention&amp;q=dead"`) {
 		t.Fatalf("a search: %s", q)
+	}
+}
+
+// Turning activity lines on or off is a choice on General, and it returns there.
+func TestTheActivityChoiceReturnsToGeneral(t *testing.T) {
+	s := newSite(t)
+	b := s.owner()
+	s.pair(b, true)
+	_, page := b.do("GET", "/settings", nil)
+	csrf := b.match(page, `name="csrf" value="([^"]+)"`)
+	r, err := http.NewRequest("POST", s.url+"/account/activity", strings.NewReader(url.Values{"on": {"1"}, "csrf": {csrf}}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := b.c.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings?tab=general" {
+		t.Fatalf("%d %q", res.StatusCode, res.Header.Get("Location"))
 	}
 }

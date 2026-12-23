@@ -449,7 +449,7 @@ func (a *access) saveActivity(w http.ResponseWriter, r *http.Request, f *fleet) 
 	} else {
 		a.feed.add("Activity lines were turned off and deleted.")
 	}
-	http.Redirect(w, r, "/account", 303)
+	http.Redirect(w, r, "/settings?tab=general", 303)
 }
 
 // savePassword sets or replaces the password. The caller has checked the owner
