@@ -39,11 +39,6 @@ func TestAnOpenThatNeverReturnsHoldsUpNoOtherRow(t *testing.T) {
 		}
 		return real(path, flag, mode)
 	}
-	waiting := func() bool {
-		reads.mu.Lock()
-		defer reads.mu.Unlock()
-		return reads.out[volumeKey(stuckLog.path)] > 0
-	}
 	defer func() { openFile, readLimit, readRetry = real, limit, retry }()
 
 	for range 3 {
@@ -66,7 +61,7 @@ func TestAnOpenThatNeverReturnsHoldsUpNoOtherRow(t *testing.T) {
 		t.Fatalf("%d opens of the stuck place, want 1", n)
 	}
 	close(release)
-	for end := time.Now().Add(5 * time.Second); waiting(); time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(5 * time.Second); reads.outOf(volumeKey(stuckLog.path)); time.Sleep(time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the released open never returned")
 		}
@@ -82,8 +77,14 @@ func TestTheActivityReaderDoesNotWaitForARead(t *testing.T) {
 	release := make(chan struct{})
 	limit, retry := readLimit, readRetry
 	readLimit, readRetry = 50*time.Millisecond, 0
-	defer func() { readLimit, readRetry = limit, retry }()
-	defer close(release)
+	defer func() {
+		// The job left behind reads the limits as it returns.
+		close(release)
+		for reads.outOf("/Volumes/away") {
+			time.Sleep(time.Millisecond)
+		}
+		readLimit, readRetry = limit, retry
+	}()
 	start := time.Now()
 	if _, ok := byDeadline("/Volumes/away/a", "a test read", func() int { <-release; return 1 }); ok || time.Since(start) > 2*time.Second {
 		t.Fatal("waited")
@@ -94,4 +95,11 @@ func TestTheActivityReaderDoesNotWaitForARead(t *testing.T) {
 	if v, ok := byDeadline("/Volumes/here/a", "a test read", func() int { return 1 }); !ok || v != 1 {
 		t.Fatal("another volume was held up")
 	}
+}
+
+// outOf says whether a job of a volume is still out.
+func (s *stuck) outOf(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.out[key] > 0
 }
