@@ -5,8 +5,11 @@
 /// How many of the last lines that are not blank are looked at.
 const BOTTOM: usize = 14;
 
-/// Programs that mean work when they run under a pane. A harness, a language
-/// runtime and ssh are not here: helpers and idle connections run as those.
+/// How soon after its harness a process starts to be one of its helpers, as
+/// against a task it was later given. In seconds.
+const HELPER: i64 = 30;
+
+/// Programs that always mean work when they run under a pane.
 const BUILDERS: [&str; 7] = ["cargo", "rustc", "make", "pytest", "vitest", "ffmpeg", "go"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,11 +47,31 @@ pub struct Process {
     pub parent: i64,
     pub name: String,
     pub halted: bool,
+    /// When it began, in Unix seconds.
+    pub started: i64,
+}
+
+/// The pane's first process and the harness the census found under it.
+#[derive(Clone, Copy, Debug)]
+pub struct Pane {
+    pub pid: i64,
+    pub dead: bool,
+    pub harness: Option<i64>,
+}
+
+/// What the processes under a pane say.
+#[derive(Clone, Copy, PartialEq)]
+enum Under {
+    Building,
+    /// Only the harness and what started with it.
+    Quiet,
+    /// Something runs that may be a task or an idle helper.
+    Untold,
 }
 
 /// `processes` is `None` where the table could not be read.
-pub fn read(screen: &str, pane_dead: bool, pane_pid: i64, processes: Option<&[Process]>) -> Live {
-    if pane_dead {
+pub fn read(screen: &str, pane: Pane, processes: Option<&[Process]>) -> Live {
+    if pane.dead {
         return Live {
             state: State::Stopped,
             jobs: 0,
@@ -57,20 +80,50 @@ pub fn read(screen: &str, pane_dead: bool, pane_pid: i64, processes: Option<&[Pr
     let lines: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
     let bottom = &lines[lines.len().saturating_sub(BOTTOM)..];
     let jobs = jobs(bottom);
+    let under = processes.map(|all| under(pane, all));
     let state = if modal(bottom) {
         State::Modal
     } else if bottom.iter().any(|l| running(l)) {
         State::Working(Work::Screen)
     } else if jobs > 0 {
         State::Working(Work::Background)
-    } else if processes.is_some_and(|all| building(pane_pid, all)) {
+    } else if under == Some(Under::Building) {
         State::Working(Work::Process)
-    } else if processes.is_some() && bottom.iter().any(|l| prompt(l)) {
+    } else if under == Some(Under::Quiet) && waiting_for_input(bottom) {
         State::Idle
     } else {
         State::Unknown
     };
     Live { state, jobs }
+}
+
+/// An input line with nothing under it but what a harness draws there: a line
+/// that only looks like one, in the middle of output, has output under it. A
+/// bare ">" must also stand against the rule of its box.
+fn waiting_for_input(bottom: &[&str]) -> bool {
+    let Some(at) = bottom.iter().rposition(|l| prompt(l)) else {
+        return false;
+    };
+    let boxed = |i: usize| {
+        bottom
+            .get(i)
+            .is_some_and(|l| l.trim_start().starts_with('─'))
+    };
+    if bottom[at].trim() == ">" && !(at > 0 && boxed(at - 1) || boxed(at + 1)) {
+        return false;
+    }
+    bottom[at + 1..].iter().all(|l| furniture(l))
+}
+
+fn furniture(line: &str) -> bool {
+    let l = line.trim();
+    l.starts_with('─')
+        || l.starts_with("⏵⏵")
+        || l.contains("for shortcuts")
+        || l.contains("for agents")
+        // Codex's status line: model, folder, task.
+        || l.contains(" · /")
+        || l.contains(" · ~")
 }
 
 /// The input line of a harness, empty or with text typed or suggested in it.
@@ -173,23 +226,41 @@ fn jobs(bottom: &[&str]) -> u32 {
     total
 }
 
-/// Whether a builder runs anywhere under the pane's first process.
-fn building(pane_pid: i64, all: &[Process]) -> bool {
-    let mut under = vec![pane_pid];
+/// Reads the processes under the pane's first one.
+fn under(pane: Pane, all: &[Process]) -> Under {
+    let harness = pane
+        .harness
+        .and_then(|pid| all.iter().find(|p| p.pid == pid));
+    // The harness and the processes between it and the pane are no task of it.
+    let mut own = Vec::new();
+    let mut up = harness;
+    while let Some(p) = up.filter(|p| !own.contains(&p.pid)) {
+        own.push(p.pid);
+        up = all.iter().find(|q| q.pid == p.parent);
+    }
+    let mut found = vec![pane.pid];
     let mut at = 0;
-    while at < under.len() {
-        let parent = under[at];
+    let mut told = harness.is_some();
+    while at < found.len() {
+        let parent = found[at];
         at += 1;
         for p in all.iter().filter(|p| p.parent == parent) {
-            if under.contains(&p.pid) {
+            if found.contains(&p.pid) {
                 continue;
             }
-            under.push(p.pid);
-            let name = p.name.rsplit('/').next().unwrap_or("");
-            if !p.halted && BUILDERS.contains(&name) {
-                return true;
+            found.push(p.pid);
+            if p.halted || own.contains(&p.pid) {
+                continue;
             }
+            if BUILDERS.contains(&p.name.rsplit('/').next().unwrap_or("")) {
+                return Under::Building;
+            }
+            told &= harness.is_some_and(|h| (h.started..=h.started + HELPER).contains(&p.started));
         }
     }
-    false
+    if told {
+        Under::Quiet
+    } else {
+        Under::Untold
+    }
 }

@@ -2,7 +2,7 @@
 //! their text replaced. The others are written from the harnesses' wording.
 
 use harnessdoctor_state::detail::{detail, CAPABILITY};
-use harnessdoctor_state::live::{read, Process, State, Work};
+use harnessdoctor_state::live::{self, Live, Pane, Process, State, Work};
 use harnessdoctor_state::reason::{self, Code};
 
 const CLAUDE_IDLE: &str = include_str!("../../../../tests/screens/claude-idle.txt");
@@ -10,8 +10,29 @@ const CLAUDE_WORKING: &str = include_str!("../../../../tests/screens/claude-work
 const CODEX_IDLE: &str = include_str!("../../../../tests/screens/codex-idle.txt");
 const CODEX_RECAP: &str = include_str!("../../../../tests/screens/codex-idle-recap.txt");
 
+fn process(pid: i64, parent: i64, name: &str, started: i64) -> Process {
+    Process {
+        pid,
+        parent,
+        name: name.into(),
+        halted: false,
+        started,
+    }
+}
+
+const PANE: Pane = Pane {
+    pid: 10,
+    dead: false,
+    harness: Some(11),
+};
+
+/// The screen over a pane that runs its harness and nothing else.
+fn read(screen: &str) -> Live {
+    live::read(screen, PANE, Some(&[process(11, 10, "claude", 1000)]))
+}
+
 fn state(screen: &str) -> State {
-    read(screen, false, 1, Some(&[])).state
+    read(screen).state
 }
 
 fn claude(body: &str, footer: &str) -> String {
@@ -81,41 +102,75 @@ fn words_in_a_reply_are_not_work() {
 fn a_modal_is_not_idle_and_keeps_its_jobs() {
     let trust = " Do you trust the files in this folder?\n ❯ 1. Yes, proceed\n   2. No, exit\n";
     assert_eq!(state(trust), State::Modal);
-    let live = read(&format!("  ⏵⏵ on · 1 shell\n{trust}"), false, 1, Some(&[]));
+    let live = read(&format!("  ⏵⏵ on · 1 shell\n{trust}"));
     assert_eq!((live.state, live.jobs), (State::Modal, 1));
     assert_eq!(
         state(" Switch model?\n ❯ No, exit\n   Yes, switch\n"),
         State::Modal
     );
-    assert_eq!(read(CLAUDE_IDLE, true, 1, Some(&[])).state, State::Stopped);
+    let dead = Pane { dead: true, ..PANE };
+    assert_eq!(
+        live::read(CLAUDE_IDLE, dead, Some(&[])).state,
+        State::Stopped
+    );
 }
 
 #[test]
 fn processes_under_the_pane() {
-    let process = |pid, parent, name: &str, halted| Process {
-        pid,
-        parent,
-        name: name.into(),
-        halted,
+    let harness = process(11, 10, "claude", 1000);
+    let with = |more: &[Process]| {
+        let mut table = vec![harness.clone()];
+        table.extend_from_slice(more);
+        live::read(CLAUDE_IDLE, PANE, Some(&table)).state
     };
-    let with = |table: &[Process]| read(CLAUDE_IDLE, false, 10, Some(table)).state;
-    let harness = process(11, 10, "claude", false);
-    let build = [
-        harness.clone(),
-        process(12, 11, "zsh", false),
-        process(13, 12, "/usr/bin/cargo", false),
-    ];
-    assert_eq!(with(&build), State::Working(Work::Process));
-    // A helper, a stopped build and another pane's build are not this pane's work.
+    let shell = process(12, 11, "zsh", 2000);
+    assert_eq!(
+        with(&[shell.clone(), process(13, 12, "/usr/bin/cargo", 2000)]),
+        State::Working(Work::Process)
+    );
+    // A script, a remote build, a sleeping shell: not known to be work, never idle.
+    for name in ["python3", "node", "ssh", "sleep"] {
+        assert_eq!(
+            with(&[shell.clone(), process(13, 12, name, 2000)]),
+            State::Unknown,
+            "{name}"
+        );
+        assert_eq!(
+            with(&[process(13, 11, name, 2000)]),
+            State::Unknown,
+            "{name}"
+        );
+    }
+    // A helper that began with the harness, a stopped build and another pane's.
+    let mut stopped = process(15, 11, "cargo", 2000);
+    stopped.halted = true;
     let others = [
-        harness,
-        process(14, 11, "node", false),
-        process(15, 11, "cargo", true),
-        process(21, 20, "cargo", false),
+        process(14, 11, "node", 1002),
+        stopped,
+        process(21, 20, "cargo", 2000),
     ];
     assert_eq!(with(&others), State::Idle);
-    assert_eq!(read(CLAUDE_IDLE, false, 10, None).state, State::Unknown);
+    assert_eq!(live::read(CLAUDE_IDLE, PANE, None).state, State::Unknown);
+    let unfound = Pane {
+        harness: None,
+        ..PANE
+    };
+    assert_eq!(
+        live::read(CLAUDE_IDLE, unfound, Some(&[])).state,
+        State::Unknown
+    );
+}
+
+#[test]
+fn a_prompt_in_output_is_not_the_input_line() {
     assert_eq!(state("some output with no prompt\n"), State::Unknown);
+    assert_eq!(state("$ cat notes\n>\nmore output\n"), State::Unknown);
+    assert_eq!(state("a diff ends here\n>\n"), State::Unknown);
+    assert_eq!(
+        state("❯ an earlier message\n⏺ Reading files\n"),
+        State::Unknown
+    );
+    assert_eq!(state("────\n>\n────\n  ? for shortcuts\n"), State::Idle);
 }
 
 #[test]
@@ -136,6 +191,10 @@ fn reasons() {
         ("One decision for you before I go on.", Code::BlockedRuling),
         ("#114 is waiting on the operator.", Code::BlockedOperator),
         ("All merged. Waiting on review of #5.", Code::WaitingReview),
+        (
+            "Waiting on review. Review completed; queue clear.",
+            Code::DoneReady,
+        ),
     ] {
         assert_eq!(code(text), Some(want), "{text}");
     }
@@ -149,6 +208,9 @@ fn reasons() {
         "PreToolUse:Bash hook failed: waiting on review",
         "Waiting on build-reviewer-1-old.",
         "I fixed the parser.",
+        "Waiting on review. Queue clear.",
+        "Review is not required; waiting on review was resolved.",
+        "Waiting on merge. It has landed.",
     ] {
         assert_eq!(code(text), None, "{text}");
     }
@@ -162,7 +224,7 @@ fn nothing_of_the_reply_leaves() {
     let text = format!("Waiting on review of #117 until 19:33Z, key {secret} at https://example.test/a for a@example.test.");
     let found = reason::read(&text, &[]).unwrap();
     assert_eq!(found.summary(), "Waiting · review (#117) until 19:33Z");
-    let live = read(CLAUDE_IDLE, false, 1, Some(&[]));
+    let live = read(CLAUDE_IDLE);
     let sent = detail(&[CAPABILITY], live, Some(found.clone()))
         .unwrap()
         .encode();
@@ -172,6 +234,6 @@ fn nothing_of_the_reply_leaves() {
     );
     // A receiver that did not ask is sent nothing, and a busy session no reason.
     assert_eq!(detail(&[], live, Some(found.clone())), None);
-    let busy = read(CLAUDE_WORKING, false, 1, Some(&[]));
+    let busy = read(CLAUDE_WORKING);
     assert_eq!(detail(&[CAPABILITY], busy, Some(found)).unwrap().idle, None);
 }

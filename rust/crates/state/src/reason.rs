@@ -150,32 +150,45 @@ impl Reason {
 pub fn read(reply: &str, seats: &[&str]) -> Option<Reason> {
     let sentences = sentences(reply);
     let last = &sentences[sentences.len().saturating_sub(LAST)..];
-    let mut best: Option<Reason> = None;
+    let mut waits: Vec<Reason> = Vec::new();
+    let mut done: Option<Reason> = None;
     for sentence in last {
         let l = sentence.to_lowercase();
+        // A wait that is said to be over, or denied, ends what came before it.
         if over(&l) {
+            waits.clear();
+            done = None;
             continue;
         }
         let waited = seats.iter().find(|s| waits_for(&l, &s.to_lowercase()));
-        for (code, _, phrases) in CODES {
-            let hit = match code {
-                Code::WaitingSeat => waited.is_some(),
-                _ => phrases.iter().any(|p| l.contains(p)),
-            };
-            // A later sentence of the same rank replaces an earlier one.
-            if hit && best.as_ref().is_none_or(|b| code <= b.code) {
-                best = Some(Reason {
-                    code,
-                    request: request(&l),
-                    seat: waited
-                        .filter(|_| code == Code::WaitingSeat)
-                        .map(|s| s.to_string()),
-                    until: until(&l),
-                });
-            }
+        let found = CODES.iter().find(|(code, _, phrases)| match code {
+            Code::WaitingSeat => waited.is_some(),
+            _ => phrases.iter().any(|p| l.contains(p)),
+        });
+        let Some(&(code, _, _)) = found else {
+            continue;
+        };
+        let reason = Reason {
+            code,
+            request: request(&l),
+            seat: waited
+                .filter(|_| code == Code::WaitingSeat)
+                .map(|s| s.to_string()),
+            until: until(&l),
+        };
+        if code == Code::DoneReady {
+            done = Some(reason);
+        } else {
+            done = None;
+            waits.push(reason);
         }
     }
-    best
+    // Done after a wait that nothing says is over: the reply does not tell which holds.
+    if done.is_some() && !waits.is_empty() {
+        return None;
+    }
+    // By rank; of two of one rank, the later.
+    waits.into_iter().rev().min_by_key(|r| r.code).or(done)
 }
 
 /// Sentences of the reply's own words: code blocks, quotations, quoted and
@@ -225,6 +238,15 @@ fn over(l: &str) -> bool {
         "not blocked",
         "not all merged",
         "not needed",
+        "not required",
+        "resolved",
+        "completed",
+        "came in",
+        "has landed",
+        "was approved",
+        "is approved",
+        "was merged",
+        "has merged",
     ]
     .iter()
     .any(|p| l.contains(p))
