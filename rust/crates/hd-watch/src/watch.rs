@@ -143,7 +143,7 @@ impl Seat {
         // An answer is taken at once, so that a decision at a lower tier cannot leave
         // it waiting to be attributed to a later look.
         let answer = slow.and_then(|s| s.take(key));
-        if let Some(v) = tier1::reflex(look.screen, look.dead) {
+        if let Some(v) = tier1::reflex(look.screen, look.dead, look.at_harness) {
             return done(1, v);
         }
         let mut decided = None;
@@ -393,6 +393,28 @@ mod tests {
             (false, false, held), // active again for long enough, but only one read since
         ]);
         assert!(!out.last().unwrap().contains("looks in a row"), "{:?}", out);
+    }
+
+    #[test]
+    fn a_question_printed_by_a_shell_command_is_not_a_stalled_seat() {
+        let screen = "$ ./migrate --check\nThis table has no index. Continue?\n$ ";
+        // The pane's foreground is a bare shell.
+        let mut s = Seat::new(300);
+        let shell = s.observe(&look(screen, 100, false), "%1", None);
+        assert_ne!(
+            shell.verdict.state,
+            State::PromptStuck,
+            "{:?}",
+            shell.verdict
+        );
+        // The same screen under a harness is a stalled question.
+        let mut s = Seat::new(300);
+        let mut l = look(screen, 100, false);
+        l.at_shell = false;
+        l.at_harness = true;
+        let harness = s.observe(&l, "%1", None);
+        assert_eq!(harness.verdict.state, State::PromptStuck);
+        assert_eq!(harness.tier, 1);
     }
 
     #[test]

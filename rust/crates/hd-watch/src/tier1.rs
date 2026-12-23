@@ -132,8 +132,13 @@ fn stalled_question(screen: &str) -> Option<String> {
     text.ends_with('?').then(|| text.to_string())
 }
 
-/// What the screen settles at once, or `None` if it settles nothing.
-pub fn reflex(screen: &str, pane_dead: bool) -> Option<Verdict> {
+/// What the screen settles at once, or `None` if it settles nothing. `at_harness` says
+/// that a coding-agent harness is at the foreground of the pane: a question at the
+/// bottom of a screen is only a stalled seat there. In a shell, or under a command that
+/// is not one, a question mark is whatever a program printed, and says nothing about a
+/// seat. The other reflexes (a prompt that waits for a person, a used-up context, a
+/// closed-out seat) do not depend on it.
+pub fn reflex(screen: &str, pane_dead: bool, at_harness: bool) -> Option<Verdict> {
     if pane_dead {
         return Some(Verdict::new(
             State::ZombieSpin,
@@ -163,7 +168,7 @@ pub fn reflex(screen: &str, pane_dead: bool) -> Option<Verdict> {
             "the context is used up",
         ));
     }
-    if let Some(q) = stalled_question(screen) {
+    if let Some(q) = at_harness.then(|| stalled_question(screen)).flatten() {
         return Some(Verdict::new(
             State::PromptStuck,
             Action::EscalateArchitect,
@@ -206,6 +211,11 @@ pub fn reflex(screen: &str, pane_dead: bool) -> Option<Verdict> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests below, but the first, are about a harness at the foreground.
+    fn reflex(screen: &str, pane_dead: bool) -> Option<Verdict> {
+        super::reflex(screen, pane_dead, true)
+    }
 
     fn is(screen: &str, state: State, action: Action) {
         let v = reflex(screen, false).unwrap_or_else(|| panic!("no verdict for {screen:?}"));
@@ -257,6 +267,18 @@ mod tests {
             State::PromptStuck,
             Action::EscalateArchitect,
         );
+    }
+
+    #[test]
+    fn a_question_in_a_shell_is_output_not_a_stalled_seat() {
+        // A command that finished, printed a question, and gave the shell back.
+        let shell = "$ ./migrate --check\nThis table has no index. Continue?\n$ ";
+        assert_eq!(super::reflex(shell, false, false), None);
+        // The same words on a harness's screen are a stalled seat.
+        assert!(super::reflex(shell, false, true).is_some());
+        // Real prompts still count in a shell: something does wait for a person.
+        assert!(super::reflex("rm: remove file? [y/N]", false, false).is_some());
+        assert!(super::reflex("sudo\nPassword:", false, false).is_some());
     }
 
     #[test]

@@ -18,6 +18,9 @@ Three tiers, cheapest first:
    waits for a person (`PROMPT_STUCK`, escalate); a used-up context (`CTX_EXHAUSTED`, flush
    the session); an empty queue (`IDLE_CLEAN`, decided here and never sent to a model);
    a closed-out or refused seat, or a dead pane (`ZOMBIE_SPIN`).
+   A question at the bottom of the screen is a stalled seat (`PROMPT_STUCK`) only where a harness
+   (`claude`, `codex`, `agy`, `node`, or a version number) is at the pane's foreground; in a shell it
+   is something a program printed, and a harness the watcher does not recognise is not read this way.
 2. **Every 30 seconds** (`tier2`): word similarity (Jaccard and cosine, over 0.85 for two
    turns in a row), a collapse in reply length with no write calls, and the host's own
    ground truth: git HEAD and diff, unread mail where it can be counted, and whether the
