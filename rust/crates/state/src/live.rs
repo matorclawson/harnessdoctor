@@ -214,9 +214,14 @@ fn jobs(bottom: &[&str]) -> u32 {
                     total = total.saturating_add(count.unwrap_or(0));
                 }
             }
-        } else if let Some((count, rest)) = l.split_once(" background terminal") {
-            if rest.trim_start_matches('s').starts_with(" running") {
-                total = total.saturating_add(count.parse().unwrap_or(0));
+        } else if let Some((before, rest)) = l.split_once(" background terminal") {
+            // Alone on its line, or after the status of a turn. A reply that
+            // says the same has no harness marks around it.
+            if rest.trim_start_matches('s').starts_with(" running")
+                && (running(l) || rest.contains("/ps to view"))
+            {
+                let count = before.split_whitespace().next_back();
+                total = total.saturating_add(count.and_then(|c| c.parse().ok()).unwrap_or(0));
             }
         }
     }

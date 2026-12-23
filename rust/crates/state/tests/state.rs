@@ -77,7 +77,11 @@ fn captured_background_jobs() {
         (State::Working(Work::Background), 1)
     );
     assert_eq!(state(claude_done), State::Idle);
-    assert_eq!(state(codex_live), State::Working(Work::Screen));
+    let codex = read(codex_live);
+    assert_eq!((codex.state, codex.jobs), (State::Working(Work::Screen), 1));
+    // The same words in a reply count nothing.
+    let said = codex_done.replace("Worked for 48s", "1 background terminal running");
+    assert_eq!((read(&said).state, read(&said).jobs), (State::Idle, 0));
     assert_eq!(state(codex_done), State::Idle);
 }
 
