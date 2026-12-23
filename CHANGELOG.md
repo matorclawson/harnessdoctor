@@ -2,8 +2,9 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.3 · 22 December 2026
 
+- A seat that was restarted in a new window of its tmux session, so that its old pane is dead and a live pane of the same session runs it, shows at the live pane. Before, the row stayed on the dead pane and the board showed the seat as gone (a Google agy session was missed this way). With two or more live panes in the session the row is ambiguous, as before.
 - The collector's systemd user unit on Linux is named `ac.zeo.harnessdoctor.collector.service`, after the launchd label `ac.zeo.harnessdoctor.collector`. An account that already runs the earlier `harnessdoctor-collector.service` keeps it, so an upgrade or `collector pair` never starts a second collector; `harnessdoctor upgrade` restarts whichever unit the account has.
 
 - The side bar and Settings name the newest version a paired collector reports next to the server's own, so an upgrade that reached one side but not the other shows at a glance
@@ -12,7 +13,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - Session overview: a session whose screen has not been recognized for three minutes or more is listed under **Needs attention** instead of the card saying nothing needs attention; the Model and Context columns show a dash, not "unknown" and an empty second line, where nothing was read; the filter tabs show how many sessions each holds.
 - A Claude Code session waiting on its folder-trust question ("Is this a directory you created or one you trust?") shows **Waiting for approval**, not Idle, and a Google agy session on its sign-in screen (the URL to open and the code to paste) shows **Sign-in required**, not "Screen not recognized". Both are rules (revision 2026-12-10).
 - A Google agy session whose process holds no log open still shows its model and when it started, instead of nothing. The census command gives no account for an agy log that two processes hold, and no longer carries an unused argument. A restarted agy process does not inherit the account or quota time its predecessor showed.
-- The Rust port's second row: the `census` command (arguments, tmux sockets, running `ps` and tmux, exit status) is a `harnessdoctor-census` program held to the same cases as the Go command; Go still ships it.
+- The Rust port's second row: the `census` command (arguments, tmux sockets, running `ps` and tmux, exit status) is a `harnessdoctor-census` program held to the same cases as the Go command; Go still ships it. Rows 3 to 6 follow (session facts, the activity line, usage, following a transcript), each held to the shared cases and to the Go program on generated input; Go still ships.
 
 ## 0.6.2 · 10 December 2026
 
