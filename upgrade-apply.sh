@@ -70,32 +70,30 @@ now() { date +%s; }
 # Nothing waiting is not an error: the job may run for a file that was already taken.
 [ -e "$req" ] || [ -L "$req" ] || exit 0
 
-# One apply at a time, whatever starts it. The lock is a link whose target is the
-# holder's process number: creating it is one step, so there is no moment at which a
-# lock exists without saying who holds it. A lock whose holder is dead is moved
-# away in one step and only if it still names the holder judged dead.
-lock=$base/state/upgrade-apply.lock
-take() { ln -s "$$" "$lock" 2>/dev/null; }
-if ! take; then
- other=$(readlink "$lock" 2>/dev/null || true)
- case "$other" in ''|*[!0-9]*) other=;; esac
- if [ -z "$other" ] || kill -0 "$other" 2>/dev/null; then echo "An upgrade is already being applied (pid ${other:-unknown})." >&2; exit 75; fi
- gone=$lock.dead.$$
- mv "$lock" "$gone" 2>/dev/null || exit 75
- if [ "$(readlink "$gone" 2>/dev/null || true)" != "$other" ]; then
-  # That was another run's live lock, taken in the moment between looking and moving.
-  mv -n "$gone" "$lock" 2>/dev/null || true
-  exit 75
+# One apply at a time, whatever starts it. The lock is a kernel lock on a file in the
+# root-owned state directory, held by this script's own run and every process it
+# starts: it is released by the kernel when the last of them ends, however it ends,
+# so there is no lock left behind to judge dead and take over, and no moment at which
+# two runs can both think they hold it. The script runs itself again under the lock.
+if [ -z "${HARNESSDOCTOR_APPLY_LOCKED:-}" ]; then
+ gate=$base/state/upgrade-apply.flock
+ [ ! -L "$gate" ] || die "Refusing $gate: it is a link."
+ HARNESSDOCTOR_APPLY_LOCKED=1; export HARNESSDOCTOR_APPLY_LOCKED
+ if command -v flock >/dev/null 2>&1; then
+  if flock -n -E 75 "$gate" sh "$0" "$@"; then rc=0; else rc=$?; fi
+ elif command -v perl >/dev/null 2>&1; then
+  if perl -e 'use Fcntl qw(:flock F_SETFD); open(my $f, ">>", shift) or exit 1; flock($f, LOCK_EX|LOCK_NB) or exit 75; fcntl($f, F_SETFD, 0); my $r = system(@ARGV); exit($r == -1 ? 1 : ($r & 127 ? 128 + ($r & 127) : $r >> 8))' "$gate" sh "$0" "$@"; then rc=0; else rc=$?; fi
+ else
+  die 'Neither flock nor perl is installed, so one apply at a time cannot be kept.'
  fi
- rm -f "$gone"
- take || exit 75
+ [ "$rc" != 75 ] || echo 'An upgrade is already being applied.' >&2
+ exit "$rc"
 fi
 stage=
 beat=
 cleanup() {
  [ -z "$beat" ] || kill "$beat" 2>/dev/null || true
  [ -z "$stage" ] || rm -rf "$stage"
- if [ "$(readlink "$lock" 2>/dev/null || true)" = "$$" ]; then rm -f "$lock"; fi
 }
 trap cleanup EXIT
 
@@ -182,9 +180,16 @@ out=$base/state/upgrade-apply.out
 if "$helper" "$stage/$zip" > "$out" 2>&1; then rc=0; else rc=$?; fi
 while IFS= read -r line; do note "$line"; done < "$out"
 now_version=$("$base/current/run" discover 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')
+# Only what the helper itself proved is reported as recovered. It prints "Rolled back
+# to FROM" after checking that FROM serves with the claim and the pairings it had; a
+# failure without that line may have refused before changing anything, or stopped
+# somewhere the helper did not classify, and is reported as failed, not as rolled back.
 if [ "$rc" = 0 ] && [ "$now_version" = "$to" ]; then write_status succeeded
 elif grep -q 'ROLLBACK FAILED' "$out"; then write_status rollback-failed
-else write_status rolled-back
+elif [ "$rc" != 0 ] && [ "$now_version" = "$from" ] && grep -q "^Rolled back to $from; " "$out"; then write_status rolled-back
+else
+ note "The upgrade did not finish, and the helper did not report a verified rollback. Check which release the server runs: sudo harnessdoctor-upgrade."
+ write_status failed
 fi
 # The request is the claim on this upgrade, and it stays until the work is done.
 rm -f "$req"

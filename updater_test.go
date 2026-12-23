@@ -306,6 +306,7 @@ func TestAWorkingStatusWithoutARecentBeatIsInterruptedNeverSuccess(t *testing.T)
 		{"queued with no beat", "queued", time.Time{}, "interrupted"},
 		{"succeeded needs no beat", "succeeded", time.Time{}, "succeeded"},
 		{"rolled back needs no beat", "rolled-back", time.Time{}, "rolled-back"},
+		{"failed needs no beat", "failed", time.Time{}, "failed"},
 		{"the helper's own interrupted", "interrupted", time.Time{}, "interrupted"},
 	} {
 		writeStatus(t, base, c.state, c.beat)

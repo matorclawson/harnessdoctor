@@ -236,7 +236,7 @@ var currentVersion = func() string { return version }
 
 // upgradeStatus is what the root helper wrote of the last upgrade it ran.
 type upgradeStatus struct {
-	State string   `json:"state"` // queued, running, succeeded, rolled-back, rollback-failed, refused, interrupted
+	State string   `json:"state"` // queued, running, succeeded, rolled-back, rollback-failed, failed, refused, interrupted
 	From  string   `json:"from"`
 	To    string   `json:"to"`
 	At    int64    `json:"at"`
@@ -271,7 +271,7 @@ func readUpgradeStatusAt(base string, now time.Time) *upgradeStatus {
 		return nil
 	}
 	switch s.State {
-	case "queued", "running", "succeeded", "rolled-back", "rollback-failed", "refused", "interrupted":
+	case "queued", "running", "succeeded", "rolled-back", "rollback-failed", "failed", "refused", "interrupted":
 	default:
 		return nil
 	}

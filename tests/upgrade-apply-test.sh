@@ -24,7 +24,10 @@ case "\$(cat "$P/mode")" in
  ok) v=\$(basename "\$1" .zip); v=\${v#harnessdoctor-}
      mkdir -p "$P/base/releases/\$v"; printf '#!/bin/sh\necho "{\\\\"version\\\\":\\\\"%s\\\\"}"\n' "\$v" > "$P/base/releases/\$v/run"; chmod 700 "$P/base/releases/\$v/run"
      ln -sfn "releases/\$v" "$P/base/current"; echo "Upgraded to \$v";;
- fail) echo "The new release did not start. Restored 0.6.2"; exit 1;;
+ fail) echo "The upgrade failed. Rolling back to 0.6.2." >&2; echo "The new release did not start." >&2; echo "Rolled back to 0.6.2; it is serving, with the claim and 3 pairings." >&2; exit 1;;
+ refuse) echo "The running release could not be confirmed stopped." >&2; exit 1;;
+ odd) echo "Segmentation fault"; exit 139;;
+ claim) echo "Rolled back to 0.6.2; it is serving, with the claim." >&2; ln -sfn releases/0.6.2 "$P/base/current"; exit 0;;
  stuck) echo "ROLLBACK FAILED, steps follow"; exit 1;;
 esac
 S
@@ -83,6 +86,16 @@ check "symlinked request: target untouched" "$(cat "$P/elsewhere.json")" "$(good
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo fail > "$P/mode"; apply
 check "helper fails: state" "$(state)" rolled-back; check "helper fails: still" "$(version)" 0.6.2
 grep -q 'did not start' "$P/base/state/upgrade-status.json" || { echo "FAIL helper fails: log"; fail=1; }
+# A refusal before any swap is a failure that proved nothing about recovery, not a rollback.
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo refuse > "$P/mode"; apply
+check "refused before the swap: state" "$(state)" failed; check "refused before the swap: still" "$(version)" 0.6.2
+check "refused before the swap: request taken" "$(taken)" taken
+# So is a failure the helper did not classify, whatever its exit code.
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo odd > "$P/mode"; apply
+check "unclassified failure: state" "$(state)" failed; check "unclassified failure: still" "$(version)" 0.6.2
+# A rollback line alone, from a helper that exited cleanly without reaching the new release, is not success.
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo claim > "$P/mode"; apply
+check "clean exit, not upgraded: state" "$(state)" failed
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo stuck > "$P/mode"; apply
 check "rollback failed: state" "$(state)" rollback-failed
 
@@ -92,14 +105,20 @@ check "nothing to fetch: state" "$(state)" refused; check "nothing to fetch: hel
 fresh; apply
 check "no request: exit" "$rc" 0; check "no request: no status" "$(state)" ""
 
-# A lock held by a live process is waited for; one a dead process left is taken over.
-fresh; release 0.6.3; request "$(good 0.6.3)"; sleep 30 & live=$!
-ln -s "$live" "$P/base/state/upgrade-apply.lock"; apply
+# The lock is the kernel's: a live holder is waited for, a dead one leaves nothing behind.
+holder() { perl -e 'use Fcntl qw(:flock); open(F, ">>", shift) or exit 1; flock(F, LOCK_EX) or exit 1; print "held\n"; $|=1; sleep 60' "$P/base/state/upgrade-apply.flock" > "$P/holder.out" & holding=$!
+ n=0; while ! grep -q held "$P/holder.out" 2>/dev/null && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done; }
+fresh; release 0.6.3; request "$(good 0.6.3)"; holder; apply
 check "lock held: exit" "$rc" 75; check "lock held: request kept" "$(taken)" kept; check "lock held: helper" "$(called)" no
-kill "$live" 2>/dev/null || true; wait "$live" 2>/dev/null || true
-rm -f "$P/base/state/upgrade-apply.lock"; ln -s 99999999 "$P/base/state/upgrade-apply.lock"; apply
-check "stale lock: state" "$(state)" succeeded; check "stale lock: released" "$([ -e "$P/base/state/upgrade-apply.lock" ] && echo held || echo free)" free
-
+check "lock held: says so" "$(grep -c 'already being applied' "$P/out")" 1
+kill -9 "$holding" 2>/dev/null || true; wait "$holding" 2>/dev/null || true
+apply
+check "dead holder: state" "$(state)" succeeded; check "dead holder: running" "$(version)" 0.6.3
+# A stale takeover cannot happen: with the holder gone, many runs at once still do the work once (below), and an old-style lock link is not a lock.
+fresh; release 0.6.3; request "$(good 0.6.3)"; ln -s 99999999 "$P/base/state/upgrade-apply.lock"; apply
+check "leftover link: state" "$(state)" succeeded
+fresh; release 0.6.3; request "$(good 0.6.3)"; ln -s "$P/elsewhere" "$P/base/state/upgrade-apply.flock"; apply
+check "linked lock file: refused" "$([ "$rc" != 0 ] && echo refused || echo ran)" refused; check "linked lock file: helper" "$(called)" no; check "linked lock file: nothing made" "$([ -e "$P/elsewhere" ] && echo made || echo none)" none
 
 # Eight runs started at once: one does the work.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 1 > "$P/pause"
@@ -108,7 +127,7 @@ for i in 1 2 3 4 5 6 7 8; do HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BE
 for p in $pids; do wait "$p" || true; done
 check "concurrent: helper runs" "$(wc -l < "$P/calls" | tr -d ' ')" 1
 check "concurrent: state" "$(state)" succeeded; check "concurrent: running" "$(version)" 0.6.3
-check "concurrent: no lock left" "$([ -e "$P/base/state/upgrade-apply.lock" ] || [ -L "$P/base/state/upgrade-apply.lock" ] && echo left || echo none)" none
+check "concurrent: others told" "$(cat "$P"/out.* | grep -c 'already being applied')" 7
 
 # While the work is under way the request stays, the status says running and a beat is kept.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 3 > "$P/pause"
@@ -122,13 +141,13 @@ check "in flight: done" "$(state)" succeeded; check "in flight: request taken at
 # A run killed at the download or while applying leaves running, never success; the next run says interrupted and does not run it again.
 fresh; release 0.6.3; request "$(good 0.6.3)"; touch "$P/killfetch"; apply
 check "killed in the download: state" "$(state)" running; check "killed in the download: request kept" "$(taken)" kept
-rm -f "$P/killfetch"; apply
+rm -f "$P/killfetch"; sleep 2; apply
 check "after the download: state" "$(state)" interrupted; check "after the download: request taken" "$(taken)" taken
 check "after the download: not run" "$(called)" no; check "after the download: version" "$(version)" 0.6.2
 check "after the download: staging cleaned" "$(ls "$P/base/state" | grep -c '^apply\.' || true)" 0
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo killapply > "$P/mode"; apply
 check "killed while applying: state" "$(state)" running; check "killed while applying: helper once" "$(wc -l < "$P/calls" | tr -d ' ')" 1
-echo ok > "$P/mode"; apply
+echo ok > "$P/mode"; sleep 2; apply
 check "after applying: state" "$(state)" interrupted; check "after applying: not run again" "$(wc -l < "$P/calls" | tr -d ' ')" 1
 check "after applying: request taken" "$(taken)" taken
 check "after applying: the log says why" "$(grep -c 'stopped before it finished' "$P/base/state/upgrade-status.json")" 1
