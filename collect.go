@@ -277,6 +277,7 @@ func tmux(ctx context.Context, args ...string) ([]byte, error) {
 	}
 	return out, err
 }
+
 // paneFacts sets the row's state from its pane, and returns the model and
 // reasoning level its status line shows, where it shows them.
 func paneFacts(ctx context.Context, t Target, r Rules, s *Seat) (model, effort string) {

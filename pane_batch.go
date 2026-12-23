@@ -14,9 +14,10 @@ type sampledPane struct {
 	dead                    bool
 	state, rule, hash, path string
 	sessions                []string
-	activity                int64 // tmux's own time of the last output, or zero
+	activity                int64     // tmux's own time of the last output, or zero
 	agy, codex              [2]string // model and level each status line form shows
 }
+
 // read takes from a captured screen what a row may need of it; the screen
 // itself is not kept.
 func (p *sampledPane) read(r Rules, screen []byte) {

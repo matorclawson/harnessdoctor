@@ -57,10 +57,10 @@ func TestClaudeModelCommandShowsBeforeTheNextReply(t *testing.T) {
 	}
 	for content, want := range map[string]string{
 		"<local-command-stdout>Set model to `claude-sonnet-5-6` and saved as your default</local-command-stdout>": "claude-sonnet-5-6",
-		"<local-command-stdout>Set model to \x1b[1mSonnet 5.6\x1b[22m</local-command-stdout>":                        "claude-sonnet-5-6",
-		"<local-command-stdout>Set model to Opus 5.5 (1M context) (default)</local-command-stdout>":                  "claude-opus-5-5[1m]",
-		"please note: <local-command-stdout>Set model to claude-opus-5-5</local-command-stdout>":                      "claude-sonnet-5-5",
-		"<local-command-stdout>Set model to something else</local-command-stdout>":                                   "claude-sonnet-5-5",
+		"<local-command-stdout>Set model to \x1b[1mSonnet 5.6\x1b[22m</local-command-stdout>":                     "claude-sonnet-5-6",
+		"<local-command-stdout>Set model to Opus 5.5 (1M context) (default)</local-command-stdout>":               "claude-opus-5-5[1m]",
+		"please note: <local-command-stdout>Set model to claude-opus-5-5</local-command-stdout>":                  "claude-sonnet-5-5",
+		"<local-command-stdout>Set model to something else</local-command-stdout>":                                "claude-sonnet-5-5",
 	} {
 		v := u
 		parseUsage(line(content), "Claude Code", &v, &window)
