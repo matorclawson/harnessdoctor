@@ -7,6 +7,8 @@ const browser=await chromium.launch(options);
 try {
   const page=await browser.newPage({viewport:{width:1350,height:900}});
   const errors=[];
+  // Worktree rows sit in collapsed <details>; open them the way a person would.
+  const openRows=async()=>{for(const s of await page.locator('details:not([open])>summary').all())await s.click()};
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(process.env.DOCTOR_URL || 'http://127.0.0.1:8812');
   await page.getByText('24 sessions',{exact:true}).waitFor();
@@ -33,23 +35,26 @@ try {
   await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('link',{name:'Repositories',exact:true}).click();
   await page.getByRole('heading',{name:'Repositories',exact:true}).waitFor();
-  await page.locator('.repo-item').first().click();
+  await page.locator('.repotable button.expand').first().click();
+  await page.getByRole('link',{name:/Repository page/}).first().click();
   await page.getByRole('heading',{name:'GitHub activity'}).waitFor();
   if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('repository mobile overflow');
+  await openRows();
   await page.locator('.workrow a[href^="/sessions/"]').first().click();
   await page.getByRole('heading',{name:'Current checkout'}).waitFor();
   await page.locator('.repohead a').first().click();
-  await page.getByRole('heading',{name:'Local worktrees'}).waitFor();
+  await page.getByRole('heading',{name:'Seats and worktrees'}).waitFor();
   const origin=new URL(page.url()).origin;
   const repoURL=page.url();
   if(!repoURL.startsWith(origin+'/repositories/example/'))throw Error(repoURL);
   await page.evaluate(()=>{window.documentVisit='original'});
+  await openRows();
   await page.locator('.workrow a[href*="/worktrees/"]').first().click();
   await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
   if(await page.evaluate(()=>window.documentVisit))throw Error('navigation reused the same document');
   const worktreeURL=page.url();
   await page.reload();await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
-  await page.goBack();await page.getByRole('heading',{name:'Local worktrees'}).waitFor();
+  await page.goBack();await page.getByRole('heading',{name:'Seats and worktrees'}).waitFor();
   if(page.url()!==repoURL)throw Error('back lost repository permalink');
   await page.goForward();await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
   if(page.url()!==worktreeURL)throw Error('forward lost worktree permalink');
