@@ -7,5 +7,9 @@ name = "harnessdoctor-census"
 version = "0.0.0"
 
 [[package]]
+name = "harnessdoctor-state"
+version = "0.0.0"
+
+[[package]]
 name = "hd-watch"
 version = "0.0.0"

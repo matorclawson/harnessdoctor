@@ -1,0 +1,8 @@
+  [response redacted]
+❯ Run sleep 45 in a background shell and report when it ends. This is a UI fixture test.
+✻ Cooked for 3s · done 7:49 PM
+✻ Sautéed for 0s · done 7:50 PM
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent
