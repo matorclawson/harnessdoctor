@@ -14,8 +14,28 @@ type sampledPane struct {
 	dead                    bool
 	state, rule, hash, path string
 	sessions                []string
-	activity                int64 // tmux's own time of the last output, or zero
+	activity                int64     // tmux's own time of the last output, or zero
+	agy, codex              [2]string // model and level each status line form shows
 }
+
+// read takes from a captured screen what a row may need of it; the screen
+// itself is not kept.
+func (p *sampledPane) read(r Rules, screen []byte) {
+	p.state, p.rule, p.hash = r.classify(screen)
+	p.agy[0], p.agy[1] = statusModel("agy", screen)
+	p.codex[0], p.codex[1] = statusModel("Codex", screen)
+}
+
+func (p *sampledPane) shows(cli string) (model, effort string) {
+	switch cli {
+	case "agy":
+		return p.agy[0], p.agy[1]
+	case "Codex":
+		return p.codex[0], p.codex[1]
+	}
+	return "", ""
+}
+
 type paneSample struct {
 	listening map[string]bool   // seats with a mail listener
 	running   map[string]string // by row ID, the harness now running for a harness row
@@ -97,7 +117,7 @@ func samplePanes(ctx context.Context, targets []Target, r Rules, read func(Targe
 				raw, err := tmux(ctx, "capture-pane", "-p", "-t", id)
 				p := s.panes[id]
 				if err == nil {
-					p.state, p.rule, p.hash = r.classify(raw)
+					p.read(r, raw)
 					continue
 				}
 				if errors.Is(err, errTmuxTimeout) {
@@ -116,7 +136,7 @@ func samplePanes(ctx context.Context, targets []Target, r Rules, read func(Targe
 				continue
 			}
 			if p := s.panes[chunk[n]]; p != nil {
-				p.state, p.rule, p.hash = r.classify(screen)
+				p.read(r, screen)
 			}
 		}
 	}
