@@ -92,9 +92,12 @@ func claudeLog(home string, pid int, began time.Time) (path, config string) {
 	return found[0], config
 }
 
+// Replaced in tests.
+var openFile = os.OpenFile
+
 // openOwn opens a regular file of this account, never through a final link.
 func openOwn(path string) *os.File {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := openFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil
 	}
@@ -370,21 +373,27 @@ func findLogs(ctx context.Context, home string, c Config, sample paneSample, tab
 	found, unknown := map[string]transcript{}, []string{}
 	pathless := map[string]transcript{} // an agy process with no log open still has its model and start
 	for id, h := range rows {
-		if h.CLI == "agy" {
+		t, ok := bounded("find "+h.CLI+" "+strconv.Itoa(h.PID), "finding the transcript of "+id, func() transcript {
+			if h.CLI != "agy" {
+				return logOf(home, h, began, open)
+			}
 			t := agyTranscript(h, tree.byPID[h.PID].Args, open[h.PID])
 			t.started = began[h.PID].Unix()
-			if t.path != "" {
-				found[id] = t
-			} else {
-				pathless[id] = t
-			}
-		} else if t := logOf(home, h, began, open); t.path != "" {
+			return t
+		})
+		switch {
+		case !ok:
+			unknown = append(unknown, id)
+		case t.path != "":
 			found[id] = t
-		} else if t.unknown {
+		case h.CLI == "agy":
+			pathless[id] = t
+		case t.unknown:
 			unknown = append(unknown, id)
 		}
 	}
-	found = unshared(found, c)
+	found, late := unshared(found, c)
+	unknown = append(unknown, late...)
 	for id, t := range pathless {
 		found[id] = t // no file, so nothing to share
 	}
@@ -420,29 +429,42 @@ func logOf(home string, h censusHarness, began map[int]time.Time, open map[int][
 // unshared drops every transcript that more than one row would show, however
 // each came by it: the file is told by what it is, not by the path to it. A
 // configured log keeps its file.
-func unshared(found map[string]transcript, c Config) map[string]transcript {
+func unshared(found map[string]transcript, c Config) (map[string]transcript, []string) {
 	rows := map[fileID]int{}
 	for _, t := range c.Seats {
 		if t.Log != "" {
-			if info, err := os.Stat(t.Log); err == nil {
-				if v, ok := identity(info); ok {
-					rows[v] += 2 // taken: no found row may have it
+			v, _ := bounded("stat "+t.Log, "looking at the log of "+t.ID, func() fileID {
+				if info, err := os.Stat(t.Log); err == nil {
+					v, _ := identity(info)
+					return v
 				}
+				return fileID{}
+			})
+			if v != (fileID{}) {
+				rows[v] += 2 // taken: no found row may have it
 			}
 		}
 	}
 	files := map[string]fileID{}
+	var late []string
 	for id, t := range found {
-		f := openTranscript(t)
-		if f == nil {
-			continue
-		}
-		info, err := f.Stat()
-		f.Close()
-		if err != nil {
-			continue
-		}
-		if v, ok := identity(info); ok {
+		v, ok := bounded("open "+t.path, "opening the transcript of "+id, func() fileID {
+			f := openTranscript(t)
+			if f == nil {
+				return fileID{}
+			}
+			defer f.Close()
+			info, err := f.Stat()
+			if err != nil {
+				return fileID{}
+			}
+			v, _ := identity(info)
+			return v
+		})
+		switch {
+		case !ok:
+			late = append(late, id)
+		case v != (fileID{}):
 			files[id] = v
 			rows[v]++
 		}
@@ -456,5 +478,5 @@ func unshared(found map[string]transcript, c Config) map[string]transcript {
 		t.file = v
 		found[id] = t
 	}
-	return found
+	return found, late
 }

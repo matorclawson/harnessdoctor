@@ -2,6 +2,11 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.6.4 · unreleased
+
+- A transcript on a volume that does not answer (macOS withholding removable volumes from the collector, or a hung mount) no longer stops the collector. Each read has a two-second deadline, the row keeps what it last showed, the log says why, and every other session is reported.
+- A Google agy row shows its model, reasoning level and context tokens from the conversation its process holds open, and a model switch in agy, Codex or Claude Code shows before the next reply.
+
 ## 0.6.3 · 22 December 2026
 
 - A seat that was restarted in a new window of its tmux session, so that its old pane is dead and a live pane of the same session runs it, shows at the live pane. Before, the row stayed on the dead pane and the board showed the seat as gone (a Google agy session was missed this way). With two or more live panes in the session the row is ambiguous, as before.
