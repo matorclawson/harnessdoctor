@@ -7,6 +7,8 @@ const browser=await chromium.launch(options);
 try {
   const page=await browser.newPage({viewport:{width:1350,height:900}});
   const errors=[];
+  // Worktree rows sit in collapsed <details>; open them the way a person would.
+  const openRows=async()=>{const closed=page.locator('details:not([open])>summary');while(await closed.count())await closed.first().click()};
   page.on('pageerror',e=>errors.push(e.message));
   await page.goto(process.env.DOCTOR_URL || 'http://127.0.0.1:8812');
   await page.getByText('24 sessions',{exact:true}).waitFor();
@@ -33,23 +35,26 @@ try {
   await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('link',{name:'Repositories',exact:true}).click();
   await page.getByRole('heading',{name:'Repositories',exact:true}).waitFor();
-  await page.locator('.repo-item').first().click();
+  await page.locator('.repotable button.expand').first().click();
+  await page.getByRole('link',{name:/Repository page/}).first().click();
   await page.getByRole('heading',{name:'GitHub activity'}).waitFor();
   if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('repository mobile overflow');
+  await openRows();
   await page.locator('.workrow a[href^="/sessions/"]').first().click();
   await page.getByRole('heading',{name:'Current checkout'}).waitFor();
   await page.locator('.repohead a').first().click();
-  await page.getByRole('heading',{name:'Local worktrees'}).waitFor();
+  await page.getByRole('heading',{name:'Seats and worktrees'}).waitFor();
   const origin=new URL(page.url()).origin;
   const repoURL=page.url();
   if(!repoURL.startsWith(origin+'/repositories/example/'))throw Error(repoURL);
   await page.evaluate(()=>{window.documentVisit='original'});
+  await openRows();
   await page.locator('.workrow a[href*="/worktrees/"]').first().click();
   await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
   if(await page.evaluate(()=>window.documentVisit))throw Error('navigation reused the same document');
   const worktreeURL=page.url();
   await page.reload();await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
-  await page.goBack();await page.getByRole('heading',{name:'Local worktrees'}).waitFor();
+  await page.goBack();await page.getByRole('heading',{name:'Seats and worktrees'}).waitFor();
   if(page.url()!==repoURL)throw Error('back lost repository permalink');
   await page.goForward();await page.getByRole('heading',{name:'Worktree activity'}).waitFor();
   if(page.url()!==worktreeURL)throw Error('forward lost worktree permalink');
@@ -58,10 +63,11 @@ try {
   await page.goto(origin+'/sessions?q=checkout-flow&harness=Codex');
   await page.getByPlaceholder('Search sessions…').waitFor();
   if(await page.getByPlaceholder('Search sessions…').inputValue()!=='checkout-flow'||await page.locator('tbody tr').count()!==1)throw Error('filter restore');
-  await page.goto(origin+'/#repository/example%2Fstorefront');await page.waitForURL(repoURL);
+  const repoName=new URL(repoURL).pathname.slice('/repositories/'.length);
+  await page.goto(origin+'/#repository/'+encodeURIComponent(repoName));await page.waitForURL(repoURL);
   const plain=await browser.newContext({javaScriptEnabled:false});
   const direct=await plain.newPage();
-  for(const [path,heading] of [['/start','Get started'],['/sessions','Sessions'],['/settings','Settings'],['/repositories','Repositories'],['/sessions/api-refactor','api-refactor'],[new URL(repoURL).pathname,'example/storefront'],[new URL(worktreeURL).pathname,null]]){
+  for(const [path,heading] of [['/start','Get started'],['/sessions','Sessions'],['/settings','Settings'],['/repositories','Repositories'],['/sessions/api-refactor','api-refactor'],[new URL(repoURL).pathname,repoName],[new URL(worktreeURL).pathname,null]]){
     const res=await direct.goto(origin+path);
     if(res.status()!==200||await direct.locator('h1').count()!==1)throw Error('missing HTML '+path);
     if(heading&&await direct.locator('h1').textContent()!==heading)throw Error('wrong HTML '+path);
@@ -72,12 +78,10 @@ try {
     if((await direct.goto(origin+path)).status()!==404)throw Error('missing 404 '+path);
   }
   await page.goto(origin+'/start');
-  await page.getByRole('button',{name:'Claude Code',exact:true}).click();
-  await page.getByText('harnessdoctor register --harness claude-code',{exact:true}).waitFor();
+  await page.getByText('harnessdoctor register --harness none',{exact:true}).waitFor();
   if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('onboarding mobile overflow');
   if(process.env.SCREENSHOT_DIR){
     await page.setViewportSize({width:1440,height:1000});
-    await page.getByRole('button',{name:'Codex',exact:true}).click();
     await page.screenshot({path:process.env.SCREENSHOT_DIR+'/harnessdoctor-get-started.png',fullPage:true});
     await page.goto(origin+'/sessions');
     await page.getByText('24 sessions',{exact:true}).waitFor();
