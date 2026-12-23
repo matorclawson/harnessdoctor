@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -425,6 +426,26 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	}
 }
 
+// unread completes a row whose transcript was not read. What the same process
+// showed stands: its start, account and a used-up quota not yet past. A process
+// known to be another inherits nothing.
+func unread(ctx context.Context, t Target, log transcript, prev Seat, s *Seat) {
+	if prev.CLI != s.CLI {
+		return
+	}
+	if log.started != 0 && prev.Started != 0 && log.started != prev.Started {
+		s.Usage, s.Window, s.Started = Usage{}, t.Window, log.started
+		return
+	}
+	s.Started, s.Config = prev.Started, prev.Config
+	if asked, _ := ctx.Value(emailKey{}).(bool); asked {
+		s.ConfigEmail = prev.ConfigEmail
+	}
+	if prev.Resets > now() {
+		s.Resets = prev.Resets
+	}
+}
+
 type freshSweepKey struct{}
 
 func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error {
@@ -445,9 +466,20 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		s.Usage, s.Window = Usage{}, t.Window // another harness's figures
 	}
 	if t.Log != "" {
-		var err error
-		s.Usage, err = tail(t.Log, t.CLI, s.Usage, &s.Window)
-		if err != nil {
+		usage, window := s.Usage, s.Window
+		got, ok := byDeadline(t.Log, "reading the log of "+t.ID, func() (got struct {
+			usage  Usage
+			window int
+			err    error
+		}) {
+			got.window = window
+			got.usage, got.err = tail(t.Log, t.CLI, usage, &got.window)
+			return got
+		})
+		if ok {
+			s.Usage, s.Window = got.usage, got.window
+		}
+		if !ok || got.err != nil {
 			s.Usage = prev.Usage
 		}
 		if t.Window > 0 && t.CLI == "Claude Code" {
@@ -455,7 +487,19 @@ func collect(ctx context.Context, t Target, c Config, r Rules, e observer) error
 		}
 	} else {
 		found, _ := ctx.Value(logKey{}).(map[string]transcript)
-		readFound(ctx, t, e.held().carried(t.ID, found[t.ID].unknown, prev, s.At), &s)
+		log := found[t.ID]
+		kept, row := e.held().carried(t.ID, log.unknown, prev, s.At), s
+		read, ok := byDeadline(cmp.Or(log.path, log.talk, log.home), "reading the transcript of "+t.ID, func() Seat {
+			v := row
+			readFound(ctx, t, kept, &v)
+			return v
+		})
+		if ok {
+			s = read
+		}
+		if !ok || log.unknown {
+			unread(ctx, t, log, prev, &s)
+		}
 	}
 	s.Mail = mailOf(ctx, c, t)
 	model, effort := paneFacts(ctx, t, r, &s)
