@@ -37,7 +37,7 @@ for (const scheme of (process.env.SCHEMES || 'light dark').split(' ')) {
     await page.goto(origin + '/sessions');
     await page.getByText('24 sessions', { exact: true }).waitFor();
     await shot('sessions');
-    await page.goto(origin + '/attention');
+    await page.goto(origin + '/sessions?status=attention');
     await page.locator('tbody tr').first().waitFor();
     await shot('attention');
     await page.goto(origin + '/sessions');

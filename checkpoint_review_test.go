@@ -41,8 +41,8 @@ func TestRejectedCheckpointAfterTrim(t *testing.T) {
 func TestDegradedRecoveryIsReported(t *testing.T) {
 	dir := t.TempDir()
 	web := t.TempDir()
-	os.Mkdir(filepath.Join(web, "attention"), 0700)
-	os.WriteFile(filepath.Join(web, "attention", "index.html"), []byte("<!--HD_DOCUMENT-->"), 0600)
+	os.Mkdir(filepath.Join(web, "sessions"), 0700)
+	os.WriteFile(filepath.Join(web, "sessions", "index.html"), []byte("<!--HD_DOCUMENT-->"), 0600)
 	var e *Engine
 	reopen := func() {
 		var err error
@@ -72,7 +72,7 @@ func TestDegradedRecoveryIsReported(t *testing.T) {
 	}
 	want := fmt.Sprintf("Recovery started at offset %d; history before it is missing.", floor)
 	reported := func() bool {
-		return strings.Contains(get("/api/health"), want) && strings.Contains(get("/attention"), `<p role="alert">`+want+`</p>`)
+		return strings.Contains(get("/api/health"), want) && strings.Contains(get("/sessions"), `<p role="alert">`+want+`</p>`)
 	}
 	// A valid checkpoint over a trimmed journal is a complete recovery.
 	e.node.Close()

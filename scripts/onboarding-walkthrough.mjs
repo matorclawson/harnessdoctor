@@ -178,7 +178,7 @@ try {
   end();
   // A fresh collector must not report a live session as stopped.
   await page.goto(origin + '/sessions');
-  await page.getByText('Session overview').first().waitFor();
+  await page.getByText('Sessions').first().waitFor();
   if (await page.getByText('Process stopped').count()) errors.push('a live session is shown as stopped');
   // Same version: the upgrade must find the pairing and change nothing.
   const upgrade = execFileSync(installed, ['upgrade'], { env: host }).toString();

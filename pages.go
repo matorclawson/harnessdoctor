@@ -106,6 +106,9 @@ func band(k string) string {
 		return k
 	case "offline", "no-runner":
 		return "unknown"
+	case "gone":
+		// A stopped process is dead, not waiting for anyone: its own tab.
+		return "stopped"
 	}
 	return "attention"
 }
@@ -131,6 +134,11 @@ func visibleRows(rows []Seat, repos RepoBoard, focus bool, q url.Values) []Seat 
 				continue
 			}
 			state = "offline"
+		}
+		// A session whose process stopped is dead: it is listed under Stopped only,
+		// never among the live ones, a search or not.
+		if s.State == "gone" && q.Get("status") != "stopped" {
+			continue
 		}
 		if focus && state != "attention" {
 			continue
@@ -266,7 +274,7 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 		v.Route = v.Kind
 		switch v.Kind {
 		case "sessions":
-			v.Title = "Session overview"
+			v.Title = "Sessions"
 			v.Route = ""
 		case "attention":
 			v.Title = "Attention queue"
@@ -356,6 +364,13 @@ func pageRoutes(m *http.ServeMux, e *Engine, demo bool, web string) {
 		}))
 	}
 	m.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		// The attention queue is the Needs attention tab of Sessions.
+		if r.URL.Path == "/attention" {
+			q := r.URL.Query()
+			q.Set("status", "attention")
+			http.Redirect(w, r, (&url.URL{Path: "/sessions", RawQuery: q.Encode()}).String(), http.StatusPermanentRedirect)
+			return
+		}
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			u := url.URL{Path: "/sessions", RawQuery: r.URL.RawQuery}
 			http.Redirect(w, r, u.String(), http.StatusPermanentRedirect)
