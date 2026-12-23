@@ -2,7 +2,10 @@
 
 mod json;
 
-use harnessdoctor_census::screen::{classify, Rule};
+use std::collections::BTreeMap;
+
+use harnessdoctor_census::screen::{classify, load, Rule};
+use json::Json;
 
 fn read(path: &str) -> json::Json {
     let path = format!("{}/../../../{path}", env!("CARGO_MANIFEST_DIR"));
@@ -10,19 +13,9 @@ fn read(path: &str) -> json::Json {
 }
 
 fn shipped() -> Vec<Rule> {
-    read("config/rules.json")["rules"]
-        .list()
-        .iter()
-        .map(|r| {
-            Rule::new(
-                r["id"].text(),
-                r["state"].text(),
-                usize::try_from(r["lines"].number()).expect("lines"),
-                r["pattern"].text(),
-            )
-            .unwrap_or_else(|e| panic!("{e}"))
-        })
-        .collect()
+    let path = format!("{}/../../../config/rules.json", env!("CARGO_MANIFEST_DIR"));
+    let file = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    load(&file).unwrap_or_else(|e| panic!("{e}")).rules
 }
 
 #[test]
@@ -97,5 +90,52 @@ fn folding_and_size_are_go_s_or_refused() {
         &deep,
     ] {
         assert!(Rule::new("r", "s", 1, pattern).is_err(), "{pattern:.40}");
+    }
+}
+
+/// What was read, as the cases put it.
+fn reading(file: &str) -> Json {
+    let Ok(read) = load(file.as_bytes()) else {
+        return Json::Text("refused".into());
+    };
+    let rules = read.rules.iter().map(|r| {
+        Json::List(vec![
+            Json::Text(r.id().into()),
+            Json::Text(r.state().into()),
+            Json::Number(i64::try_from(r.lines()).expect("lines")),
+            Json::Bool(r.matches("ab\nready> ")),
+        ])
+    });
+    Json::Object(BTreeMap::from([
+        ("revision".into(), Json::Text(read.revision.clone())),
+        ("rules".into(), Json::List(rules.collect())),
+    ]))
+}
+
+#[test]
+fn rules_files() {
+    let cases = read("contracts/v1/collector/rules-file.json");
+    assert!(!cases.list().is_empty());
+    for case in cases.list() {
+        assert_eq!(
+            reading(case["file"].text()),
+            case["want"],
+            "{}",
+            case["name"].text()
+        );
+    }
+}
+
+#[test]
+fn a_file_go_would_mend_or_merge_is_refused() {
+    let deep = "[".repeat(100_000);
+    for file in [
+        br#"{"version":2,"rules":[{"pattern":"a"}],"Rules":[{}]}"#.as_slice(),
+        br#"{"version":2,"rules":[{"pattern":"a","id":"x","ID":"y"}]}"#,
+        br#"{"version":2,"rules":[{"id":"\ud800","pattern":"a"}]}"#,
+        b"{\"version\":2,\"rules\":[{\"id\":\"\xff\",\"pattern\":\"a\"}]}",
+        deep.as_bytes(),
+    ] {
+        assert!(load(file).is_err(), "{:.60}", String::from_utf8_lossy(file));
     }
 }
