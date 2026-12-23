@@ -63,10 +63,11 @@ try {
   await page.goto(origin+'/sessions?q=checkout-flow&harness=Codex');
   await page.getByPlaceholder('Search sessions…').waitFor();
   if(await page.getByPlaceholder('Search sessions…').inputValue()!=='checkout-flow'||await page.locator('tbody tr').count()!==1)throw Error('filter restore');
-  await page.goto(origin+'/#repository/example%2Fstorefront');await page.waitForURL(repoURL);
+  const repoName=new URL(repoURL).pathname.slice('/repositories/'.length);
+  await page.goto(origin+'/#repository/'+encodeURIComponent(repoName));await page.waitForURL(repoURL);
   const plain=await browser.newContext({javaScriptEnabled:false});
   const direct=await plain.newPage();
-  for(const [path,heading] of [['/start','Get started'],['/sessions','Sessions'],['/settings','Settings'],['/repositories','Repositories'],['/sessions/api-refactor','api-refactor'],[new URL(repoURL).pathname,'example/storefront'],[new URL(worktreeURL).pathname,null]]){
+  for(const [path,heading] of [['/start','Get started'],['/sessions','Sessions'],['/settings','Settings'],['/repositories','Repositories'],['/sessions/api-refactor','api-refactor'],[new URL(repoURL).pathname,repoName],[new URL(worktreeURL).pathname,null]]){
     const res=await direct.goto(origin+path);
     if(res.status()!==200||await direct.locator('h1').count()!==1)throw Error('missing HTML '+path);
     if(heading&&await direct.locator('h1').textContent()!==heading)throw Error('wrong HTML '+path);
