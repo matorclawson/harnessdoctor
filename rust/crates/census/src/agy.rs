@@ -112,7 +112,8 @@ pub struct Turn {
 /// What a row of an `agy` seat shows of its process.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
-    /// When the process started, in Unix seconds; 0 when not known.
+    /// When the process last known to be there started, in Unix seconds; 0 when
+    /// none has been known.
     pub started: i64,
     pub usage: Usage,
     /// Empty when not known or not asked for.
@@ -125,7 +126,9 @@ pub struct Shown {
 /// `before` is what the row showed, `model` the one in the process arguments,
 /// `turn` and `read` what the record and the log say, where they could be read.
 ///
-/// Unlike Go, a process known to be another one inherits no figures.
+/// Unlike Go, a process known to be another one inherits no figures. A sweep
+/// that does not learn the start keeps the last one, so that a replacement is
+/// still told apart afterwards.
 pub fn fill(
     before: &Shown,
     started: i64,
@@ -165,7 +168,11 @@ pub fn fill(
         None => ("", 0),
     };
     Shown {
-        started,
+        started: if started == 0 {
+            before.started
+        } else {
+            started
+        },
         usage,
         email: if emails { email } else { "" }.to_string(),
         resets: if resets > now { resets } else { 0 },

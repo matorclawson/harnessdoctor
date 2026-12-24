@@ -59,6 +59,21 @@ fn a_restarted_process_inherits_nothing() {
 }
 
 #[test]
+fn a_sweep_that_learns_no_start_does_not_forget_the_process() {
+    let unseen = fill(&before(), 0, "args", None, None, 1000, true);
+    assert_eq!((unseen.started, &unseen.usage), (5, &before().usage));
+    // Its account and quota are not shown for a process not known to be theirs.
+    assert_eq!((unseen.email.as_str(), unseen.resets), ("", 0));
+    let back = fill(&unseen, 5, "args", None, None, 1000, true);
+    assert_eq!(back.usage, before().usage);
+    let other = fill(&unseen, 9, "args", None, None, 1000, true);
+    assert_eq!(
+        (other.usage.model.as_str(), other.usage.tokens),
+        ("args", 0)
+    );
+}
+
+#[test]
 fn only_a_reply_not_read_before_counts() {
     let again = fill(&before(), 5, "args", Some(&turn(100, 60)), None, 1000, true);
     assert_eq!(again.usage, before().usage);
