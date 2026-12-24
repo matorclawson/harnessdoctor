@@ -33,7 +33,11 @@ fn only_a_regular_file_the_account_owns_is_read() {
     assert!(contents(&dir.join("missing.log"), account).is_none());
     // Opening a pipe nothing writes to must not wait.
     let pipe = dir.join("pipe.log");
-    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    assert!(Command::new("mkfifo")
+        .arg(&pipe)
+        .status()
+        .unwrap()
+        .success());
     assert!(contents(&pipe, account).is_none());
     fs::remove_dir_all(dir).unwrap();
 }
