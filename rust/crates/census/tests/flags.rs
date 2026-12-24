@@ -92,6 +92,21 @@ fn without_counts_or_an_idle_screen() {
         assert_eq!(read(state, 0, None), None);
         assert_eq!(read(state, 85, Some(waiting)), Some(Flag::ContextFull));
     }
+    // Counts whose sum is too large to hold are still mail that waits.
+    let most = Mail {
+        unread: 1,
+        pending: i64::MAX,
+        oldest: 1,
+    };
+    let unhurried = Limits { idle: 0, ..limits };
+    let session = Session {
+        state: State::Idle,
+        tokens: 0,
+        window: 0,
+        mail: Some(most),
+        activity: 1,
+    };
+    assert_eq!(flag(&session, AT, &unhurried), Some(Flag::Stale));
     let quiet = Limits {
         mail: false,
         ..limits

@@ -7,6 +7,10 @@
 //! dialog, a stopped harness and the like are not for it. Looping, and work seen
 //! from a changed screen, need the reading before, and give way to every flag
 //! here.
+//!
+//! One difference from Go: it adds the pending and unread counts to see whether
+//! any mail waits, and a sum too large to hold turns negative and reads as none.
+//! Each count is looked at on its own here.
 
 use crate::mail::Mail;
 
@@ -86,7 +90,7 @@ pub struct Session {
 /// The flag on a session at `at`, the first that holds, or none.
 pub fn flag(session: &Session, at: i64, limits: &Limits) -> Option<Flag> {
     let idle = session.state == State::Idle;
-    // Sums and differences wrap, as Go's do.
+    // Differences wrap, as Go's do.
     if let Some(mail) = session.mail.filter(|_| idle) {
         let since = session.activity.max(mail.oldest);
         if limits.idle > 0
@@ -97,7 +101,7 @@ pub fn flag(session: &Session, at: i64, limits: &Limits) -> Option<Flag> {
         {
             return Some(Flag::Owing { since });
         }
-        if mail.pending.wrapping_add(mail.unread) > 0
+        if (mail.pending > 0 || mail.unread > 0)
             && mail.oldest > 0
             && at.wrapping_sub(mail.oldest) >= limits.stale
         {
