@@ -5,12 +5,16 @@
 //! One addition to Go: a reading goes at once when the caller can tell that
 //! another session runs in the row. A replacement it cannot tell of is bounded
 //! by time alone.
+//!
+//! That time is monotonic, so setting the clock does not stretch it. Time the
+//! machine sleeps may not count: nothing starts a session then.
 
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
 
-/// How long a reading outlasts its transcript's lookup, in seconds. A session
+/// How long a reading outlasts its transcript's lookup. A session
 /// can have been restarted since, so it cannot stand for good.
-const CARRY_SECONDS: i64 = 120;
+const CARRY: Duration = Duration::from_secs(120);
 
 /// The context a row shows; zero is not known.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,7 +29,7 @@ struct Row {
     /// What ran in the row when the caller last could tell.
     session: Option<String>,
     /// Since when its lookup has not been made.
-    since: Option<i64>,
+    since: Option<Instant>,
 }
 
 /// What is held of each row between sweeps. It is not stored, so a restarted
@@ -47,7 +51,7 @@ impl Unlooked {
         session: Option<&str>,
         prev: Reading,
         configured: i64,
-        now: i64,
+        now: Instant,
     ) -> Reading {
         let nothing = Reading {
             window: configured,
@@ -65,7 +69,9 @@ impl Unlooked {
             return nothing;
         }
         let since = *row.since.get_or_insert(now);
-        if replaced || now.saturating_sub(since) >= CARRY_SECONDS {
+        // A time before the first failure measures nothing.
+        let held = now.checked_duration_since(since);
+        if replaced || held.is_none_or(|held| held >= CARRY) {
             return nothing;
         }
         Reading {
