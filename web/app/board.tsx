@@ -277,6 +277,7 @@ export default function Board({initial}:{initial:PageData}) {
     <aside className={mobile ? 'open' : ''}>
       <a className="brand" href="/">
         <img src="/mark.svg" alt="" />Harnessdoctor</a>
+      <span className="modelplate">ZEO-HD // TELEMETRY</span>
       <small className="sectionlabel">WORKSPACE</small>
       <nav>{link('', 'Sessions', <Layers3 />)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{link('settings', 'Settings', <Settings2 />)}{showStart && link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
