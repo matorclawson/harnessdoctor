@@ -5,6 +5,9 @@
 //! A row belongs to a pane, so its ID, and with it its history, outlives a
 //! rename. A row registered by hand is never removed while the same server runs.
 //!
+//! One difference from Go: a row is not added under the ID of a parked one. Go
+//! adds it, and at the next sweep drops the parked row as registered again.
+//!
 //! Reading and writing the file are the collector's and are not ported, nor is
 //! the ID of a row that following adds, which is a SHA-256 the caller makes.
 
@@ -185,7 +188,13 @@ pub fn follow(
     let in_pane = |id: &str| by_pane.get(id).map_or(&[][..], Vec::as_slice);
     let restarted = !inventory.server.is_empty() && inventory.server != server;
     let host = inventory.rows.last().map_or(host, |e| &e.host);
-    let used: BTreeSet<&str> = inventory.rows.iter().map(|e| e.row.id.as_str()).collect();
+    // A parked row keeps its ID for when its session is back.
+    let used: BTreeSet<&str> = inventory
+        .rows
+        .iter()
+        .chain(&inventory.parked)
+        .map(|e| e.row.id.as_str())
+        .collect();
     let mut covered: BTreeSet<String> = BTreeSet::new();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     let mut rows: Vec<Entry> = Vec::new();

@@ -140,3 +140,50 @@ fn added_rows_and_switching_off() {
     twice.rows.push(twice.rows[0].clone());
     assert_eq!(follow(&twice, "", &[], "h", new_id).unwrap_err(), Refused);
 }
+
+#[test]
+fn a_parked_rows_id_is_not_taken() {
+    let parked = Entry {
+        row: Row {
+            id: "pane-9".to_owned(),
+            pane: "%2".to_owned(),
+            session: "away".to_owned(),
+            ..Row::default()
+        },
+        cli: "Codex".to_owned(),
+        host: "h".to_owned(),
+    };
+    let held = Inventory {
+        follow: true,
+        server: "1.1".to_owned(),
+        parked: vec![parked],
+        ..Inventory::default()
+    };
+    let other = Live {
+        id: "%9".to_owned(),
+        session: "other".to_owned(),
+        active: true,
+        ..Live::default()
+    };
+    // Two sweeps while the session is away: nothing is added under its ID.
+    for _ in 0..2 {
+        let after = follow(&held, "1.1", std::slice::from_ref(&other), "h", new_id);
+        assert!(after.unwrap().is_none());
+    }
+    let back = Live {
+        id: "%4".to_owned(),
+        session: "away".to_owned(),
+        active: true,
+        ..Live::default()
+    };
+    let after = follow(&held, "1.1", &[other, back], "h", new_id)
+        .unwrap()
+        .unwrap();
+    let rows: Vec<_> = after
+        .rows
+        .iter()
+        .map(|e| (e.row.id.as_str(), e.row.pane.as_str()))
+        .collect();
+    assert_eq!(rows, [("pane-9", "%4")]);
+    assert!(after.parked.is_empty());
+}
