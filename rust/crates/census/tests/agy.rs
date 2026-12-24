@@ -98,3 +98,26 @@ fn lines_that_cannot_be_read_say_nothing() {
         assert_eq!(read(line.as_bytes(), 2026, 0, 0, unix).resets, 0, "{line}");
     }
 }
+
+#[test]
+fn a_day_the_calendar_has_not_says_nothing() {
+    let resets = |day: &str, year: i64, changed: i64| {
+        let line = format!("E{day} 10:00:00.1 1 c.go:1] Individual quota reached. Resets in 2h\n");
+        read(line.as_bytes(), year, changed, 0, unix).resets
+    };
+    let end_of = |year| {
+        unix(Stamp {
+            year,
+            ..stamp(12, 31, 0, 0, 0)
+        })
+    };
+    for day in ["0230", "0431", "0229", "1301", "0100"] {
+        assert_eq!(resets(day, 2026, end_of(2026)), 0, "{day}");
+    }
+    assert!(resets("0229", 2028, end_of(2028)) > 0);
+    // In a January log it is last year's line, and last year had no such day.
+    assert_eq!(
+        resets("0229", 2028, unix(stamp(1, 1, 0, 0, 0)) + 366 * 86_400),
+        0
+    );
+}

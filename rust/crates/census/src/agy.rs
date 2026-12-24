@@ -70,9 +70,15 @@ pub fn read(log: &[u8], year: i64, modified: i64, now: i64, unix: impl Fn(Stamp)
         let (Some(after), Some(mut stamp)) = (quota(line), stamp(line, year)) else {
             continue;
         };
+        if !exists(stamp) {
+            continue;
+        }
         let mut at = unix(stamp);
         if at > modified.saturating_add(24 * 3600) {
             stamp.year -= 1; // a log written across New Year
+            if !exists(stamp) {
+                continue;
+            }
             at = unix(stamp);
         }
         found.resets = at.saturating_add(after);
@@ -102,7 +108,7 @@ fn account(line: &str) -> Option<&str> {
     (fits(user, 64) && fits(host, 255) && !host.contains('@')).then_some(value)
 }
 
-/// `Lmmdd hh:mm:ss` at the start of a line, when it names a possible moment.
+/// `Lmmdd hh:mm:ss` at the start of a line, when it names a time of day.
 fn stamp(line: &str, year: i64) -> Option<Stamp> {
     let b = line.as_bytes().get(..14)?;
     let two = |i: usize| {
@@ -120,12 +126,22 @@ fn stamp(line: &str, year: i64) -> Option<Stamp> {
         minute: two(9)?,
         second: two(12)?,
     };
-    let possible = (1..=12).contains(&s.month)
-        && (1..=31).contains(&s.day)
-        && s.hour < 24
-        && s.minute < 60
-        && s.second < 60;
-    possible.then_some(s)
+    let clock = s.hour < 24 && s.minute < 60 && s.second < 60;
+    clock.then_some(s)
+}
+
+/// Whether the calendar has this day. Go carries an impossible one into the
+/// next month; here the line says nothing.
+fn exists(s: Stamp) -> bool {
+    let leap = s.year % 4 == 0 && (s.year % 100 != 0 || s.year % 400 == 0);
+    let days = match s.month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => 0,
+    };
+    (1..=days).contains(&s.day)
 }
 
 /// The seconds until the quota returns, on a line that says it is used up and
