@@ -14,6 +14,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 6 | `harnessdoctor-census` | following a transcript by offset: whole lines, the 4 MiB sweep, long lines passed over, the Codex start version (`tail`) | finding which transcript a process runs |
 | 7 | `harnessdoctor-census` | what a screen says by the rules file (`screen::classify`, `screen-rules` cases), with the matcher extended to what `config/rules.json` uses | reading the rules file (row 8), the screen hash, capturing the screen |
 | 8 | `harnessdoctor-census` | reading a rules file (`screen::load`, `rules-file` cases), with its own JSON reader | finding the file, the screen hash, capturing the screen |
+| 9 | `harnessdoctor-census` | which pane each inventory row is in (`places::locate`, `places` cases) | recording the places, following, and judging by the process table |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
