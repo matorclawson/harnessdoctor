@@ -106,9 +106,11 @@ function compare(a:Row,b:Row,key:Key,down:boolean){
 const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,l[k]):isTime(k)?age(at,l[k]):l[k]??'';
 
 // `github` is why GitHub cannot be read, empty when it can. Without it the two GitHub columns would say Unknown on every row, so they are left out and one banner says why.
-export function RepositoryTable({board,shown,github}:{board:RepositoryBoard;shown:(id:string)=>string;github?:string}){
+export function RepositoryTable({board,seats:sessions,shown,github}:{board:RepositoryBoard;seats:{ID:string}[];shown:(id:string)=>string;github?:string}){
  const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState(''),[showUnused,setShowUnused]=useState(false);
  const wanted=filter.trim().toLowerCase();
+ // A session seen here before may be gone, and has no page then.
+ const open=new Set(sessions.map(s=>s.ID));
  const repos=board.Repos||[];
  const why=missing(repos),all=repositories(repos,board.At,shown,why);
  // Keep remote counts visible even before the first successful GitHub read.
@@ -141,7 +143,7 @@ export function RepositoryTable({board,shown,github}:{board:RepositoryBoard;show
  {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{shownColumns.slice(1).map(([k,label])=><th key={k} data-label={label}>{(k==='onGitHub'||k==='open')&&total(k)===''?'Unknown':total(k)}</th>)}<th/></tr>}</thead>
  <tbody>{visible.map(r=>{const seats=([['Works here',r.now],['Seen before',r.before]] as const).filter(([,ids])=>ids.length);return <Fragment key={r.key}><tr>
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k,label])=><td key={k} data-label={label}>{(k==='onGitHub'||k==='open')&&r[k]===null?<span title={r.why||'GitHub count unavailable'}>Unknown</span>:k==='open'&&r.pulls&&r.open!==null?<a href={r.pulls} target="_blank" rel="noreferrer" aria-label={plural(r.open,'open pull request','open pull requests')+' for '+r.name}>{r.open}</a>:cell(r,k,board.At)}</td>)}<td className="notes" data-label="Notes">{r.notes.join('. ')}</td></tr>
- {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}><dl>{seats.map(([label,ids])=><div key={label}><dt>{label}</dt><dd>{ids.map(id=><a key={id} href={sessionURL(id)}>{shown(id)}</a>)}</dd></div>)}{!!r.hosts.length&&<div><dt>Hosts</dt><dd>{r.hosts.map(h=><span key={h}>{h}</span>)}</dd></div>}</dl>{!seats.length&&<p>No session has been seen on it.</p>}{r.href&&<a href={r.href}>Repository page ↗</a>}</td></tr>}
+ {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}><dl>{seats.map(([label,ids])=><div key={label}><dt>{label}</dt><dd>{ids.map(id=>open.has(id)?<a key={id} href={sessionURL(id)}>{shown(id)}</a>:<span key={id}>{shown(id)}</span>)}</dd></div>)}{!!r.hosts.length&&<div><dt>Hosts</dt><dd>{r.hosts.map(h=><span key={h}>{h}</span>)}</dd></div>}</dl>{!seats.length&&<p>No session has been seen on it.</p>}{r.href&&<a href={r.href}>Repository page ↗</a>}</td></tr>}
  </Fragment>})}{!wanted&&unused.length>0&&unused.length<rows.length&&<tr className="unused"><td colSpan={shownColumns.length+1}><button onClick={()=>setShowUnused(!showUnused)} aria-expanded={showUnused}>{showUnused?'Hide':'Show'} the {plural(unused.length,'repository','repositories')} no session works in</button></td></tr>}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
  </>;
 }
