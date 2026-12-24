@@ -7,6 +7,7 @@ pub mod command;
 pub mod facts;
 mod go;
 mod json;
+pub mod lookup;
 mod parse;
 pub mod places;
 mod regex;
