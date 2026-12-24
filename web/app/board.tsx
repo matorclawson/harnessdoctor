@@ -134,6 +134,7 @@ function Meter({ s }: {
     </b>
   </span>;
 }
+const focusOpener = () => document.querySelector<HTMLButtonElement>('.mobilehead button')?.focus();
 export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;preAgyCollector?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;github?:string;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
@@ -176,8 +177,8 @@ export default function Board({initial}:{initial:PageData}) {
         ev.preventDefault();
         input.current?.focus();
       } if (ev.key === 'Escape') {
-        // Focus that was in the drawer goes back to the button that opened it.
-        if (document.activeElement?.closest('aside.open')) document.querySelector<HTMLButtonElement>('.mobilehead button')?.focus();
+        // Focus that was in the drawer or on its scrim goes back to the button that opened it.
+        if (document.activeElement?.closest('aside.open, .scrim')) focusOpener();
         setMobile(false);
       }
     } addEventListener('keydown', key); return () => { removeEventListener('keydown', key); clearInterval(tick); };
@@ -272,7 +273,7 @@ export default function Board({initial}:{initial:PageData}) {
       <button aria-label="Open navigation" onClick={() => setMobile(!mobile)}>
         <Menu />
       </button>
-      <a className="brand" href="/"><img src="/mark.svg" alt="" />Harnessdoctor</a></header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => setMobile(false)} />}
+      <a className="brand" href="/"><img src="/mark.svg" alt="" />Harnessdoctor</a></header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => { focusOpener(); setMobile(false); }} />}
     <aside className={mobile ? 'open' : ''}>
       <a className="brand" href="/">
         <img src="/mark.svg" alt="" />Harnessdoctor</a>
