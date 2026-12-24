@@ -1,8 +1,10 @@
 //! One answer of the mail-counts command: the port of `parseCounts` in
 //! `mailcounts.go`. The cases are `contracts/v1/collector/mail.json`.
 //!
-//! Stricter than Go: a time is RFC 3339 and nothing else, where Go's parser also
-//! takes such as a one-digit hour, and a name twice in one object is refused.
+//! Stricter than Go: a time is RFC 3339 with an upper-case `T` and `Z`, with a
+//! point or, as Go also allows, a comma before the fraction, where Go's parser
+//! also takes such as a one-digit hour; and a name twice in one object is
+//! refused.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
