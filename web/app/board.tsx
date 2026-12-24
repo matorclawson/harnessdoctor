@@ -175,8 +175,11 @@ export default function Board({initial}:{initial:PageData}) {
       if ((ev.metaKey || ev.ctrlKey) && ev.key === 'k' && input.current) {
         ev.preventDefault();
         input.current?.focus();
-      } if (ev.key === 'Escape')
+      } if (ev.key === 'Escape') {
+        // Focus that was in the drawer goes back to the button that opened it.
+        if (document.activeElement?.closest('aside.open')) document.querySelector<HTMLButtonElement>('.mobilehead button')?.focus();
         setMobile(false);
+      }
     } addEventListener('keydown', key); return () => { removeEventListener('keydown', key); clearInterval(tick); };
   }, []);
   useEffect(() => {

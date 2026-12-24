@@ -1,5 +1,5 @@
 'use client';
-import {Fragment,useState} from 'react';
+import {Fragment,useEffect,useState} from 'react';
 import {repositoryURL,sessionURL} from './urls';
 import {countTotal,pullsURL} from './figures';
 import type {Remote,Repo,RepositoryBoard} from './repositories';
@@ -107,7 +107,15 @@ const cell=(l:Row,k:Key,at:number)=>k==='name'?null:k==='scanned'?scannedAgo(at,
 
 // `github` is why GitHub cannot be read, empty when it can. Without it the two GitHub columns would say Unknown on every row, so they are left out and one banner says why.
 export function RepositoryTable({board,seats:sessions,shown,github}:{board:RepositoryBoard;seats:{ID:string}[];shown:(id:string)=>string;github?:string}){
- const [key,setKey]=useState<Key>('harnesses'),[down,setDown]=useState(true),[filter,setFilter]=useState(''),[opened,setOpened]=useState(''),[showUnused,setShowUnused]=useState(false);
+ // The address holds what was chosen, so that it can be reloaded, bookmarked and sent to someone.
+ const [address]=useState(()=>new URLSearchParams(location.search));
+ const [key,setKey]=useState<Key>(columns.find(([k])=>k===address.get('sort'))?.[0]||'harnesses'),[down,setDown]=useState(address.get('dir')==='desc'||(address.get('dir')!=='asc'&&address.get('sort')!=='name')),[filter,setFilter]=useState(address.get('q')||''),[opened,setOpened]=useState(address.get('open')||''),[showUnused,setShowUnused]=useState(address.get('unused')==='1');
+ useEffect(()=>{const url=new URL(location.href);
+  for(const [name,value,base] of [['q',filter,''],['sort',key,'harnesses'],['dir',down?'desc':'asc',key==='name'?'asc':'desc'],['open',opened,''],['unused',showUnused?'1':'','']]){
+   if(value===base)url.searchParams.delete(name);else url.searchParams.set(name,value)
+  }
+  if(url.href!==location.href)history.replaceState(history.state,'',url);
+ },[filter,key,down,opened,showUnused]);
  const wanted=filter.trim().toLowerCase();
  // A session seen here before may be gone, and has no page then.
  const open=new Set(sessions.map(s=>s.ID));
