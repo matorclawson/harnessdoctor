@@ -8,6 +8,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 use crate::facts::model_name;
+use crate::usage::Usage;
 
 /// How much of each end of a long log is read.
 const PART: u64 = 256 << 10;
@@ -92,6 +93,97 @@ pub fn model<'a>(args: &[&'a str]) -> &'a str {
         }
     }
     ""
+}
+
+/// The latest reply in a conversation record: what `agyTurn` returns. Reading
+/// the record is not ported.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Turn {
+    /// Empty when the record holds no reply.
+    pub model: String,
+    pub effort: String,
+    pub tokens: i64,
+    pub at: i64,
+    /// The record's inode, and where its latest reply ends.
+    pub file: u64,
+    pub offset: i64,
+}
+
+/// What a row of an `agy` seat shows of its process.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shown {
+    /// When the process last known to be there started, in Unix seconds; 0 when
+    /// none has been known.
+    pub started: i64,
+    pub usage: Usage,
+    /// Empty when not known or not asked for.
+    pub email: String,
+    /// When a used-up quota returns, in Unix seconds; 0 when it is not used up.
+    pub resets: i64,
+}
+
+/// Fills a row from what was read of the `agy` process it runs: `readAgy`.
+/// `before` is what the row showed, `model` the one in the process arguments,
+/// `turn` and `read` what the record and the log say, where they could be read.
+///
+/// Unlike Go, figures are only ever those of a process whose start was known.
+/// A sweep that does not learn it takes nothing from the arguments, record or
+/// log, which could be any process's, and keeps the figures and the start it
+/// had; its account and quota are not shown. A process known to be another one
+/// inherits nothing.
+pub fn fill(
+    before: &Shown,
+    started: i64,
+    model: &str,
+    turn: Option<&Turn>,
+    read: Option<&Read>,
+    now: i64,
+    emails: bool,
+) -> Shown {
+    let same = started != 0 && before.started == started;
+    let restarted = !same && before.started != 0 && started != 0;
+    let (model, turn, read) = if started == 0 {
+        ("", None, None)
+    } else {
+        (model, turn, read)
+    };
+    let mut usage = if restarted {
+        Usage::default()
+    } else {
+        before.usage.clone()
+    };
+    // Only a reply not read before counts: one read again must not undo what was
+    // shown since. It names the model unless a later record moved past it. Times
+    // are whole seconds, so the same second is not older.
+    if let Some(turn) =
+        turn.filter(|t| !t.model.is_empty() && (t.file != usage.file || t.offset != usage.offset))
+    {
+        if turn.at >= usage.model_at {
+            usage.ran(&turn.model, &turn.effort, turn.at);
+        }
+        (usage.at, usage.tokens) = (turn.at, turn.tokens);
+        (usage.file, usage.offset) = (turn.file, turn.offset);
+    }
+    if usage.model.is_empty() {
+        usage.model = model.to_string();
+    }
+    // A log that cannot be read says nothing: what the same process showed
+    // stands, while its quota time has not passed.
+    let (email, resets) = match read {
+        Some(read) => (read.email.as_str(), read.resets),
+        None if same => (before.email.as_str(), before.resets),
+        None => ("", 0),
+    };
+    Shown {
+        started: if started == 0 {
+            before.started
+        } else {
+            started
+        },
+        usage,
+        email: if emails { email } else { "" }.to_string(),
+        resets: if resets > now { resets } else { 0 },
+    }
 }
 
 /// A moment as a log line writes it: local time, with the year of the log's
