@@ -21,6 +21,11 @@ const sessions = (await (await fetch(origin + '/api/sessions')).json()).sessions
 const one = new Map();
 for (const s of sessions) if (!one.has(s.State)) one.set(s.State, s.ID);
 const session = id => '/sessions/' + encodeURIComponent(id);
+const repos = (await (await fetch(origin + '/api/repositories')).json()).Repos;
+const repo = repos.find(r => r.Trees?.length);
+const encoded = repo.ID.split('/').map(encodeURIComponent).join('/');
+const repository = '/repositories/' + encoded;
+const worktree = repository + '/worktrees/' + encodeURIComponent(repo.Trees[0].ID);
 
 // Every screen: a name, where it is, and what to do before it is taken.
 const screens = [
@@ -34,12 +39,16 @@ const screens = [
   ['repositories', '/repositories'],
   ['repositories-row-open', '/repositories', { click: '.repotable button.expand' }],
   ['repository', '/repositories', { click: '.repotable button.expand', then: 'a:has-text("Repository page")' }],
-  ['worktree', '/repositories', { click: '.repotable button.expand', then: 'a[href*="/worktrees/"]' }],
+  ['worktree', worktree],
   ['settings-general', '/settings?tab=general'],
   ['settings-updates', '/settings?tab=updates'],
   ['start', '/start'],
   ['not-found', '/no-such-page'],
-  ['navigation-open', '/sessions', { click: '[aria-label="Open navigation"]', only: 390 }],
+  ['navigation-open', '/sessions', { click: '[aria-label="Open navigation"]', only: 390, viewport: true }],
+  // What a screen holds folded away.
+  ['session-evidence-open', session([...one.values()][0]), { unfold: true }],
+  ['repository-unfolded', repository, { unfold: true }],
+  ['repositories-without-sessions', '/repositories', { click: 'text=/no session works in/' }],
 ];
 const signedOut = [
   ['server-sign-in', '/login'],
@@ -88,9 +97,10 @@ for (const [base, list] of [[origin, screens], ...(server ? [[server, signedOut]
             await page.locator(selector).first().click({ timeout: 5000 });
             await page.waitForTimeout(500);
           }
+          if (act.unfold) await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; }));
           await page.evaluate(() => document.fonts.ready);
           const file = `${String(number).padStart(2, '0')}-${name}-${width}-${scheme}.png`;
-          await page.screenshot({ path: join(out, file), fullPage: true });
+          await page.screenshot({ path: join(out, file), fullPage: !act.viewport });
           report.push({ file, screen: name, path, width, scheme, status: response.status(), ...(await page.evaluate(measure)) });
         } catch (e) {
           errors.push(`${name} ${width} ${scheme}: ${e.message.split('\n')[0]}`);
