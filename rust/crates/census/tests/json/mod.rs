@@ -133,13 +133,18 @@ fn value(c: &mut Vec<char>) -> Json {
         }
         first => {
             let mut word = String::from(first);
-            while c.last().is_some_and(|c| c.is_ascii_alphanumeric()) {
+            while c
+                .last()
+                .is_some_and(|&c| c.is_ascii_alphanumeric() || c == '.')
+            {
                 word.push(next(c));
             }
             match word.as_str() {
                 "null" => Json::Null,
                 "true" => Json::Bool(true),
                 "false" => Json::Bool(false),
+                // A fraction is kept as written: no case reads one.
+                n if n.contains('.') => Json::Text(n.to_owned()),
                 n => Json::Number(n.parse().expect("a whole number")),
             }
         }

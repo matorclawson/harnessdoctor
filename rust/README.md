@@ -20,6 +20,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 12 | `harnessdoctor-census` | what is flagged on a session that was read: unanswered mail and a heavy context (`flags::flag`; `flags` cases and the states in `mail` cases) | the collector that supplies what it judges |
 | 13 | `harnessdoctor-census` | a reading set against the one before: last activity, time in state, loops, and times held through failed readings (`times::derive`, `times::Holds`; `times` cases) | keeping the held times across a restart |
 | 14 | `harnessdoctor-census` | which rows move to where their sessions were found (`records::moves`, `records` cases) and the rule of a screen that could not be captured (`captures` cases) | writing the inventory file, and capturing |
+| 15 | `harnessdoctor-census` | keeping an inventory in step with its tmux server (`follow::follow`, `follow` cases) | reading and writing the file, listing tmux, the ID of an added row |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle

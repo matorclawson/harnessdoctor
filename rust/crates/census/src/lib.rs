@@ -6,6 +6,7 @@ pub mod activity;
 pub mod command;
 pub mod facts;
 pub mod flags;
+pub mod follow;
 mod go;
 mod json;
 pub mod lookup;
