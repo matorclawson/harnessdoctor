@@ -32,9 +32,9 @@ fn lookups() {
         };
         let prev = reading(&case["prev"]);
         let mut held = Unlooked::default();
-        held.start("a", made, prev, 0, 1000);
+        held.start("a", made, None, prev, 0, 1000);
         let at = 1000 + case["unreadableFor"].number();
-        let got = held.start("a", made, prev, 0, at);
+        let got = held.start("a", made, None, prev, 0, at);
         assert_eq!(got, reading(&case["want"]), "{name}");
     }
 }
@@ -47,8 +47,25 @@ fn a_made_lookup_starts_the_bound_afresh() {
         window: 0,
     };
     let mut held = Unlooked::default();
-    held.start("a", false, prev, 500, 1000);
-    held.start("a", true, prev, 500, 1100);
-    let got = held.start("a", false, prev, 500, 1120);
+    held.start("a", false, None, prev, 500, 1000);
+    held.start("a", true, None, prev, 500, 1100);
+    let got = held.start("a", false, None, prev, 500, 1120);
     assert_eq!((got.tokens, got.window), (900, 500));
+}
+
+#[test]
+fn a_reading_does_not_pass_to_another_session() {
+    let prev = Reading {
+        tokens: 900,
+        at: 50,
+        window: 1000,
+    };
+    let mut held = Unlooked::default();
+    held.start("a", true, Some("10@1"), prev, 0, 1000);
+    // The same session, and one that cannot be told, keep it.
+    for session in [Some("10@1"), None] {
+        assert_eq!(held.start("a", false, session, prev, 0, 1001), prev);
+    }
+    let got = held.start("a", false, Some("11@2"), prev, 500, 1002);
+    assert_eq!((got.tokens, got.at, got.window), (0, 0, 500));
 }

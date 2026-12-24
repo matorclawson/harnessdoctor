@@ -1,6 +1,10 @@
 //! What a row shows when its transcript could not be looked up: the port of
 //! `carried` in `holds.go` and the part of `readFound` before the file is read.
 //! The cases are `contracts/v1/collector/lookup.json`.
+//!
+//! One addition to Go: a reading goes at once when the caller can tell that
+//! another session runs in the row. A replacement it cannot tell of is bounded
+//! by time alone.
 
 use std::collections::BTreeMap;
 
@@ -16,20 +20,31 @@ pub struct Reading {
     pub window: i64,
 }
 
-/// Since when each row's lookup has not been made. It is not stored, so a
-/// restarted collector starts anew.
 #[derive(Default)]
-pub struct Unlooked(BTreeMap<String, i64>);
+struct Row {
+    /// What ran in the row when the caller last could tell.
+    session: Option<String>,
+    /// Since when its lookup has not been made.
+    since: Option<i64>,
+}
+
+/// What is held of each row between sweeps. It is not stored, so a restarted
+/// collector starts anew.
+#[derive(Default)]
+pub struct Unlooked(BTreeMap<String, Row>);
 
 impl Unlooked {
     /// What the row `id` starts from at `now`. `made` is false where its
     /// transcript could not be looked up; where it was, nothing of `prev`
-    /// stands, and the caller reads what it found. `configured` is the window
-    /// the inventory gives the row, or zero.
+    /// stands, and the caller reads what it found. `session` names what runs in
+    /// the row, such as a harness's process and start time, or nothing where
+    /// that cannot be told. `configured` is the window the inventory gives the
+    /// row, or zero.
     pub fn start(
         &mut self,
         id: &str,
         made: bool,
+        session: Option<&str>,
         prev: Reading,
         configured: i64,
         now: i64,
@@ -38,12 +53,19 @@ impl Unlooked {
             window: configured,
             ..Reading::default()
         };
+        let row = self.0.entry(id.into()).or_default();
+        let replaced = session
+            .zip(row.session.as_deref())
+            .is_some_and(|(now, then)| now != then);
+        if let Some(session) = session {
+            row.session = Some(session.into());
+        }
         if made {
-            self.0.remove(id);
+            row.since = None;
             return nothing;
         }
-        let since = *self.0.entry(id.into()).or_insert(now);
-        if now.saturating_sub(since) >= CARRY_SECONDS {
+        let since = *row.since.get_or_insert(now);
+        if replaced || now.saturating_sub(since) >= CARRY_SECONDS {
             return nothing;
         }
         Reading {
