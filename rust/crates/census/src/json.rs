@@ -253,3 +253,24 @@ impl Decoder<'_> {
         }
     }
 }
+
+/// An object's fields under the names Go would give them: it takes any case,
+/// with the long s and the Kelvin sign. A name twice is refused, where Go
+/// merges the two.
+pub fn fields<'a>(value: &'a Read, names: &[&str]) -> Result<Vec<Option<&'a Read>>, String> {
+    let mut found = vec![None; names.len()];
+    let pairs = match value {
+        Read::Null => return Ok(found),
+        Read::Object(pairs) => pairs,
+        _ => return Err("not an object".into()),
+    };
+    for (key, value) in pairs {
+        let key = key.replace('\u{17f}', "s").replace('\u{212a}', "k");
+        if let Some(i) = names.iter().position(|n| key.eq_ignore_ascii_case(n)) {
+            if found[i].replace(value).is_some() {
+                return Err(format!("{} twice", names[i]));
+            }
+        }
+    }
+    Ok(found)
+}

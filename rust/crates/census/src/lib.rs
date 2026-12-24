@@ -8,6 +8,7 @@ pub mod facts;
 mod go;
 mod json;
 pub mod lookup;
+pub mod mail;
 mod parse;
 pub mod places;
 mod regex;
