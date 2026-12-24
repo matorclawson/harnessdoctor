@@ -9,6 +9,7 @@ pub mod flags;
 pub mod follow;
 mod go;
 mod json;
+pub mod liveness;
 pub mod lookup;
 pub mod mail;
 mod parse;
@@ -172,6 +173,7 @@ fn cli(p: &Process) -> Option<&'static str> {
     match p.name.as_slice() {
         b"codex" => Some("Codex"),
         b"claude" => Some("Claude Code"),
+        b"agy" => Some("agy"),
         name if is_version(name)
             && p.args
                 .first()
