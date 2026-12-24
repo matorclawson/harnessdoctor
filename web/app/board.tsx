@@ -281,7 +281,7 @@ export default function Board({initial}:{initial:PageData}) {
       <a className="brand" href="/">
         <span className="emblem" aria-hidden="true"><Activity size={17} strokeWidth={1.75}/></span>Harnessdoctor</a>
       <span className="modelplate">ZEO-HD // TELEMETRY</span>
-      <small className="sectionlabel">WORKSPACE</small>
+      <small className="sectionlabel">MODULES</small>
       <nav>{link('', 'Sessions', <Layers3 />)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{link('settings', 'Settings', <Settings2 />)}{showStart && link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
         {/* A split server has one owner, who signs out from Settings. A local monitor has no sign-in. */}

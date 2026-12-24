@@ -41,6 +41,8 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .themetoggle:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--hard)}
 @media(max-width:800px){.themetoggle,.topactions .live{height:36px}.topactions{gap:8px}}
 /* The product emblem: a pulse waveform in the accent. */
-.emblem{display:grid;place-items:center;width:28px;height:28px;flex:0 0 auto;border:1.5px solid var(--accent);border-radius:3px;color:var(--accent)}
+.emblem{display:grid;place-items:center;width:28px;height:28px;flex:0 0 auto;border-radius:3px;background:var(--accent);color:#fff}
 .userchip{border:1.5px solid var(--railedge);box-shadow:var(--lift)}
 .repo-list{gap:16px}
+:root[data-theme=Dark] .emblem{color:#141413}
+@media(prefers-color-scheme:dark){:root[data-theme=System] .emblem{color:#141413}}
