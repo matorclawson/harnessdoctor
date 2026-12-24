@@ -31,7 +31,7 @@ export function useRepositories(initial:RepositoryBoard){
  const [board,setBoard]=useState<RepositoryBoard|null>(initial),[offline,setOffline]=useState(false);
  // The request for a newer board waits at the server, so a change shows as it arrives.
  useEffect(()=>{const c=new AbortController();let timer:ReturnType<typeof setTimeout>,version=0;
- async function refresh(){let pause=1000;try{const r=await fetch('/api/repositories'+(version?'?after='+version:''),{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error();const data:RepositoryBoard=await r.json();version=data.Version||0;if(!version)pause=10000;if(!c.signal.aborted){setBoard(data);setOffline(false)}}catch{pause=5000;version=0;if(!c.signal.aborted)setOffline(true)}finally{if(!c.signal.aborted)timer=setTimeout(refresh,pause)}}
+ async function refresh(){let pause=1000;try{const r=await fetch('/api/repositories'+(version?'?after='+version:''),{signal:AbortSignal.any([c.signal,AbortSignal.timeout(35000)]),cache:'no-store'});if(!r.ok)throw Error();const data:RepositoryBoard=await r.json();version=data.Version||0;if(!version)pause=10000;if(!c.signal.aborted){setBoard(data);setOffline(false)}}catch{pause=5000;version=0;if(!c.signal.aborted)setOffline(true)}finally{if(!c.signal.aborted)timer=setTimeout(refresh,pause)}}
  void refresh();return()=>{c.abort();clearTimeout(timer)}},[]);
  return {board,offline};
 }
