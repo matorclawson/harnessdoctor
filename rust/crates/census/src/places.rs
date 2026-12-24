@@ -1,5 +1,8 @@
 //! Which pane each inventory row is in: the port of `locate` in `panes.go`. The
 //! cases are `contracts/v1/collector/places.json`.
+//!
+//! One difference from Go: a followed row holds its pane wherever it stands in
+//! the inventory. Go gives that pane to an ordinary row listed before it.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -56,11 +59,15 @@ pub fn locate(
     let of = |name: &str| sessions.get(name).map_or(&[][..], Vec::as_slice);
     let first = |pane: &str| panes.get(pane).and_then(|p| p.sessions.first());
     let mut out = BTreeMap::new();
-    let mut claimed: HashSet<&str> = HashSet::new();
+    // Before any other row, so that the order of the inventory says nothing.
+    let mut claimed: HashSet<&str> = rows
+        .iter()
+        .filter(|row| row.followed)
+        .map(|row| row.pane.as_str())
+        .collect();
     let mut moved: Vec<(&Row, &str)> = Vec::new();
     for row in rows {
         if row.followed {
-            claimed.insert(&row.pane);
             continue;
         }
         if row.pane.is_empty() {

@@ -57,3 +57,37 @@ fn places() {
         }
     }
 }
+
+/// Only the port: Go gives the pane to the ordinary row when it comes first.
+#[test]
+fn a_followed_row_holds_its_pane_in_either_order() {
+    let ordinary = Row {
+        id: "a".into(),
+        pane: "%1".into(),
+        session: "s".into(),
+        server: "10.1".into(),
+        ..Row::default()
+    };
+    let followed = Row {
+        id: "mine".into(),
+        pane: "%1".into(),
+        followed: true,
+        ..Row::default()
+    };
+    let listed = Listed {
+        sessions: vec!["s".into()],
+        dead: false,
+    };
+    let panes = BTreeMap::from([("%1".into(), listed)]);
+    for rows in [
+        [ordinary.clone(), followed.clone()],
+        [followed.clone(), ordinary.clone()],
+    ] {
+        let got = locate(&rows, "10.1", &panes);
+        assert_eq!(
+            (got["a"].pane.as_str(), got["a"].rule),
+            ("", "pane.missing")
+        );
+        assert!(!got.contains_key("mine"));
+    }
+}
