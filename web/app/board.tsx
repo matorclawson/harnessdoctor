@@ -3,6 +3,7 @@ import {band,inTab} from './tabs';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
 import {clearSearchOnEscape} from './session-search';
+import Palette from './palette';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
@@ -172,11 +173,7 @@ export default function Board({initial}:{initial:PageData}) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'System'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
-      // Taken from the browser only where there is a search to go to.
-      if ((ev.metaKey || ev.ctrlKey) && ev.key === 'k' && input.current) {
-        ev.preventDefault();
-        input.current?.focus();
-      } if (ev.key === 'Escape') {
+      if (ev.key === 'Escape') {
         // Focus that was in the drawer or on its scrim goes back to the button that opened it.
         if (document.activeElement?.closest('aside.open, .scrim')) focusOpener();
         setMobile(false);
@@ -268,6 +265,10 @@ export default function Board({initial}:{initial:PageData}) {
   // Get started helps until the first machine is connected; after that its commands live behind Add device.
   const showStart = health.split ? !health.collectors : !sessions.length;
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
+  const places=[{title:'Sessions',detail:'Page',href:'/sessions'},{title:'Needs attention',detail:'Page',href:'/attention'},{title:'Repositories',detail:'Page',href:'/repositories'},
+    ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · appearance',href:'/settings?tab=general'},{title:'Updates & About',detail:'Page · version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
+    ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})),
+    ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:'Repository · '+r.Slug,href:repositoryURL(r.ID)}))];
   return <div className="shell">
     <header className="mobilehead">
       <button aria-label="Open navigation" onClick={() => setMobile(!mobile)}>
@@ -294,8 +295,11 @@ export default function Board({initial}:{initial:PageData}) {
         <span>
           <nav className="crumbs" aria-label="Breadcrumb"><ol>{trail.map(([text,href],i)=><li key={i}>{i>0&&<ChevronRight size={13} aria-hidden="true"/>}{href?<a href={href}>{text}</a>:<strong aria-current="page">{text}</strong>}</li>)}</ol></nav>
         </span>
-        <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
-          <i />{status}{health.demo && " · Demo"}</span>
+        <div className="topactions">
+          <Palette items={places} />
+          <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
+            <i />{status}{health.demo && " · Demo"}</span>
+        </div>
       </header>
       {lost && <p className="lostnote" role="alert"><strong>{status==='Connected'?'Repository inventory is not updating.':'Connection lost.'}</strong> What is shown may be out of date{status!=='Connected'&&heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
       <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
@@ -352,7 +356,6 @@ export default function Board({initial}:{initial:PageData}) {
           <label className="search">
             <Search size={16} />
             <input ref={input} placeholder="Search sessions…" aria-label="Search sessions" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => clearSearchOnEscape(e, () => setQuery(''))} />
-            <kbd>⌘ K</kbd>
           </label>
           <label>
             <SlidersHorizontal size={14} />
