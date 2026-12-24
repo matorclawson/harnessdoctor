@@ -187,3 +187,52 @@ fn a_parked_rows_id_is_not_taken() {
     assert_eq!(rows, [("pane-9", "%4")]);
     assert!(after.parked.is_empty());
 }
+
+/// A parked row is stored unjudged. One that Go's reader would reject must not
+/// return as an active row.
+#[test]
+fn a_returning_row_is_judged() {
+    let back = Live {
+        id: "%4".to_owned(),
+        session: "away".to_owned(),
+        active: true,
+        ..Live::default()
+    };
+    let returns = |id: &str, host: &str, cli: &str| {
+        let parked = Entry {
+            row: Row {
+                id: id.to_owned(),
+                pane: "%2".to_owned(),
+                session: "away".to_owned(),
+                ..Row::default()
+            },
+            cli: cli.to_owned(),
+            host: host.to_owned(),
+        };
+        let held = Inventory {
+            follow: true,
+            server: "1.1".to_owned(),
+            parked: vec![parked],
+            ..Inventory::default()
+        };
+        follow(&held, "1.1", std::slice::from_ref(&back), "h", new_id)
+            .map(|after| after.map(|a| a.rows.len()))
+    };
+    assert_eq!(returns("editor", "h", "Claude Code"), Ok(Some(1)));
+    let long = "a".repeat(81);
+    for (id, host, cli) in [
+        ("editor", "host name", "Codex"),
+        ("editor", "", "Codex"),
+        ("an editor", "h", "Codex"),
+        ("..", "h", "Codex"),
+        (&long, "h", "Codex"),
+        ("editor", "h", ""),
+        ("editor", "h", "Some Harness"),
+    ] {
+        assert_eq!(
+            returns(id, host, cli),
+            Err(Refused),
+            "{id:?} {host:?} {cli:?}"
+        );
+    }
+}

@@ -44,7 +44,8 @@ pub struct Inventory {
     pub parked: Vec<Entry>,
 }
 
-/// The new inventory would name one pane or one ID twice, and so would not load.
+/// The new inventory would not load: a row Go's reader rejects, or one pane or ID
+/// named twice.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Refused;
 
@@ -58,8 +59,7 @@ pub fn parse_panes(listing: &str) -> (String, Vec<Live>) {
         let &[from, id, active, dead, command, session] = f.as_slice() else {
             continue;
         };
-        let number = id.strip_prefix('%').unwrap_or_default();
-        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        if !is_pane(id) {
             continue;
         }
         from.clone_into(&mut server);
@@ -122,12 +122,27 @@ fn place(row: &mut Row, pane: &str, session: &str, server: &str) {
     row.name = display_name(&row.id, session);
 }
 
+fn is_pane(id: &str) -> bool {
+    id.strip_prefix('%')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether the reader of the inventory would take these rows, as `parseInventory`
+/// in `onboarding.go` judges them. A parked row is not judged until it returns.
 fn loads(entries: &[Entry]) -> bool {
+    let valid = |s: &str| crate::valid_id(s.as_bytes());
     let mut ids = BTreeSet::new();
     let mut panes = BTreeSet::new();
-    entries
-        .iter()
-        .all(|e| ids.insert(&e.row.id) && panes.insert((&e.host, &e.row.pane)))
+    entries.iter().all(|e| {
+        let row = &e.row;
+        is_pane(&row.pane)
+            && (row.name.is_empty() || valid(&row.name))
+            && valid(&row.id)
+            && valid(&e.host)
+            && (e.cli == "Claude Code" || valid(&e.cli))
+            && ids.insert(&row.id)
+            && panes.insert((&e.host, &row.pane))
+    })
 }
 
 fn same(a: &[Entry], b: &[Entry]) -> bool {
