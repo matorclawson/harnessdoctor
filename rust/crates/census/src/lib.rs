@@ -12,6 +12,7 @@ pub mod lookup;
 pub mod mail;
 mod parse;
 pub mod places;
+pub mod records;
 mod regex;
 pub mod screen;
 pub mod tail;
