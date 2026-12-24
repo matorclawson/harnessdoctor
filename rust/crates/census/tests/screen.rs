@@ -2,9 +2,11 @@
 
 mod json;
 
+use std::path::Path;
+
 use std::collections::BTreeMap;
 
-use harnessdoctor_census::screen::{classify, load, Rule};
+use harnessdoctor_census::screen::{classify, load, load_file, Rule, FILE_LIMIT};
 use json::Json;
 
 fn read(path: &str) -> json::Json {
@@ -138,4 +140,46 @@ fn a_file_go_would_mend_or_merge_is_refused() {
     ] {
         assert!(load(file).is_err(), "{:.60}", String::from_utf8_lossy(file));
     }
+}
+
+#[test]
+fn a_rules_file_is_read_within_bounds() {
+    let shipped = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../config/rules.json");
+    let rules = load_file(Path::new(shipped))
+        .expect("the shipped rules")
+        .rules;
+    assert!(!rules.is_empty());
+
+    let dir = std::env::temp_dir().join(format!("hd-rules-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let refused = |path: &Path| load_file(path).err().expect("refused");
+    assert!(refused(&dir).ends_with("not a regular file"));
+    assert!(refused(&dir.join("absent")).contains("absent"));
+
+    // A good file padded to the limit is read; one byte more is not.
+    let file = dir.join("rules.json");
+    let mut source = std::fs::read(shipped).unwrap();
+    source.resize(FILE_LIMIT as usize, b' ');
+    std::fs::write(&file, &source).unwrap();
+    assert_eq!(
+        load_file(&file).expect("at the limit").rules.len(),
+        rules.len()
+    );
+    source.push(b' ');
+    std::fs::write(&file, &source).unwrap();
+    assert!(refused(&file).ends_with("bytes"));
+
+    // Opening a pipe would wait for a writer that never comes. Nothing looks at
+    // the path before it is opened, so this is also a file swapped for a pipe.
+    let pipe = dir.join("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.expect("mkfifo").success());
+    let (done, waited) = std::sync::mpsc::channel();
+    let opened = pipe.clone();
+    std::thread::spawn(move || done.send(load_file(&opened).err()));
+    let error = waited
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the pipe was waited on");
+    assert!(error.expect("refused").ends_with("not a regular file"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
