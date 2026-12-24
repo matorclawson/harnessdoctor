@@ -109,3 +109,9 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 :root button.action,:root a.action{border:1.5px solid var(--edge);border-radius:3px;box-shadow:var(--lift)}
 :root input.field,:root input.code,:root .cmdblock,:root .bigcode,:root .setupdlg{border:1.5px solid var(--edge);border-radius:4px}
 :root .state,:root .alert,:root .steps li{border-radius:3px}
+/* Headings match the board's, and the version stays in Settings, not the rail. */
+h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025em}
+.sidefoot>div>small{display:none}
+.content .setting.signin{max-width:none}.content .setting.signin form{max-width:26rem}
+:root .setupdlg form{display:flex;flex-wrap:wrap;gap:12px}
+@media(max-width:580px){:root .cmdblock .command{flex-direction:column}:root .cmdblock .command button{align-self:flex-end}}
