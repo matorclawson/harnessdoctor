@@ -155,7 +155,7 @@ export default function Board({initial}:{initial:PageData}) {
   const direction=dir||startDir[sort];
   // A column header sorts by it, and a second click turns the order around.
   const sortBy=(next:string)=>{const turned=direction==='asc'?'desc':'asc';setDir(next===sort&&turned!==startDir[next]?turned:'');setSort(next)};
-  const [theme,setTheme]=useState('System'),[mobile,setMobile]=useState(false),[t,setTime]=useState(Math.floor(Date.now()/1000));
+  const [theme,setTheme]=useState('Light'),[mobile,setMobile]=useState(false),[t,setTime]=useState(Math.floor(Date.now()/1000));
   const {board:repoBoard,offline:repoOffline}=useRepositories(initial.repos);
   useEffect(()=>{if(route!==''&&route!=='attention')return;
    const url=new URL(location.href);
@@ -172,7 +172,7 @@ export default function Board({initial}:{initial:PageData}) {
   const isRepo=route==="repositories"||route.startsWith("repository/")||route==="worktree";
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'System'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
+    document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'Light'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
       if (ev.key === 'Escape') {
         // Focus that was in the drawer or on its scrim goes back to the button that opened it.
         if (document.activeElement?.closest('aside.open, .scrim')) focusOpener();
@@ -269,6 +269,8 @@ export default function Board({initial}:{initial:PageData}) {
     ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · appearance',href:'/settings?tab=general'},{title:'Updates & About',detail:'Page · version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
     ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})),
     ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:'Repository · '+r.Slug,href:repositoryURL(r.ID)}))];
+  const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v);document.documentElement.dataset.theme=v};
+  const dark=theme==='Dark'||(theme==='System'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
   return <div className="shell">
     <header className="mobilehead">
       <button aria-label="Open navigation" onClick={() => setMobile(!mobile)}>
@@ -282,11 +284,11 @@ export default function Board({initial}:{initial:PageData}) {
       <small className="sectionlabel">WORKSPACE</small>
       <nav>{link('', 'Sessions', <Layers3 />)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{link('settings', 'Settings', <Settings2 />)}{showStart && link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
-        <Radio size={17} />
-        <div>
-          <strong>{health.demo ? 'Demo workspace' : health.split?'Collector workspace':'Local workspace'}</strong>
-          <small>Monitor {health.version ? 'v' + health.version : 'unavailable'}{health.collectorVersion && ' · Collector v' + health.collectorVersion}</small>
-        </div>
+        {/* A split server has one owner, who signs out from Settings. A local monitor has no sign-in. */}
+        <a className="userchip" href={health.split&&!health.demo?'/settings?tab=security':'/settings?tab=updates'}>
+          <span className="monogram" aria-hidden="true">{health.demo?'D':health.split?'O':'L'}</span>
+          <span><strong>{health.demo?'Demo':health.split?'Owner':'Local'}</strong><small>{health.demo?'Sample sessions':health.split?'Signed in':'No sign-in'}</small></span>
+        </a>
         <a className="help" href="/start">Help</a>
       </div>
     </aside>
@@ -297,6 +299,7 @@ export default function Board({initial}:{initial:PageData}) {
         </span>
         <div className="topactions">
           <Palette items={places} />
+          <button type="button" className="themetoggle" aria-label={dark?'Switch to the light theme':'Switch to the dark theme'} onClick={()=>choose(dark?'Light':'Dark')}>{dark?<Moon size={14}/>:<Sun size={14}/>}{dark?'Dark':'Light'}</button>
           <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
             <i />{status}{health.demo && " · Demo"}</span>
         </div>
@@ -309,7 +312,7 @@ export default function Board({initial}:{initial:PageData}) {
           <h2>Appearance</h2>
           <p>Choose how Harnessdoctor looks on this device.</p>
           <div className="choices">{['System', 'Light', 'Dark'].map((v, i) => {
-            const Icon = [Monitor, Sun, Moon][i]; return <button aria-pressed={theme === v} key={v} onClick={() => { setTheme(v); localStorage.setItem('hd-theme', v); document.documentElement.dataset.theme = v; }}>
+            const Icon = [Monitor, Sun, Moon][i]; return <button aria-pressed={theme === v} key={v} onClick={() => choose(v)}>
               <Icon size={19} />{v}{theme === v && <Check size={14} />}</button>;
           })}</div>
         </section>:<section className="panel setting">

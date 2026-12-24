@@ -1,9 +1,9 @@
 /* The web app's own look, loaded after style.css. The sign-in pages are built
    from style.css alone and serve only its fonts before sign-in. */
 @font-face{font-family:Instrument Sans;font-weight:400 700;font-display:swap;src:url('/fonts/instrument-sans-latin.woff2')}@font-face{font-family:Spline Sans Mono;font-weight:300 700;font-display:swap;src:url('/fonts/spline-sans-mono-latin.woff2')}
-:root{--paper:#efece4;--side:#e5e1d6;--surface:#fff;--ink:#141413;--muted:#4f4d46;--line:#c9c3b4;--edge:#141413;--hard:#141413;--teal:#146c2e;--accent:#1e8e3e;--orange:#a95410;--chosen:#e5e1d6;--attbg:#fbf0d6;--attfg:#7a4807;--workbg:#dcefe3;--workfg:#115e34;--idlebg:#e5e1d6;--idlefg:#4f4d46;color-scheme:light}
-:root[data-theme=Dark]{--paper:#141311;--side:#24221e;--surface:#1c1b18;--ink:#f4f1ea;--muted:#b0aaa0;--line:#2f2c26;--edge:#4a463e;--hard:#000;--teal:#6cd095;--accent:#1e8e3e;--orange:#f0bc66;--chosen:#2b2925;--attbg:#2e2310;--attfg:#f0bc66;--workbg:#142a1d;--workfg:#6cd095;--idlebg:#24221e;--idlefg:#b0aaa0;color-scheme:dark}
-@media(prefers-color-scheme:dark){:root:not([data-theme=Light]){--paper:#141311;--side:#24221e;--surface:#1c1b18;--ink:#f4f1ea;--muted:#b0aaa0;--line:#2f2c26;--edge:#4a463e;--hard:#000;--teal:#6cd095;--accent:#1e8e3e;--orange:#f0bc66;--chosen:#2b2925;--attbg:#2e2310;--attfg:#f0bc66;--workbg:#142a1d;--workfg:#6cd095;--idlebg:#24221e;--idlefg:#b0aaa0;color-scheme:dark}}
+:root{--paper:#efece4;--side:#e5e1d6;--sheet:#f9f8f4;--surface:#fff;--ink:#141413;--muted:#4f4d46;--line:#c9c3b4;--edge:#141413;--hard:#141413;--teal:#141413;--accent:#a86800;--orange:#8a5208;--chosen:#e5e1d6;--attbg:#fbf0d6;--attfg:#8a5208;--workbg:#dcefe3;--workfg:#115e34;--idlebg:#e5e1d6;--idlefg:#4f4d46;--rail:#1b1a18;--railline:#2e2c28;--railon:#2b2925;color-scheme:light}
+:root[data-theme=Dark]{--paper:#23221f;--side:#1c1b18;--sheet:#282622;--surface:#312f2a;--ink:#f3efe6;--muted:#bdb7aa;--line:#444038;--edge:#6d685d;--hard:#0d0c0a;--teal:#f3efe6;--accent:#e0961a;--orange:#f5c26b;--chosen:#1c1b18;--attbg:#3b2d14;--attfg:#f5c26b;--workbg:#183625;--workfg:#72dba0;--idlebg:#1c1b18;--idlefg:#bdb7aa;--rail:#151412;--railline:#2b2924;--railon:#272521;color-scheme:dark}
+@media(prefers-color-scheme:dark){:root:not([data-theme=Light]){--paper:#23221f;--side:#1c1b18;--sheet:#282622;--surface:#312f2a;--ink:#f3efe6;--muted:#bdb7aa;--line:#444038;--edge:#6d685d;--hard:#0d0c0a;--teal:#f3efe6;--accent:#e0961a;--orange:#f5c26b;--chosen:#1c1b18;--attbg:#3b2d14;--attfg:#f5c26b;--workbg:#183625;--workfg:#72dba0;--idlebg:#1c1b18;--idlefg:#bdb7aa;--rail:#151412;--railline:#2b2924;--railon:#272521;color-scheme:dark}}
 /* ZEO hardware: drafting paper, ink borders, pressable switches, a dark instrument rail. */
 :root{--body:"Instrument Sans","Space Grotesk",system-ui,sans-serif;--font-mono:"Spline Sans Mono","JetBrains Mono",ui-monospace,SFMono-Regular,monospace}
 body{font-family:var(--body);background-image:radial-gradient(color-mix(in srgb,var(--line) 70%,transparent) 1px,transparent 1px);background-size:20px 20px}
@@ -15,18 +15,18 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .total strong{font:700 46px/1 var(--font-display);letter-spacing:-.04em}
 .repo-metrics strong{font:700 32px var(--font-display)}
 
-.shell{grid-template-columns:216px minmax(0,1fr);background:linear-gradient(90deg,#1b1a18 216px,transparent 216px)}
-.shell>aside{--ink:#f4f1ea;--muted:#9e998e;--line:#2e2c28;--chosen:#2b2925;--surface:#2b2925;color:var(--ink);background:#1b1a18;border-right:1.5px solid #141413;padding:16px 10px 14px}
-.brand{font-weight:700;letter-spacing:-.025em;font-size:18px}
+.shell{grid-template-columns:216px minmax(0,1fr);background:linear-gradient(90deg,var(--rail) 216px,transparent 216px)}
+.shell>aside{--ink:#f4f1ea;--muted:#9e998e;--line:var(--railline);--chosen:var(--railon);--surface:var(--railon);color:var(--ink);background:var(--rail);border-right:1.5px solid #141413;padding:16px 10px 14px}
+.brand{font-weight:700;letter-spacing:-.025em;font-size:16px;text-transform:uppercase}
 .modelplate{font:600 10px var(--font-mono);letter-spacing:.1em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:3px 7px;margin:10px 6px 0;align-self:flex-start;white-space:nowrap}
 .sectionlabel{padding:28px 10px 8px}
 .navlink{border-radius:3px;border-left:3px solid transparent;min-height:36px;padding:7px 10px}
 .navlink.chosen{border-left-color:var(--accent)}
 .navlink b,.tabletitle span{border-radius:3px}
-.top{min-height:48px;background:var(--paper);font-family:var(--font-mono);font-size:11px}
+.top{min-height:48px;background:var(--sheet);font-family:var(--font-mono);font-size:11px}
 
 .tablewrap,.panel,.empty,.stats,.repo-item,.repo-metrics>div,.monitor-card,.review-card,.command,.relnotes{border:1.5px solid var(--edge);border-radius:4px}
-.monitor-card{background:#1b1a18;color:#f4f1ea}
+.monitor-card{background:var(--rail);color:#f4f1ea}
 .total span,.card-head>svg{color:#b0aaa0}
 .legend{border-top-color:#2e2c28}
 .cells a,.signal button,.legend i{border-radius:1px}
@@ -47,7 +47,7 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 @media(max-width:800px){
 .shell{background:none}
 .shell>aside.open{width:232px}
-.mobilehead{background:#1b1a18;color:#f4f1ea;border-bottom:1.5px solid #141413;font-size:17px}
+.mobilehead{background:var(--rail);color:#f4f1ea;border-bottom:1.5px solid #141413;font-size:17px}
 .mobilehead button{color:inherit}
 .top{min-height:40px}
 .controls label,.choices button,.empty button,.phonesort button{height:36px}
@@ -70,3 +70,18 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 .shortcuts{padding:16px 18px}.shortcuts h2{margin:0 0 12px}.shortcuts dl{display:grid;gap:8px;margin:0 0 14px}.shortcuts dl>div{display:grid;grid-template-columns:130px minmax(0,1fr);gap:10px}.shortcuts dd{margin:0}
 .shortcuts button{height:32px;padding:0 12px;border:1.5px solid var(--edge);border-radius:3px;background:var(--surface)}
 @media(max-width:800px){.palettetrigger{height:36px}.palettetrigger kbd{display:none}.top{flex-wrap:wrap}}
+
+/* Text links read as ink, told apart by their underline. */
+.repohead a,.workrow a,.repo-facts a,.who a,.setting>a{text-decoration:underline;text-underline-offset:3px}
+/* The signed-in chip at the foot of the rail. */
+.sidefoot{gap:8px;padding:12px 4px 0}
+.userchip{display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:4px;border-radius:3px}
+.userchip:hover{background:var(--chosen)}
+.monogram{display:grid;place-items:center;width:30px;height:30px;flex:0 0 auto;border:1.5px solid var(--accent);border-radius:3px;font:600 12px var(--font-mono)}
+.userchip strong,.userchip small{display:block}
+.userchip small{font-size:11px;color:var(--muted)}
+/* Sibling controls in the top bar share one height. */
+.themetoggle,.topactions .live{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1.5px solid var(--edge);border-radius:3px;background:var(--surface);color:var(--ink);font:11px var(--font-mono);text-transform:uppercase;white-space:nowrap}
+.themetoggle{box-shadow:2px 2px 0 var(--hard)}
+.themetoggle:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--hard)}
+@media(max-width:800px){.themetoggle,.topactions .live{height:36px}.topactions{gap:8px}}
