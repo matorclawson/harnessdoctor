@@ -128,7 +128,8 @@ pub struct Shown {
 ///
 /// Unlike Go, a process known to be another one inherits no figures. A sweep
 /// that does not learn the start keeps the last one, so that a replacement is
-/// still told apart afterwards.
+/// still told apart afterwards, and takes nothing from what it read: that could
+/// be another process's. A seat whose start was never known takes it.
 pub fn fill(
     before: &Shown,
     started: i64,
@@ -140,6 +141,11 @@ pub fn fill(
 ) -> Shown {
     let same = before.started == started;
     let restarted = !same && before.started != 0 && started != 0;
+    let (model, turn, read) = if started == 0 && before.started != 0 {
+        ("", None, None)
+    } else {
+        (model, turn, read)
+    };
     let mut usage = if restarted {
         Usage::default()
     } else {

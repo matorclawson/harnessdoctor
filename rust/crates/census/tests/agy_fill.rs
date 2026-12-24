@@ -74,6 +74,37 @@ fn a_sweep_that_learns_no_start_does_not_forget_the_process() {
 }
 
 #[test]
+fn what_is_read_without_a_start_is_not_credited_to_the_last_process() {
+    let read = Read {
+        email: "b@example.test".into(),
+        resets: 3000,
+    };
+    let reply = turn(200, 60);
+    let unseen = fill(&before(), 0, "args", Some(&reply), Some(&read), 1000, true);
+    assert_eq!(unseen.usage, before().usage);
+    assert_eq!((unseen.email.as_str(), unseen.resets), ("", 0));
+    let back = fill(&unseen, 5, "args", None, None, 1000, true);
+    assert_eq!(back.usage, before().usage);
+    assert_eq!((back.email.as_str(), back.resets), ("", 0));
+    let other = fill(&unseen, 9, "args", None, None, 1000, true);
+    assert_eq!(
+        (other.usage.model.as_str(), other.usage.tokens),
+        ("args", 0)
+    );
+    // With no start ever known there is no other process to credit it to.
+    let never = fill(
+        &Shown::default(),
+        0,
+        "args",
+        Some(&reply),
+        Some(&read),
+        1000,
+        true,
+    );
+    assert_eq!((never.usage.model.as_str(), never.resets), ("new", 3000));
+}
+
+#[test]
 fn only_a_reply_not_read_before_counts() {
     let again = fill(&before(), 5, "args", Some(&turn(100, 60)), None, 1000, true);
     assert_eq!(again.usage, before().usage);
