@@ -142,6 +142,8 @@ export default function Board({initial}:{initial:PageData}) {
   const harnessKey=(s:string)=>s.toLowerCase().replaceAll(' ','-');
   const params=new URLSearchParams(window.location.search);
   const [sessions,setSessions]=useState(initial.sessions), [health,setHealth]=useState(initial.health),[status,setStatus]=useState('Connected'),[detail,setDetail]=useState(initial.detail),[detailError,setDetailError]=useState(false);
+  // When the monitor last answered. While it is away, what is on screen is this old.
+  const [heard,setHeard]=useState(0);
   // Unknown for a reason of its own. A tmux that cannot be read is said per host.
   const unrecognized=sessions.filter(s=>s.State==='unknown'&&!s.Rule.startsWith('tmux.'));
   const [query,setQuery]=useState(params.get('q')||''),[filter,setFilter]=useState(params.get('status')||'all'),[sort,setSort]=useState(sortLabels[params.get('sort')||'priority']||'Priority'),[cli,setCli]=useState(initial.sessions.find(s=>harnessKey(s.CLI)===harnessKey(params.get('harness')||''))?.CLI||params.get('harness')||'All harnesses');
@@ -176,16 +178,21 @@ export default function Board({initial}:{initial:PageData}) {
   }, []);
   useEffect(() => {
     const c = new AbortController(); async function run() {
-      let refreshed=0; let cursor: number | undefined=initial.cursor; while (!c.signal.aborted) {
+      let refreshed=0; let cursor: number | undefined=initial.cursor; setHeard(Date.now()); while (!c.signal.aborted) {
+        let settled: ReturnType<typeof setTimeout> | undefined;
         try {
           if (cursor === undefined || (initial.health.split && Date.now()-refreshed>=10000)) {
             setHealth(await get('/api/health', c.signal)); refreshed=Date.now();
             const b = await get('/api/sessions', c.signal);
             setSessions(b.sessions);
             cursor = b.cursor;
+            setHeard(Date.now());
           }
-          setStatus('Connected');
+          // Connected once the watch has held a moment, so a watch that fails at once does not flicker the warning.
+          settled = setTimeout(() => setStatus('Connected'), 1500);
           const v = await get('/api/watch?cursor=' + cursor, c.signal);
+          setStatus('Connected');
+          setHeard(Date.now());
           cursor = v.cursor;
           if (v.changes?.length)
             setSessions(prev => {
@@ -208,6 +215,9 @@ export default function Board({initial}:{initial:PageData}) {
           setStatus('Reconnecting');
           cursor = undefined;
           await new Promise(r => setTimeout(r, 1200));
+        }
+        finally {
+          clearTimeout(settled);
         }
       }
     } void run(); return () => c.abort();
@@ -266,7 +276,7 @@ export default function Board({initial}:{initial:PageData}) {
         <a className="help" href="/start">Help</a>
       </div>
     </aside>
-    <main>
+    <main className={status === 'Connected' ? undefined : 'lost'}>
       <header className="top">
         <span>
           <House size={14} /> Workspace <ChevronRight size={13} /> <strong>{where}</strong>
@@ -274,6 +284,7 @@ export default function Board({initial}:{initial:PageData}) {
         <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
           <i />{status}{health.demo && " · Demo"}</span>
       </header>
+      {status !== 'Connected' && <p className="lostnote" role="alert"><strong>Connection lost.</strong> What is shown may be out of date{heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
       <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
         <h1>Settings</h1>
         <nav className="tabs" aria-label="Settings sections">{[['general','General'],['updates','Updates & About']].map(([k,l])=><a key={k} href={'/settings?tab='+k} aria-current={settingsTab===k?'page':undefined}>{l}</a>)}</nav>
