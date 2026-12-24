@@ -81,3 +81,175 @@ fn write_text(out: &mut String, s: &[u8]) {
     }
     out.push('"');
 }
+
+/// A value read from outside.
+#[derive(Debug)]
+pub enum Read {
+    Null,
+    Bool,
+    /// As written, so that whoever reads it says what a number may be.
+    Number(String),
+    Text(String),
+    List(Vec<Read>),
+    Object(Vec<(String, Read)>),
+}
+
+/// Lists and objects within one another.
+const DEPTH: u32 = 100;
+
+/// One JSON value and nothing after it. Stricter than Go's `encoding/json` where
+/// Go mends what it reads: the text must be UTF-8 and every surrogate paired.
+pub fn decode(source: &[u8]) -> Result<Read, String> {
+    let text = std::str::from_utf8(source).map_err(|_| "not UTF-8")?;
+    let mut d = Decoder { rest: text };
+    let value = d.value(0)?;
+    d.space();
+    if d.rest.is_empty() {
+        Ok(value)
+    } else {
+        Err("text after the value".into())
+    }
+}
+
+struct Decoder<'a> {
+    rest: &'a str,
+}
+
+impl Decoder<'_> {
+    fn space(&mut self) {
+        self.rest = self.rest.trim_start_matches([' ', '\t', '\n', '\r']);
+    }
+
+    fn next(&mut self) -> Result<char, String> {
+        let c = self.rest.chars().next().ok_or("the text ends early")?;
+        self.rest = &self.rest[c.len_utf8()..];
+        Ok(c)
+    }
+
+    fn eat(&mut self, word: &str) -> bool {
+        match self.rest.strip_prefix(word) {
+            Some(rest) => {
+                self.rest = rest;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether the list or object ends here; if not, a comma leads on.
+    fn closed(&mut self, close: &str, first: bool) -> Result<bool, String> {
+        self.space();
+        if self.eat(close) {
+            return Ok(true);
+        }
+        if !first && !self.eat(",") {
+            return Err("a comma is missing".into());
+        }
+        self.space();
+        Ok(false)
+    }
+
+    fn value(&mut self, depth: u32) -> Result<Read, String> {
+        if depth > DEPTH {
+            return Err("nested too deeply".into());
+        }
+        self.space();
+        if self.eat("null") {
+            Ok(Read::Null)
+        } else if self.eat("true") || self.eat("false") {
+            Ok(Read::Bool)
+        } else if self.eat("\"") {
+            Ok(Read::Text(self.text()?))
+        } else if self.eat("[") {
+            let mut list = Vec::new();
+            while !self.closed("]", list.is_empty())? {
+                list.push(self.value(depth + 1)?);
+            }
+            Ok(Read::List(list))
+        } else if self.eat("{") {
+            let mut fields = Vec::new();
+            while !self.closed("}", fields.is_empty())? {
+                if !self.eat("\"") {
+                    return Err("a name is missing".into());
+                }
+                let name = self.text()?;
+                self.space();
+                if !self.eat(":") {
+                    return Err("a colon is missing".into());
+                }
+                fields.push((name, self.value(depth + 1)?));
+            }
+            Ok(Read::Object(fields))
+        } else {
+            self.number()
+        }
+    }
+
+    fn digits(&mut self) -> usize {
+        let after = self.rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        let n = self.rest.len() - after.len();
+        self.rest = after;
+        n
+    }
+
+    fn number(&mut self) -> Result<Read, String> {
+        let from = self.rest;
+        let bad = || String::from("not a value");
+        self.eat("-");
+        if !self.eat("0") && self.digits() == 0 {
+            return Err(bad());
+        }
+        if self.eat(".") && self.digits() == 0 {
+            return Err(bad());
+        }
+        if self.eat("e") || self.eat("E") {
+            let _ = self.eat("+") || self.eat("-");
+            if self.digits() == 0 {
+                return Err(bad());
+            }
+        }
+        Ok(Read::Number(from[..from.len() - self.rest.len()].into()))
+    }
+
+    fn unit(&mut self) -> Result<u32, String> {
+        let hex = self
+            .rest
+            .get(..4)
+            .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or("a bad \\u escape")?;
+        self.rest = &self.rest[4..];
+        u32::from_str_radix(hex, 16).map_err(|e| e.to_string())
+    }
+
+    /// The rest of a string whose opening quote is read.
+    fn text(&mut self) -> Result<String, String> {
+        let mut out = String::new();
+        loop {
+            out.push(match self.next()? {
+                '"' => return Ok(out),
+                '\\' => match self.next()? {
+                    c @ ('"' | '\\' | '/') => c,
+                    'b' => '\u{8}',
+                    'f' => '\u{c}',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    'u' => {
+                        let mut code = self.unit()?;
+                        if (0xd800..0xdc00).contains(&code) && self.eat("\\u") {
+                            let low = self.unit()?;
+                            if !(0xdc00..0xe000).contains(&low) {
+                                return Err("an unpaired surrogate".into());
+                            }
+                            code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
+                        }
+                        char::from_u32(code).ok_or("an unpaired surrogate")?
+                    }
+                    _ => return Err("a bad escape".into()),
+                },
+                c if c < ' ' => return Err("a control character in a string".into()),
+                c => c,
+            });
+        }
+    }
+}

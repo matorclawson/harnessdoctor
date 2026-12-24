@@ -12,7 +12,8 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 4 | `harnessdoctor-census` | the activity line: cleaning text, what a transcript entry says, reading a transcript from its end (`activity`), with its own small regex matcher | the consent steps, which are the server's (`consent` cases) |
 | 5 | `harnessdoctor-census` | what a transcript line says of context and turns: tokens, window, latency, model, level, version (`parse_usage`; `session_facts` now runs on it) | reading the transcript files and finding them |
 | 6 | `harnessdoctor-census` | following a transcript by offset: whole lines, the 4 MiB sweep, long lines passed over, the Codex start version (`tail`) | finding which transcript a process runs |
-| 7 | `harnessdoctor-census` | what a screen says by the rules file (`screen::classify`, `screen-rules` cases), with the matcher extended to what `config/rules.json` uses | reading the rules file, the screen hash, capturing the screen |
+| 7 | `harnessdoctor-census` | what a screen says by the rules file (`screen::classify`, `screen-rules` cases), with the matcher extended to what `config/rules.json` uses | reading the rules file (row 8), the screen hash, capturing the screen |
+| 8 | `harnessdoctor-census` | reading a rules file (`screen::load`, `rules-file` cases), with its own JSON reader | finding the file, the screen hash, capturing the screen |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle

@@ -60,6 +60,10 @@ Input: the harness `cli`, transcript `lines`, and in `held` a model already note
 
 Input: a `screen`, matched against the rules of `config/rules.json`. Expected: the `state` and `rule` of the first rule that matches its last lines, or `unknown` and `screen.unrecognized`. Only the Rust port runs these; the expected values are what Go's `regexp` gives.
 
+## `collector/rules-file.json`: reading a rules file
+
+Input: the text of a rules `file`. Expected: `refused`, or its `revision` and each rule's ID, state, `lines` and whether its pattern is found in `ab`, newline, `ready> `. Only the Rust port runs these; the expected values are what Go gives. The port also refuses some files Go takes, such as one with a name twice.
+
 ## `server/sources.json`: what a state was read from
 
 Input: the state's `rule`. Expected: the `source` shown, and as `time` the reading it is dated by: the row's own (`at`), the transcript's latest usage (`usage`), or when the state began (`since`).
