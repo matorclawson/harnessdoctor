@@ -1,10 +1,11 @@
-//! `contracts/v1/collector/mail.json`: mail counts. The Go program runs the same
-//! file, and also the state each seat's counts give it, which is not ported.
+//! `contracts/v1/collector/mail.json`: mail counts, and the state they give an
+//! idle seat. The Go program runs the same file.
 
 mod json;
 
 use std::time::{Duration, UNIX_EPOCH};
 
+use harnessdoctor_census::flags::{flag, Flag, Limits, Session, State};
 use harnessdoctor_census::mail::parse;
 
 #[test]
@@ -34,6 +35,24 @@ fn mail_counts() {
                 ),
                 "{name}: {seat}"
             );
+        }
+        let limits = Limits {
+            stale: case["stale"].number(),
+            idle: 0,
+            context_fraction: 1.0,
+            context_tokens: 0,
+            mail: true,
+        };
+        for (seat, want) in case["want"].object() {
+            let session = Session {
+                state: State::Idle,
+                tokens: 0,
+                window: 0,
+                mail: got.mailboxes.get(seat).copied(),
+                activity: 0,
+            };
+            let state = flag(&session, case["at"].number(), &limits).map(Flag::state);
+            assert_eq!(state.unwrap_or("idle-ok"), want.text(), "{name}: {seat}");
         }
     }
 }
