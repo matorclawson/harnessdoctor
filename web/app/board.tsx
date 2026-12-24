@@ -5,7 +5,7 @@ import {sessionURL,repositoryURL} from './urls';
 import {clearSearchOnEscape} from './session-search';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Check, ChevronRight, House, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
+import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
 // The name people know a session by. Its ID, and so its address, stays with its pane.
 const label = (s: {ID: string; Name?: string}) => s.Name || s.ID;
 type Session = {
@@ -171,7 +171,8 @@ export default function Board({initial}:{initial:PageData}) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'System'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
-      if ((ev.metaKey || ev.ctrlKey) && ev.key === 'k') {
+      // Taken from the browser only where there is a search to go to.
+      if ((ev.metaKey || ev.ctrlKey) && ev.key === 'k' && input.current) {
         ev.preventDefault();
         input.current?.focus();
       } if (ev.key === 'Escape')
@@ -253,6 +254,13 @@ export default function Board({initial}:{initial:PageData}) {
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
   const settingsTab = params.get('tab')==='updates' ? 'updates' : 'general';
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs attention' : 'Sessions';
+  // The trail follows the address: each parent is a link, and the last names what is open.
+  const openRepo = repoBoard?.Repos?.find(r => r.ID === (route==='worktree' ? initial.repo : route.slice(11)));
+  const trail: [string, string?][] = selected ? [['Sessions','/sessions'],[current ? label(current) : selected]]
+    : route==='worktree' ? [['Repositories','/repositories'],[openRepo?.Name||'Repository',openRepo&&repositoryURL(openRepo.ID)],[openRepo?.Trees?.find(x => x.ID===initial.tree)?.Branch||'Worktree']]
+    : route.startsWith('repository/') ? [['Repositories','/repositories'],[openRepo?.Name||'Repository']]
+    : route==='settings' ? [['Settings','/settings?tab=general'],[settingsTab==='general'?'General':'Updates & About']]
+    : focus ? [['Sessions','/sessions'],[where]] : [[where]];
   // Get started helps until the first machine is connected; after that its commands live behind Add device.
   const showStart = health.split ? !health.collectors : !sessions.length;
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
@@ -279,7 +287,7 @@ export default function Board({initial}:{initial:PageData}) {
     <main className={lost ? 'lost' : undefined}>
       <header className="top">
         <span>
-          <House size={14} /> Workspace <ChevronRight size={13} /> <strong>{where}</strong>
+          <nav className="crumbs" aria-label="Breadcrumb"><ol>{trail.map(([text,href],i)=><li key={i}>{i>0&&<ChevronRight size={13} aria-hidden="true"/>}{href?<a href={href}>{text}</a>:<strong aria-current="page">{text}</strong>}</li>)}</ol></nav>
         </span>
         <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
           <i />{status}{health.demo && " · Demo"}</span>
@@ -302,8 +310,6 @@ export default function Board({initial}:{initial:PageData}) {
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
         </section>}
       </> : selected ? <>
-        <a className="back" href="/sessions">
-          <ArrowLeft size={15} /> Sessions</a>
         <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>

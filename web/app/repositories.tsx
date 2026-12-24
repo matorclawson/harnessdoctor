@@ -2,7 +2,7 @@
 import {sessionURL,repositoryURL,treeURL} from './urls';
 import {RepositoryTable} from './repotable';
 import {useEffect,useState} from 'react';
-import {ArrowLeft,ArrowUpRight,GitBranch} from 'lucide-react';
+import {ArrowUpRight,GitBranch} from 'lucide-react';
 
 type Commit={SHA:string;At:number};
 type Branch={Name:string;Merged:boolean|null;Unpushed:number|null};
@@ -73,7 +73,7 @@ function OwnerRepositories(){
 
 export function Repositories({board,id,demo,offline,shown,seats,github}:{board:RepositoryBoard|null;id:string;demo:boolean;offline:boolean;shown:Shown;seats:Seated[];github?:string}){
  const repos=board?.Repos||[];const r=repos.find(x=>x.ID===id);const remote=r?.Remote;
- return <>{id&&<a className="back" href="/repositories"><ArrowLeft size={15}/> Repositories</a>}<h1>{id?(r?.Name||'Repository'): 'Repositories'}</h1>
+ return <><h1>{id?(r?.Name||'Repository'): 'Repositories'}</h1>
  <p className="repo-note">{offline?'Connection interrupted · ':''}{board?.At?'Last inventory '+when(board.At):'Loading…'}</p>
  <ScanOff hosts={board?.Off}/>
  {id?r?<><section className="repo-metrics">{[['Local worktrees',r.Trees?.length??0,'This monitor'],['Remote worktrees',r.PeerWorktrees??'—',r.PeerCoverage],['Remote branches',remote?.Branches??'—','GitHub branch refs'],['Open PRs',remote?.Open??'—',remote?remote.Total+' lifetime · '+remote.Merged+' merged':r.GitHubStatus]].map(([label,value,caption])=><div key={label}><small>{label}</small><strong>{value}</strong><span>{caption}</span></div>)}</section>
@@ -82,7 +82,7 @@ export function Repositories({board,id,demo,offline,shown,seats,github}:{board:R
  {!!r.Branches?.length&&<section className="panel setting"><div className="repohead"><h2>Local branches</h2><small>{r.ScannedAt?'Read '+when(r.ScannedAt):''}</small></div><p>{r.Summary?r.Summary.Branches+' branches: '+r.Summary.Merged+' merged and not deleted, '+r.Summary.Pushed+' pushed, '+r.Summary.Unpushed+' unpushed'+(r.Summary.Uncounted?', '+r.Summary.Uncounted+' could not be counted':''):totals(r.Branches)}. Merged means contained in {r.Base||'upstream main (none found)'}; all of it is as of the last fetch.</p><details><summary>{r.Branches.length} branch{r.Branches.length===1?'':'es'} listed</summary>{r.Truncated&&<p role="note">This list was cut to fit, keeping unpushed work first.{r.Summary?' The totals were counted before the cut.':' The totals cover only what is shown.'}</p>}{r.Branches.map(b=><div className="branchrow" key={b.Name}><div><GitBranch size={15}/>{b.Name}</div><span>{branchState(b)}</span></div>)}</details></section>}
  <p className="repo-note">To check whether a worktree is clean, run <code>harnessdoctor repositories check</code> inside it.</p>
  <section className="panel setting"><h2>Observed changes</h2>{(board?.History||[]).filter(h=>h.RepoID===r.ID).reverse().map((h,i)=><div className="change" key={i}><time>{when(h.At)}</time>{h.Detail}</div>)}</section></>:<p>Repository is outside the current inventory.</p>:<>
- {repos.length?<RepositoryTable board={board!} shown={shown} github={github}/>:board?.At?<section className="panel setting"><h2>No repositories observed</h2><p>{board.Pending?board.Pending+' found and not yet read.':'Start a session inside a Git checkout, or set a chart or repository roots in the inventory.'}</p>{!!board.WalkCut?.length&&<p role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}</section>:null}
+ {repos.length?<RepositoryTable board={board!} seats={seats} shown={shown} github={github}/>:board?.At?<section className="panel setting"><h2>No repositories observed</h2><p>{board.Pending?board.Pending+' found and not yet read.':'Start a session inside a Git checkout, or set a chart or repository roots in the inventory.'}</p>{!!board.WalkCut?.length&&<p role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}</section>:null}
  <OwnerRepositories/>
 </>}</>;
 }
@@ -91,7 +91,7 @@ export function Worktree({board,id,treeID,demo,shown}:{board:RepositoryBoard|nul
  const r=board?.Repos?.find(x=>x.ID===id),t=r?.Trees?.find(x=>x.ID===treeID);
  if(!r||!t)return <p>This worktree is outside the latest inventory.</p>;
  const pr=r.Remote?.BranchPR[t.RemoteBranch];
- return <><a className="back" href={repositoryURL(r.ID)}><ArrowLeft size={15}/>{r.Name}</a><h1>{t.Branch||'Detached HEAD'}</h1>
+ return <><h1>{t.Branch||'Detached HEAD'}</h1>
  <section className="panel setting"><h2>Worktree activity</h2><div className="repo-facts">
  <div><small>Worktree</small><code>{t.Path||'Path not sent'}</code><span>{t.Host}</span></div>
  <div><small>Working tree</small><strong>{cleanState(t)}</strong></div>
