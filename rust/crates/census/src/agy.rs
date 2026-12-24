@@ -70,18 +70,18 @@ pub fn read(log: &[u8], year: i64, modified: i64, now: i64, unix: impl Fn(Stamp)
         let (Some(after), Some(mut stamp)) = (quota(line), stamp(line, year)) else {
             continue;
         };
-        if !exists(stamp) {
-            continue;
+        // This year's, unless the calendar has no such day in it or it lies
+        // after the log's last change: then it was written before New Year.
+        let at = exists(stamp)
+            .then(|| unix(stamp))
+            .filter(|&at| at <= modified.saturating_add(24 * 3600))
+            .or_else(|| {
+                stamp.year -= 1;
+                exists(stamp).then(|| unix(stamp))
+            });
+        if let Some(resets) = at.and_then(|at| at.checked_add(after)) {
+            found.resets = resets;
         }
-        let mut at = unix(stamp);
-        if at > modified.saturating_add(24 * 3600) {
-            stamp.year -= 1; // a log written across New Year
-            if !exists(stamp) {
-                continue;
-            }
-            at = unix(stamp);
-        }
-        found.resets = at.saturating_add(after);
     }
     if found.resets <= now {
         found.resets = 0;
