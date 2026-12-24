@@ -15,6 +15,7 @@ pub mod places;
 mod regex;
 pub mod screen;
 pub mod tail;
+pub mod times;
 mod unicode;
 pub mod usage;
 

@@ -17,7 +17,8 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 9 | `harnessdoctor-census` | which pane each inventory row is in (`places::locate`, `places` cases) | recording the places, following, and judging by the process table |
 | 10 | `harnessdoctor-census` | what a row shows while its transcript cannot be looked up (`lookup`, `lookup` cases) | the lookup itself and reading what it finds |
 | 11 | `harnessdoctor-census` | reading a mail-counts answer (`mail::parse`, the parsing part of the `mail` cases) | asking for it and keeping it |
-| 12 | `harnessdoctor-census` | what is flagged on a session that was read: unanswered mail and a heavy context (`flags::flag`; `flags` cases and the states in `mail` cases) | looping, work seen from a changed screen, and how long a state has held |
+| 12 | `harnessdoctor-census` | what is flagged on a session that was read: unanswered mail and a heavy context (`flags::flag`; `flags` cases and the states in `mail` cases) | the collector that supplies what it judges |
+| 13 | `harnessdoctor-census` | a reading set against the one before: last activity, time in state, loops, and times held through failed readings (`times::derive`, `times::Holds`; `times` cases) | keeping the held times across a restart |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
