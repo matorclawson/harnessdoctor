@@ -1,8 +1,64 @@
 //! What an `agy` process shows of itself: its model in the arguments, and in the
 //! log it holds open, the account it signed in with and when a used-up quota
-//! returns. This is the parsing half of `agy.go`; reading the log is not here.
+//! returns. This is the parsing and file reading of `agy.go`.
+
+use std::fs::{File, OpenOptions};
+use std::io::{Read as _, Seek, SeekFrom};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::Path;
 
 use crate::facts::model_name;
+
+/// How much of each end of a long log is read.
+const PART: u64 = 256 << 10;
+
+// `O_NOFOLLOW` and `O_NONBLOCK`, which the standard library does not name.
+#[cfg(target_os = "macos")]
+const OWN_FILE: i32 = 0x100 | 0x4;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const OWN_FILE: i32 = 0o400000 | 0o4000;
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const OWN_FILE: i32 = 0o100000 | 0o4000;
+
+/// A log as read from disk.
+pub struct Contents {
+    /// All of a short log; the start and the end of a long one.
+    pub text: Vec<u8>,
+    /// When it last changed, in Unix seconds.
+    pub modified: i64,
+}
+
+/// Reads the log at `path`, only if it is a regular file, not a link, that
+/// `account` owns: `openOwn` and the reading half of `agyRead`.
+pub fn contents(path: &Path, account: u32) -> Option<Contents> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(OWN_FILE)
+        .open(path)
+        .ok()?;
+    // Asked of what was opened: the path can name something else by now.
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.uid() != account {
+        return None;
+    }
+    // What a failed read got before it failed is still read, as in Go.
+    let mut text = Vec::new();
+    let part = |file: &mut File, most: u64, into: &mut Vec<u8>| {
+        let _ = file.take(most).read_to_end(into);
+    };
+    if meta.len() <= 2 * PART {
+        part(&mut file, 2 * PART, &mut text);
+    } else {
+        part(&mut file, PART, &mut text);
+        if file.seek(SeekFrom::Start(meta.len() - PART)).is_ok() {
+            part(&mut file, PART, &mut text);
+        }
+    }
+    Some(Contents {
+        text,
+        modified: meta.mtime(),
+    })
+}
 
 const LOG_FOLDER: &str = "/.gemini/antigravity-cli/log/cli-";
 
