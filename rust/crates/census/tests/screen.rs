@@ -169,10 +169,17 @@ fn a_rules_file_is_read_within_bounds() {
     std::fs::write(&file, &source).unwrap();
     assert!(refused(&file).ends_with("bytes"));
 
-    // Opening a pipe would wait for a writer that never comes.
+    // Opening a pipe would wait for a writer that never comes. Nothing looks at
+    // the path before it is opened, so this is also a file swapped for a pipe.
     let pipe = dir.join("pipe");
     let made = std::process::Command::new("mkfifo").arg(&pipe).status();
     assert!(made.expect("mkfifo").success());
-    assert!(refused(&pipe).ends_with("not a regular file"));
+    let (done, waited) = std::sync::mpsc::channel();
+    let opened = pipe.clone();
+    std::thread::spawn(move || done.send(load_file(&opened).err()));
+    let error = waited
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the pipe was waited on");
+    assert!(error.expect("refused").ends_with("not a regular file"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
