@@ -8,8 +8,7 @@
 //! One difference from Go: a row is not added under the ID of a parked one. Go
 //! adds it, and at the next sweep drops the parked row as registered again.
 //!
-//! Reading and writing the file are the collector's and are not ported, nor is
-//! the ID of a row that following adds, which is a SHA-256 the caller makes.
+//! Reading and writing the file are the collector's and are not ported.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -154,6 +153,16 @@ fn same(a: &[Entry], b: &[Entry]) -> bool {
         .map(String::clone)
     };
     a.iter().map(all).eq(b.iter().map(all))
+}
+
+/// The ID of a row that following adds for a pane: `followedID` in `follow.go`.
+/// It differs by machine and by tmux server, so that one pane number met again
+/// is a new row.
+pub fn followed_id(device: &str, server: &str, pane: &str) -> String {
+    let number = pane.strip_prefix('%').unwrap_or(pane);
+    let mut hex = crate::sha256::hex(format!("{device}\n{server}\n{pane}").as_bytes());
+    hex.truncate(20);
+    format!("pane-{number}-{hex}")
 }
 
 /// The inventory after a listing of the panes of `server`, or nothing where it
