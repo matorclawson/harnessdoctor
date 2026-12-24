@@ -91,17 +91,18 @@ fn what_is_read_without_a_start_is_not_credited_to_the_last_process() {
         (other.usage.model.as_str(), other.usage.tokens),
         ("args", 0)
     );
-    // With no start ever known there is no other process to credit it to.
-    let never = fill(
-        &Shown::default(),
-        0,
-        "args",
-        Some(&reply),
-        Some(&read),
-        1000,
-        true,
+}
+
+#[test]
+fn what_is_read_before_any_start_is_known_is_not_kept() {
+    let reply = turn(200, 60);
+    let unseen = fill(&Shown::default(), 0, "args", Some(&reply), None, 1000, true);
+    assert_eq!(unseen, Shown::default());
+    let known = fill(&unseen, 9, "args", None, None, 1000, true);
+    assert_eq!(
+        (known.usage.model.as_str(), known.usage.tokens),
+        ("args", 0)
     );
-    assert_eq!((never.usage.model.as_str(), never.resets), ("new", 3000));
 }
 
 #[test]

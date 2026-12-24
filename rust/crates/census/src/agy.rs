@@ -126,10 +126,11 @@ pub struct Shown {
 /// `before` is what the row showed, `model` the one in the process arguments,
 /// `turn` and `read` what the record and the log say, where they could be read.
 ///
-/// Unlike Go, a process known to be another one inherits no figures. A sweep
-/// that does not learn the start keeps the last one, so that a replacement is
-/// still told apart afterwards, and takes nothing from what it read: that could
-/// be another process's. A seat whose start was never known takes it.
+/// Unlike Go, figures are only ever those of a process whose start was known.
+/// A sweep that does not learn it takes nothing from the arguments, record or
+/// log, which could be any process's, and keeps the figures and the start it
+/// had; its account and quota are not shown. A process known to be another one
+/// inherits nothing.
 pub fn fill(
     before: &Shown,
     started: i64,
@@ -139,9 +140,9 @@ pub fn fill(
     now: i64,
     emails: bool,
 ) -> Shown {
-    let same = before.started == started;
+    let same = started != 0 && before.started == started;
     let restarted = !same && before.started != 0 && started != 0;
-    let (model, turn, read) = if started == 0 && before.started != 0 {
+    let (model, turn, read) = if started == 0 {
         ("", None, None)
     } else {
         (model, turn, read)
