@@ -179,7 +179,6 @@ export default function Board({initial}:{initial:PageData}) {
   useEffect(() => {
     const c = new AbortController(); async function run() {
       let refreshed=0; let cursor: number | undefined=initial.cursor; setHeard(Date.now()); while (!c.signal.aborted) {
-        let settled: ReturnType<typeof setTimeout> | undefined;
         try {
           if (cursor === undefined || (initial.health.split && Date.now()-refreshed>=10000)) {
             setHealth(await get('/api/health', c.signal)); refreshed=Date.now();
@@ -188,9 +187,9 @@ export default function Board({initial}:{initial:PageData}) {
             cursor = b.cursor;
             setHeard(Date.now());
           }
-          // Connected once the watch has held a moment, so a watch that fails at once does not flicker the warning.
-          settled = setTimeout(() => setStatus('Connected'), 1500);
-          const v = await get('/api/watch?cursor=' + cursor, c.signal);
+          // The server holds a watch for 20 seconds at most. One that says nothing for longer is lost,
+          // and only one that answers clears the warning: the snapshot alone does not show the feed works.
+          const v = await get('/api/watch?cursor=' + cursor, AbortSignal.any([c.signal, AbortSignal.timeout(35000)]));
           setStatus('Connected');
           setHeard(Date.now());
           cursor = v.cursor;
@@ -216,14 +215,13 @@ export default function Board({initial}:{initial:PageData}) {
           cursor = undefined;
           await new Promise(r => setTimeout(r, 1200));
         }
-        finally {
-          clearTimeout(settled);
-        }
       }
     } void run(); return () => c.abort();
   }, []);
   const selected = route.startsWith('session/') ? route.slice(8) : route.startsWith('seat/') ? route.slice(5) : '';
   const current = sessions.find(s => s.ID === selected);
+  // The repository inventory has a feed of its own, which can fail alone.
+  const lost = status !== 'Connected' || (repoOffline && (route==="repositories"||route.startsWith("repository/")||route==="worktree"));
   const shown = (id: string) => sessions.find(s => s.ID === id)?.Name || id;
   useEffect(() => {
     if (!selected)
@@ -276,7 +274,7 @@ export default function Board({initial}:{initial:PageData}) {
         <a className="help" href="/start">Help</a>
       </div>
     </aside>
-    <main className={status === 'Connected' ? undefined : 'lost'}>
+    <main className={lost ? 'lost' : undefined}>
       <header className="top">
         <span>
           <House size={14} /> Workspace <ChevronRight size={13} /> <strong>{where}</strong>
@@ -284,7 +282,7 @@ export default function Board({initial}:{initial:PageData}) {
         <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
           <i />{status}{health.demo && " · Demo"}</span>
       </header>
-      {status !== 'Connected' && <p className="lostnote" role="alert"><strong>Connection lost.</strong> What is shown may be out of date{heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
+      {lost && <p className="lostnote" role="alert"><strong>Connection lost.</strong> What is shown may be out of date{status!=='Connected'&&heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
       <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
         <h1>Settings</h1>
         <nav className="tabs" aria-label="Settings sections">{[['general','General'],['updates','Updates & About']].map(([k,l])=><a key={k} href={'/settings?tab='+k} aria-current={settingsTab===k?'page':undefined}>{l}</a>)}</nav>
