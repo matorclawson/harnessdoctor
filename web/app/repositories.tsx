@@ -2,7 +2,7 @@
 import {sessionURL,repositoryURL,treeURL} from './urls';
 import {RepositoryTable} from './repotable';
 import {useEffect,useState} from 'react';
-import {ArrowLeft,ArrowUpRight,GitBranch} from 'lucide-react';
+import {ArrowUpRight,GitBranch} from 'lucide-react';
 
 type Commit={SHA:string;At:number};
 type Branch={Name:string;Merged:boolean|null;Unpushed:number|null};
@@ -73,7 +73,7 @@ function OwnerRepositories(){
 
 export function Repositories({board,id,demo,offline,shown,seats,github}:{board:RepositoryBoard|null;id:string;demo:boolean;offline:boolean;shown:Shown;seats:Seated[];github?:string}){
  const repos=board?.Repos||[];const r=repos.find(x=>x.ID===id);const remote=r?.Remote;
- return <>{id&&<a className="back" href="/repositories"><ArrowLeft size={15}/> Repositories</a>}<h1>{id?(r?.Name||'Repository'): 'Repositories'}</h1>
+ return <><h1>{id?(r?.Name||'Repository'): 'Repositories'}</h1>
  <p className="repo-note">{offline?'Connection interrupted · ':''}{board?.At?'Last inventory '+when(board.At):'Loading…'}</p>
  <ScanOff hosts={board?.Off}/>
  {id?r?<><section className="repo-metrics">{[['Local worktrees',r.Trees?.length??0,'This monitor'],['Remote worktrees',r.PeerWorktrees??'—',r.PeerCoverage],['Remote branches',remote?.Branches??'—','GitHub branch refs'],['Open PRs',remote?.Open??'—',remote?remote.Total+' lifetime · '+remote.Merged+' merged':r.GitHubStatus]].map(([label,value,caption])=><div key={label}><small>{label}</small><strong>{value}</strong><span>{caption}</span></div>)}</section>
@@ -91,7 +91,7 @@ export function Worktree({board,id,treeID,demo,shown}:{board:RepositoryBoard|nul
  const r=board?.Repos?.find(x=>x.ID===id),t=r?.Trees?.find(x=>x.ID===treeID);
  if(!r||!t)return <p>This worktree is outside the latest inventory.</p>;
  const pr=r.Remote?.BranchPR[t.RemoteBranch];
- return <><a className="back" href={repositoryURL(r.ID)}><ArrowLeft size={15}/>{r.Name}</a><h1>{t.Branch||'Detached HEAD'}</h1>
+ return <><h1>{t.Branch||'Detached HEAD'}</h1>
  <section className="panel setting"><h2>Worktree activity</h2><div className="repo-facts">
  <div><small>Worktree</small><code>{t.Path||'Path not sent'}</code><span>{t.Host}</span></div>
  <div><small>Working tree</small><strong>{cleanState(t)}</strong></div>
