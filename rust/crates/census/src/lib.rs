@@ -9,6 +9,7 @@ pub mod flags;
 pub mod follow;
 mod go;
 mod json;
+pub mod liveness;
 pub mod lookup;
 pub mod mail;
 mod parse;
