@@ -276,10 +276,10 @@ export default function Board({initial}:{initial:PageData}) {
       <button aria-label="Open navigation" onClick={() => setMobile(!mobile)}>
         <Menu />
       </button>
-      <a className="brand" href="/"><img src="/mark.svg" alt="" />Harnessdoctor</a></header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => { focusOpener(); setMobile(false); }} />}
+      <a className="brand" href="/"><span className="emblem" aria-hidden="true"><Activity size={17} strokeWidth={1.75}/></span>Harnessdoctor</a></header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => { focusOpener(); setMobile(false); }} />}
     <aside className={mobile ? 'open' : ''}>
       <a className="brand" href="/">
-        <img src="/mark.svg" alt="" />Harnessdoctor</a>
+        <span className="emblem" aria-hidden="true"><Activity size={17} strokeWidth={1.75}/></span>Harnessdoctor</a>
       <span className="modelplate">ZEO-HD // TELEMETRY</span>
       <small className="sectionlabel">WORKSPACE</small>
       <nav>{link('', 'Sessions', <Layers3 />)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{link('settings', 'Settings', <Settings2 />)}{showStart && link('start','Get started',<Terminal/>)}</nav>

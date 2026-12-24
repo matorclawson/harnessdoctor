@@ -85,3 +85,5 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{ou
 .themetoggle{box-shadow:2px 2px 0 var(--hard)}
 .themetoggle:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--hard)}
 @media(max-width:800px){.themetoggle,.topactions .live{height:36px}.topactions{gap:8px}}
+/* The product emblem: a pulse waveform in the accent. */
+.emblem{display:grid;place-items:center;width:28px;height:28px;flex:0 0 auto;border:1.5px solid var(--accent);border-radius:3px;color:var(--accent)}
