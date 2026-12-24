@@ -284,7 +284,7 @@ export default function Board({initial}:{initial:PageData}) {
       <small className="sectionlabel">MODULES</small>
       <nav>{link('', 'Sessions', <Layers3 />)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{link('settings', 'Settings', <Settings2 />)}{showStart && link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
-        {/* A split server has one owner, who signs out from Settings. A local monitor has no sign-in. */}
+        {/* A split server has one owner and renders /settings itself; its security tab signs out. A local monitor has no sign-in. */}
         <a className="userchip" href={health.split&&!health.demo?'/settings?tab=security':'/settings?tab=updates'}>
           <span className="monogram" aria-hidden="true">{health.demo?'D':health.split?'O':'L'}</span>
           <span><strong>{health.demo?'Demo':health.split?'Owner':'Local'}</strong><small>{health.demo?'Sample sessions':health.split?'Signed in':'No sign-in'}</small></span>
