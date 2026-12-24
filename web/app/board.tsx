@@ -112,6 +112,8 @@ const age = (ts: number, t: number) => {
 };
 const tokens = (n: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 const clock = (n: number) => new Date(n * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// A request that is never answered would stall the feed without failing it.
+const within = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 async function get(path: string, signal?: AbortSignal) {
   const res = await fetch(path, { signal, cache: 'no-store' }); if (!res.ok)
     throw Error(String(res.status)); return res.json();
@@ -142,6 +144,8 @@ export default function Board({initial}:{initial:PageData}) {
   const harnessKey=(s:string)=>s.toLowerCase().replaceAll(' ','-');
   const params=new URLSearchParams(window.location.search);
   const [sessions,setSessions]=useState(initial.sessions), [health,setHealth]=useState(initial.health),[status,setStatus]=useState('Connected'),[detail,setDetail]=useState(initial.detail),[detailError,setDetailError]=useState(false);
+  // When the monitor last answered. While it is away, what is on screen is this old.
+  const [heard,setHeard]=useState(0);
   // Unknown for a reason of its own. A tmux that cannot be read is said per host.
   const unrecognized=sessions.filter(s=>s.State==='unknown'&&!s.Rule.startsWith('tmux.'));
   const [query,setQuery]=useState(params.get('q')||''),[filter,setFilter]=useState(params.get('status')||'all'),[sort,setSort]=useState(sortLabels[params.get('sort')||'priority']||'Priority'),[cli,setCli]=useState(initial.sessions.find(s=>harnessKey(s.CLI)===harnessKey(params.get('harness')||''))?.CLI||params.get('harness')||'All harnesses');
@@ -176,16 +180,20 @@ export default function Board({initial}:{initial:PageData}) {
   }, []);
   useEffect(() => {
     const c = new AbortController(); async function run() {
-      let refreshed=0; let cursor: number | undefined=initial.cursor; while (!c.signal.aborted) {
+      let refreshed=0; let cursor: number | undefined=initial.cursor; setHeard(Date.now()); while (!c.signal.aborted) {
         try {
           if (cursor === undefined || (initial.health.split && Date.now()-refreshed>=10000)) {
-            setHealth(await get('/api/health', c.signal)); refreshed=Date.now();
-            const b = await get('/api/sessions', c.signal);
+            setHealth(await get('/api/health', within(c.signal, 15000))); refreshed=Date.now();
+            const b = await get('/api/sessions', within(c.signal, 15000));
             setSessions(b.sessions);
             cursor = b.cursor;
+            setHeard(Date.now());
           }
+          // The server holds a watch for 20 seconds at most. One that says nothing for longer is lost,
+          // and only one that answers clears the warning: the snapshot alone does not show the feed works.
+          const v = await get('/api/watch?cursor=' + cursor, within(c.signal, 35000));
           setStatus('Connected');
-          const v = await get('/api/watch?cursor=' + cursor, c.signal);
+          setHeard(Date.now());
           cursor = v.cursor;
           if (v.changes?.length)
             setSessions(prev => {
@@ -214,6 +222,8 @@ export default function Board({initial}:{initial:PageData}) {
   }, []);
   const selected = route.startsWith('session/') ? route.slice(8) : route.startsWith('seat/') ? route.slice(5) : '';
   const current = sessions.find(s => s.ID === selected);
+  // The repository inventory has a feed of its own, which can fail alone.
+  const lost = status !== 'Connected' || (repoOffline && (route==="repositories"||route.startsWith("repository/")||route==="worktree"));
   const shown = (id: string) => sessions.find(s => s.ID === id)?.Name || id;
   useEffect(() => {
     if (!selected)
@@ -266,7 +276,7 @@ export default function Board({initial}:{initial:PageData}) {
         <a className="help" href="/start">Help</a>
       </div>
     </aside>
-    <main>
+    <main className={lost ? 'lost' : undefined}>
       <header className="top">
         <span>
           <House size={14} /> Workspace <ChevronRight size={13} /> <strong>{where}</strong>
@@ -274,6 +284,7 @@ export default function Board({initial}:{initial:PageData}) {
         <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
           <i />{status}{health.demo && " · Demo"}</span>
       </header>
+      {lost && <p className="lostnote" role="alert"><strong>{status==='Connected'?'Repository inventory is not updating.':'Connection lost.'}</strong> What is shown may be out of date{status!=='Connected'&&heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
       <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
         <h1>Settings</h1>
         <nav className="tabs" aria-label="Settings sections">{[['general','General'],['updates','Updates & About']].map(([k,l])=><a key={k} href={'/settings?tab='+k} aria-current={settingsTab===k?'page':undefined}>{l}</a>)}</nav>
