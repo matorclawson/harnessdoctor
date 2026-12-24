@@ -2,8 +2,15 @@
 //! `decodeRules` and `classify`. The cases are `screen-rules.json` and
 //! `rules-file.json` of `contracts/v1/collector`.
 
+use std::fs::{self, File};
+use std::io::Read as _;
+use std::path::Path;
+
 use crate::json::{decode, fields, Read};
 use crate::regex::Regex;
+
+/// The most a rules file may hold. The shipped one is a few kilobytes.
+pub const FILE_LIMIT: u64 = 1 << 20;
 
 pub struct Rule {
     id: String,
@@ -93,6 +100,28 @@ pub fn load(source: &[u8]) -> Result<Rules, String> {
         revision: text(top[1])?.into(),
         rules,
     })
+}
+
+/// Reads the rules file at `path`, as a collector does at its start.
+///
+/// Stricter than Go, which reads whatever is there to its end: it must be a
+/// regular file, or a link to one, of no more than [`FILE_LIMIT`] bytes.
+pub fn load_file(path: &Path) -> Result<Rules, String> {
+    let failed = |e: std::io::Error| format!("{}: {e}", path.display());
+    // Asked before opening: opening a pipe waits for its writer.
+    if !fs::metadata(path).map_err(failed)?.is_file() {
+        return Err(format!("{}: not a regular file", path.display()));
+    }
+    let mut source = Vec::new();
+    File::open(path)
+        .map_err(failed)?
+        .take(FILE_LIMIT + 1)
+        .read_to_end(&mut source)
+        .map_err(failed)?;
+    if source.len() as u64 > FILE_LIMIT {
+        return Err(format!("{}: over {FILE_LIMIT} bytes", path.display()));
+    }
+    load(&source)
 }
 
 /// The last `n` non-empty lines of a screen, or all of it for zero.

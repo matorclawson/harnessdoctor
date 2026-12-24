@@ -13,7 +13,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 5 | `harnessdoctor-census` | what a transcript line says of context and turns: tokens, window, latency, model, level, version (`parse_usage`; `session_facts` now runs on it) | reading the transcript files and finding them |
 | 6 | `harnessdoctor-census` | following a transcript by offset: whole lines, the 4 MiB sweep, long lines passed over, the Codex start version (`tail`) | finding which transcript a process runs |
 | 7 | `harnessdoctor-census` | what a screen says by the rules file (`screen::classify`, `screen-rules` cases), with the matcher extended to what `config/rules.json` uses | reading the rules file (row 8), the screen hash, capturing the screen |
-| 8 | `harnessdoctor-census` | reading a rules file (`screen::load`, `rules-file` cases), with its own JSON reader | finding the file, the screen hash, capturing the screen |
+| 8 | `harnessdoctor-census` | reading a rules file (`screen::load`, `rules-file` cases), with its own JSON reader, and from disk within a size limit (`screen::load_file`) | choosing which file, the screen hash, capturing the screen |
 | 9 | `harnessdoctor-census` | which pane each inventory row is in (`places::locate`, `places` cases) | recording the places, following, and judging by the process table |
 | 10 | `harnessdoctor-census` | what a row shows while its transcript cannot be looked up (`lookup`, `lookup` cases) | the lookup itself and reading what it finds |
 | 11 | `harnessdoctor-census` | reading a mail-counts answer (`mail::parse`, the parsing part of the `mail` cases) | asking for it and keeping it |
