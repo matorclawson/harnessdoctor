@@ -56,3 +56,6 @@ th.nomail,td.nomail{display:none!important}
 .setting+.repo-note{margin-top:12px}
 .crumbs ol{display:flex;flex-wrap:wrap;align-items:center;gap:8px;list-style:none;margin:0;padding:0}.crumbs li{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}.crumbs a{color:inherit;text-decoration:none}.crumbs a:hover{text-decoration:underline}
 @media(max-width:580px){.command code{white-space:pre-wrap;overflow-wrap:anywhere}}
+.who dl{display:grid;gap:6px;margin:6px 0}.who dl>div{display:grid;grid-template-columns:90px minmax(0,1fr);gap:8px}.who dt{font-weight:600}.who dd{display:flex;flex-wrap:wrap;gap:2px 14px;margin:0;overflow-wrap:anywhere}.who p{margin:6px 0}.who a{color:var(--teal);white-space:nowrap}
+.phonesort{display:none}
+@media(max-width:580px){.phonesort{display:flex;gap:8px;width:100%}.phonesort label{flex:1;justify-content:space-between}.phonesort select{border:0;background:none;color:inherit;min-width:0}.phonesort button{background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:0 10px;height:39px;font-size:12px}.repotable thead tr:not(.totals){display:none}.who dl>div{grid-template-columns:1fr;gap:2px}}

@@ -1,6 +1,6 @@
 'use client';
 import {Fragment,useState} from 'react';
-import {repositoryURL} from './urls';
+import {repositoryURL,sessionURL} from './urls';
 import {countTotal,pullsURL} from './figures';
 import type {Remote,Repo,RepositoryBoard} from './repositories';
 
@@ -126,11 +126,11 @@ export function RepositoryTable({board,shown,github}:{board:RepositoryBoard;show
  const choose=(k:Key)=>{if(k===sortKey)setDown(!down);else{setKey(k);setDown(k!=='name')}};
  // A total is the sum of the column; names are counted once however many rows list them.
  const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?countTotal(rows.map(r=>r[k])):'';
- const named=(label:string,list:string[])=>list.length?label+': '+list.map(shown).join(', '):'';
  return <>
  {!!github&&<p className="repo-note" role="status">GitHub is not connected: {github} The branch and pull-request columns are hidden until it is.</p>}
  {!github&&<p className="repo-note">GitHub totals cover the repositories in this table, not necessarily every repository in your organizations. Counts are from the last successful GitHub read for each repository; see Notes for its age. Worktrees with no session and an old commit are not necessarily idle.</p>}
- <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label></div>
+ <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+ <div className="phonesort"><label>Sort by <select value={sortKey} onChange={e=>choose(e.target.value as Key)}>{shownColumns.map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label><button onClick={()=>setDown(!down)}>{down?'Descending ↓':'Ascending ↑'}</button></div></div>
  {!!board.Pending&&<p className="repo-note" role="status">{board.Pending} repositories found and not yet read; totals do not include them.</p>}
  {counted<local.length&&<p className="repo-note" role="status">Local counts have arrived for {counted} of {local.length} repositories.</p>}
  {!!board.WalkCut?.length&&<p className="repo-note" role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}
@@ -139,9 +139,9 @@ export function RepositoryTable({board,shown,github}:{board:RepositoryBoard;show
  <div className="tablewrap repowrap"><table className="repotable">
  <thead><tr>{shownColumns.map(([k,label,help])=><th key={k} title={help} aria-sort={k===sortKey?(down?'descending':'ascending'):'none'}><button className="colsort" onClick={()=>choose(k)}>{label}{k===sortKey?(down?' ↓':' ↑'):''}</button></th>)}<th>Notes</th></tr>
  {!!rows.length&&<tr className="totals"><th>Total of {plural(rows.length,'repository','repositories')}</th>{shownColumns.slice(1).map(([k,label])=><th key={k} data-label={label}>{(k==='onGitHub'||k==='open')&&total(k)===''?'Unknown':total(k)}</th>)}<th/></tr>}</thead>
- <tbody>{visible.map(r=>{const who=[named('Works here',r.now),named('Seen before',r.before),r.hosts.length?'On '+r.hosts.join(', '):''].filter(Boolean).join('. ');return <Fragment key={r.key}><tr>
+ <tbody>{visible.map(r=>{const seats=([['Works here',r.now],['Seen before',r.before]] as const).filter(([,ids])=>ids.length);return <Fragment key={r.key}><tr>
  <td><button className="expand" aria-expanded={opened===r.key} onClick={()=>setOpened(opened===r.key?'':r.key)}><strong>{r.name}</strong></button></td>{shownColumns.slice(1).map(([k,label])=><td key={k} data-label={label}>{(k==='onGitHub'||k==='open')&&r[k]===null?<span title={r.why||'GitHub count unavailable'}>Unknown</span>:k==='open'&&r.pulls&&r.open!==null?<a href={r.pulls} target="_blank" rel="noreferrer" aria-label={plural(r.open,'open pull request','open pull requests')+' for '+r.name}>{r.open}</a>:cell(r,k,board.At)}</td>)}<td className="notes" data-label="Notes">{r.notes.join('. ')}</td></tr>
- {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}>{who||'No session has been seen on it.'}{r.href&&<> <a href={r.href}>Repository page ↗</a></>}</td></tr>}
+ {opened===r.key&&<tr className="who"><td colSpan={shownColumns.length+1}><dl>{seats.map(([label,ids])=><div key={label}><dt>{label}</dt><dd>{ids.map(id=><a key={id} href={sessionURL(id)}>{shown(id)}</a>)}</dd></div>)}{!!r.hosts.length&&<div><dt>Hosts</dt><dd>{r.hosts.map(h=><span key={h}>{h}</span>)}</dd></div>}</dl>{!seats.length&&<p>No session has been seen on it.</p>}{r.href&&<a href={r.href}>Repository page ↗</a>}</td></tr>}
  </Fragment>})}{!wanted&&unused.length>0&&unused.length<rows.length&&<tr className="unused"><td colSpan={shownColumns.length+1}><button onClick={()=>setShowUnused(!showUnused)} aria-expanded={showUnused}>{showUnused?'Hide':'Show'} the {plural(unused.length,'repository','repositories')} no session works in</button></td></tr>}{!rows.length&&<tr className="nomatch"><td colSpan={shownColumns.length+1}><span>No repository matches{wanted?' “'+filter.trim()+'”':''}. {!!wanted&&<button onClick={()=>setFilter('')}>Clear filter</button>}</span></td></tr>}</tbody></table></div>
  </>;
 }
