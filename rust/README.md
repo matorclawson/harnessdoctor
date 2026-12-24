@@ -22,7 +22,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 14 | `harnessdoctor-census` | which rows move to where their sessions were found (`records::moves`, `records` cases) and the rule of a screen that could not be captured (`captures` cases) | writing the inventory file, and capturing |
 | 15 | `harnessdoctor-census` | keeping an inventory in step with its tmux server (`follow::follow`, `follow` cases) | reading and writing the file, listing tmux, the ID of an added row |
 | 16 | `harnessdoctor-census` | what a sweep and the process table say of each row, moving it to where its harness runs (`liveness::judge`, `liveness` cases) | listing tmux, reading the table and the screens |
-| 17 | `harnessdoctor-census` | what an `agy` process shows: its model, which log it holds open, and the account and quota in that log (`agy::{model,log,read}`, `agy` cases) | reading the log, the local time zone, the conversation record and filling the row |
+| 17 | `harnessdoctor-census` | what an `agy` process shows: its model, which log it holds open, and the account and quota in that log, read from a regular file the account owns (`agy::{model,log,contents,read}`, `agy` cases) | the local time zone, the conversation record and filling the row |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
