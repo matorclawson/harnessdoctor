@@ -112,6 +112,8 @@ const age = (ts: number, t: number) => {
 };
 const tokens = (n: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
 const clock = (n: number) => new Date(n * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// A request that is never answered would stall the feed without failing it.
+const within = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 async function get(path: string, signal?: AbortSignal) {
   const res = await fetch(path, { signal, cache: 'no-store' }); if (!res.ok)
     throw Error(String(res.status)); return res.json();
@@ -181,15 +183,15 @@ export default function Board({initial}:{initial:PageData}) {
       let refreshed=0; let cursor: number | undefined=initial.cursor; setHeard(Date.now()); while (!c.signal.aborted) {
         try {
           if (cursor === undefined || (initial.health.split && Date.now()-refreshed>=10000)) {
-            setHealth(await get('/api/health', c.signal)); refreshed=Date.now();
-            const b = await get('/api/sessions', c.signal);
+            setHealth(await get('/api/health', within(c.signal, 15000))); refreshed=Date.now();
+            const b = await get('/api/sessions', within(c.signal, 15000));
             setSessions(b.sessions);
             cursor = b.cursor;
             setHeard(Date.now());
           }
           // The server holds a watch for 20 seconds at most. One that says nothing for longer is lost,
           // and only one that answers clears the warning: the snapshot alone does not show the feed works.
-          const v = await get('/api/watch?cursor=' + cursor, AbortSignal.any([c.signal, AbortSignal.timeout(35000)]));
+          const v = await get('/api/watch?cursor=' + cursor, within(c.signal, 35000));
           setStatus('Connected');
           setHeard(Date.now());
           cursor = v.cursor;
@@ -282,7 +284,7 @@ export default function Board({initial}:{initial:PageData}) {
         <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
           <i />{status}{health.demo && " · Demo"}</span>
       </header>
-      {lost && <p className="lostnote" role="alert"><strong>Connection lost.</strong> What is shown may be out of date{status!=='Connected'&&heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
+      {lost && <p className="lostnote" role="alert"><strong>{status==='Connected'?'Repository inventory is not updating.':'Connection lost.'}</strong> What is shown may be out of date{status!=='Connected'&&heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
       <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
         <h1>Settings</h1>
         <nav className="tabs" aria-label="Settings sections">{[['general','General'],['updates','Updates & About']].map(([k,l])=><a key={k} href={'/settings?tab='+k} aria-current={settingsTab===k?'page':undefined}>{l}</a>)}</nav>
