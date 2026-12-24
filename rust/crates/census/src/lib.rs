@@ -3,6 +3,7 @@
 //! the cases both must pass.
 
 pub mod activity;
+pub mod agy;
 pub mod command;
 pub mod facts;
 pub mod flags;
