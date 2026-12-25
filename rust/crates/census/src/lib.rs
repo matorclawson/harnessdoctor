@@ -26,6 +26,7 @@ pub mod tail;
 pub mod times;
 mod unicode;
 pub mod usage;
+pub mod zone;
 
 use std::collections::{BTreeMap, BTreeSet};
 
