@@ -145,3 +145,7 @@ h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow
 /* Small print shrinks from its context, but not below the readable floor. */
 :where(small){font-size:max(12px,80%)}
 @media(max-width:580px){.tablewrap td:nth-child(2){max-width:42vw;overflow-wrap:anywhere}}
+/* The framed card for who is signed in, as the shared kit draws it on the dark rail. */
+.shell>aside .userchip{border-color:var(--zeo-rail-ink);box-shadow:2px 2px 0 var(--zeo-rail-ink)}
+/* A hairline colour disappears in a dark bar: the idle share needs ink. */
+.monitor-card .idle-ok{background:var(--zeo-ink-3)}

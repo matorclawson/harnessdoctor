@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import './reset.css';
 import './zeo-tokens.css';
+import './zeo-components.css';
 import './style.css';
 import './controls.css';
 export const metadata={title:'Harnessdoctor · Session monitor',description:'Live operational state of coding harnesses',icons:{icon:'/mark.svg'}};
