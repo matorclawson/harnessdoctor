@@ -368,7 +368,7 @@ export default function Board({initial}:{initial:PageData}) {
         </div>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
-          <span>{list.length===subset.length?'':list.length+' of '}{subset.length} session{subset.length===1?'':'s'}</span>
+          <span>{list.length===harnessSubset.length?'':list.length+' of '}{harnessSubset.length} session{harnessSubset.length===1?'':'s'}</span>
         </div>
         <div className="controls">
           <label className="search">
