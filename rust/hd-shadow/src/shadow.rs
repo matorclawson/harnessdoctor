@@ -187,6 +187,7 @@ impl Shadow {
         let mut cursor = cursor.split_whitespace().map(|t| t.parse::<u64>().ok());
         let offset = cursor.next().flatten().unwrap_or(0);
         let ident = cursor.next().flatten();
+        let offset = if ident.is_some() { offset } else { 0 };
         let now = Instant::now();
         Ok(Shadow {
             cfg,

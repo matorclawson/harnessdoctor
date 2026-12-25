@@ -242,3 +242,16 @@ fn a_journal_replaced_while_stopped_is_read_from_its_start() {
     sh.tick(0);
     assert_eq!((sh.m.offered_records, sh.m.bad_frames), (10, 0));
 }
+
+#[test]
+fn a_cursor_that_names_no_file_is_not_trusted() {
+    let (j, s) = (dir("u-j"), dir("u-s"));
+    let st = s.join("state");
+    fs::create_dir_all(&st).unwrap();
+    fs::write(st.join("cursor"), "200\n").unwrap();
+    append(&j, 0, 10);
+    let mut sh = Shadow::open(cfg(&j, &st, 64)).unwrap();
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!((sh.m.offered_records, sh.m.bad_frames), (10, 0));
+}

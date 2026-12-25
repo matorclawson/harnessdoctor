@@ -7,6 +7,9 @@ batch with the digest taken when it was written, and writes `receipt.json` (the
 council's tuple and more) once a minute. It opens the journal read-only and takes no
 lock, has no network code, and writes only below `--state`.
 
+The frames already seen are remembered only while it runs. A journal replaced while
+it was stopped is read from its start, so frames mirrored before can be sent again.
+
 Build (offline, inside the qualified workspace, source ZIP checked by SHA-256):
 
     rust/hd-shadow/build.sh PATH/Dostoevsky-v42.28-Source.zip WORKDIR
