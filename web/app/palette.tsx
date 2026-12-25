@@ -34,7 +34,7 @@ export default function Palette({items}: {items: Item[]}) {
     return () => removeEventListener('keydown', key);
   }, []);
   return <>
-    <button type="button" className="palettetrigger" onClick={() => open(false)} aria-keyshortcuts="Meta+K Control+K /">
+    <button type="button" className="palettetrigger" onClick={() => open(false)} aria-label="Search" aria-keyshortcuts="Meta+K Control+K /">
       <Search size={14} aria-hidden="true"/><span>Search</span><kbd>⌘K</kbd>
     </button>
     {/* A press on the backdrop lands on the dialog itself. */}

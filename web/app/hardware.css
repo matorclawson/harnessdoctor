@@ -47,3 +47,5 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 :root[data-theme=Dark] .emblem{color:#141413}
 @media(prefers-color-scheme:dark){:root[data-theme=System] .emblem{color:#141413}}
 .shortcuts kbd{font-size:12px}
+/* On a phone the top bar is one row: the two buttons keep their icons only, and the tabs do not wrap. */
+@media(max-width:580px){.palettetrigger span,.themetoggle span{display:none}.palettetrigger,.themetoggle{width:36px;justify-content:center;padding:0}.top{gap:8px;padding:6px 15px}.tabs{flex-wrap:nowrap;overflow-x:auto;gap:2px;padding:2px}.tabs button,.tabs a{white-space:nowrap;padding:5px 7px}}

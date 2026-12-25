@@ -63,7 +63,7 @@ th.nomail,td.nomail{display:none!important}
 body{background-image:radial-gradient(color-mix(in srgb,var(--line) 70%,transparent) 1px,transparent 1px);background-size:20px 20px}
 td,.meta,time,code{font-variant-numeric:tabular-nums}
 
-.shell{grid-template-columns:216px minmax(0,1fr);background:linear-gradient(90deg,var(--rail) 216px,transparent 216px)}
+.shell{grid-template-columns:216px minmax(0,1fr);background:linear-gradient(90deg,var(--rail) 214.5px,var(--railedge) 214.5px 216px,transparent 216px)}
 .shell>aside{--ink:#f4f1ea;--muted:#9e998e;--line:var(--railline);--chosen:var(--railon);--surface:var(--railon);color:var(--ink);background:var(--rail);border-right:1.5px solid var(--railedge);padding:16px 10px 14px}
 .brand{font-weight:700;letter-spacing:-.025em;font-size:16px;text-transform:uppercase}
 .modelplate{font:600 10px var(--font-mono);letter-spacing:.1em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:3px 7px;margin:10px 6px 0;align-self:flex-start;white-space:nowrap}

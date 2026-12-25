@@ -299,7 +299,7 @@ export default function Board({initial}:{initial:PageData}) {
         </span>
         <div className="topactions">
           <Palette items={places} />
-          <button type="button" className="themetoggle" aria-label={dark?'Switch to the light theme':'Switch to the dark theme'} onClick={()=>choose(dark?'Light':'Dark')}>{dark?<Moon size={14}/>:<Sun size={14}/>}{dark?'Dark':'Light'}</button>
+          <button type="button" className="themetoggle" aria-label={dark?'Switch to the light theme':'Switch to the dark theme'} onClick={()=>choose(dark?'Light':'Dark')}>{dark?<Moon size={14}/>:<Sun size={14}/>}<span>{dark?'Dark':'Light'}</span></button>
           <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
             <i />{status}{health.demo && " · Demo"}</span>
         </div>
