@@ -138,7 +138,7 @@ export function RepositoryTable({board,seats:sessions,shown,github}:{board:Repos
  const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?countTotal(rows.map(r=>r[k])):'';
  return <>
  {!!github&&<p className="repo-note" role="status">GitHub is not connected: {github} The branch and pull-request columns are hidden until it is.</p>}
- {!github&&<p className="repo-note">GitHub totals cover the repositories in this table, not necessarily every repository in your organizations. Counts are from the last successful GitHub read for each repository; Notes say when one is more than an hour old. Worktrees with no session and an old commit are not necessarily idle.</p>}
+ {!github&&<p className="repo-note">Totals cover the repositories listed here, as of their last GitHub read.</p>}
  <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
  <div className="phonesort"><label>Sort by <select value={sortKey} onChange={e=>choose(e.target.value as Key)}>{shownColumns.map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label><button onClick={()=>setDown(!down)}>{down?'Descending ↓':'Ascending ↑'}</button></div></div>
  {!!board.Pending&&<p className="repo-note" role="status">{board.Pending} repositories found and not yet read; totals do not include them.</p>}

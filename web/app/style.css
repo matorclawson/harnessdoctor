@@ -138,3 +138,5 @@ h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow
 .top>span:first-child .crumbs{width:100%}
 .topactions{flex:none}
 .morerows{display:block;width:100%;padding:12px;border-top:1px solid var(--line);font-size:13px}
+/* The column headers sort; the menu is for widths that have none. */
+@media(min-width:581px){.controls .sortpick{display:none}}

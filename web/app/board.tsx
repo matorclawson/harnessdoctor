@@ -377,7 +377,7 @@ export default function Board({initial}:{initial:PageData}) {
             <SlidersHorizontal size={14} />
             <select aria-label="Harness" value={cli} onChange={e => setCli(e.target.value)}>{['All harnesses', ...new Set(sessions.map(s=>s.CLI))].map(v => <option key={v}>{v}</option>)}</select>
           </label>
-          <label>
+          <label className="sortpick">
             <ArrowDownUp size={14} />
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
@@ -432,7 +432,7 @@ function SessionView({ d, doing, t, checkout }: {
     <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : s.Rule==='quota.agy' && s.Resets ? 'Quota used up; it returns '+new Date(s.Resets*1000).toLocaleString()+'.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><details><summary>Evidence</summary><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></details></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
     <section className="panel setting"><h2>What it runs</h2>{runs(s,t).filter(([,v])=>v!=='unknown').map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}{runs(s,t).some(([,v])=>v==='unknown')&&<p><small>Unknown: {runs(s,t).filter(([,v])=>v==='unknown').map(([k])=>k.toLowerCase()).join(', ')}.</small></p>}</section>
-    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].map(([k, v]) => <section key={k}>
+    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].filter(([k])=>k!=='Context'||!(s.Window>0&&s.Usage.At>0)/* the chart below says it */).map(([k, v]) => <section key={k}>
       <small>{k}</small>
       <strong>{v}</strong>
     </section>)}</div>
