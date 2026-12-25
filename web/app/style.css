@@ -144,3 +144,8 @@ h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow
 @media(min-width:581px){.repowrap{background:linear-gradient(90deg,transparent,var(--surface) 70%) right/40px 100% no-repeat local,linear-gradient(270deg,color-mix(in srgb,var(--ink) 18%,transparent),transparent) right/14px 100% no-repeat scroll,var(--surface)}
 .repotable tbody tr:not(.who):not(.unused)>td:first-child,.repotable thead tr>th:first-child{position:sticky;left:0;z-index:1;background:var(--surface);box-shadow:1px 0 0 var(--line)}
 .repotable thead tr>th:first-child{background:var(--side)}}
+/* Reason pills follow the state tabs and read as their parts. */
+.tabs .reasonpill{border-color:var(--line)}
+.overview-panels{grid-template-columns:minmax(0,1fr)}
+/* What a row opens, and the fold button, stay in view while the columns scroll. */
+@media(min-width:581px){.repowrap{container-type:inline-size}.repotable .who .inview{position:sticky;left:5px;width:calc(100cqw - 12px);white-space:normal}.repotable .unused button,.repotable .nomatch span{position:sticky;left:5px}}

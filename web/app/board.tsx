@@ -6,7 +6,7 @@ import {clearSearchOnEscape} from './session-search';
 import Palette from './palette';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
+import { FolderGit2, Asterisk, Terminal, Fingerprint, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
 // The name people know a session by. Its ID, and so its address, stays with its pane.
 const label = (s: {ID: string; Name?: string}) => s.Name || s.ID;
 type Session = {
@@ -105,7 +105,6 @@ const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:num
   ...(s.ConfigEmail?[['Config email',s.ConfigEmail,'that folder\u2019s settings, not necessarily the account billed · '+age(s.At,t)+' old'] as [string,string,string]]:[]),
   ['Harness process running for',s.Started?age(s.Started,t):'unknown',s.Started?'process table · '+age(s.At,t)+' old':''],
 ];};
-const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
 const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
 const age = (ts: number, t: number) => {
   if (!ts)
@@ -253,7 +252,7 @@ export default function Board({initial}:{initial:PageData}) {
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
   const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
-  const list = subset.filter(s => inTab(filter, s.State, !!query) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const list = subset.filter(s => (filter === 'stuck' ? stuck.includes(s) : inTab(filter, s.State, !!query)) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3, stopped: 5 }[band(s.State)] ?? 4);
     // Never seen active goes last, whichever way round.
     if (sort === 'Last active' && !a.Activity !== !b.Activity) return a.Activity ? -1 : 1;
@@ -264,21 +263,23 @@ export default function Board({initial}:{initial:PageData}) {
       : priority(a) - priority(b) || a.Since - b.Since;
     return (direction === 'desc' ? -ascending : ascending) || label(a).localeCompare(label(b));
   });
+  // One pill for each reason a session needs attention, the most frequent first. A chosen pill stays while it is empty.
+  const reasonPills=([...new Set([...attention.map(s=>s.State),...(filter in advice?[filter]:[])])].map(v=>[v,names[v],attention.filter(s=>s.State===v).length] as [string,string,number]).sort((a,b)=>b[2]-a[2]||a[1].localeCompare(b[1])))
+    .concat(!focus&&(stuck.length>0||filter==='stuck')?[['stuck','Screen not recognized',stuck.length]]:[]);
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
-  const settingsTab = params.get('tab')==='updates' ? 'updates' : 'general';
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs attention' : 'Sessions';
   // The trail follows the address: each parent is a link, and the last names what is open.
   const openRepo = repoBoard?.Repos?.find(r => r.ID === (route==='worktree' ? initial.repo : route.slice(11)));
   const trail: [string, string?][] = selected ? [['Sessions','/sessions'],[current ? label(current) : selected]]
     : route==='worktree' ? [['Repositories','/repositories'],[openRepo?.Name||'Repository',openRepo&&repositoryURL(openRepo.ID)],[openRepo?.Trees?.find(x => x.ID===initial.tree)?.Branch||'Worktree']]
     : route.startsWith('repository/') ? [['Repositories','/repositories'],[openRepo?.Name||'Repository']]
-    : route==='settings' ? [['Settings','/settings?tab=general'],[settingsTab==='general'?'General':'Updates & About']]
+    : route==='settings' ? [['Settings']]
     : focus ? [['Sessions','/sessions'],[where]] : [[where]];
   // Get started helps until the first machine is connected; after that its commands live behind Add device.
   const showStart = health.split ? !health.collectors : !sessions.length;
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
   const places=[{title:'Sessions',detail:'Page',href:'/sessions'},{title:'Needs attention',detail:'Page',href:'/attention'},{title:'Repositories',detail:'Page',href:'/repositories'},
-    ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · appearance',href:'/settings?tab=general'},{title:'Updates & About',detail:'Page · version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
+    ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · updates, version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
     ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})),
     ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:'Repository · '+r.Slug,href:repositoryURL(r.ID)}))];
   const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v);document.documentElement.dataset.theme=v};
@@ -319,20 +320,12 @@ export default function Board({initial}:{initial:PageData}) {
       {lost && <p className="lostnote" role="alert"><strong>{status==='Connected'?'Repository inventory is not updating.':'Connection lost.'}</strong> What is shown may be out of date{status!=='Connected'&&heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
       <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
         <h1>Settings</h1>
-        <nav className="tabs" aria-label="Settings sections">{[['general','General'],['updates','Updates & About']].map(([k,l])=><a key={k} href={'/settings?tab='+k} aria-current={settingsTab===k?'page':undefined}>{l}</a>)}</nav>
-        {settingsTab==='general'?<section className="panel setting">
-          <h2>Appearance</h2>
-          <p>Choose how Harnessdoctor looks on this device.</p>
-          <div className="choices">{['System', 'Light', 'Dark'].map((v, i) => {
-            const Icon = [Monitor, Sun, Moon][i]; return <button aria-pressed={theme === v} key={v} onClick={() => choose(v)}>
-              <Icon size={19} />{v}{theme === v && <Check size={14} />}</button>;
-          })}</div>
-        </section>:<section className="panel setting">
+        <section className="panel setting">
           <h2>About</h2>
           <p>Version {health.version || '—'}{health.collectorVersion && <> · Newest collector {health.collectorVersion}</>} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
           <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
-        </section>}
+        </section>
       </> : selected ? <>
         <h1 title={current?label(current):selected}>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
@@ -361,10 +354,7 @@ export default function Board({initial}:{initial:PageData}) {
                 ?<div className="shares">{['attention','working','idle-ok','unknown','offline'].map(v=>{const n=group.filter(s=>tabOf(s.State)===v).length,text=tool+': '+n+' '+({attention:'need attention',working:'working','idle-ok':'idle',unknown:'unknown',offline:'offline'} as Record<string,string>)[v];return n?<a key={v} className={v} style={{flexGrow:n}} href={'/sessions?status='+v+'&harness='+harnessKey(tool)} title={text} aria-label={text}/>:null})}</div>
                 :<div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={tabOf(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div>}<small>{group.length}</small></div>);
             })()}</div>
-            <div className="legend">{[['attention','Needs attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...[['unknown','Unknown'],['offline','Offline']].map(([v,l])=>[v,l,sessions.filter(s=>tabOf(s.State)===v).length]).filter(([,,n])=>n)].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
-          </section>
-          <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open sessions that need attention" href="/sessions?status=attention"><ArrowUpRight size={18}/></a></div>
-          {attention.length||stuck.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/sessions?status=attention&q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}{stuck.length>0&&<a href={stuck.length===1?sessionURL(stuck[0].ID):'/?status=unknown'}><CirclePause size={16}/><span>Screen not recognized for 3 minutes or more</span><b>{stuck.length}</b></a>}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
+            <div className="legend">{[['attention','Needs attention'],['working','Working'],['idle-ok','Idle'],...[['unknown','Unknown'],['offline','Offline']].filter(([v])=>sessions.some(s=>tabOf(s.State)===v))].map(([v,l])=><span key={v}><i className={String(v)}/>{l}</span>)}</div>
           </section>
         </div>}
         <div className="tabletitle">
@@ -386,7 +376,8 @@ export default function Board({initial}:{initial:PageData}) {
           </label>
         </div>
         {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }}>Clear search</button></p>}
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{sessions.filter(s=>inTab(v,s.State,false)).length}</small></button>)}</div>}
+        <div className="tabs" role="group" aria-label="Filter by state">{(focus?[['all','All']]:[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])]).map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{subset.filter(s=>inTab(v,s.State,false)).length}</small></button>)}
+          {reasonPills.map(([v,l,n])=><button className="reasonpill" aria-pressed={filter === v} onClick={() => setFilter(filter===v?'all':v)} title={v==='stuck'?'Unknown for 3 minutes or more because the screen is not recognized':undefined} key={v}>{l} <small>{n}</small></button>)}</div>
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
