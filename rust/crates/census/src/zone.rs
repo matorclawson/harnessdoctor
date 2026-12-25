@@ -96,7 +96,9 @@ impl Zone {
             return None;
         }
         let types: Vec<(i64, bool)> = info
-            .chunks_exact(6)
+            .as_chunks::<6>()
+            .0
+            .iter()
             .map(|t| (usize::from(t[5]) < chars).then(|| (signed(&t[..4]), t[4] != 0)))
             .collect::<Option<_>>()?;
         let mut changes: Vec<(i64, usize)> = when
@@ -197,7 +199,7 @@ fn header(rest: &mut &[u8]) -> Option<(u8, [usize; 6])> {
         return None;
     }
     let mut counts = [0; 6];
-    for (count, bytes) in counts.iter_mut().zip(h[20..].chunks_exact(4)) {
+    for (count, bytes) in counts.iter_mut().zip(h[20..].as_chunks::<4>().0) {
         *count = usize::try_from(signed(bytes)).ok()?;
     }
     Some((h[4], counts))
