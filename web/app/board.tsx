@@ -2,11 +2,10 @@
 import {band,inTab,tabOf} from './tabs';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
-import {clearSearchOnEscape} from './session-search';
 import Palette from './palette';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderGit2, Asterisk, Terminal, Fingerprint, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
+import { FolderGit2, Asterisk, Terminal, Fingerprint, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
 // The name people know a session by. Its ID, and so its address, stays with its pane.
 const label = (s: {ID: string; Name?: string}) => s.Name || s.ID;
 type Session = {
@@ -187,7 +186,6 @@ export default function Board({initial}:{initial:PageData}) {
     return entries;
   },[repoBoard]);
   const isRepo=route==="repositories"||route.startsWith("repository/")||route==="worktree";
-  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'Light'; setTheme(saved); setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
       if (ev.key === 'Escape') {
@@ -262,6 +260,9 @@ export default function Board({initial}:{initial:PageData}) {
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
   const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
+  const harnessSubset = subset.filter(s => cli === 'All harnesses' || s.CLI === cli);
+  const harnessAttention = attention.filter(s => cli === 'All harnesses' || s.CLI === cli);
+  const harnessStuck = stuck.filter(s => cli === 'All harnesses' || s.CLI === cli);
   const list = subset.filter(s => (filter === 'stuck' ? stuck.includes(s) : inTab(filter, s.State, !!query)) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3, stopped: 5 }[band(s.State)] ?? 4);
     // Never seen active goes last, whichever way round.
@@ -274,8 +275,8 @@ export default function Board({initial}:{initial:PageData}) {
     return (direction === 'desc' ? -ascending : ascending) || label(a).localeCompare(label(b));
   });
   // One pill for each reason a session needs attention, the most frequent first. A chosen pill stays while it is empty.
-  const reasonPills=([...new Set([...attention.map(s=>s.State),...(filter in advice?[filter]:[])])].map(v=>[v,names[v],attention.filter(s=>s.State===v).length] as [string,string,number]).sort((a,b)=>b[2]-a[2]||a[1].localeCompare(b[1])))
-    .concat(!focus&&(stuck.length>0||filter==='stuck')?[['stuck','Screen not recognized',stuck.length]]:[]);
+  const reasonPills=([...new Set([...harnessAttention.map(s=>s.State),...(filter in advice?[filter]:[])])].map(v=>[v,names[v],harnessAttention.filter(s=>s.State===v).length] as [string,string,number]).sort((a,b)=>b[2]-a[2]||a[1].localeCompare(b[1])))
+    .concat(!focus&&(harnessStuck.length>0||filter==='stuck')?[['stuck','Screen not recognized',harnessStuck.length]]:[]);
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs attention' : 'Sessions';
   // The trail follows the address: each parent is a link, and the last names what is open.
@@ -290,8 +291,8 @@ export default function Board({initial}:{initial:PageData}) {
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
   const places=[{title:'Sessions',detail:'Page',href:'/sessions'},{title:'Needs attention',detail:'Page',href:'/attention'},{title:'Repositories',detail:'Page',href:'/repositories'},
     ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · updates, version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
-    ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})),
-    ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:'Repository · '+r.Slug,href:repositoryURL(r.ID)}))];
+    ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})).map((item,i)=>{const at=checkoutBySession.get(sessions[i].ID);return at?{...item,detail:[item.detail,at.repo,at.branch].filter(Boolean).join(' · ')}:item}),
+    ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:['Repository',r.Slug,...(r.Hosts||[])].join(' · '),href:repositoryURL(r.ID)}))];
   const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v)};
   const dark=theme==='Dark'||(theme==='System'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
   return <div className="shell">
@@ -369,13 +370,8 @@ export default function Board({initial}:{initial:PageData}) {
         </div>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
-          <span>{list.length===subset.length?'':list.length+' of '}{subset.length} session{subset.length===1?'':'s'}</span>
         </div>
         <div className="controls">
-          <label className="search">
-            <Search size={16} />
-            <input ref={input} placeholder="Search sessions…" aria-label="Search sessions" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => clearSearchOnEscape(e, () => setQuery(''))} />
-          </label>
           <label>
             <SlidersHorizontal size={14} />
             <select aria-label="Harness" value={cli} onChange={e => setCli(e.target.value)}>{['All harnesses', ...new Set(sessions.map(s=>s.CLI))].map(v => <option key={v}>{v}</option>)}</select>
@@ -385,8 +381,8 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }}>Clear search</button></p>}
-        <div className="tabs" role="group" aria-label="Filter by state">{(focus?[['all','All']]:[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])]).map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{subset.filter(s=>inTab(v,s.State,false)).length}</small></button>)}
+        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {harnessSubset.length} <button type="button" onClick={() => setQuery('')}>Clear search</button></p>}
+        <div className="tabs" role="group" aria-label="Filter by state">{(focus?[['all','All']]:[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])]).map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{harnessSubset.filter(s=>inTab(v,s.State,false)).length}</small></button>)}
           {reasonPills.map(([v,l,n])=><button className="reasonpill" aria-pressed={filter === v} onClick={() => setFilter(filter===v?'all':v)} title={v==='stuck'?'Unknown for 3 minutes or more because the screen is not recognized':undefined} key={v}>{l} <small>{n}</small></button>)}</div>
         {list.length ? <div className="tablewrap">
           <table>
@@ -430,6 +426,17 @@ function SessionView({ d, doing, t, checkout }: {
   d: Detail;
   t: number;
 }) {
+  // A row is known by what it records, not where it stands: a new transition must not take over an opened one.
+  const seen = new Map<string, number>();
+  const history = (d.History || []).map(h => {
+    const id = [h.At, h.State, h.Rule, h.Hash].join(' '), n = (seen.get(id) || 0) + 1;
+    seen.set(id, n);
+    return <div className="transition" key={id + ' ' + n}>
+      <time>{clock(h.At)}</time>
+      <Badge s={h.State} />
+      <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
+    </div>;
+  }).reverse();
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
@@ -452,10 +459,7 @@ function SessionView({ d, doing, t, checkout }: {
       <h2>Latest observation</h2>{!!s.ProcessCount && <p>{s.ProcessCount} processes in the pane tree · {((s.CPUTimeMS || 0) / 1000).toFixed(1)} s of accumulated CPU time</p>}<p>{s.Usage.Latency ? `Last measured turn · ${(s.Usage.Latency / 1000).toFixed(1)} s` : "Turn latency unavailable"} · {s.Mail?.Oldest ? `Oldest unanswered message · ${age(s.Mail.Oldest, t)}` : "Message age unavailable"}</p>
     </section>}
     <section className="panel setting">
-      <h2>Status history</h2>{[...(d.History || [])].reverse().map((h, i) => <div className="transition" key={i}>
-        <time>{clock(h.At)}</time>
-        <Badge s={h.State} />
-        <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
-      </div>)}</section>
+      <h2>Status history</h2>{history.slice(0, 10)}
+      {history.length > 10 && <details><summary>Show {history.length - 10} older transitions</summary>{history.slice(10)}</details>}</section>
   </>;
 }
