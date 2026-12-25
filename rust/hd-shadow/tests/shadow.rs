@@ -185,3 +185,41 @@ fn a_frame_no_batch_can_hold_is_dropped_and_counted_with_its_reason() {
     assert_eq!(sh.m.drop_reasons.get("frame larger than a batch"), Some(&1));
     assert!(sh.receipt(0).contains("\"drop_reasons\":{\"frame larger than a batch\":1}"));
 }
+
+/// Replaces the journal with a new file, as the collector's compaction does.
+fn rewrite(journal: &PathBuf, from: u32, to: u32) {
+    let mut bytes = Vec::new();
+    for n in from..to {
+        bytes.extend_from_slice(&frames::encode(&record(n)));
+    }
+    let tmp = journal.join("journal.new");
+    fs::write(&tmp, bytes).unwrap();
+    fs::rename(tmp, journal.join("journal.v1")).unwrap();
+}
+
+#[test]
+fn frames_still_waiting_when_the_journal_is_rewritten_are_mirrored() {
+    let (j, s) = (dir("r-j"), dir("r-s"));
+    append(&j, 0, 3);
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    sh.poll_journal(); // three frames read, none in a batch yet
+    rewrite(&j, 0, 4);
+    sh.poll_journal();
+    sh.tick(0); // idle flush
+    assert_eq!((sh.m.rewrites, sh.m.queue_drops), (1, 0));
+    assert_eq!(sh.m.offered_records, 4, "frames mirrored out of the four written");
+}
+
+#[test]
+fn frames_the_rewrite_removed_are_still_mirrored() {
+    let (j, s) = (dir("s-j"), dir("s-s"));
+    append(&j, 0, 3);
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    sh.poll_journal();
+    rewrite(&j, 3, 4);
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!((sh.m.offered_records, sh.m.queue_drops), (4, 0));
+    sh.verify().unwrap();
+    assert_eq!(sh.m.reopen_parity_errors, 0);
+}
