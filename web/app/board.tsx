@@ -187,7 +187,7 @@ export default function Board({initial}:{initial:PageData}) {
   },[repoBoard]);
   const isRepo=route==="repositories"||route.startsWith("repository/")||route==="worktree";
   useEffect(() => {
-    document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'Light'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
+    document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'Light'; setTheme(saved); setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
       if (ev.key === 'Escape') {
         // Focus that was in the drawer or on its scrim goes back to the button that opened it.
         if (document.activeElement?.closest('aside.open, .scrim')) focusOpener();
@@ -195,6 +195,10 @@ export default function Board({initial}:{initial:PageData}) {
       }
     } addEventListener('keydown', key); return () => { removeEventListener('keydown', key); clearInterval(tick); };
   }, []);
+  useEffect(()=>{const system=window.matchMedia('(prefers-color-scheme: dark)');
+   const apply=()=>{document.documentElement.dataset.zeoTheme=theme==='Dark'||(theme==='System'&&system.matches)?'dark':'light'};
+   apply();system.addEventListener('change',apply);return()=>system.removeEventListener('change',apply);
+  },[theme]);
   useEffect(() => {
     const c = new AbortController(); async function run() {
       let refreshed=0; let cursor: number | undefined=initial.cursor; setHeard(Date.now()); while (!c.signal.aborted) {
@@ -289,7 +293,7 @@ export default function Board({initial}:{initial:PageData}) {
     ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · updates, version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
     ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})).map((item,i)=>{const at=checkoutBySession.get(sessions[i].ID);return at?{...item,detail:[item.detail,at.repo,at.branch].filter(Boolean).join(' · ')}:item}),
     ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:['Repository',r.Slug,...(r.Hosts||[])].join(' · '),href:repositoryURL(r.ID)}))];
-  const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v);document.documentElement.dataset.theme=v};
+  const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v)};
   const dark=theme==='Dark'||(theme==='System'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
   return <div className="shell">
     <header className="mobilehead">

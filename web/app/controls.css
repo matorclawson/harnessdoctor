@@ -16,7 +16,7 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .palettetrigger:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--hard)}
 .palette kbd,.palettetrigger kbd{font:12px var(--font-mono);color:var(--muted);white-space:nowrap}
 .palette{width:min(560px,calc(100vw - 24px));margin:12vh auto auto;padding:0;background:var(--surface);color:var(--ink);border:1.5px solid var(--edge);border-radius:4px;box-shadow:4px 4px 0 var(--hard)}
-.palette::backdrop{background:#0007}
+.palette::backdrop{background:var(--zeo-scrim)}
 .palette input{width:100%;height:44px;padding:0 14px;background:none;border:0;border-bottom:1.5px solid var(--edge);color:inherit;outline-offset:-3px}
 .palette ul{list-style:none;margin:0;padding:6px;max-height:50vh;overflow:auto}
 .palette li a{display:block;padding:7px 10px;border-radius:3px;border-left:3px solid transparent;overflow:hidden}
@@ -41,11 +41,9 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .themetoggle:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--hard)}
 @media(max-width:800px){.themetoggle,.topactions .live{height:36px}.topactions{gap:8px}}
 /* The product emblem: a pulse waveform in the accent. */
-.emblem{display:grid;place-items:center;width:28px;height:28px;flex:0 0 auto;border-radius:3px;background:var(--accent);color:#fff}
+.emblem{display:grid;place-items:center;width:28px;height:28px;flex:0 0 auto;border-radius:3px;background:var(--accent);color:var(--zeo-accent-ink)}
 .userchip{border:1.5px solid var(--railedge);box-shadow:var(--lift)}
 .repo-list{gap:16px}
-:root[data-theme=Dark] .emblem{color:#141413}
-@media(prefers-color-scheme:dark){:root[data-theme=System] .emblem{color:#141413}}
 .shortcuts kbd{font-size:12px}
 /* On a phone the top bar is one row: the two buttons keep their icons only, and the tabs do not wrap. */
 @media(max-width:580px){.palettetrigger span,.themetoggle span{display:none}.palettetrigger,.themetoggle{width:36px;justify-content:center;padding:0}.top{gap:8px;padding:6px 15px}.tabs{flex-wrap:nowrap;overflow-x:auto;gap:2px;padding:2px}.tabs button,.tabs a{white-space:nowrap;padding:5px 7px}}

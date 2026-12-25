@@ -30,5 +30,6 @@ verify:
 	sh tests/upgrade-apply-test.sh
 	$(MAKE) build
 	node scripts/web-dependencies.mjs check
+	node scripts/check-zeo-tokens.mjs . --ui-dir web/app
 	node --test web/app/*.test.ts
 	$(MAKE) web
