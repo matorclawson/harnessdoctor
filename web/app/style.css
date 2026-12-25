@@ -140,3 +140,7 @@ h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow
 .morerows{display:block;width:100%;padding:12px;border-top:1px solid var(--line);font-size:13px}
 /* The column headers sort; the menu is for widths that have none. */
 @media(min-width:581px){.controls .sortpick{display:none}}
+/* Many columns: the name stays put while the rest scrolls, and a shadow at the edge says there is more. */
+@media(min-width:581px){.repowrap{background:linear-gradient(90deg,transparent,var(--surface) 70%) right/40px 100% no-repeat local,linear-gradient(270deg,color-mix(in srgb,var(--ink) 18%,transparent),transparent) right/14px 100% no-repeat scroll,var(--surface)}
+.repotable tbody tr:not(.who):not(.unused)>td:first-child,.repotable thead tr>th:first-child{position:sticky;left:0;z-index:1;background:var(--surface);box-shadow:1px 0 0 var(--line)}
+.repotable thead tr>th:first-child{background:var(--side)}}
