@@ -18,8 +18,9 @@ pub const QUOTA: u64 = 32 << 20;
 pub const BATCH_BYTES: usize = 250_000;
 /// Bytes read from the journal in one step.
 const CHUNK: u64 = 8 << 20;
-/// Hashes of mirrored frames kept to skip a frame seen again after the journal
-/// was rewritten in place.
+/// Hashes of frames read, kept to skip a frame seen again after the journal was
+/// rewritten. Equal payloads are one frame: the collector gives every record its
+/// own offset, and a repeated frame of any other kind says nothing new.
 const SEEN_MAX: usize = 4_000_000;
 
 pub struct Config {
@@ -180,10 +181,12 @@ impl Shadow {
             }
         }
         let ledger_file = OpenOptions::new().create(true).append(true).mode(0o600).open(ledger_path).map_err(io)?;
-        let offset = fs::read_to_string(cfg.state.join("cursor"))
-            .ok()
-            .and_then(|t| t.trim().parse().ok())
-            .unwrap_or(0);
+        // The cursor names the file it counts in, so that a journal replaced while
+        // this was stopped is read from its start.
+        let cursor = fs::read_to_string(cfg.state.join("cursor")).unwrap_or_default();
+        let mut cursor = cursor.split_whitespace().map(|t| t.parse::<u64>().ok());
+        let offset = cursor.next().flatten().unwrap_or(0);
+        let ident = cursor.next().flatten();
         let now = Instant::now();
         Ok(Shadow {
             cfg,
@@ -191,7 +194,7 @@ impl Shadow {
             master,
             stream: Some(stream),
             offset,
-            ident: None,
+            ident,
             buf: Vec::new(),
             last_flush: now,
             ledger,
@@ -207,7 +210,8 @@ impl Shadow {
 
     fn save_cursor(&self) {
         let tmp = self.cfg.state.join("cursor.tmp");
-        if fs::write(&tmp, format!("{}\n", self.offset)).is_ok() {
+        let ident = self.ident.map_or(String::new(), |i| format!(" {i}"));
+        if fs::write(&tmp, format!("{}{ident}\n", self.offset)).is_ok() {
             let _ = fs::rename(tmp, self.cfg.state.join("cursor"));
         }
     }
@@ -230,6 +234,7 @@ impl Shadow {
             self.m.rewrites += 1;
             self.flush(true);
             self.offset = 0;
+            self.ident = Some(ident);
             self.save_cursor();
         }
         self.ident = Some(ident);

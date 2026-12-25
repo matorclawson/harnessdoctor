@@ -223,3 +223,22 @@ fn frames_the_rewrite_removed_are_still_mirrored() {
     sh.verify().unwrap();
     assert_eq!(sh.m.reopen_parity_errors, 0);
 }
+
+#[test]
+fn a_journal_replaced_while_stopped_is_read_from_its_start() {
+    let (j, s) = (dir("t-j"), dir("t-s"));
+    let st = s.join("state");
+    append(&j, 0, 3);
+    {
+        let mut sh = Shadow::open(cfg(&j, &st, 64)).unwrap();
+        sh.poll_journal();
+        sh.tick(0);
+        assert_eq!(sh.m.offered_records, 3);
+    }
+    // A longer file takes its place, so the saved offset still fits inside it.
+    rewrite(&j, 10, 20);
+    let mut sh = Shadow::open(cfg(&j, &st, 64)).unwrap();
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!((sh.m.offered_records, sh.m.bad_frames), (10, 0));
+}
