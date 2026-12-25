@@ -7,7 +7,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - The web app has a new look: warm paper and ink, a dark theme, its own fonts and a dark side rail. Light is now the default, and the theme switch is in the top bar.
 - Cmd+K, Ctrl+K or `/` searches pages, sessions and repositories, and is now the only search box. `?` lists the shortcuts.
 - Large fleets stay readable: long names are bounded, the session table draws 100 rows and more on demand, the reasons sessions need attention are filter pills, a session's status history shows the ten newest changes, and nothing in the web app is set under 12px. With a harness chosen, the tabs and totals count only that harness.
-- The side bar is Sessions, Repositories, Devices and Settings. Account and activity are tabs of Settings, stopped sessions have their own **Stopped** tab, and Devices has an Add device dialog with the connect and register commands.
+- The side bar is Sessions, Repositories and Settings, with Devices on a server that collectors report to. Account and activity are tabs of Settings, stopped sessions have their own **Stopped** tab, and the Devices page has an Add device dialog with the connect and register commands.
 - On a phone the top bar and tabs stay on one row and repositories show as cards. When the monitor cannot be reached, the page says so.
 - Repositories leaves out the GitHub columns, and says why once, when GitHub is not connected.
 - The web app and the server's own pages take their colors, borders and theme from the shared ZEO v1.2 token sheet, and Tailwind is no longer a dependency.
