@@ -138,9 +138,9 @@ export function RepositoryTable({board,seats:sessions,shown,github}:{board:Repos
  const total=(k:Key)=>k==='harnesses'?new Set(rows.flatMap(r=>[...r.now,...r.before])).size:isCount(k)?countTotal(rows.map(r=>r[k])):'';
  return <>
  {!!github&&<p className="repo-note" role="status">GitHub is not connected: {github} The branch and pull-request columns are hidden until it is.</p>}
- {!github&&<p className="repo-note">Totals cover the repositories listed here, as of their last GitHub read.</p>}
- <div className="controls"><label className="search"><input aria-label="Filter repositories" placeholder="Filter by repository, owner, session or host" value={filter} onChange={e=>setFilter(e.target.value)}/></label>
- <div className="phonesort"><label>Sort by <select value={sortKey} onChange={e=>choose(e.target.value as Key)}>{shownColumns.map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label><button onClick={()=>setDown(!down)}>{down?'Descending ↓':'Ascending ↑'}</button></div></div>
+ {!github&&asked>=hosted.length&&<p className="repo-note">Totals cover the repositories listed here, as of their last GitHub read.</p>}
+ {!!wanted&&<p className="search-filter" role="status">Filter: <strong>{filter.trim()}</strong> · {plural(rows.length,'repository','repositories')} <button type="button" onClick={()=>setFilter('')}>Clear filter</button></p>}
+ <div className="controls"><div className="phonesort"><label>Sort by <select value={sortKey} onChange={e=>choose(e.target.value as Key)}>{shownColumns.map(([k,label])=><option key={k} value={k}>{label}</option>)}</select></label><button onClick={()=>setDown(!down)}>{down?'Descending ↓':'Ascending ↑'}</button></div></div>
  {!!board.Pending&&<p className="repo-note" role="status">{board.Pending} repositories found and not yet read; totals do not include them.</p>}
  {counted<local.length&&<p className="repo-note" role="status">Local counts have arrived for {counted} of {local.length} repositories.</p>}
  {!!board.WalkCut?.length&&<p className="repo-note" role="status">The folder search stopped at its limit in {board.WalkCut.join(', ')}; repositories may be missing.</p>}

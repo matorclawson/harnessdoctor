@@ -2,11 +2,10 @@
 import {band,inTab,tabOf} from './tabs';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
-import {clearSearchOnEscape} from './session-search';
 import Palette from './palette';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderGit2, Asterisk, Terminal, Fingerprint, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
+import { FolderGit2, Asterisk, Terminal, Fingerprint, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
 // The name people know a session by. Its ID, and so its address, stays with its pane.
 const label = (s: {ID: string; Name?: string}) => s.Name || s.ID;
 type Session = {
@@ -187,7 +186,6 @@ export default function Board({initial}:{initial:PageData}) {
     return entries;
   },[repoBoard]);
   const isRepo=route==="repositories"||route.startsWith("repository/")||route==="worktree";
-  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'Light'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
       if (ev.key === 'Escape') {
@@ -289,8 +287,8 @@ export default function Board({initial}:{initial:PageData}) {
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
   const places=[{title:'Sessions',detail:'Page',href:'/sessions'},{title:'Needs attention',detail:'Page',href:'/attention'},{title:'Repositories',detail:'Page',href:'/repositories'},
     ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · updates, version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
-    ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})),
-    ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:'Repository · '+r.Slug,href:repositoryURL(r.ID)}))];
+    ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})).map((item,i)=>{const at=checkoutBySession.get(sessions[i].ID);return at?{...item,detail:[item.detail,at.repo,at.branch].filter(Boolean).join(' · ')}:item}),
+    ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:['Repository',r.Slug,...(r.Hosts||[])].join(' · '),href:repositoryURL(r.ID)}))];
   const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v);document.documentElement.dataset.theme=v};
   const dark=theme==='Dark'||(theme==='System'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
   return <div className="shell">
@@ -368,13 +366,8 @@ export default function Board({initial}:{initial:PageData}) {
         </div>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
-          <span>{list.length===harnessSubset.length?'':list.length+' of '}{harnessSubset.length} session{harnessSubset.length===1?'':'s'}</span>
         </div>
         <div className="controls">
-          <label className="search">
-            <Search size={16} />
-            <input ref={input} placeholder="Search sessions…" aria-label="Search sessions" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => clearSearchOnEscape(e, () => setQuery(''))} />
-          </label>
           <label>
             <SlidersHorizontal size={14} />
             <select aria-label="Harness" value={cli} onChange={e => setCli(e.target.value)}>{['All harnesses', ...new Set(sessions.map(s=>s.CLI))].map(v => <option key={v}>{v}</option>)}</select>
@@ -384,7 +377,7 @@ export default function Board({initial}:{initial:PageData}) {
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {harnessSubset.length} <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }}>Clear search</button></p>}
+        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {harnessSubset.length} <button type="button" onClick={() => setQuery('')}>Clear search</button></p>}
         <div className="tabs" role="group" aria-label="Filter by state">{(focus?[['all','All']]:[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])]).map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{harnessSubset.filter(s=>inTab(v,s.State,false)).length}</small></button>)}
           {reasonPills.map(([v,l,n])=><button className="reasonpill" aria-pressed={filter === v} onClick={() => setFilter(filter===v?'all':v)} title={v==='stuck'?'Unknown for 3 minutes or more because the screen is not recognized':undefined} key={v}>{l} <small>{n}</small></button>)}</div>
         {list.length ? <div className="tablewrap">
