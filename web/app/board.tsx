@@ -170,6 +170,9 @@ export default function Board({initial}:{initial:PageData}) {
    const tab=chosen.getBoundingClientRect(),row=bar.getBoundingClientRect();
    bar.scrollLeft+=Math.min(0,tab.left-row.left)||Math.max(0,tab.right-row.right);
   },[filter,route,sessions.length]);
+  const PAGE=100,listed=[query,filter,cli,sort,dir].join('\n');
+  const [drawn,setDrawn]=useState({listed:'',rows:PAGE});
+  const rowLimit=drawn.listed===listed?drawn.rows:PAGE;
   const checkoutBySession=useMemo(()=>{
     const entries=new Map<string,{repo:string;branch:string;id:string}>();
     for(const repo of repoBoard?.Repos||[])for(const tree of repo.Trees||[])for(const id of tree.Sessions||[])entries.set(id,{repo:repo.Name,branch:tree.Branch||'Detached HEAD',id:repo.ID});
@@ -388,7 +391,7 @@ export default function Board({initial}:{initial:PageData}) {
                 ? <th key={k} aria-sort={sort === by ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}><button className="colsort" onClick={() => sortBy(by)}>{k}{sort === by ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
                 : <th key={k} className={k === 'Messages' ? mailCell : undefined}>{k}</th>})}</tr>
             </thead>
-            <tbody>{list.map(s => <tr key={s.ID}>
+            <tbody>{list.slice(0,rowLimit).map(s => <tr key={s.ID}>
               <td>
                 <a href={sessionURL(s.ID)}>
                   <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{label(s)}</strong><small>{s.CLI} · {s.Host}{label(s).includes('-gate-')?' · job':''}</small></span>
@@ -410,6 +413,7 @@ export default function Board({initial}:{initial:PageData}) {
               <td className={mailCell} title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
             </tr>)}</tbody>
           </table>
+          {list.length>rowLimit&&<button type="button" className="morerows" onClick={()=>setDrawn({listed,rows:rowLimit+PAGE})}>Show {Math.min(PAGE,list.length-rowLimit)} more · {list.length-rowLimit} not shown</button>}
         </div> : !focus&&health.split&&health.collectors===0&&!sessions.length&&!query&&filter==='all'&&cli==='All harnesses' ? null /* the panel above already says to connect a machine */ : <section className="empty">
           <img src="/brand/searching.webp" alt="" />
           <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{/* a search alone has its own Clear search above */(filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
