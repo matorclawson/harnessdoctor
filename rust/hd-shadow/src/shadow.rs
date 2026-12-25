@@ -379,6 +379,16 @@ impl Shadow {
             .unwrap_or(0)
     }
 
+    /// Each collection kept for the life of the run, with its length and capacity.
+    pub fn retained(&self) -> [(&'static str, usize, usize); 4] {
+        [
+            ("seen", self.seen.len(), self.seen.capacity()),
+            ("ledger", self.ledger.len(), self.ledger.capacity()),
+            ("append_us", self.m.append_us.len(), self.m.append_us.capacity()),
+            ("buf", self.buf.len(), self.buf.capacity()),
+        ]
+    }
+
     pub fn receipt(&self, started: u64) -> String {
         let mut us = self.m.append_us.clone();
         us.sort_unstable();
