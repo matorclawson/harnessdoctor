@@ -164,6 +164,10 @@ export default function Board({initial}:{initial:PageData}) {
    }
    if(url.href!==location.href)history.replaceState(history.state,'',url);
   },[query,cli,sort,dir,filter,route]);
+  // On a phone the tabs scroll sideways: bring the chosen one into view, without moving the page.
+  useEffect(()=>{const chosen=document.querySelector<HTMLElement>('.content .tabs [aria-pressed=true]'),bar=chosen?.parentElement;
+   if(chosen&&bar)bar.scrollLeft+=Math.max(0,chosen.getBoundingClientRect().right-bar.getBoundingClientRect().right);
+  },[filter,route,sessions.length]);
   const checkoutBySession=useMemo(()=>{
     const entries=new Map<string,{repo:string;branch:string;id:string}>();
     for(const repo of repoBoard?.Repos||[])for(const tree of repo.Trees||[])for(const id of tree.Sessions||[])entries.set(id,{repo:repo.Name,branch:tree.Branch||'Detached HEAD',id:repo.ID});
