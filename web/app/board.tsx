@@ -162,6 +162,12 @@ export default function Board({initial}:{initial:PageData}) {
   const [drawn,setDrawn]=useState(()=>({listed,rows:Math.min(10000,Math.max(PAGE,Number(params.get('rows'))||0))}));
   if(drawn.listed!==listed)setDrawn({listed,rows:PAGE});
   const rowLimit=drawn.listed===listed?drawn.rows:PAGE;
+  // After Show more, focus goes to the first row it added: the rows are above the button, and the last press removes it.
+  const added=useRef<number|null>(null);
+  useEffect(()=>{if(added.current===null)return;
+   document.querySelectorAll<HTMLAnchorElement>('.content .tablewrap tbody tr td:first-child>a:first-child')[added.current]?.focus({preventScroll:true});
+   added.current=null;
+  },[rowLimit]);
   useEffect(()=>{if(route!==''&&route!=='attention')return;
    const url=new URL(location.href);
    for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all'],['dir',dir,''],['rows',String(rowLimit),String(PAGE)]]){
@@ -411,7 +417,7 @@ export default function Board({initial}:{initial:PageData}) {
               <td className={mailCell} title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
             </tr>)}</tbody>
           </table>
-          {list.length>rowLimit&&<button type="button" className="morerows" onClick={()=>setDrawn({listed,rows:rowLimit+PAGE})}>Show {Math.min(PAGE,list.length-rowLimit)} more · {list.length-rowLimit} not shown</button>}
+          {list.length>rowLimit&&<button type="button" className="morerows" onClick={()=>{added.current=rowLimit;setDrawn({listed,rows:rowLimit+PAGE})}}>Show {Math.min(PAGE,list.length-rowLimit)} more · {list.length-rowLimit} not shown</button>}
         </div> : !focus&&health.split&&health.collectors===0&&!sessions.length&&!query&&filter==='all'&&cli==='All harnesses' ? null /* the panel above already says to connect a machine */ : <section className="empty">
           <img src="/brand/searching.webp" alt="" />
           <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{/* a search alone has its own Clear search above */(filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
