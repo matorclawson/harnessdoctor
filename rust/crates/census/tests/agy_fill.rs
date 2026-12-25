@@ -17,6 +17,7 @@ fn before() -> Shown {
         },
         email: "a@example.test".into(),
         resets: 2000,
+        window: 500_000,
     }
 }
 
@@ -97,7 +98,11 @@ fn what_is_read_without_a_start_is_not_credited_to_the_last_process() {
 fn what_is_read_before_any_start_is_known_is_not_kept() {
     let reply = turn(200, 60);
     let unseen = fill(&Shown::default(), 0, "args", Some(&reply), None, 1000, true);
-    assert_eq!(unseen, Shown::default());
+    let empty = Shown {
+        window: 500_000,
+        ..Shown::default()
+    };
+    assert_eq!(unseen, empty);
     let known = fill(&unseen, 9, "args", None, None, 1000, true);
     assert_eq!(
         (known.usage.model.as_str(), known.usage.tokens),
@@ -128,4 +133,18 @@ fn a_log_that_was_read_replaces_the_account_and_quota() {
     };
     let row = fill(&before(), 5, "args", None, Some(&read), 1000, true);
     assert_eq!((row.email.as_str(), row.resets), ("b@example.test", 0));
+}
+
+#[test]
+fn a_window_set_by_hand_outranks_the_ceiling() {
+    let row = fill(&Shown::default(), 5, "args", None, None, 1000, true);
+    assert_eq!(row.window, 500_000);
+    let set = Shown {
+        window: 200_000,
+        ..before()
+    };
+    assert_eq!(
+        fill(&set, 9, "args", None, None, 1000, true).window,
+        200_000
+    );
 }

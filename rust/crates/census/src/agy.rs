@@ -1,6 +1,8 @@
 //! What an `agy` process shows of itself: its model in the arguments, and in the
 //! log it holds open, the account it signed in with and when a used-up quota
-//! returns. This is the parsing and file reading of `agy.go`.
+//! returns, and the latest reply in its conversation record. This is the parsing
+//! and file reading of `agy.go` and `livemodel.go`. The levels `xhigh` and `max`
+//! and the context window are read only here.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Seek, SeekFrom};
@@ -8,10 +10,17 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 use crate::facts::model_name;
+use crate::parse::{self, Kind, Val};
 use crate::usage::Usage;
 
 /// How much of each end of a long log is read.
 const PART: u64 = 256 << 10;
+/// How much of the end of a conversation record is read.
+const TALK: u64 = 1 << 20;
+/// `agy` compacts a conversation at a little over this many input tokens, and
+/// its record names no window, so context is read against this.
+pub const WINDOW: i64 = 500_000;
+const LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 // `O_NOFOLLOW` and `O_NONBLOCK`, which the standard library does not name.
 #[cfg(target_os = "macos")]
@@ -29,19 +38,22 @@ pub struct Contents {
     pub modified: i64,
 }
 
-/// Reads the log at `path`, only if it is a regular file, not a link, that
-/// `account` owns: `openOwn` and the reading half of `agyRead`.
-pub fn contents(path: &Path, account: u32) -> Option<Contents> {
-    let mut file = OpenOptions::new()
+/// Opens `path` only if it is a regular file, not a link, that `account` owns.
+fn open_own(path: &Path, account: u32) -> Option<(File, std::fs::Metadata)> {
+    let file = OpenOptions::new()
         .read(true)
         .custom_flags(OWN_FILE)
         .open(path)
         .ok()?;
     // Asked of what was opened: the path can name something else by now.
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.uid() != account {
-        return None;
-    }
+    (meta.is_file() && meta.uid() == account).then_some((file, meta))
+}
+
+/// Reads the log at `path`, only if it is a regular file, not a link, that
+/// `account` owns: `openOwn` and the reading half of `agyRead`.
+pub fn contents(path: &Path, account: u32) -> Option<Contents> {
+    let (mut file, meta) = open_own(path, account)?;
     // What a failed read got before it failed is still read, as in Go.
     let mut text = Vec::new();
     let part = |file: &mut File, most: u64, into: &mut Vec<u8>| {
@@ -95,8 +107,104 @@ pub fn model<'a>(args: &[&'a str]) -> &'a str {
     ""
 }
 
-/// The latest reply in a conversation record: what `agyTurn` returns. Reading
-/// the record is not ported.
+const BRAIN: &str = "/.gemini/antigravity-cli/brain/";
+const RECORD: &str = "/.system_generated/logs/transcript.jsonl";
+
+/// The folder of the conversation a path lies in: `agyBrainPath`.
+fn folder(file: &str) -> Option<&str> {
+    file.rmatch_indices(BRAIN).find_map(|(at, _)| {
+        let id = at + BRAIN.len();
+        let end = id + 36;
+        let named = file
+            .as_bytes()
+            .get(id..end)?
+            .iter()
+            .all(|&b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'));
+        let whole = file.len() == end || file.as_bytes()[end] == b'/';
+        let rooted = at > 1 && file.starts_with('/') && !file[..at].contains('\n');
+        (named && whole && rooted).then(|| &file[..end])
+    })
+}
+
+/// The record of the conversation a process holds open; of several, the one
+/// written last: `agyConversation`.
+pub fn conversation(files: &[&str]) -> Option<String> {
+    let mut best: Option<((i64, i64), String)> = None;
+    for folder in files.iter().filter_map(|f| folder(f)) {
+        let path = format!("{folder}{RECORD}");
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let at = (meta.mtime(), meta.mtime_nsec());
+        if meta.is_file() && best.as_ref().is_none_or(|(before, _)| at > *before) {
+            best = Some((at, path));
+        }
+    }
+    best.map(|(_, path)| path)
+}
+
+/// The latest reply in the record at `path`, read from its end: `agyTurn`.
+pub fn turn(path: &Path, account: u32) -> Option<Turn> {
+    let (mut file, meta) = open_own(path, account)?;
+    let mut start = 0;
+    if meta.len() > TALK {
+        start = file.seek(SeekFrom::Start(meta.len() - TALK)).ok()?;
+    }
+    let mut text = Vec::new();
+    let _ = file.take(TALK).read_to_end(&mut text);
+    let mut stop = start as i64 + text.len() as i64;
+    for line in text.rsplit(|&b| b == b'\n') {
+        if let Some(mut turn) = reply(line) {
+            (turn.file, turn.offset) = (meta.ino(), stop);
+            return Some(turn);
+        }
+        stop -= line.len() as i64 + 1;
+    }
+    None
+}
+
+/// What one line of a record says, when it is a reply. `file` and `offset` are
+/// left for the reader of the file.
+pub fn reply(line: &[u8]) -> Option<Turn> {
+    let v = parse::parse(line)?;
+    if !matches!(v, Val::Obj(_)) {
+        return None;
+    }
+    let root = v.view();
+    let typed = [
+        ("model", Kind::Text),
+        ("created_at", Kind::Text),
+        ("input_tokens", Kind::Whole),
+        ("cache_read_tokens", Kind::Whole),
+    ];
+    if !typed.iter().all(|&(name, kind)| root.fits(name, kind)) {
+        return None;
+    }
+    let tokens = root
+        .int("input_tokens")
+        .wrapping_add(root.int("cache_read_tokens"));
+    if root.text("model").is_empty() || tokens <= 0 {
+        return None;
+    }
+    let (at, _) = parse::rfc3339(root.text("created_at"))?;
+    let mut model = model_name(root.text("model"));
+    let mut effort = "";
+    for level in LEVELS {
+        if let Some(rest) = model.strip_suffix(level).and_then(|m| m.strip_suffix('-')) {
+            (model, effort) = (rest, level);
+            break;
+        }
+    }
+    Some(Turn {
+        model: model.to_string(),
+        effort: effort.to_string(),
+        tokens,
+        at,
+        ..Turn::default()
+    })
+}
+
+/// The latest reply in a conversation record: what `agyTurn` returns.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Turn {
     /// Empty when the record holds no reply.
@@ -120,6 +228,8 @@ pub struct Shown {
     pub email: String,
     /// When a used-up quota returns, in Unix seconds; 0 when it is not used up.
     pub resets: i64,
+    /// The tokens its context is read against.
+    pub window: i64,
 }
 
 /// Fills a row from what was read of the `agy` process it runs: `readAgy`.
@@ -181,6 +291,12 @@ pub fn fill(
             started
         },
         usage,
+        // One set by hand outranks it.
+        window: if before.window != 0 {
+            before.window
+        } else {
+            WINDOW
+        },
         email: if emails { email } else { "" }.to_string(),
         resets: if resets > now { resets } else { 0 },
     }

@@ -21,6 +21,7 @@ pub mod screen;
 // The same source hd-watch builds, which stands alone and so is not depended on.
 #[path = "../../hd-watch/src/sha256.rs"]
 mod sha256;
+pub mod status;
 pub mod tail;
 pub mod times;
 mod unicode;
