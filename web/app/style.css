@@ -151,3 +151,5 @@ h1{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow
 @media(min-width:581px){.repowrap{container-type:inline-size}.repotable .who .inview{position:sticky;left:5px;width:calc(100cqw - 12px);white-space:normal}.repotable .unused button,.repotable .nomatch span{position:sticky;left:5px}}
 /* Nothing is set under 12px: the browser shrinks an unsized <small> below it. */
 small{font-size:max(12px,.833em)}small code{font-size:inherit}
+/* A session name has no breaks of its own: it wraps inside its card. */
+.setting p{overflow-wrap:anywhere}
