@@ -23,7 +23,7 @@ try {
   await page.getByRole('link',{name:'Settings',exact:true}).click();
   await page.getByRole('button',{name:'Dark',exact:true}).click();
   await page.reload();
-  await page.waitForFunction(()=>document.documentElement.dataset.theme==='Dark');
+  await page.waitForFunction(()=>document.documentElement.dataset.zeoTheme==='dark');
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('link',{name:'Sessions',exact:true}).click();
