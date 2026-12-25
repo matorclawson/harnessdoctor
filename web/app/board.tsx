@@ -166,7 +166,9 @@ export default function Board({initial}:{initial:PageData}) {
   },[query,cli,sort,dir,filter,route]);
   // On a phone the tabs scroll sideways: bring the chosen one into view, without moving the page.
   useEffect(()=>{const chosen=document.querySelector<HTMLElement>('.content .tabs [aria-pressed=true]'),bar=chosen?.parentElement;
-   if(chosen&&bar)bar.scrollLeft+=Math.max(0,chosen.getBoundingClientRect().right-bar.getBoundingClientRect().right);
+   if(!chosen||!bar)return;
+   const tab=chosen.getBoundingClientRect(),row=bar.getBoundingClientRect();
+   bar.scrollLeft+=Math.min(0,tab.left-row.left)||Math.max(0,tab.right-row.right);
   },[filter,route,sessions.length]);
   const checkoutBySession=useMemo(()=>{
     const entries=new Map<string,{repo:string;branch:string;id:string}>();
