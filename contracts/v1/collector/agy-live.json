@@ -1,0 +1,15 @@
+[
+ {"name": "agy.turn-context-and-window", "kind": "turn", "log": "{\"type\": \"PLANNER_RESPONSE\", \"model\": \"gemini-4-neon-medium\", \"created_at\": \"2026-12-09T22:02:28Z\", \"input_tokens\": 1200, \"cache_read_tokens\": 250299}", "want": "gemini-4-neon", "wantEffort": "medium", "wantTokens": 251499, "wantWindow": 500000},
+ {"name": "agy.turn-xhigh", "kind": "turn", "log": "{\"type\": \"PLANNER_RESPONSE\", \"model\": \"gemini-4-neon-xhigh\", \"created_at\": \"2026-12-09T22:02:28Z\", \"input_tokens\": 10, \"cache_read_tokens\": 20}", "want": "gemini-4-neon", "wantEffort": "xhigh", "wantTokens": 30, "wantWindow": 500000},
+ {"name": "agy.turn-max", "kind": "turn", "log": "{\"type\": \"PLANNER_RESPONSE\", \"model\": \"gemini-4-neon-max\", \"created_at\": \"2026-12-09T22:02:28Z\", \"input_tokens\": 10, \"cache_read_tokens\": 20}", "want": "gemini-4-neon", "wantEffort": "max", "wantTokens": 30, "wantWindow": 500000},
+ {"name": "agy.status-segments", "kind": "status", "log": "auto · Gemini Neon · high · 1 task(s) · /tasks\n", "want": "gemini-neon", "wantEffort": "high", "cli": "agy"},
+ {"name": "agy.status-xhigh", "kind": "status", "log": "esc to cancel   auto · Gemini Neon · xhigh\n", "want": "gemini-neon", "wantEffort": "xhigh", "cli": "agy"},
+ {"name": "agy.status-max", "kind": "status", "log": "? for shortcuts   auto · Gemini Neon · max · 1 task(s)\n", "want": "gemini-neon", "wantEffort": "max", "cli": "agy"},
+ {"name": "agy.status-older-spelling", "kind": "status", "cli": "agy", "log": "  Gemini 4 Neon (Xhigh)\n", "want": "gemini-4-neon", "wantEffort": "xhigh"},
+ {"name": "agy.status-higher-up-is-conversation", "kind": "status", "cli": "agy", "log": "auto · Gemini Neon · high\none\ntwo\nthree\n", "want": "", "wantEffort": ""},
+ {"name": "agy.codex-status", "kind": "status", "cli": "Codex", "log": "› \n  GPT-6.1 Sol high · ~/work\n", "want": "gpt-6.1-sol", "wantEffort": "high"},
+ {"name": "agy.claude-has-no-status-line", "kind": "status", "cli": "Claude Code", "log": "auto · Gemini Neon · high\n", "want": "", "wantEffort": ""},
+ {"name": "agy.shown-family-keeps-the-exact-name", "kind": "shown", "cli": "agy", "model": "gemini-4-neon", "effort": "medium", "log": "auto · Gemini Neon · max\n", "want": "gemini-4-neon", "wantEffort": "max"},
+ {"name": "agy.shown-other-model-replaces", "kind": "shown", "cli": "agy", "model": "gemini-4-neon", "effort": "high", "log": "auto · Gemini Argon · low\n", "want": "gemini-argon", "wantEffort": "low"},
+ {"name": "agy.turn-without-tokens-is-not-a-reply", "kind": "turn", "log": "{\"model\": \"gemini-4-neon-high\", \"created_at\": \"2026-12-09T22:02:28Z\"}", "want": "", "wantEffort": "", "wantTokens": 0, "wantWindow": 500000}
+]
