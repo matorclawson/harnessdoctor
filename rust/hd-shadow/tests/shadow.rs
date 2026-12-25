@@ -255,3 +255,16 @@ fn a_cursor_that_names_no_file_is_not_trusted() {
     sh.tick(0);
     assert_eq!((sh.m.offered_records, sh.m.bad_frames), (10, 0));
 }
+
+#[test]
+fn a_journal_cut_below_the_waiting_frames_is_noticed() {
+    let (j, s) = (dir("v-j"), dir("v-s"));
+    append(&j, 0, 3);
+    let mut sh = Shadow::open(cfg(&j, &s.join("state"), 64)).unwrap();
+    sh.poll_journal(); // three frames read, none in a batch yet
+    // The same file, cut and written again: shorter than what was read.
+    fs::write(j.join("journal.v1"), frames::encode(&record(3))).unwrap();
+    sh.poll_journal();
+    sh.tick(0);
+    assert_eq!((sh.m.rewrites, sh.m.offered_records, sh.m.bad_frames), (1, 4, 0));
+}

@@ -228,7 +228,7 @@ impl Shadow {
         let Ok(meta) = f.metadata() else { return false };
         self.journal_len = meta.len();
         let ident = meta.ino();
-        if self.ident.is_some_and(|i| i != ident) || meta.len() < self.offset {
+        if self.ident.is_some_and(|i| i != ident) || meta.len() < self.offset + self.buffered_bytes() {
             // Replaced or cut: read it again from its start, skipping what was mirrored.
             // Frames still waiting go first: they are already marked as seen, so the
             // second reading would pass over them, and the new journal may not hold them.
