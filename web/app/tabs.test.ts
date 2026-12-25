@@ -27,4 +27,6 @@ test('live sessions are listed under all and under their band only', () => {
   assert.equal(inTab('working','waiting-for-approval',false),false);
   assert.equal(inTab('working','working',false),true);
   assert.equal(inTab('stopped','working',false),false);
+  assert.equal(inTab('auth-required','auth-required',false),true);
+  assert.equal(inTab('auth-required','waiting-for-approval',false),false);
 });

@@ -1,11 +1,11 @@
 'use client';
-import {band,inTab} from './tabs';
+import {band,inTab,tabOf} from './tabs';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
-import {clearSearchOnEscape} from './session-search';
+import Palette from './palette';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderGit2, Asterisk, Terminal, Fingerprint, KeyRound, BatteryWarning, CirclePause, CircleAlert, MessagesSquare, RotateCw, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Search, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
+import { FolderGit2, Asterisk, Terminal, Fingerprint, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
 // The name people know a session by. Its ID, and so its address, stays with its pane.
 const label = (s: {ID: string; Name?: string}) => s.Name || s.ID;
 type Session = {
@@ -104,7 +104,6 @@ const runs=(s:Session,t:number):[string,string,string][]=>{const record=(at?:num
   ...(s.ConfigEmail?[['Config email',s.ConfigEmail,'that folder\u2019s settings, not necessarily the account billed · '+age(s.At,t)+' old'] as [string,string,string]]:[]),
   ['Harness process running for',s.Started?age(s.Started,t):'unknown',s.Started?'process table · '+age(s.At,t)+' old':''],
 ];};
-const issueIcon=(state:string)=>({'auth-required':KeyRound,'quota-exhausted':BatteryWarning,'waiting-for-approval':CirclePause,'context-heavy':Activity,'idle-owing':CirclePause,'looping':RotateCw,'stale':MessagesSquare}[state]||CircleAlert);
 const advice:Record<string,string>={'auth-required':'Sign in again in the session terminal.','quota-exhausted':'Check the usage reset time or available plan capacity.','waiting-for-approval':'Review the requested action in the terminal.','context-heavy':'Consider starting a fresh session before the next large task.','idle-owing':'Give the session its next step, or retire it.','looping':'Inspect recent progress before interrupting the session.','stale':'Check the waiting messages and whether the session can receive them.','gone':'Check the harness process on its host.','no-runner':'If this seat should run on this machine, start its session or runner.'};
 const age = (ts: number, t: number) => {
   if (!ts)
@@ -154,29 +153,42 @@ export default function Board({initial}:{initial:PageData}) {
   const direction=dir||startDir[sort];
   // A column header sorts by it, and a second click turns the order around.
   const sortBy=(next:string)=>{const turned=direction==='asc'?'desc':'asc';setDir(next===sort&&turned!==startDir[next]?turned:'');setSort(next)};
-  const [theme,setTheme]=useState('System'),[mobile,setMobile]=useState(false),[t,setTime]=useState(Math.floor(Date.now()/1000));
+  const [theme,setTheme]=useState('Light'),[mobile,setMobile]=useState(false),[t,setTime]=useState(Math.floor(Date.now()/1000));
   const {board:repoBoard,offline:repoOffline}=useRepositories(initial.repos);
+  // Rows are drawn a page at a time. The count is in the address, so that Back returns to the same
+  // place; a new search, filter or order starts again.
+  const PAGE=100,listed=[query,filter,cli,sort,dir].join('\n');
+  const [drawn,setDrawn]=useState(()=>({listed,rows:Math.min(10000,Math.max(PAGE,Number(params.get('rows'))||0))}));
+  if(drawn.listed!==listed)setDrawn({listed,rows:PAGE});
+  const rowLimit=drawn.listed===listed?drawn.rows:PAGE;
+  // After Show more, focus goes to the first row it added: the rows are above the button, and the last press removes it.
+  const added=useRef<number|null>(null);
+  useEffect(()=>{if(added.current===null)return;
+   document.querySelectorAll<HTMLAnchorElement>('.content .tablewrap tbody tr td:first-child>a:first-child')[added.current]?.focus({preventScroll:true});
+   added.current=null;
+  },[rowLimit]);
   useEffect(()=>{if(route!==''&&route!=='attention')return;
    const url=new URL(location.href);
-   for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all'],['dir',dir,'']]){
+   for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all'],['dir',dir,''],['rows',String(rowLimit),String(PAGE)]]){
     if(value===base)url.searchParams.delete(key);else url.searchParams.set(key,value)
    }
    if(url.href!==location.href)history.replaceState(history.state,'',url);
-  },[query,cli,sort,dir,filter,route]);
+  },[query,cli,sort,dir,filter,route,rowLimit]);
+  // On a phone the tabs scroll sideways: bring the chosen one into view, without moving the page.
+  useEffect(()=>{const chosen=document.querySelector<HTMLElement>('.content .tabs [aria-pressed=true]'),bar=chosen?.parentElement;
+   if(!chosen||!bar)return;
+   const tab=chosen.getBoundingClientRect(),row=bar.getBoundingClientRect();
+   bar.scrollLeft+=Math.min(0,tab.left-row.left)||Math.max(0,tab.right-row.right);
+  },[filter,route,sessions.length]);
   const checkoutBySession=useMemo(()=>{
     const entries=new Map<string,{repo:string;branch:string;id:string}>();
     for(const repo of repoBoard?.Repos||[])for(const tree of repo.Trees||[])for(const id of tree.Sessions||[])entries.set(id,{repo:repo.Name,branch:tree.Branch||'Detached HEAD',id:repo.ID});
     return entries;
   },[repoBoard]);
   const isRepo=route==="repositories"||route.startsWith("repository/")||route==="worktree";
-  const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'System'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
-      // Taken from the browser only where there is a search to go to.
-      if ((ev.metaKey || ev.ctrlKey) && ev.key === 'k' && input.current) {
-        ev.preventDefault();
-        input.current?.focus();
-      } if (ev.key === 'Escape') {
+    document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'Light'; setTheme(saved); document.documentElement.dataset.theme = saved; setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
+      if (ev.key === 'Escape') {
         // Focus that was in the drawer or on its scrim goes back to the button that opened it.
         if (document.activeElement?.closest('aside.open, .scrim')) focusOpener();
         setMobile(false);
@@ -244,7 +256,10 @@ export default function Board({initial}:{initial:PageData}) {
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
   const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
-  const list = subset.filter(s => inTab(filter, s.State, !!query) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
+  const harnessSubset = subset.filter(s => cli === 'All harnesses' || s.CLI === cli);
+  const harnessAttention = attention.filter(s => cli === 'All harnesses' || s.CLI === cli);
+  const harnessStuck = stuck.filter(s => cli === 'All harnesses' || s.CLI === cli);
+  const list = subset.filter(s => (filter === 'stuck' ? stuck.includes(s) : inTab(filter, s.State, !!query)) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3, stopped: 5 }[band(s.State)] ?? 4);
     // Never seen active goes last, whichever way round.
     if (sort === 'Last active' && !a.Activity !== !b.Activity) return a.Activity ? -1 : 1;
@@ -255,66 +270,71 @@ export default function Board({initial}:{initial:PageData}) {
       : priority(a) - priority(b) || a.Since - b.Since;
     return (direction === 'desc' ? -ascending : ascending) || label(a).localeCompare(label(b));
   });
+  // One pill for each reason a session needs attention, the most frequent first. A chosen pill stays while it is empty.
+  const reasonPills=([...new Set([...harnessAttention.map(s=>s.State),...(filter in advice?[filter]:[])])].map(v=>[v,names[v],harnessAttention.filter(s=>s.State===v).length] as [string,string,number]).sort((a,b)=>b[2]-a[2]||a[1].localeCompare(b[1])))
+    .concat(!focus&&(harnessStuck.length>0||filter==='stuck')?[['stuck','Screen not recognized',harnessStuck.length]]:[]);
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
-  const settingsTab = params.get('tab')==='updates' ? 'updates' : 'general';
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs attention' : 'Sessions';
   // The trail follows the address: each parent is a link, and the last names what is open.
   const openRepo = repoBoard?.Repos?.find(r => r.ID === (route==='worktree' ? initial.repo : route.slice(11)));
   const trail: [string, string?][] = selected ? [['Sessions','/sessions'],[current ? label(current) : selected]]
     : route==='worktree' ? [['Repositories','/repositories'],[openRepo?.Name||'Repository',openRepo&&repositoryURL(openRepo.ID)],[openRepo?.Trees?.find(x => x.ID===initial.tree)?.Branch||'Worktree']]
     : route.startsWith('repository/') ? [['Repositories','/repositories'],[openRepo?.Name||'Repository']]
-    : route==='settings' ? [['Settings','/settings?tab=general'],[settingsTab==='general'?'General':'Updates & About']]
+    : route==='settings' ? [['Settings']]
     : focus ? [['Sessions','/sessions'],[where]] : [[where]];
   // Get started helps until the first machine is connected; after that its commands live behind Add device.
   const showStart = health.split ? !health.collectors : !sessions.length;
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
+  const places=[{title:'Sessions',detail:'Page',href:'/sessions'},{title:'Needs attention',detail:'Page',href:'/attention'},{title:'Repositories',detail:'Page',href:'/repositories'},
+    ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · updates, version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
+    ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})).map((item,i)=>{const at=checkoutBySession.get(sessions[i].ID);return at?{...item,detail:[item.detail,at.repo,at.branch].filter(Boolean).join(' · ')}:item}),
+    ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:['Repository',r.Slug,...(r.Hosts||[])].join(' · '),href:repositoryURL(r.ID)}))];
+  const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v);document.documentElement.dataset.theme=v};
+  const dark=theme==='Dark'||(theme==='System'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
   return <div className="shell">
     <header className="mobilehead">
       <button aria-label="Open navigation" onClick={() => setMobile(!mobile)}>
         <Menu />
       </button>
-      <a className="brand" href="/"><img src="/mark.svg" alt="" />Harnessdoctor</a></header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => { focusOpener(); setMobile(false); }} />}
+      <a className="brand" href="/"><span className="emblem" aria-hidden="true"><Activity size={17} strokeWidth={1.75}/></span>Harnessdoctor</a></header>{mobile && <button className="scrim" aria-label="Close navigation" onClick={() => { focusOpener(); setMobile(false); }} />}
     <aside className={mobile ? 'open' : ''}>
       <a className="brand" href="/">
-        <img src="/mark.svg" alt="" />Harnessdoctor</a>
-      <small className="sectionlabel">WORKSPACE</small>
+        <span className="emblem" aria-hidden="true"><Activity size={17} strokeWidth={1.75}/></span>Harnessdoctor</a>
+      <span className="modelplate">ZEO-HD // TELEMETRY</span>
+      <small className="sectionlabel">MODULES</small>
       <nav>{link('', 'Sessions', <Layers3 />)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{link('settings', 'Settings', <Settings2 />)}{showStart && link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
-        <Radio size={17} />
-        <div>
-          <strong>{health.demo ? 'Demo workspace' : health.split?'Collector workspace':'Local workspace'}</strong>
-          <small>Monitor {health.version ? 'v' + health.version : 'unavailable'}{health.collectorVersion && ' · Collector v' + health.collectorVersion}</small>
-        </div>
-        <a className="help" href="/start">Help</a>
+        {/* A split server has one owner and renders /settings itself; its security tab signs out. A local monitor has no sign-in. */}
+        <a className="userchip" href={health.split&&!health.demo?'/settings?tab=security':'/settings?tab=updates'}>
+          <span className="monogram" aria-hidden="true">{health.demo?'D':health.split?'O':'L'}</span>
+          <span><strong>{health.demo?'Demo':health.split?'Owner':'Local'}</strong><small>{health.demo?'Sample sessions':health.split?'Signed in':'No sign-in'}</small></span>
+        </a>
+        {!showStart&&<a className="help" href="/start">Help</a>}
       </div>
     </aside>
     <main className={lost ? 'lost' : undefined}>
       <header className="top">
         <span>
-          <nav className="crumbs" aria-label="Breadcrumb"><ol>{trail.map(([text,href],i)=><li key={i}>{i>0&&<ChevronRight size={13} aria-hidden="true"/>}{href?<a href={href}>{text}</a>:<strong aria-current="page">{text}</strong>}</li>)}</ol></nav>
+          <nav className="crumbs" aria-label="Breadcrumb"><ol>{trail.map(([text,href],i)=><li key={i}>{i>0&&<ChevronRight size={13} aria-hidden="true"/>}{href?<a href={href}>{text}</a>:<strong aria-current="page" title={String(text)}>{text}</strong>}</li>)}</ol></nav>
         </span>
-        <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
-          <i />{status}{health.demo && " · Demo"}</span>
+        <div className="topactions">
+          <Palette items={places} />
+          <button type="button" className="themetoggle" aria-label={dark?'Switch to the light theme':'Switch to the dark theme'} onClick={()=>choose(dark?'Light':'Dark')}>{dark?<Moon size={14}/>:<Sun size={14}/>}<span>{dark?'Dark':'Light'}</span></button>
+          <span className={'live ' + (status === 'Connected' ? 'online' : '')}>
+            <i />{status}{health.demo && " · Demo"}</span>
+        </div>
       </header>
       {lost && <p className="lostnote" role="alert"><strong>{status==='Connected'?'Repository inventory is not updating.':'Connection lost.'}</strong> What is shown may be out of date{status!=='Connected'&&heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
       <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
         <h1>Settings</h1>
-        <nav className="tabs" aria-label="Settings sections">{[['general','General'],['updates','Updates & About']].map(([k,l])=><a key={k} href={'/settings?tab='+k} aria-current={settingsTab===k?'page':undefined}>{l}</a>)}</nav>
-        {settingsTab==='general'?<section className="panel setting">
-          <h2>Appearance</h2>
-          <p>Choose how Harnessdoctor looks on this device.</p>
-          <div className="choices">{['System', 'Light', 'Dark'].map((v, i) => {
-            const Icon = [Monitor, Sun, Moon][i]; return <button aria-pressed={theme === v} key={v} onClick={() => { setTheme(v); localStorage.setItem('hd-theme', v); document.documentElement.dataset.theme = v; }}>
-              <Icon size={19} />{v}{theme === v && <Check size={14} />}</button>;
-          })}</div>
-        </section>:<section className="panel setting">
+        <section className="panel setting">
           <h2>About</h2>
           <p>Version {health.version || '—'}{health.collectorVersion && <> · Newest collector {health.collectorVersion}</>} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
           <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
-        </section>}
+        </section>
       </> : selected ? <>
-        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
+        <h1 title={current?label(current):selected}>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>
             <h1>{where}</h1>
@@ -333,45 +353,41 @@ export default function Board({initial}:{initial:PageData}) {
           <section className="monitor-card" aria-label="Sessions grouped by harness">
             <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>
             <div className="total"><strong>{liveSessions.length}</strong><span>monitored session{liveSessions.length===1?'':'s'}</span>{stoppedCount>0&&<small><a href="/sessions?status=stopped">{stoppedCount} stopped</a></small>}</div>
-            <div className="harness-grid">{[...new Set(liveSessions.map(s=>s.CLI))].sort().map(tool=>{
-              const group=liveSessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)));
-              return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={band(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
-            })}</div>
-            <div className="legend">{[['attention','Needs attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
-          </section>
-          <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open sessions that need attention" href="/sessions?status=attention"><ArrowUpRight size={18}/></a></div>
-          {attention.length||stuck.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/sessions?status=attention&q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}{stuck.length>0&&<a href={stuck.length===1?sessionURL(stuck[0].ID):'/?status=unknown'}><CirclePause size={16}/><span>Screen not recognized for 3 minutes or more</span><b>{stuck.length}</b></a>}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}
+            <div className="harness-grid">{(()=>{
+              const tools=[...new Set(liveSessions.map(s=>s.CLI))].sort().map(tool=>({tool,group:liveSessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)))}));
+              // One mark per session reads as a barcode in a large fleet: then each harness is one bar of proportions.
+              const crowded=tools.some(t=>t.group.length>60);
+              return tools.map(({tool,group})=><div className="instrument" key={tool}><span>{tool}</span>{crowded
+                ?<div className="shares">{['attention','working','idle-ok','unknown','offline'].map(v=>{const n=group.filter(s=>tabOf(s.State)===v).length,text=tool+': '+n+' '+({attention:'need attention',working:'working','idle-ok':'idle',unknown:'unknown',offline:'offline'} as Record<string,string>)[v];return n?<a key={v} className={v} style={{flexGrow:n}} href={'/sessions?status='+v+'&harness='+harnessKey(tool)} title={text} aria-label={text}/>:null})}</div>
+                :<div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={tabOf(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div>}<small>{group.length}</small></div>);
+            })()}</div>
+            <div className="legend">{[['attention','Needs attention'],['working','Working'],['idle-ok','Idle'],...[['unknown','Unknown'],['offline','Offline']].filter(([v])=>sessions.some(s=>tabOf(s.State)===v))].map(([v,l])=><span key={v}><i className={String(v)}/>{l}</span>)}</div>
           </section>
         </div>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
-          <span>{subset.length} session{subset.length===1?'':'s'}</span>
         </div>
         <div className="controls">
-          <label className="search">
-            <Search size={16} />
-            <input ref={input} placeholder="Search sessions…" aria-label="Search sessions" value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => clearSearchOnEscape(e, () => setQuery(''))} />
-            <kbd>⌘ K</kbd>
-          </label>
           <label>
             <SlidersHorizontal size={14} />
             <select aria-label="Harness" value={cli} onChange={e => setCli(e.target.value)}>{['All harnesses', ...new Set(sessions.map(s=>s.CLI))].map(v => <option key={v}>{v}</option>)}</select>
           </label>
-          <label>
+          <label className="sortpick">
             <ArrowDownUp size={14} />
             <select aria-label="Sort sessions" value={sort} onChange={e => {setSort(e.target.value); setDir('')}}>{['Priority', 'Last active', 'Oldest state', 'Context', 'Session name'].map(v => <option key={v}>{v}</option>)}</select>
           </label>
         </div>
-        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }}>Clear search</button></p>}
-        {!focus && <div className="tabs">{[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])].map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{sessions.filter(s=>inTab(v,s.State,false)).length}</small></button>)}</div>}
+        {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {harnessSubset.length} <button type="button" onClick={() => setQuery('')}>Clear search</button></p>}
+        <div className="tabs" role="group" aria-label="Filter by state">{(focus?[['all','All']]:[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])]).map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{harnessSubset.filter(s=>inTab(v,s.State,false)).length}</small></button>)}
+          {reasonPills.map(([v,l,n])=><button className="reasonpill" aria-pressed={filter === v} onClick={() => setFilter(filter===v?'all':v)} title={v==='stuck'?'Unknown for 3 minutes or more because the screen is not recognized':undefined} key={v}>{l} <small>{n}</small></button>)}</div>
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
-              <tr>{['Session / harness', 'State', 'Model', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => { const by = columns[k]; return by
+              <tr>{['Session / harness', 'State', 'Model', 'In state', 'Context', 'Last active', 'Messages'].map(k => { const by = columns[k]; return by
                 ? <th key={k} aria-sort={sort === by ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}><button className="colsort" onClick={() => sortBy(by)}>{k}{sort === by ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
                 : <th key={k} className={k === 'Messages' ? mailCell : undefined}>{k}</th>})}</tr>
             </thead>
-            <tbody>{list.map(s => <tr key={s.ID}>
+            <tbody>{list.slice(0,rowLimit).map(s => <tr key={s.ID}>
               <td>
                 <a href={sessionURL(s.ID)}>
                   <span className={"toolmark "+(s.CLI==="Claude Code"?"claude":"codex")} aria-hidden="true">{s.CLI==="Claude Code"?<Asterisk size={19}/>:<Terminal size={17}/>}</span><span><strong>{label(s)}</strong><small>{s.CLI} · {s.Host}{label(s).includes('-gate-')?' · job':''}</small></span>
@@ -391,16 +407,12 @@ export default function Board({initial}:{initial:PageData}) {
               </td>
               <td>{age(s.Activity, t)}</td>
               <td className={mailCell} title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
-              <td>
-                <a href={sessionURL(s.ID)} aria-label={'Inspect ' + label(s)}>
-                  <ArrowUpRight size={16} />
-                </a>
-              </td>
             </tr>)}</tbody>
           </table>
-        </div> : <section className="empty">
+          {list.length>rowLimit&&<button type="button" className="morerows" onClick={()=>{added.current=rowLimit;setDrawn({listed,rows:rowLimit+PAGE})}}>Show {Math.min(PAGE,list.length-rowLimit)} more · {list.length-rowLimit} not shown</button>}
+        </div> : !focus&&health.split&&health.collectors===0&&!sessions.length&&!query&&filter==='all'&&cli==='All harnesses' ? null /* the panel above already says to connect a machine */ : <section className="empty">
           <img src="/brand/searching.webp" alt="" />
-          <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{(query || filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
+          <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{/* a search alone has its own Clear search above */(filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
     </main>
   </div>;
 }
@@ -410,13 +422,24 @@ function SessionView({ d, doing, t, checkout }: {
   d: Detail;
   t: number;
 }) {
+  // A row is known by what it records, not where it stands: a new transition must not take over an opened one.
+  const seen = new Map<string, number>();
+  const history = (d.History || []).map(h => {
+    const id = [h.At, h.State, h.Rule, h.Hash].join(' '), n = (seen.get(id) || 0) + 1;
+    seen.set(id, n);
+    return <div className="transition" key={id + ' ' + n}>
+      <time>{clock(h.At)}</time>
+      <Badge s={h.State} />
+      <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
+    </div>;
+  }).reverse();
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
-    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : s.Rule==='quota.agy' && s.Resets ? 'Quota used up; it returns '+new Date(s.Resets*1000).toLocaleString()+'.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></div><Fingerprint size={32} aria-hidden="true"/></section>
+    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : s.Rule==='quota.agy' && s.Resets ? 'Quota used up; it returns '+new Date(s.Resets*1000).toLocaleString()+'.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><details><summary>Evidence</summary><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></details></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
-    <section className="panel setting"><h2>What it runs</h2>{runs(s,t).map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}</section>
-    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].map(([k, v]) => <section key={k}>
+    <section className="panel setting"><h2>What it runs</h2>{runs(s,t).filter(([,v])=>v!=='unknown').map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}{runs(s,t).some(([,v])=>v==='unknown')&&<p><small>Unknown: {runs(s,t).filter(([,v])=>v==='unknown').map(([k])=>k.toLowerCase()).join(', ')}.</small></p>}</section>
+    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].filter(([k])=>k!=='Context'||!(s.Window>0&&s.Usage.At>0)/* the chart below says it */).map(([k, v]) => <section key={k}>
       <small>{k}</small>
       <strong>{v}</strong>
     </section>)}</div>
@@ -432,10 +455,7 @@ function SessionView({ d, doing, t, checkout }: {
       <h2>Latest observation</h2>{!!s.ProcessCount && <p>{s.ProcessCount} processes in the pane tree · {((s.CPUTimeMS || 0) / 1000).toFixed(1)} s of accumulated CPU time</p>}<p>{s.Usage.Latency ? `Last measured turn · ${(s.Usage.Latency / 1000).toFixed(1)} s` : "Turn latency unavailable"} · {s.Mail?.Oldest ? `Oldest unanswered message · ${age(s.Mail.Oldest, t)}` : "Message age unavailable"}</p>
     </section>}
     <section className="panel setting">
-      <h2>Status history</h2>{[...(d.History || [])].reverse().map((h, i) => <div className="transition" key={i}>
-        <time>{clock(h.At)}</time>
-        <Badge s={h.State} />
-        <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
-      </div>)}</section>
+      <h2>Status history</h2>{history.slice(0, 10)}
+      {history.length > 10 && <details><summary>Show {history.length - 10} older transitions</summary>{history.slice(10)}</details>}</section>
   </>;
 }

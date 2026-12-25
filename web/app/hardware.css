@@ -1,0 +1,51 @@
+/* The web app's own fonts and controls, loaded after style.css. The server's pages
+   use style.css alone and serve only its fonts before sign-in. */
+@font-face{font-family:Instrument Sans;font-weight:400 700;font-display:swap;src:url('/fonts/instrument-sans-latin.woff2')}@font-face{font-family:Spline Sans Mono;font-weight:300 700;font-display:swap;src:url('/fonts/spline-sans-mono-latin.woff2')}
+:root{--body:"Instrument Sans","Space Grotesk",system-ui,sans-serif;--font-mono:"Spline Sans Mono","JetBrains Mono",ui-monospace,SFMono-Regular,monospace}
+body{font-family:var(--body)}
+h1,h2,.brand,.mobilehead,.badge,.tablewrap th{font-family:var(--font-display)}
+h2{letter-spacing:-.025em;font-weight:700}
+td:first-child{font-family:var(--body)}
+h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025em}
+.total strong{font:700 46px/1 var(--font-display);letter-spacing:-.04em}
+.repo-metrics strong{font:700 32px var(--font-display)}
+
+/* Cmd+K search. */
+.topactions{display:flex;align-items:center;gap:12px}
+.palettetrigger{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border:1.5px solid var(--edge);border-radius:3px;background:var(--surface);box-shadow:var(--lift);color:var(--ink);font:12px var(--body)}
+.palettetrigger:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--hard)}
+.palette kbd,.palettetrigger kbd{font:12px var(--font-mono);color:var(--muted);white-space:nowrap}
+.palette{width:min(560px,calc(100vw - 24px));margin:12vh auto auto;padding:0;background:var(--surface);color:var(--ink);border:1.5px solid var(--edge);border-radius:4px;box-shadow:4px 4px 0 var(--hard)}
+.palette::backdrop{background:#0007}
+.palette input{width:100%;height:44px;padding:0 14px;background:none;border:0;border-bottom:1.5px solid var(--edge);color:inherit;outline-offset:-3px}
+.palette ul{list-style:none;margin:0;padding:6px;max-height:50vh;overflow:auto}
+.palette li a{display:block;padding:7px 10px;border-radius:3px;border-left:3px solid transparent;overflow:hidden}
+.palette li span,.palette li small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.palette li small{color:var(--muted);font:12px var(--font-mono)}
+.palette li[aria-selected=true] a{background:var(--chosen);border-left-color:var(--accent)}
+.palette p{margin:0;padding:14px;color:var(--muted)}
+.shortcuts{padding:16px 18px}.shortcuts h2{margin:0 0 12px}.shortcuts dl{display:grid;gap:8px;margin:0 0 14px}.shortcuts dl>div{display:grid;grid-template-columns:130px minmax(0,1fr);gap:10px}.shortcuts dd{margin:0}
+.shortcuts button{height:32px;padding:0 12px;border:1.5px solid var(--edge);border-radius:3px;background:var(--surface)}
+@media(max-width:800px){.palettetrigger{height:36px}.palettetrigger kbd{display:none}.top{flex-wrap:wrap}}
+
+/* The signed-in chip at the foot of the rail. */
+.sidefoot{gap:8px;padding:12px 4px 0}
+.userchip{display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:4px;border-radius:3px}
+.userchip:hover{background:var(--chosen)}
+.monogram{display:grid;place-items:center;width:30px;height:30px;flex:0 0 auto;border:1.5px solid var(--accent);border-radius:3px;font:600 12px var(--font-mono)}
+.userchip strong,.userchip small{display:block}
+.userchip small{font-size:12px;color:var(--muted)}
+/* Sibling controls in the top bar share one height. */
+.themetoggle,.topactions .live{display:flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1.5px solid var(--edge);border-radius:3px;background:var(--surface);color:var(--ink);font:12px var(--font-mono);text-transform:uppercase;white-space:nowrap}
+.themetoggle{box-shadow:var(--lift)}
+.themetoggle:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--hard)}
+@media(max-width:800px){.themetoggle,.topactions .live{height:36px}.topactions{gap:8px}}
+/* The product emblem: a pulse waveform in the accent. */
+.emblem{display:grid;place-items:center;width:28px;height:28px;flex:0 0 auto;border-radius:3px;background:var(--accent);color:#fff}
+.userchip{border:1.5px solid var(--railedge);box-shadow:var(--lift)}
+.repo-list{gap:16px}
+:root[data-theme=Dark] .emblem{color:#141413}
+@media(prefers-color-scheme:dark){:root[data-theme=System] .emblem{color:#141413}}
+.shortcuts kbd{font-size:12px}
+/* On a phone the top bar is one row: the two buttons keep their icons only, and the tabs do not wrap. */
+@media(max-width:580px){.palettetrigger span,.themetoggle span{display:none}.palettetrigger,.themetoggle{width:36px;justify-content:center;padding:0}.top{gap:8px;padding:6px 15px}.tabs{flex-wrap:nowrap;overflow-x:auto;gap:2px;padding:2px}.tabs button,.tabs a{white-space:nowrap;padding:5px 7px}}

@@ -22,5 +22,6 @@ export function inTab(tab: string, state: string, searching: boolean): boolean {
   // A stopped process is dead: it is never in the main list, not even when a search is typed.
   if (state === 'gone') return tab === 'stopped';
   if (apart(state)) return tab === tabOf(state) || (tab === 'all' && searching);
-  return tab === 'all' || band(state) === tab;
+  // A pill for one reason names the state itself.
+  return tab === 'all' || band(state) === tab || state === tab;
 }
