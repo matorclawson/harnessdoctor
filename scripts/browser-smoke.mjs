@@ -31,7 +31,7 @@ try {
   if(!await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth))throw Error('mobile overflow');
   await page.getByPlaceholder('Search sessions…').fill('no-such-seat');
   await page.getByText('No matching sessions').waitFor();
-  await page.getByRole('button',{name:'Clear filters'}).click();
+  await page.getByRole('button',{name:'Clear search'}).click();
   await page.getByRole('button',{name:'Search',exact:true}).click();
   const results=page.getByRole('dialog').getByRole('listbox');
   const selected=results.getByRole('option',{selected:true});

@@ -295,7 +295,7 @@ export default function Board({initial}:{initial:PageData}) {
           <span className="monogram" aria-hidden="true">{health.demo?'D':health.split?'O':'L'}</span>
           <span><strong>{health.demo?'Demo':health.split?'Owner':'Local'}</strong><small>{health.demo?'Sample sessions':health.split?'Signed in':'No sign-in'}</small></span>
         </a>
-        <a className="help" href="/start">Help</a>
+        {!showStart&&<a className="help" href="/start">Help</a>}
       </div>
     </aside>
     <main className={lost ? 'lost' : undefined}>
@@ -363,7 +363,7 @@ export default function Board({initial}:{initial:PageData}) {
         </div>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
-          <span>{subset.length} session{subset.length===1?'':'s'}</span>
+          <span>{list.length===subset.length?'':list.length+' of '}{subset.length} session{subset.length===1?'':'s'}</span>
         </div>
         <div className="controls">
           <label className="search">
@@ -384,7 +384,7 @@ export default function Board({initial}:{initial:PageData}) {
         {list.length ? <div className="tablewrap">
           <table>
             <thead>
-              <tr>{['Session / harness', 'State', 'Model', 'In state', 'Context', 'Last active', 'Messages', ''].map(k => { const by = columns[k]; return by
+              <tr>{['Session / harness', 'State', 'Model', 'In state', 'Context', 'Last active', 'Messages'].map(k => { const by = columns[k]; return by
                 ? <th key={k} aria-sort={sort === by ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}><button className="colsort" onClick={() => sortBy(by)}>{k}{sort === by ? (direction === 'asc' ? ' ↑' : ' ↓') : ''}</button></th>
                 : <th key={k} className={k === 'Messages' ? mailCell : undefined}>{k}</th>})}</tr>
             </thead>
@@ -408,16 +408,11 @@ export default function Board({initial}:{initial:PageData}) {
               </td>
               <td>{age(s.Activity, t)}</td>
               <td className={mailCell} title={s.Mail?undefined:noMail}>{s.Mail ? s.Mail.Unread + s.Mail.Pending : 'unknown'}</td>
-              <td>
-                <a href={sessionURL(s.ID)} aria-label={'Inspect ' + label(s)}>
-                  <ArrowUpRight size={16} />
-                </a>
-              </td>
             </tr>)}</tbody>
           </table>
         </div> : !focus&&health.split&&health.collectors===0&&!sessions.length&&!query&&filter==='all'&&cli==='All harnesses' ? null /* the panel above already says to connect a machine */ : <section className="empty">
           <img src="/brand/searching.webp" alt="" />
-          <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{(query || filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
+          <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{/* a search alone has its own Clear search above */(filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
     </main>
   </div>;
 }
