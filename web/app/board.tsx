@@ -1,5 +1,5 @@
 'use client';
-import {band,inTab} from './tabs';
+import {band,inTab,tabOf} from './tabs';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
 import {clearSearchOnEscape} from './session-search';
@@ -349,9 +349,9 @@ export default function Board({initial}:{initial:PageData}) {
             <div className="total"><strong>{liveSessions.length}</strong><span>monitored session{liveSessions.length===1?'':'s'}</span>{stoppedCount>0&&<small><a href="/sessions?status=stopped">{stoppedCount} stopped</a></small>}</div>
             <div className="harness-grid">{[...new Set(liveSessions.map(s=>s.CLI))].sort().map(tool=>{
               const group=liveSessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)));
-              return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={band(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
+              return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={tabOf(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
             })}</div>
-            <div className="legend">{[['attention','Needs attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...(sessions.some(s=>s.State==='unknown')?[['unknown','Unknown',sessions.filter(s=>s.State==='unknown').length]]:[])].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
+            <div className="legend">{[['attention','Needs attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...[['unknown','Unknown'],['offline','Offline']].map(([v,l])=>[v,l,sessions.filter(s=>tabOf(s.State)===v).length]).filter(([,,n])=>n)].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
           </section>
           <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open sessions that need attention" href="/sessions?status=attention"><ArrowUpRight size={18}/></a></div>
           {attention.length||stuck.length?<div className="issues">{[...new Set(attention.map(s=>s.State))].sort((a,b)=>attention.filter(s=>s.State===b).length-attention.filter(s=>s.State===a).length||names[a].localeCompare(names[b])).map(state=>{const Icon=issueIcon(state);const matching=attention.filter(s=>s.State===state);return <a key={state} href={matching.length===1?sessionURL(matching[0].ID):'/sessions?status=attention&q='+encodeURIComponent(names[state])}><Icon size={16}/><span>{names[state]}</span><b>{matching.length}</b></a>})}{stuck.length>0&&<a href={stuck.length===1?sessionURL(stuck[0].ID):'/?status=unknown'}><CirclePause size={16}/><span>Screen not recognized for 3 minutes or more</span><b>{stuck.length}</b></a>}</div>:<p>{status==='Connected'?'No sessions need attention.':'Waiting for observations…'}</p>}

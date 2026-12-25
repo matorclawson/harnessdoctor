@@ -115,3 +115,10 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .content .setting.signin{max-width:none}.content .setting.signin form{max-width:26rem}
 :root .setupdlg form{display:flex;flex-wrap:wrap;gap:12px}
 @media(max-width:580px){:root .cmdblock .command{flex-direction:column}:root .cmdblock .command button{align-self:flex-end}}
+/* A long name wraps inside its column and leaves room for the others. */
+.tablewrap td:first-child{overflow-wrap:anywhere}
+.tablewrap td:first-child a>span:last-child{display:block;min-width:10em;max-width:24em}
+/* Eight columns have to fit beside the rail on a small desktop. */
+@media(min-width:581px) and (max-width:1100px){.tablewrap th,.tablewrap td{padding-inline:6px}.tablewrap td .toolmark{display:none}.tablewrap td .rowbranch{margin-left:0}}
+/* Offline sessions are counted apart from unknown ones, as their tabs are. */
+.monitor-card .offline{background:transparent;box-shadow:inset 0 0 0 1px #c5b9d2}
