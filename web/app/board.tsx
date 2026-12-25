@@ -429,11 +429,17 @@ function SessionView({ d, doing, t, checkout }: {
   d: Detail;
   t: number;
 }) {
-  const history = [...(d.History || [])].reverse().map((h, i) => <div className="transition" key={i}>
-    <time>{clock(h.At)}</time>
-    <Badge s={h.State} />
-    <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
-  </div>);
+  // A row is known by what it records, not where it stands: a new transition must not take over an opened one.
+  const seen = new Map<string, number>();
+  const history = (d.History || []).map(h => {
+    const id = [h.At, h.State, h.Rule, h.Hash].join(' '), n = (seen.get(id) || 0) + 1;
+    seen.set(id, n);
+    return <div className="transition" key={id + ' ' + n}>
+      <time>{clock(h.At)}</time>
+      <Badge s={h.State} />
+      <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
+    </div>;
+  }).reverse();
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
