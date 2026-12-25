@@ -157,22 +157,25 @@ export default function Board({initial}:{initial:PageData}) {
   const sortBy=(next:string)=>{const turned=direction==='asc'?'desc':'asc';setDir(next===sort&&turned!==startDir[next]?turned:'');setSort(next)};
   const [theme,setTheme]=useState('Light'),[mobile,setMobile]=useState(false),[t,setTime]=useState(Math.floor(Date.now()/1000));
   const {board:repoBoard,offline:repoOffline}=useRepositories(initial.repos);
+  // Rows are drawn a page at a time. The count is in the address, so that Back returns to the same
+  // place; a new search, filter or order starts again.
+  const PAGE=100,listed=[query,filter,cli,sort,dir].join('\n');
+  const [drawn,setDrawn]=useState(()=>({listed,rows:Math.min(10000,Math.max(PAGE,Number(params.get('rows'))||0))}));
+  if(drawn.listed!==listed)setDrawn({listed,rows:PAGE});
+  const rowLimit=drawn.listed===listed?drawn.rows:PAGE;
   useEffect(()=>{if(route!==''&&route!=='attention')return;
    const url=new URL(location.href);
-   for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all'],['dir',dir,'']]){
+   for(const [key,value,base] of [['q',query,''],['harness',harnessKey(cli),'all-harnesses'],['sort',Object.keys(sortLabels).find(k=>sortLabels[k]===sort)||'priority','priority'],['status',filter,'all'],['dir',dir,''],['rows',String(rowLimit),String(PAGE)]]){
     if(value===base)url.searchParams.delete(key);else url.searchParams.set(key,value)
    }
    if(url.href!==location.href)history.replaceState(history.state,'',url);
-  },[query,cli,sort,dir,filter,route]);
+  },[query,cli,sort,dir,filter,route,rowLimit]);
   // On a phone the tabs scroll sideways: bring the chosen one into view, without moving the page.
   useEffect(()=>{const chosen=document.querySelector<HTMLElement>('.content .tabs [aria-pressed=true]'),bar=chosen?.parentElement;
    if(!chosen||!bar)return;
    const tab=chosen.getBoundingClientRect(),row=bar.getBoundingClientRect();
    bar.scrollLeft+=Math.min(0,tab.left-row.left)||Math.max(0,tab.right-row.right);
   },[filter,route,sessions.length]);
-  const PAGE=100,listed=[query,filter,cli,sort,dir].join('\n');
-  const [drawn,setDrawn]=useState({listed:'',rows:PAGE});
-  const rowLimit=drawn.listed===listed?drawn.rows:PAGE;
   const checkoutBySession=useMemo(()=>{
     const entries=new Map<string,{repo:string;branch:string;id:string}>();
     for(const repo of repoBoard?.Repos||[])for(const tree of repo.Trees||[])for(const id of tree.Sessions||[])entries.set(id,{repo:repo.Name,branch:tree.Branch||'Detached HEAD',id:repo.ID});
