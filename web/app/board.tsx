@@ -301,7 +301,7 @@ export default function Board({initial}:{initial:PageData}) {
     <main className={lost ? 'lost' : undefined}>
       <header className="top">
         <span>
-          <nav className="crumbs" aria-label="Breadcrumb"><ol>{trail.map(([text,href],i)=><li key={i}>{i>0&&<ChevronRight size={13} aria-hidden="true"/>}{href?<a href={href}>{text}</a>:<strong aria-current="page">{text}</strong>}</li>)}</ol></nav>
+          <nav className="crumbs" aria-label="Breadcrumb"><ol>{trail.map(([text,href],i)=><li key={i}>{i>0&&<ChevronRight size={13} aria-hidden="true"/>}{href?<a href={href}>{text}</a>:<strong aria-current="page" title={String(text)}>{text}</strong>}</li>)}</ol></nav>
         </span>
         <div className="topactions">
           <Palette items={places} />
@@ -328,7 +328,7 @@ export default function Board({initial}:{initial:PageData}) {
           <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
         </section>}
       </> : selected ? <>
-        <h1>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
+        <h1 title={current?label(current):selected}>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>
             <h1>{where}</h1>
@@ -347,10 +347,14 @@ export default function Board({initial}:{initial:PageData}) {
           <section className="monitor-card" aria-label="Sessions grouped by harness">
             <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>
             <div className="total"><strong>{liveSessions.length}</strong><span>monitored session{liveSessions.length===1?'':'s'}</span>{stoppedCount>0&&<small><a href="/sessions?status=stopped">{stoppedCount} stopped</a></small>}</div>
-            <div className="harness-grid">{[...new Set(liveSessions.map(s=>s.CLI))].sort().map(tool=>{
-              const group=liveSessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)));
-              return <div className="instrument" key={tool}><span>{tool}</span><div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={tabOf(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div><small>{group.length}</small></div>
-            })}</div>
+            <div className="harness-grid">{(()=>{
+              const tools=[...new Set(liveSessions.map(s=>s.CLI))].sort().map(tool=>({tool,group:liveSessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)))}));
+              // One mark per session reads as a barcode in a large fleet: then each harness is one bar of proportions.
+              const crowded=tools.some(t=>t.group.length>60);
+              return tools.map(({tool,group})=><div className="instrument" key={tool}><span>{tool}</span>{crowded
+                ?<div className="shares">{['attention','working','idle-ok','unknown','offline'].map(v=>{const n=group.filter(s=>tabOf(s.State)===v).length,text=tool+': '+n+' '+({attention:'need attention',working:'working','idle-ok':'idle',unknown:'unknown',offline:'offline'} as Record<string,string>)[v];return n?<a key={v} className={v} style={{flexGrow:n}} href={'/sessions?status='+v+'&harness='+harnessKey(tool)} title={text} aria-label={text}/>:null})}</div>
+                :<div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={tabOf(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div>}<small>{group.length}</small></div>);
+            })()}</div>
             <div className="legend">{[['attention','Needs attention',attention.length],['working','Working',active.length],['idle-ok','Idle',idle.length],...[['unknown','Unknown'],['offline','Offline']].map(([v,l])=>[v,l,sessions.filter(s=>tabOf(s.State)===v).length]).filter(([,,n])=>n)].map(([v,l,n])=><span key={v}><i className={String(v)}/>{l} <b>{n}</b></span>)}</div>
           </section>
           <section className="review-card"><div className="card-head"><h2>Needs attention</h2><a aria-label="Open sessions that need attention" href="/sessions?status=attention"><ArrowUpRight size={18}/></a></div>
