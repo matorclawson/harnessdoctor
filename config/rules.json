@@ -9,5 +9,5 @@
 {"id": "turn.progress", "state": "working", "lines": 20, "pattern": "(?m)^[·✢✳✶✻✽∗*][\\t\\p{Zs}]+[^\\n]{0,100}?…(?:[\\t\\p{Zs}]*\\([^\\n]*)?[\\t\\p{Zs}]*$"},
 {"id": "turn.progress", "state": "working", "lines": 12, "pattern": "(?im)\\([^()\\n]*esc to interrupt[^()\\n]*\\)|^[^⏵\\n]*(?:esc to interrupt|ctrl.c to interrupt)[)· ]*$|(?:thinking…|working…)[)· ]*$"},
 {"id": "turn.progress", "state": "working", "lines": 12, "pattern": "(?m)^[\\t\\p{Zs}]*[•◦][\\t\\p{Zs}]+(?:Working|Waiting for background terminal)[\\t\\p{Zs}]+\\([0-9]+[hms]"},
-{"id": "turn.progress", "state": "working", "lines": 3, "pattern": "(?m)^esc to cancel(?: {2,}[^\\n]*)?$"},
+{"id": "turn.progress", "state": "working", "lines": 3, "pattern": "(?:^|\\n)─+[\\t\\p{Zs}]*\\nesc to cancel(?: {2,}[^\\n]*)?[\\t\\p{Zs}]*$"},
 {"id": "prompt.ready", "state": "idle-ok", "lines": 8, "pattern": "(?m)^[\\t\\p{Zs}]*[❯›](?:[\\t\\p{Zs}][^\\n]*)?$|^[\\t\\p{Zs}]*>[\\t\\p{Zs}]*$"}]}
