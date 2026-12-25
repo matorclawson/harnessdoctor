@@ -154,3 +154,7 @@ Input: the budget `limit` and kept `age` (`tiny`: less than any one observation,
 ## `server/sign-out-record.json`: "Sign out everywhere" as stored
 
 Input: the owner `record` as `collectors.json` holds it, and a leftover `password` file as `owner-password.json` holds it. Expected: whether that password is `usable`, and the `PasswordEpoch` in the record after it is read and saved (`saved`, 0 when absent). The answer is the same after the record is read again. A release keeps both fields, `PasswordEpoch` and the file's `Epoch`, and their names, so that a rollback to it keeps the sign-out. A record that has lost the field, as a save by a release before 0.5.0 leaves it, takes the old password again.
+
+## `collector/agy-live.json`: what an agy conversation and screen say
+
+Each case has a `kind`. `turn`: a `log` line of a conversation transcript; expected the model `want`, `wantEffort`, `wantTokens` (input plus cache read) and `wantWindow`, the 500000 agy compacts near. `status`: a `log` holding the screen; expected `want` and `wantEffort` from agy's status line. Only Go runs these: the Rust port does not read turns or status lines yet.

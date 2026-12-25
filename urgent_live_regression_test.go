@@ -52,7 +52,7 @@ func TestUrgentArchitectAgyProcessOverridesOldHarness(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := e.prior("architect")
-	if got.CLI != "agy" || got.Usage.Model != "gemini-4-neon-high" || got.State != "working" || got.Window != 0 || got.Usage.Tokens != 0 {
+	if got.CLI != "agy" || got.Usage.Model != "gemini-4-neon-high" || got.State != "working" || got.Window != agyWindow || got.Usage.Tokens != 0 {
 		t.Fatalf("architect: %+v", got)
 	}
 }

@@ -17,8 +17,8 @@ import (
 
 var (
 	// The status line agy draws under its input box, and its older spelling.
-	agyFooter  = regexp.MustCompile(`(?:^|\s)auto · (Gemini [A-Za-z0-9. ]{1,30}?) · (low|medium|high)(?: · |\s*$)`)
-	agyFooterp = regexp.MustCompile(`(?:^|\s)(Gemini [A-Za-z0-9. ]{1,30}?) \((Low|Medium|High)\)\s*$`)
+	agyFooter  = regexp.MustCompile(`(?:^|\s)auto · (Gemini [A-Za-z0-9. ]{1,30}?) · (low|medium|high|xhigh|max)(?: · |\s*$)`)
+	agyFooterp = regexp.MustCompile(`(?:^|\s)(Gemini [A-Za-z0-9. ]{1,30}?) \((Low|Medium|High|Xhigh|Max)\)\s*$`)
 	// Codex draws the model, its level and the folder on one line.
 	codexFooter = regexp.MustCompile(`^\s*(GPT-\d+(?:\.\d+)?(?:[- ][A-Za-z]+)?) (minimal|low|medium|high|xhigh) · [~/]`)
 )
@@ -170,7 +170,7 @@ func agyTurn(path string) (model, effort string, tokens int, at int64, file uint
 			continue
 		}
 		model = modelName(v.Model)
-		for _, level := range []string{"low", "medium", "high"} {
+		for _, level := range []string{"low", "medium", "high", "xhigh", "max"} {
 			if rest, ok := strings.CutSuffix(model, "-"+level); ok {
 				model, effort = rest, level
 				break

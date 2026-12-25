@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// agy compacts a conversation at a little over this many input tokens, and its
+// transcript names no window, so this is the ceiling its context is read against.
+const agyWindow = 500_000
+
 var agyLogPath = regexp.MustCompile(`^(/.+)/\.gemini/antigravity-cli/log/cli-[0-9_]+\.log$`)
 
 // agyLog is the log a process holds open, and the home it lies in. Of several
@@ -111,6 +115,9 @@ func readAgy(ctx context.Context, log transcript, prev Seat, s *Seat) {
 		s.Usage = prev.Usage
 	}
 	s.Started = log.started
+	if s.Window == 0 { // a window set by hand outranks it
+		s.Window = agyWindow
+	}
 	// Only a record not read before counts: one read again must not undo what a
 	// status line has shown since. A new reply counts its context, and names the
 	// model unless a status line has moved the model past it. Times are whole

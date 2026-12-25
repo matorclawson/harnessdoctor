@@ -1,0 +1,8 @@
+[
+ {"name": "agy.turn-context-and-window", "kind": "turn", "log": "{\"type\": \"PLANNER_RESPONSE\", \"model\": \"gemini-4-neon-medium\", \"created_at\": \"2026-12-09T22:02:28Z\", \"input_tokens\": 1200, \"cache_read_tokens\": 250299}", "want": "gemini-4-neon", "wantEffort": "medium", "wantTokens": 251499, "wantWindow": 500000},
+ {"name": "agy.turn-xhigh", "kind": "turn", "log": "{\"type\": \"PLANNER_RESPONSE\", \"model\": \"gemini-4-neon-xhigh\", \"created_at\": \"2026-12-09T22:02:28Z\", \"input_tokens\": 10, \"cache_read_tokens\": 20}", "want": "gemini-4-neon", "wantEffort": "xhigh", "wantTokens": 30, "wantWindow": 500000},
+ {"name": "agy.turn-max", "kind": "turn", "log": "{\"type\": \"PLANNER_RESPONSE\", \"model\": \"gemini-4-neon-max\", \"created_at\": \"2026-12-09T22:02:28Z\", \"input_tokens\": 10, \"cache_read_tokens\": 20}", "want": "gemini-4-neon", "wantEffort": "max", "wantTokens": 30, "wantWindow": 500000},
+ {"name": "agy.status-segments", "kind": "status", "log": "auto · Gemini Neon · high · 1 task(s) · /tasks\n", "want": "gemini-neon", "wantEffort": "high"},
+ {"name": "agy.status-xhigh", "kind": "status", "log": "esc to cancel   auto · Gemini Neon · xhigh\n", "want": "gemini-neon", "wantEffort": "xhigh"},
+ {"name": "agy.status-max", "kind": "status", "log": "? for shortcuts   auto · Gemini Neon · max · 1 task(s)\n", "want": "gemini-neon", "wantEffort": "max"}
+]

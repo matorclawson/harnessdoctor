@@ -147,8 +147,25 @@ func TestContractAgy(t *testing.T) {
 		WantLog          string
 		Stamp            string
 		WantAfterSeconds int64
+		WantEffort       string
+		WantTokens       int
+		WantWindow       int
 	}
 	contractCases(t, "collector/agy.json", &cases)
+	var live []struct {
+		Name, Kind       string
+		Args, Files      []string
+		Log, Want        string
+		WantHome         string
+		WantLog          string
+		Stamp            string
+		WantAfterSeconds int64
+		WantEffort       string
+		WantTokens       int
+		WantWindow       int
+	}
+	contractCases(t, "collector/agy-live.json", &live)
+	cases = append(cases, live...)
 	for _, c := range cases {
 		switch c.Kind {
 		case "model":
@@ -179,6 +196,18 @@ func TestContractAgy(t *testing.T) {
 				if after != c.WantAfterSeconds {
 					t.Errorf("%s: %d", c.Name, after)
 				}
+			}
+		case "turn":
+			path := filepath.Join(t.TempDir(), "transcript.jsonl")
+			write(t, path, c.Log+"\n")
+			var s Seat
+			readAgy(context.Background(), transcript{cli: "agy", talk: path}, Seat{}, &s)
+			if u := s.Usage; u.Model != c.Want || u.Effort != c.WantEffort || u.Tokens != c.WantTokens || s.Window != c.WantWindow {
+				t.Errorf("%s: %q %q %d of %d", c.Name, u.Model, u.Effort, u.Tokens, s.Window)
+			}
+		case "status":
+			if model, effort := statusModel("agy", []byte(c.Log)); model != c.Want || effort != c.WantEffort {
+				t.Errorf("%s: %q %q", c.Name, model, effort)
 			}
 		default:
 			t.Errorf("%s: kind %q", c.Name, c.Kind)
