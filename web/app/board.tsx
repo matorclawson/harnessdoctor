@@ -258,6 +258,9 @@ export default function Board({initial}:{initial:PageData}) {
   // With no reading in any row the column says nothing. It is hidden, not removed: the narrow layout counts cells.
   const mailCell = sessions.some(s => s.Mail && s.State !== 'offline') ? undefined : 'nomail';
   const subset = focus ? attention : sessions;
+  const harnessSubset = subset.filter(s => cli === 'All harnesses' || s.CLI === cli);
+  const harnessAttention = attention.filter(s => cli === 'All harnesses' || s.CLI === cli);
+  const harnessStuck = stuck.filter(s => cli === 'All harnesses' || s.CLI === cli);
   const list = subset.filter(s => (filter === 'stuck' ? stuck.includes(s) : inTab(filter, s.State, !!query)) && (cli === 'All harnesses' || s.CLI === cli) && (s.ID + ' ' + (s.Name||'') + ' ' + s.Host + ' ' + s.CLI + ' ' + (checkoutBySession.get(s.ID)?.repo||'') + ' ' + (checkoutBySession.get(s.ID)?.branch||'') + ' ' + names[s.State]).toLowerCase().includes(query.toLowerCase())).sort((a, b) => {
     const priority = (s: Session) => ({ attention: 0, unknown: 1, working: 2, 'idle-ok': 3, stopped: 5 }[band(s.State)] ?? 4);
     // Never seen active goes last, whichever way round.
@@ -270,8 +273,8 @@ export default function Board({initial}:{initial:PageData}) {
     return (direction === 'desc' ? -ascending : ascending) || label(a).localeCompare(label(b));
   });
   // One pill for each reason a session needs attention, the most frequent first. A chosen pill stays while it is empty.
-  const reasonPills=([...new Set([...attention.map(s=>s.State),...(filter in advice?[filter]:[])])].map(v=>[v,names[v],attention.filter(s=>s.State===v).length] as [string,string,number]).sort((a,b)=>b[2]-a[2]||a[1].localeCompare(b[1])))
-    .concat(!focus&&(stuck.length>0||filter==='stuck')?[['stuck','Screen not recognized',stuck.length]]:[]);
+  const reasonPills=([...new Set([...harnessAttention.map(s=>s.State),...(filter in advice?[filter]:[])])].map(v=>[v,names[v],harnessAttention.filter(s=>s.State===v).length] as [string,string,number]).sort((a,b)=>b[2]-a[2]||a[1].localeCompare(b[1])))
+    .concat(!focus&&(harnessStuck.length>0||filter==='stuck')?[['stuck','Screen not recognized',harnessStuck.length]]:[]);
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
   const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs attention' : 'Sessions';
   // The trail follows the address: each parent is a link, and the last names what is open.
@@ -382,7 +385,7 @@ export default function Board({initial}:{initial:PageData}) {
           </label>
         </div>
         {query && <p className="search-filter" role="status">Search: <strong>{query}</strong> · Filtered: {list.length} of {subset.length} <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }}>Clear search</button></p>}
-        <div className="tabs" role="group" aria-label="Filter by state">{(focus?[['all','All']]:[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])]).map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{subset.filter(s=>inTab(v,s.State,false)).length}</small></button>)}
+        <div className="tabs" role="group" aria-label="Filter by state">{(focus?[['all','All']]:[['all', 'All sessions'], ['attention', 'Needs attention'], ['working', 'Working'], ['idle-ok', 'Idle'], ...(sessions.some(s => s.State === 'unknown') ? [['unknown', 'Unknown']] : []), ...(filter === 'stopped' || sessions.some(s => s.State === 'gone') ? [['stopped', 'Stopped']] : []), ...(filter === 'offline' || sessions.some(s => s.State === 'offline') ? [['offline', 'Offline']] : [])]).map(([v, l]) => <button aria-pressed={filter === v} onClick={() => setFilter(v)} key={v}>{l} <small>{harnessSubset.filter(s=>inTab(v,s.State,false)).length}</small></button>)}
           {reasonPills.map(([v,l,n])=><button className="reasonpill" aria-pressed={filter === v} onClick={() => setFilter(filter===v?'all':v)} title={v==='stuck'?'Unknown for 3 minutes or more because the screen is not recognized':undefined} key={v}>{l} <small>{n}</small></button>)}</div>
         {list.length ? <div className="tablewrap">
           <table>
