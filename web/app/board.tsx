@@ -429,6 +429,11 @@ function SessionView({ d, doing, t, checkout }: {
   d: Detail;
   t: number;
 }) {
+  const history = [...(d.History || [])].reverse().map((h, i) => <div className="transition" key={i}>
+    <time>{clock(h.At)}</time>
+    <Badge s={h.State} />
+    <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
+  </div>);
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} />{s.CLI} · {s.Host}</div>
@@ -451,10 +456,7 @@ function SessionView({ d, doing, t, checkout }: {
       <h2>Latest observation</h2>{!!s.ProcessCount && <p>{s.ProcessCount} processes in the pane tree · {((s.CPUTimeMS || 0) / 1000).toFixed(1)} s of accumulated CPU time</p>}<p>{s.Usage.Latency ? `Last measured turn · ${(s.Usage.Latency / 1000).toFixed(1)} s` : "Turn latency unavailable"} · {s.Mail?.Oldest ? `Oldest unanswered message · ${age(s.Mail.Oldest, t)}` : "Message age unavailable"}</p>
     </section>}
     <section className="panel setting">
-      <h2>Status history</h2>{[...(d.History || [])].reverse().map((h, i) => <div className="transition" key={i}>
-        <time>{clock(h.At)}</time>
-        <Badge s={h.State} />
-        <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
-      </div>)}</section>
+      <h2>Status history</h2>{history.slice(0, 10)}
+      {history.length > 10 && <details><summary>Show {history.length - 10} older transitions</summary>{history.slice(10)}</details>}</section>
   </>;
 }
