@@ -150,6 +150,14 @@ fn bottom(screen: &str, n: usize) -> String {
     kept.join("\n")
 }
 
+/// What tells one screen from another without keeping it: the first 12 bytes
+/// of its SHA-256, in hex. Of the captured bytes, as `classify` in `model.go`.
+pub fn hash(screen: &[u8]) -> String {
+    let mut hex = crate::sha256::hex(screen);
+    hex.truncate(24);
+    hex
+}
+
 /// The state and ID of the first rule that matches.
 pub fn classify<'a>(rules: &'a [Rule], screen: &str) -> (&'a str, &'a str) {
     for rule in rules {

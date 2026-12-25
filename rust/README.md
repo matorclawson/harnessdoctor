@@ -12,17 +12,17 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 4 | `harnessdoctor-census` | the activity line: cleaning text, what a transcript entry says, reading a transcript from its end (`activity`), with its own small regex matcher | the consent steps, which are the server's (`consent` cases) |
 | 5 | `harnessdoctor-census` | what a transcript line says of context and turns: tokens, window, latency, model, level, version (`parse_usage`; `session_facts` now runs on it) | reading the transcript files and finding them |
 | 6 | `harnessdoctor-census` | following a transcript by offset: whole lines, the 4 MiB sweep, long lines passed over, the Codex start version (`tail`) | finding which transcript a process runs |
-| 7 | `harnessdoctor-census` | what a screen says by the rules file (`screen::classify`, `screen-rules` cases), with the matcher extended to what `config/rules.json` uses | reading the rules file (row 8), the screen hash, capturing the screen |
-| 8 | `harnessdoctor-census` | reading a rules file (`screen::load`, `rules-file` cases), with its own JSON reader, and from disk within a size limit (`screen::load_file`) | choosing which file, the screen hash, capturing the screen |
+| 7 | `harnessdoctor-census` | what a screen says by the rules file (`screen::classify`, `screen-rules` cases) and its hash (`screen::hash`), with the matcher extended to what `config/rules.json` uses | reading the rules file (row 8), capturing the screen |
+| 8 | `harnessdoctor-census` | reading a rules file (`screen::load`, `rules-file` cases), with its own JSON reader, and from disk within a size limit (`screen::load_file`) | choosing which file, capturing the screen |
 | 9 | `harnessdoctor-census` | which pane each inventory row is in (`places::locate`, `places` cases) | |
 | 10 | `harnessdoctor-census` | what a row shows while its transcript cannot be looked up (`lookup`, `lookup` cases) | the lookup itself and reading what it finds |
 | 11 | `harnessdoctor-census` | reading a mail-counts answer (`mail::parse`, the parsing part of the `mail` cases) | asking for it and keeping it |
 | 12 | `harnessdoctor-census` | what is flagged on a session that was read: unanswered mail and a heavy context (`flags::flag`; `flags` cases and the states in `mail` cases) | the collector that supplies what it judges |
 | 13 | `harnessdoctor-census` | a reading set against the one before: last activity, time in state, loops, and times held through failed readings (`times::derive`, `times::Holds`; `times` cases) | keeping the held times across a restart |
 | 14 | `harnessdoctor-census` | which rows move to where their sessions were found (`records::moves`, `records` cases) and the rule of a screen that could not be captured (`captures` cases) | writing the inventory file, and capturing |
-| 15 | `harnessdoctor-census` | keeping an inventory in step with its tmux server (`follow::follow`, `follow` cases) | reading and writing the file, listing tmux, the ID of an added row |
+| 15 | `harnessdoctor-census` | keeping an inventory in step with its tmux server (`follow::follow`, `follow` cases) and naming an added row (`follow::followed_id`) | reading and writing the file, listing tmux |
 | 16 | `harnessdoctor-census` | what a sweep and the process table say of each row, moving it to where its harness runs (`liveness::judge`, `liveness` cases) | listing tmux, reading the table and the screens |
-| 17 | `harnessdoctor-census` | what an `agy` process shows: its model, which log it holds open, and the account and quota in that log, read from a regular file the account owns (`agy::{model,log,contents,read}`, `agy` cases) | the local time zone, the conversation record and filling the row |
+| 17 | `harnessdoctor-census` | what an `agy` process shows: its model, which log it holds open, and the account and quota in that log, read from a regular file the account owns, and what the row then shows, where figures are only those of a process whose start was known (`agy::{model,log,contents,read,fill}`, `agy` cases) | the local time zone and the conversation record |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
