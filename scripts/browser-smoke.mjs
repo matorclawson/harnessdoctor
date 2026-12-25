@@ -32,6 +32,19 @@ try {
   await page.getByPlaceholder('Search sessions…').fill('no-such-seat');
   await page.getByText('No matching sessions').waitFor();
   await page.getByRole('button',{name:'Clear filters'}).click();
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  const results=page.getByRole('dialog').getByRole('listbox');
+  const selected=results.getByRole('option',{selected:true});
+  await selected.first().waitFor();
+  const first=await selected.getAttribute('id');
+  const resultCount=await results.getByRole('option').count();
+  for(let i=1;i<resultCount;i++)await page.keyboard.press('ArrowDown');
+  const last=await selected.evaluate(row=>({bottom:row.getBoundingClientRect().bottom, listBottom:row.parentElement.getBoundingClientRect().bottom, scrollTop:row.parentElement.scrollTop}));
+  if(last.scrollTop===0||last.bottom>last.listBottom+1)throw Error('last palette result is outside the scroll viewport');
+  await page.keyboard.press('ArrowDown');
+  const wrapped=await selected.evaluate(row=>({id:row.id,top:row.getBoundingClientRect().top,listTop:row.parentElement.getBoundingClientRect().top}));
+  if(wrapped.id!==first||wrapped.top<wrapped.listTop-1)throw Error('palette wrap did not reveal the first result');
+  await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('link',{name:'Repositories',exact:true}).click();
   await page.getByRole('heading',{name:'Repositories',exact:true}).waitFor();
@@ -89,5 +102,5 @@ try {
   }
   await plain.close();
   if(errors.length)throw Error(errors.join(','));
-  console.log('PASS HTML direct loads with JavaScript disabled, full document navigation, reload, Back/Forward, filters, old bookmarks, HTTP 404s; desktop, six sessions needing attention, detail, appearance persistence, 390px mobile navigation, overflow, search, reset, repository overview, worktree → session → repository navigation and browser errors');
+  console.log('PASS HTML direct loads with JavaScript disabled, full document navigation, reload, Back/Forward, filters, old bookmarks, HTTP 404s; desktop, six sessions needing attention, detail, appearance persistence, 390px mobile navigation, overflow, search, reset, keyboard palette scrolling and wrap, repository overview, worktree → session → repository navigation and browser errors');
 } finally { await browser.close() }
