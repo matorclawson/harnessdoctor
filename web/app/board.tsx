@@ -411,7 +411,7 @@ export default function Board({initial}:{initial:PageData}) {
               </td>
             </tr>)}</tbody>
           </table>
-        </div> : !focus&&health.split&&health.collectors===0&&!sessions.length ? null /* the panel above already says to connect a machine */ : <section className="empty">
+        </div> : !focus&&health.split&&health.collectors===0&&!sessions.length&&!query&&filter==='all'&&cli==='All harnesses' ? null /* the panel above already says to connect a machine */ : <section className="empty">
           <img src="/brand/searching.webp" alt="" />
           <h2>{status !== 'Connected' ? 'Loading…' : !sessions.length ? (health.devices==='amber' ? 'Loading…' : 'Waiting for the first session') : focus && !attention.length ? 'No sessions need attention' : 'No matching sessions'}</h2>{!sessions.length&&<p><a href={health.split&&health.collectors===0?'/connect':'/start'}>{health.split&&health.collectors===0?'Connect your first machine →':'Connect your first session →'}</a></p>}{(query || filter !== 'all' || cli !== 'All harnesses') && <button onClick={reset}>Clear filters</button>}</section>}</>}</div>
     </main>
