@@ -154,8 +154,10 @@ small{font-size:max(12px,.833em)}small code{font-size:inherit}
 /* A session name has no breaks of its own: it wraps inside its card. */
 .setting p{overflow-wrap:anywhere}
 /* A narrow desktop shows less, not wrapped or scrolled: no second lines under a session's state and model, and fewer
-   repository figures. A wider window shows them all. */
+   repository figures, never the one the table is sorted by. A wider window shows them all. */
 @media(min-width:581px) and (max-width:1100px){
 td .read,td .why{display:none}td:nth-child(3){overflow-wrap:anywhere}th,.repotable th,.repotable td{padding-left:4px;padding-right:4px}
-.repotable [data-col=merged],.repotable [data-col=onGitHub],.repotable [data-col=mergedAt],.repotable [data-col=copies],.repotable [data-col=worktrees],.repotable [data-col=idle]{display:none}
+.repotable [data-col=merged]:not([data-sorted]),.repotable [data-col=onGitHub]:not([data-sorted]),.repotable [data-col=mergedAt]:not([data-sorted]),.repotable [data-col=copies]:not([data-sorted]),.repotable [data-col=worktrees]:not([data-sorted]),.repotable [data-col=idle]:not([data-sorted]){display:none}
+/* A sorted column that would be left out takes the place of Local branches. */
+.repotable:has([data-col=merged][data-sorted],[data-col=onGitHub][data-sorted],[data-col=mergedAt][data-sorted],[data-col=copies][data-sorted],[data-col=worktrees][data-sorted],[data-col=idle][data-sorted]) [data-col=branches]{display:none}
 .repotable td strong{overflow-wrap:anywhere;white-space:normal}}
