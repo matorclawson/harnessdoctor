@@ -14,7 +14,12 @@ func TestLegacyCutoverResumesAtEitherRename(t *testing.T) {
 	for _, failure := range []string{"first sync", "second rename", "second sync", "final sync"} {
 		t.Run(failure, func(t *testing.T) {
 			ctx := context.Background()
-			parent := t.TempDir()
+			// A freeze names its source with links resolved, and on macOS the
+			// temporary folder can be reached through one.
+			parent, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
 			source := filepath.Join(parent, "outbox")
 			archive := filepath.Join(parent, "archive")
 			q, err := openOutbox(ctx, source, 1<<20, time.Hour)
