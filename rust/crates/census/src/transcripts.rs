@@ -3,7 +3,7 @@
 //! open. An `agy` process is read by [`crate::agy`].
 //!
 //! Stricter than Go about a session record: it must be one JSON value of UTF-8
-//! with each of its names once. The home folder is a path, where Go reads any
+//! that gives none of the three names read here twice. The home folder is a path, where Go reads any
 //! pattern characters in it as a pattern.
 
 use std::fs;
@@ -88,11 +88,12 @@ fn folders(home: &Path, usual: &str) -> (PathBuf, Vec<PathBuf>) {
 fn codex_stores(home: &Path) -> Vec<PathBuf> {
     let (usual, further) = folders(home, ".codex");
     let mut stores = vec![usual.join("sessions")];
+    // Listed, as Go's pattern does: asking for the name would also find
+    // `Sessions` on a file system that ignores case.
     stores.extend(
         further
             .iter()
-            .map(|dir| dir.join("sessions"))
-            .filter(|store| fs::symlink_metadata(store).is_ok()),
+            .flat_map(|dir| entries(dir, |name| name == b"sessions")),
     );
     stores
 }

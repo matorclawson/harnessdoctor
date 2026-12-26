@@ -493,6 +493,25 @@
   }
  },
  {
+  "name": "transcripts.codex-further-store-under-another-case",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".codex-work/Sessions/rollout-a.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [
+   ".codex-work/Sessions/rollout-a.jsonl"
+  ],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
   "name": "transcripts.codex-start-time-unread",
   "cli": "Codex",
   "pid": 42,
