@@ -282,6 +282,9 @@ fn rules(tz: &str, last: i64, t: i64) -> Option<Span> {
         return None;
     }
 
+    // Go's sums, kept though they look wrong: `t % DAY` is negative before
+    // 1970 while the day is rounded down, and the last span below ends after
+    // 365 days in a leap year too. Cases `zone.before-1970.*` hold the first.
     let days = t.div_euclid(DAY);
     let year = civil_year(days);
     let into = (days - days_from_civil(year, 1, 1)) * DAY + t % DAY;
