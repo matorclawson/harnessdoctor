@@ -162,3 +162,7 @@ Each case has a `kind`. `turn`: a `log` line of a conversation record; expected 
 ## `collector/transcripts.json`: which transcript a harness process writes
 
 Input: the `files` of a home folder by path with their contents, the symbolic `links` in it (path to target), one process (`cli`, `pid`, `began` in Unix seconds, null when its start could not be read) and the files it holds `open`. All paths are written from the home folder, a link's target too. Expected: the transcript's `path` and the `config` folder its harness is configured from, both `""` when none, the `started` time, and `unknown`, true when the lookup could not be made. Two records or two transcripts decide nothing, and a transcript must be a file of the account, no link, inside a store.
+
+## `collector/shared.json`: a transcript two rows would show
+
+Input: the `files` of a home folder, the symbolic `links` and `hard` links in it (path to target), the logs `configured` for rows, and the transcript `found` for each other row (`cli`, `path`), all paths from the home folder. Expected: the rows that keep their found transcript. It must be a file of the account, no link, in a store of its harness, and no other row's, told by the file and not by the path; a configured log keeps its file.

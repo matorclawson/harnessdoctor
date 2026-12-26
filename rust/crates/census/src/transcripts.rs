@@ -6,8 +6,10 @@
 //! that gives none of the three names read here twice. The home folder is a path, where Go reads any
 //! pattern characters in it as a pattern.
 
-use std::fs;
+use std::collections::BTreeMap;
+use std::fs::{self, File};
 use std::io::Read as _;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::json::{self, Read};
@@ -193,4 +195,73 @@ fn codex_config(stores: &[PathBuf], path: &Path) -> Option<PathBuf> {
         Some(_) => None,
         None => first.parent().map(Path::to_path_buf),
     }
+}
+
+/// A file told by what it is: its device and inode.
+pub type Identity = (u64, u64);
+
+/// A transcript found for a row, whose format it is, and whose account's stores
+/// it was found in.
+pub struct Held<'a> {
+    pub cli: &'a str,
+    pub home: &'a Path,
+    pub path: &'a Path,
+}
+
+fn stores(cli: &str, home: &Path) -> Vec<PathBuf> {
+    match cli {
+        "Claude Code" => {
+            let (usual, further) = folders(home, ".claude");
+            std::iter::once(usual)
+                .chain(further)
+                .map(|dir| dir.join("projects"))
+                .collect()
+        }
+        "Codex" => codex_stores(home),
+        "agy" => vec![home.join(".gemini/antigravity-cli/log")],
+        _ => Vec::new(),
+    }
+}
+
+/// Opens a found transcript, checking that the file now open is the one that
+/// lies in a store, since a folder on the way can have changed since it was
+/// found. With `told`, it must also be that file: `openTranscript`.
+pub fn open(held: &Held, told: Option<Identity>, account: u32) -> Option<(File, Identity)> {
+    let (file, opened) = crate::agy::open_own(held.path, account)?;
+    let real = fs::canonicalize(held.path).ok()?;
+    let stored = stores(held.cli, held.home)
+        .iter()
+        .any(|store| within(&real, store));
+    let there = fs::symlink_metadata(&real).ok()?;
+    let now = (opened.dev(), opened.ino());
+    let same = (there.dev(), there.ino()) == now && told.is_none_or(|told| told == now);
+    (stored && same).then_some((file, now))
+}
+
+/// The rows of `found` whose transcript no other row would show, however each
+/// came by it, with the file each was told to be. A `configured` log keeps its
+/// file. `unshared` of `logs.go`, without the deadline that keeps a file system
+/// that does not answer from holding up the caller.
+pub fn unshared<'a>(
+    found: &BTreeMap<&'a str, Held>,
+    configured: &[PathBuf],
+    account: u32,
+) -> BTreeMap<&'a str, Identity> {
+    let mut rows: BTreeMap<Identity, usize> = BTreeMap::new();
+    for log in configured {
+        if let Ok(meta) = fs::metadata(log) {
+            *rows.entry((meta.dev(), meta.ino())).or_default() += 2;
+        }
+    }
+    let files: BTreeMap<&str, Identity> = found
+        .iter()
+        .filter_map(|(&row, held)| Some((row, open(held, None, account)?.1)))
+        .collect();
+    for file in files.values() {
+        *rows.entry(*file).or_default() += 1;
+    }
+    files
+        .into_iter()
+        .filter(|(_, file)| rows[file] == 1)
+        .collect()
 }
