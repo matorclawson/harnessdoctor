@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func contractCases(t *testing.T, name string, v any) {
@@ -348,5 +349,57 @@ func TestFailedSaveIsRetried(t *testing.T) {
 	b, err := os.ReadFile(h.path)
 	if err != nil || !strings.Contains(string(b), `"Since":100`) {
 		t.Fatal(err, string(b))
+	}
+}
+
+func TestContractTranscripts(t *testing.T) {
+	var cases []struct {
+		Name, CLI    string
+		PID          int
+		Began        *int64
+		Files, Links map[string]string
+		Open         []string
+		Want         struct {
+			Path, Config string
+			Started      int64
+			Unknown      bool
+		}
+	}
+	contractCases(t, "collector/transcripts.json", &cases)
+	for _, c := range cases {
+		home := t.TempDir()
+		at := func(path string) string {
+			if path == "" {
+				return ""
+			}
+			return filepath.Join(home, path)
+		}
+		make := func(path string, f func(string) error) {
+			err := os.MkdirAll(filepath.Dir(at(path)), 0o700)
+			if err == nil {
+				err = f(at(path))
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for path, content := range c.Files {
+			make(path, func(p string) error { return os.WriteFile(p, []byte(content), 0o600) })
+		}
+		for path, target := range c.Links {
+			make(path, func(p string) error { return os.Symlink(at(target), p) })
+		}
+		began := map[int]time.Time{}
+		if c.Began != nil {
+			began[c.PID] = time.Unix(*c.Began, 0)
+		}
+		var open []string
+		for _, path := range c.Open {
+			open = append(open, at(path))
+		}
+		got := logOf(home, censusHarness{CLI: c.CLI, PID: c.PID}, began, map[int][]string{c.PID: open})
+		if got.path != at(c.Want.Path) || got.config != at(c.Want.Config) || got.started != c.Want.Started || got.unknown != c.Want.Unknown {
+			t.Errorf("%s: path %q config %q started %d unknown %v, want %+v", c.Name, got.path, got.config, got.started, got.unknown, c.Want)
+		}
 	}
 }

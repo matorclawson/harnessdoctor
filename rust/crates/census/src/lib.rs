@@ -24,6 +24,7 @@ mod sha256;
 pub mod status;
 pub mod tail;
 pub mod times;
+pub mod transcripts;
 mod unicode;
 pub mod usage;
 pub mod zone;

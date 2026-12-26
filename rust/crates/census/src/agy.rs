@@ -39,7 +39,7 @@ pub struct Contents {
 }
 
 /// Opens `path` only if it is a regular file, not a link, that `account` owns.
-fn open_own(path: &Path, account: u32) -> Option<(File, std::fs::Metadata)> {
+pub(crate) fn open_own(path: &Path, account: u32) -> Option<(File, std::fs::Metadata)> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(OWN_FILE)
