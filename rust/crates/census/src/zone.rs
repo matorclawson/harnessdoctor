@@ -70,9 +70,16 @@ impl Zone {
     /// A zone file (TZif, RFC 8536). Leap seconds are passed over, as Go does.
     pub fn parse(data: &[u8]) -> Option<Zone> {
         let mut rest = data;
-        let (version, mut counts) = header(&mut rest)?;
+        let head = take(&mut rest, 20)?;
+        // No other version is read, as Go reads none.
+        let twice = match (&head[..4], head[4]) {
+            (b"TZif", 0) => false,
+            (b"TZif", b'2' | b'3') => true,
+            _ => return None,
+        };
+        let mut counts = header_counts(&mut rest)?;
         let mut size = 4;
-        if version != 0 {
+        if twice {
             // The 32-bit data comes first and says nothing the rest does not.
             let [utc, std, leap, times, types, chars] = counts;
             take(&mut rest, times.checked_mul(5)?)?;
@@ -80,7 +87,9 @@ impl Zone {
             take(&mut rest, chars)?;
             take(&mut rest, leap.checked_mul(8)?)?;
             take(&mut rest, std.checked_add(utc)?)?;
-            counts = header(&mut rest)?.1;
+            // Go passes over the second header's name and version unread.
+            take(&mut rest, 20)?;
+            counts = header_counts(&mut rest)?;
             size = 8;
         }
         let [utc, std, leap, times, types, chars] = counts;
@@ -110,7 +119,11 @@ impl Zone {
             changes.push((i64::MIN, 0));
         }
         let extend = match rest {
-            [b'\n', inner @ .., b'\n'] => String::from_utf8_lossy(inner).into_owned(),
+            // A byte stays one byte: a name's length is counted in them.
+            [b'\n', inner @ .., b'\n'] => inner
+                .iter()
+                .map(|&b| if b.is_ascii() { char::from(b) } else { '?' })
+                .collect(),
             _ => String::new(),
         };
         Some(Zone {
@@ -191,18 +204,14 @@ impl Zone {
     }
 }
 
-/// The version and the six counts of a header: UTC flags, standard flags, leap
-/// seconds, changes, types and name bytes.
-fn header(rest: &mut &[u8]) -> Option<(u8, [usize; 6])> {
-    let h = take(rest, 44)?;
-    if &h[..4] != b"TZif" {
-        return None;
-    }
+/// The six counts of a header: UTC flags, standard flags, leap seconds,
+/// changes, types and name bytes.
+fn header_counts(rest: &mut &[u8]) -> Option<[usize; 6]> {
     let mut counts = [0; 6];
-    for (count, bytes) in counts.iter_mut().zip(h[20..].as_chunks::<4>().0) {
+    for (count, bytes) in counts.iter_mut().zip(take(rest, 24)?.as_chunks::<4>().0) {
         *count = usize::try_from(signed(bytes)).ok()?;
     }
-    Some((h[4], counts))
+    Some(counts)
 }
 
 fn take<'a>(rest: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {

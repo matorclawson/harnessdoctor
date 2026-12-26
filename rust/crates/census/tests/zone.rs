@@ -1,6 +1,7 @@
 //! `contracts/v1/collector/zone.json`: what Unix time a local time is, in a
 //! zone given as the bytes of its file. The expected values are what Go 1.27's
-//! `time.LoadLocationFromTZData` and `time.Date` give.
+//! `time.LoadLocationFromTZData` and `time.Date` give; none where Go reads no
+//! zone.
 
 mod json;
 
@@ -24,7 +25,13 @@ fn zone_cases() {
     assert!(!cases.list().is_empty());
     for case in cases.list() {
         let name = case["name"].text();
-        let zone = Zone::parse(&bytes(case["file"].text())).unwrap();
+        let zone = Zone::parse(&bytes(case["file"].text()));
+        // A case with no time is a file that is not read.
+        if case["want"] == json::Json::Null {
+            assert_eq!(zone, None, "{name}");
+            continue;
+        }
+        let zone = zone.unwrap_or_else(|| panic!("{name}: not read"));
         let s = case["stamp"].list();
         let part = |i: usize| s[i].number();
         let stamp = Stamp {
