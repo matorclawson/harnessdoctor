@@ -1,0 +1,532 @@
+[
+ {
+  "name": "transcripts.claude-usual-folder",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl",
+   "config": ".claude",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-further-folder",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude-work/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude-work/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": ".claude-work/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl",
+   "config": ".claude-work",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-folder-one-down",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude-team/two/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude-team/two/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": ".claude-team/two/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl",
+   "config": ".claude-team/two",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-record-and-field-names-in-any-case",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"PID\":42,\"sessionid\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl",
+   "config": ".claude",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-session-begun-in-the-second-the-process-did",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl",
+   "config": ".claude",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-record-of-an-earlier-process",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":1999999}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-record-of-another-pid",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":43,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-pid-as-text",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":\"42\",\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-session-id-of-the-wrong-shape",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"abc\",\"startedAt\":2000000}",
+   ".claude/projects/proj/abc.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-record-that-is-not-json",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-two-records-decide-nothing",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n",
+   ".claude-work/sessions/42.json": "{\"pid\":42,\"sessionId\":\"99999999-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude-work/projects/proj/99999999-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-two-transcripts-decide-nothing",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n",
+   ".claude/projects/other/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-no-transcript-yet",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-record-that-is-a-link",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   "kept.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {
+   ".claude/sessions/42.json": "kept.json"
+  },
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-transcript-that-is-a-link",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/kept": "{}\n"
+  },
+  "links": {
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": ".claude/projects/proj/kept"
+  },
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-project-linked-outside-every-store",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   "elsewhere/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {
+   ".claude/projects/proj": "elsewhere"
+  },
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-projects-shared-by-a-link",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude-work/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {
+   ".claude-work/projects": ".claude/projects"
+  },
+  "open": [],
+  "want": {
+   "path": ".claude-work/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl",
+   "config": ".claude-work",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.claude-start-time-unread",
+  "cli": "Claude Code",
+  "pid": 42,
+  "began": null,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 0,
+   "unknown": true
+  }
+ },
+ {
+  "name": "transcripts.codex-the-rollout-held-open",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".codex/sessions/2026/rollout-a.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [
+   ".codex/sessions/2026/rollout-a.jsonl"
+  ],
+  "want": {
+   "path": ".codex/sessions/2026/rollout-a.jsonl",
+   "config": ".codex",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.codex-further-folder",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".codex-work/sessions/rollout-a.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [
+   ".codex-work/sessions/rollout-a.jsonl"
+  ],
+  "want": {
+   "path": ".codex-work/sessions/rollout-a.jsonl",
+   "config": ".codex-work",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.codex-one-rollout-held-twice",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".codex/sessions/2026/rollout-a.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [
+   ".codex/sessions/2026/rollout-a.jsonl",
+   ".codex/sessions/2026/rollout-a.jsonl"
+  ],
+  "want": {
+   "path": ".codex/sessions/2026/rollout-a.jsonl",
+   "config": ".codex",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.codex-two-rollouts-decide-nothing",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".codex/sessions/2026/rollout-a.jsonl": "{}\n",
+   ".codex/sessions/2026/rollout-b.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [
+   ".codex/sessions/2026/rollout-a.jsonl",
+   ".codex/sessions/2026/rollout-b.jsonl"
+  ],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.codex-rollout-outside-every-store",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   "rollout-a.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [
+   "rollout-a.jsonl"
+  ],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.codex-other-files-held-open",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".codex/sessions/2026/rollout-a.jsonl": "{}\n",
+   ".codex/sessions/2026/history.jsonl": "{}\n",
+   ".codex/sessions/2026/rollout-a.json": "{}\n"
+  },
+  "links": {},
+  "open": [
+   ".codex/sessions/2026/history.jsonl",
+   ".codex/sessions/2026/rollout-a.json",
+   ".codex/sessions/2026/rollout-a.jsonl"
+  ],
+  "want": {
+   "path": ".codex/sessions/2026/rollout-a.jsonl",
+   "config": ".codex",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.codex-rollout-that-is-gone",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {},
+  "links": {},
+  "open": [
+   ".codex/sessions/2026/rollout-a.jsonl"
+  ],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.codex-store-shared-by-a-link-names-no-folder",
+  "cli": "Codex",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".codex/sessions/2026/rollout-a.jsonl": "{}\n"
+  },
+  "links": {
+   ".codex-work/sessions": ".codex/sessions"
+  },
+  "open": [
+   ".codex/sessions/2026/rollout-a.jsonl"
+  ],
+  "want": {
+   "path": ".codex/sessions/2026/rollout-a.jsonl",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.codex-start-time-unread",
+  "cli": "Codex",
+  "pid": 42,
+  "began": null,
+  "files": {
+   ".codex/sessions/2026/rollout-a.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [
+   ".codex/sessions/2026/rollout-a.jsonl"
+  ],
+  "want": {
+   "path": ".codex/sessions/2026/rollout-a.jsonl",
+   "config": ".codex",
+   "started": 0,
+   "unknown": false
+  }
+ },
+ {
+  "name": "transcripts.agy-is-not-looked-up-here",
+  "cli": "agy",
+  "pid": 42,
+  "began": 2000,
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\":42,\"sessionId\":\"0123abcd-0123-4567-89ab-0123456789ab\",\"startedAt\":2000000}",
+   ".claude/projects/proj/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{}\n"
+  },
+  "links": {},
+  "open": [],
+  "want": {
+   "path": "",
+   "config": "",
+   "started": 2000,
+   "unknown": false
+  }
+ }
+]

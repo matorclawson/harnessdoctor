@@ -158,3 +158,7 @@ Input: the owner `record` as `collectors.json` holds it, and a leftover `passwor
 ## `collector/agy-live.json`: what an agy conversation and a status line say
 
 Each case has a `kind`. `turn`: a `log` line of a conversation record; expected the model `want`, `wantEffort`, `wantTokens` (input plus cache read), empty and zero when the line is no reply, and `wantWindow`, the 500000 `agy` compacts near. `status`: a `log` holding the screen of harness `cli`; expected `want` and `wantEffort` from its status line. `shown`: as `status`, on a row that already has `model` and `effort`; expected what it then shows. Only the Rust port runs these: the Go program does not read `xhigh` or `max` from `agy`, nor give it a window.
+
+## `collector/transcripts.json`: which transcript a harness process writes
+
+Input: the `files` of a home folder by path with their contents, the symbolic `links` in it (path to target), one process (`cli`, `pid`, `began` in Unix seconds, null when its start could not be read) and the files it holds `open`. All paths are written from the home folder, a link's target too. Expected: the transcript's `path` and the `config` folder its harness is configured from, both `""` when none, the `started` time, and `unknown`, true when the lookup could not be made. Two records or two transcripts decide nothing, and a transcript must be a file of the account, no link, inside a store.
