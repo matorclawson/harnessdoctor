@@ -2,6 +2,11 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.6.5 · 26 December 2026
+
+- A release carries `health.json` (status, version, commit and release time), and [DEPLOYMENT.md](DEPLOYMENT.md#health-endpoint) shows how a Caddy front serves it at `GET /health` while the server answers. The server itself has no new route.
+- The Rust port reads the local time zone as Go does. Nothing that ships uses it yet.
+
 ## 0.6.4 · 25 December 2026
 
 - The web app has a new look: warm paper and ink, a dark theme, its own fonts and a dark side rail. Light is now the default, and the theme switch is in the top bar.

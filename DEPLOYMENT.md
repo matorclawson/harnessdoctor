@@ -264,6 +264,35 @@ then `sudo systemctl enable --now harnessdoctor-upgrade-apply.path`. On macOS, `
 
 The job refuses, and says so on the page, a request that is not exactly the shape the server writes, a release that is not newer than the one running, a download that does not match its `SHA256SUMS`, and any file that is a link or belongs to an account other than the one that owns the data directory. Two requests make one upgrade, and a second job waits for the first.
 
+## Health endpoint
+
+A release of 0.6.5 or later carries `health.json`:
+
+```json
+{"status":"ok","version":"v0.6.5","commit":"<40-character commit>","released_at":"2026-12-26T00:00:00Z"}
+```
+
+`released_at` is the time of the tagged commit. The server itself has no `/health` route: a reverse proxy on the server host serves the file, and only while the server answers. With Caddy, in the site's block, for a [managed install](#install-the-server-so-it-can-be-upgraded) under `/opt/harnessdoctor` (use your own install's directory if it differs):
+
+**Run as:** an administrator · **Where:** the server · **sudo:** yes, to edit the Caddyfile and reload
+
+```
+handle /health {
+	rewrite * /api/version
+	reverse_proxy 127.0.0.1:8812 {
+		@up status 200
+		handle_response @up {
+			root * /opt/harnessdoctor/current
+			rewrite * /health.json
+			header Cache-Control no-store
+			file_server
+		}
+	}
+}
+```
+
+`GET /health` then answers 200 with the file of the release that `current` links to, so an upgrade or a rollback changes it with no edit. When the server is down, Caddy answers with its own error. The portable monitor, and a server reached without such a proxy, have no `/health`.
+
 ## Delivery and operations
 
 The collector samples every six seconds by default. Set `--interval` to change this. It shares a tmux inventory, batched captures and process census across sessions. Repository scanning is off by default (`harnessdoctor repositories on` turns it on) and runs within the budget in [Using Harnessdoctor](docs/using.md#monitor-repository-work). Load test, on a build host: `HD_LOAD=1 go test -run TestRepositoryLoad -v -timeout 20m`. Capture text, local paths, changed filenames and process arguments stay on the collector. Wire observations contain session IDs, tmux session names where a collector follows its tmux server or discovers sessions (which adds the seat names of mail listeners), classification identifiers, fingerprints, counters, timestamps and Git identifiers, and for a session whose transcript is read its harness version, model, reasoning level and configuration folder (from `~`), plus the folder's config email only with `"configEmail": true`. Usage file identity and byte offsets stay in the collector's durable delivery checkpoints.

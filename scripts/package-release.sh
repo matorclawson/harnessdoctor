@@ -17,6 +17,10 @@ for platform in linux-amd64 linux-arm64 darwin-arm64; do
  cp "$root/bin/harnessdoctor-$platform" "$dest/$name-collector-$platform"
 done
 cp -R web/out "$root/web/"
+# What a reverse proxy serves at /health (DEPLOYMENT.md). released_at is the time
+# of the tagged commit, in UTC.
+released=$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ)
+printf '{"status":"ok","version":"%s","commit":"%s","released_at":"%s"}\n' "$version" "$(git rev-parse HEAD)" "$released" > "$root/health.json"
 if [ -d receipts ]; then
  mkdir -p "$root/receipts"
  for receipt in go-test race browser onboarding; do if [ -f "receipts/$receipt.txt" ]; then cp "receipts/$receipt.txt" "$root/receipts/"; fi; done

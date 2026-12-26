@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const version = "0.6.4"
+const version = "0.6.5"
 
 func jsonOut(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
