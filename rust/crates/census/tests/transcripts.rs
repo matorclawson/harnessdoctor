@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 
-use harnessdoctor_census::transcripts::of;
+use harnessdoctor_census::transcripts::{of, unshared, Held};
 use json::Json;
 
 #[test]
@@ -62,6 +62,60 @@ fn transcript_cases() {
         assert_eq!(got.config, at(want["config"].text()), "{name}");
         assert_eq!(Some(got.started), number(&want["started"]), "{name}");
         assert_eq!(Json::Bool(got.unknown), want["unknown"], "{name}");
+    }
+    fs::remove_dir_all(base).unwrap();
+}
+
+/// `contracts/v1/collector/shared.json`: a transcript two rows would show.
+#[test]
+fn shared_cases() {
+    let path = format!(
+        "{}/../../../contracts/v1/collector/shared.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let cases = json::parse(&source);
+    assert!(!cases.list().is_empty());
+    let base = std::env::temp_dir().join(format!("hd-shared-{}", std::process::id()));
+    for case in cases.list() {
+        let name = case["name"].text();
+        let home = base.join(name);
+        fs::create_dir_all(&home).unwrap();
+        let account = fs::metadata(&home).unwrap().uid();
+        let object = |key: &str| match &case[key] {
+            Json::Object(members) => members,
+            other => panic!("{name}: {key} is {other:?}"),
+        };
+        let parent = |p: &Path| fs::create_dir_all(p.parent().unwrap()).unwrap();
+        for (file, content) in object("files") {
+            parent(&home.join(file));
+            fs::write(home.join(file), content.text()).unwrap();
+        }
+        for (link, target) in object("links") {
+            parent(&home.join(link));
+            symlink(home.join(target.text()), home.join(link)).unwrap();
+        }
+        for (link, target) in object("hard") {
+            fs::hard_link(home.join(target.text()), home.join(link)).unwrap();
+        }
+        let configured: Vec<PathBuf> = object("configured")
+            .values()
+            .map(|p| home.join(p.text()))
+            .collect();
+        let paths: Vec<(&str, &str, PathBuf)> = object("found")
+            .iter()
+            .map(|(row, t)| (row.as_str(), t["cli"].text(), home.join(t["path"].text())))
+            .collect();
+        let found = paths
+            .iter()
+            .map(|(row, cli, path)| {
+                let home = home.as_path();
+                (*row, Held { cli, home, path })
+            })
+            .collect();
+        let got: Vec<&str> = unshared(&found, &configured, account).into_keys().collect();
+        let want: Vec<&str> = case["want"].list().iter().map(|r| r.text()).collect();
+        assert_eq!(got, want, "{name}");
     }
     fs::remove_dir_all(base).unwrap();
 }

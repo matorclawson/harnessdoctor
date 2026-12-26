@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -400,6 +401,55 @@ func TestContractTranscripts(t *testing.T) {
 		got := logOf(home, censusHarness{CLI: c.CLI, PID: c.PID}, began, map[int][]string{c.PID: open})
 		if got.path != at(c.Want.Path) || got.config != at(c.Want.Config) || got.started != c.Want.Started || got.unknown != c.Want.Unknown {
 			t.Errorf("%s: path %q config %q started %d unknown %v, want %+v", c.Name, got.path, got.config, got.started, got.unknown, c.Want)
+		}
+	}
+}
+
+func TestContractSharedTranscripts(t *testing.T) {
+	var cases []struct {
+		Name                           string
+		Files, Links, Hard, Configured map[string]string
+		Found                          map[string]struct{ CLI, Path string }
+		Want                           []string
+	}
+	contractCases(t, "collector/shared.json", &cases)
+	for _, c := range cases {
+		home := t.TempDir()
+		make := func(path string, f func(string) error) {
+			path = filepath.Join(home, path)
+			err := os.MkdirAll(filepath.Dir(path), 0o700)
+			if err == nil {
+				err = f(path)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for path, content := range c.Files {
+			make(path, func(p string) error { return os.WriteFile(p, []byte(content), 0o600) })
+		}
+		for path, target := range c.Links {
+			make(path, func(p string) error { return os.Symlink(filepath.Join(home, target), p) })
+		}
+		for path, target := range c.Hard {
+			make(path, func(p string) error { return os.Link(filepath.Join(home, target), p) })
+		}
+		var config Config
+		for id, path := range c.Configured {
+			config.Seats = append(config.Seats, Target{ID: id, Log: filepath.Join(home, path)})
+		}
+		found := map[string]transcript{}
+		for id, f := range c.Found {
+			found[id] = transcript{cli: f.CLI, home: home, path: filepath.Join(home, f.Path)}
+		}
+		kept, late := unshared(found, config)
+		got := []string{}
+		for id := range kept {
+			got = append(got, id)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, c.Want) || len(late) != 0 {
+			t.Errorf("%s: kept %q, late %q, want %q", c.Name, got, late, c.Want)
 		}
 	}
 }

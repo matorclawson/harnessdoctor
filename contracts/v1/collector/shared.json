@@ -1,0 +1,327 @@
+[
+ {
+  "name": "shared.a-transcript-each",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n",
+   ".claude/projects/p/b.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/b.jsonl"
+   }
+  },
+  "want": [
+   "one",
+   "two"
+  ]
+ },
+ {
+  "name": "shared.one-path-for-two-rows",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n",
+   ".claude/projects/p/b.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "three": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/b.jsonl"
+   }
+  },
+  "want": [
+   "three"
+  ]
+ },
+ {
+  "name": "shared.one-file-under-two-names",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {
+   ".claude/projects/p/b.jsonl": ".claude/projects/p/a.jsonl"
+  },
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/b.jsonl"
+   }
+  },
+  "want": []
+ },
+ {
+  "name": "shared.one-file-through-a-linked-folder",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n"
+  },
+  "links": {
+   ".claude-work/projects": ".claude/projects"
+  },
+  "hard": {},
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude-work/projects/p/a.jsonl"
+   }
+  },
+  "want": []
+ },
+ {
+  "name": "shared.a-configured-log-keeps-its-file",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n",
+   ".claude/projects/p/b.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {
+   "set": ".claude/projects/p/a.jsonl"
+  },
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/b.jsonl"
+   }
+  },
+  "want": [
+   "two"
+  ]
+ },
+ {
+  "name": "shared.a-configured-log-reached-through-a-link",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n",
+   ".claude/projects/p/b.jsonl": "{}\n"
+  },
+  "links": {
+   "mine.jsonl": ".claude/projects/p/a.jsonl"
+  },
+  "hard": {},
+  "configured": {
+   "set": "mine.jsonl"
+  },
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/b.jsonl"
+   }
+  },
+  "want": [
+   "two"
+  ]
+ },
+ {
+  "name": "shared.a-configured-log-that-is-not-there",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n",
+   ".claude/projects/p/b.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {
+   "set": "gone.jsonl"
+  },
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/b.jsonl"
+   }
+  },
+  "want": [
+   "one",
+   "two"
+  ]
+ },
+ {
+  "name": "shared.a-configured-log-elsewhere",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n",
+   ".claude/projects/p/b.jsonl": "{}\n",
+   "own.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {
+   "set": "own.jsonl"
+  },
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/b.jsonl"
+   }
+  },
+  "want": [
+   "one",
+   "two"
+  ]
+ },
+ {
+  "name": "shared.transcript-that-is-gone",
+  "files": {
+   ".claude/projects/p/b.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   },
+   "two": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/b.jsonl"
+   }
+  },
+  "want": [
+   "two"
+  ]
+ },
+ {
+  "name": "shared.transcript-outside-every-store",
+  "files": {
+   "a.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": "a.jsonl"
+   }
+  },
+  "want": []
+ },
+ {
+  "name": "shared.transcript-that-is-a-link",
+  "files": {
+   ".claude/projects/p/kept": "{}\n"
+  },
+  "links": {
+   ".claude/projects/p/a.jsonl": ".claude/projects/p/kept"
+  },
+  "hard": {},
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   }
+  },
+  "want": []
+ },
+ {
+  "name": "shared.folder-on-the-way-now-leads-outside",
+  "files": {
+   "elsewhere/a.jsonl": "{}\n"
+  },
+  "links": {
+   ".claude/projects/p": "elsewhere"
+  },
+  "hard": {},
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   }
+  },
+  "want": []
+ },
+ {
+  "name": "shared.each-harness-has-its-own-stores",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n",
+   ".codex/sessions/rollout-a.jsonl": "{}\n",
+   ".gemini/antigravity-cli/log/cli-1.log": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {},
+  "found": {
+   "codex": {
+    "cli": "Codex",
+    "path": ".codex/sessions/rollout-a.jsonl"
+   },
+   "agy": {
+    "cli": "agy",
+    "path": ".gemini/antigravity-cli/log/cli-1.log"
+   },
+   "claude": {
+    "cli": "Claude Code",
+    "path": ".claude/projects/p/a.jsonl"
+   }
+  },
+  "want": [
+   "agy",
+   "claude",
+   "codex"
+  ]
+ },
+ {
+  "name": "shared.a-rollout-is-not-a-claude-transcript",
+  "files": {
+   ".claude/projects/p/a.jsonl": "{}\n",
+   ".codex/sessions/rollout-a.jsonl": "{}\n"
+  },
+  "links": {},
+  "hard": {},
+  "configured": {},
+  "found": {
+   "one": {
+    "cli": "Claude Code",
+    "path": ".codex/sessions/rollout-a.jsonl"
+   },
+   "two": {
+    "cli": "Codex",
+    "path": ".claude/projects/p/a.jsonl"
+   }
+  },
+  "want": []
+ }
+]
