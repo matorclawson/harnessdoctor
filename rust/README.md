@@ -27,6 +27,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 19 | `harnessdoctor-census` | which transcript a Claude Code or Codex process writes, from the session record and the files held open (`transcripts::of`, `transcripts` cases); stricter than Go about a session record | running `ps` and `lsof` (row 21 reads their listings) |
 | 20 | `harnessdoctor-census` | opening a found transcript again only as the file in a store, and dropping one that two rows would show (`transcripts::{open,unshared}`, `shared` cases) | the deadline on a file system that does not answer |
 | 21 | `harnessdoctor-census` | reading the `ps` listing of when processes began and the `lsof` listing of what they hold open (`processes::{starts,open_files}`, `process-facts` cases); a fraction of a second is refused | running the commands, and `/proc` on Linux |
+| 22 | `harnessdoctor-census` | what each harness process is running, from its transcript or `agy` log and its settings file (`running::facts`, `census-facts` cases); stricter than Go about a settings file | adding it to the command's report, which takes running `ps` and `lsof` |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle

@@ -188,3 +188,7 @@ The server runs one program for GitHub (`ghPath`). A program that stands in for 
 ## `collector/process-facts.json`: what is read of a process
 
 `starts`: the `listing` of `ps -o pid=,lstart=` under `LC_ALL=C` and `TZ=UTC0`; expected, by pid, when each process began in Unix seconds. A line that does not read is passed over. `open`: the `listing` of `lsof -Fpn`; expected, by pid, the paths each holds open.
+
+## `collector/census-facts.json`: what each harness process is running
+
+Input: the `files` of a home folder, the harness `processes` (`cli`, `pid`, `args`, `began` in Unix seconds or null, the files held `open`) and whether `emails` were asked for. Expected, by pid: the `facts` the census adds, as it prints them. `"unknown"` is what could not be read. A transcript or an `agy` log that two processes hold describes neither.
