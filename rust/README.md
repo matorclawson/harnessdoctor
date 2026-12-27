@@ -32,6 +32,8 @@ and processes whether a session is at work, asking, stopped or idle, never idle 
 one is idle from the end of its last reply. It marks a harness's own processes by
 what they run, so that a waiting session with them can read idle; a tool server or Codex's code-mode host is not one. Nothing runs it yet: there is no Rust collector or receiver around it.
 
+`harnessdoctor-github` is new behaviour too: what a program in the server's `ghPath` slot does when it signs in as a GitHub App (`server/github-app` cases). It has no signing and no HTTPS yet, and builds no program.
+
 Expected output is what a Go 1.27 build prints.
 
 Where the Rust command differs from Go on purpose: it asks `/usr/bin/id` or `/bin/id` for the real user id (Go reads it itself), so a machine with `id` at neither exits 1 without a report; and it gives up on a program whose child still holds its output open at the deadline, where Go waits for it.

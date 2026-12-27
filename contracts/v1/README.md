@@ -166,3 +166,13 @@ Input: the `files` of a home folder by path with their contents, the symbolic `l
 ## `collector/shared.json`: a transcript two rows would show
 
 Input: the `files` of a home folder, the symbolic `links` and `hard` links in it (path to target), the logs `configured` for rows, and the transcript `found` for each other row (`cli`, `path`), all paths from the home folder. Expected: the rows that keep their found transcript. It must be a file of the account, no link, in a store of its harness, and no other row's, told by the file and not by the path; a configured log keeps its file.
+
+## `server/github-app.json`: GitHub through a GitHub App
+
+The server runs one program for GitHub (`ghPath`). A program that stands in for `gh` there, signing in as a GitHub App, answers:
+
+- `commands`: `args` as the server passes them. `version` prints a line and exits 0; `query` posts `body` to GitHub's GraphQL API as the installation of `owner`; anything else is `refused`: the document must be one of the server's two reads, word for word but for the branch names asked about, with that read's variables, and the owner and repository plain names.
+- `claims`: the signing input of the App's RS256 token for an `app` at `now`: issued 60 seconds before, expiring 540 after.
+- `installations`: the id, in GitHub's list of the App's installations, that reads `owner`; null when none does.
+- `tokens`: the token in GitHub's answer to asking for one; null when there is none to use.
+- `answers`: GitHub's `status`, its `x-ratelimit-remaining` and `body`; expected the `exit` status, whether the body goes to standard output, and what standard error `says`, which the server reads: `rate-limit`, `sign-in`, `not-found` or `unavailable`, `""` for nothing.
