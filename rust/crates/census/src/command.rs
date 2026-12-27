@@ -305,9 +305,11 @@ fn add_facts(report: &mut Report, table: &[Process], emails: bool, account: u32,
     }
     let pids: Vec<String> = all.iter().map(|h| h.pid.to_string()).collect();
     let began = process_starts(&pids.join(","), until);
+    let home = std::env::var_os("HOME").filter(|v| !v.is_empty());
+    // With no HOME no record is read, so what is held open is not asked for.
     let holding: Vec<i64> = all
         .iter()
-        .filter(|h| h.cli == "Codex" || h.cli == "agy")
+        .filter(|h| home.is_some() && (h.cli == "Codex" || h.cli == "agy"))
         .map(|h| h.pid)
         .collect();
     let open = if holding.is_empty() {
@@ -352,7 +354,6 @@ fn add_facts(report: &mut Report, table: &[Process], emails: bool, account: u32,
             open,
         })
         .collect();
-    let home = std::env::var_os("HOME").filter(|v| !v.is_empty());
     // With no HOME, a place where nothing can be.
     let home = home.as_deref().map_or(Path::new("/dev/null"), Path::new);
     let records = running::facts(home, &asked, emails, account);
