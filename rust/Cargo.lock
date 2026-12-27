@@ -7,7 +7,15 @@ name = "harnessdoctor-census"
 version = "0.0.0"
 
 [[package]]
+name = "harnessdoctor-github"
+version = "0.0.0"
+
+[[package]]
 name = "harnessdoctor-passkey"
+version = "0.0.0"
+
+[[package]]
+name = "harnessdoctor-release"
 version = "0.0.0"
 
 [[package]]
