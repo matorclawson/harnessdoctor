@@ -10,7 +10,7 @@ sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' '
 
 fresh() {
  P=$(mktemp -d); chmod 700 "$P"; P=$(cd "$P" && pwd -P)
- mkdir -p "$P/etc" "$P/bin" "$P/data" "$P/fix" "$P/base/releases/0.6.2" "$P/base/state"
+ mkdir -p "$P/etc" "$P/bin" "$P/data/live" "$P/fix" "$P/base/releases/0.6.2" "$P/base/state"
  printf '#!/bin/sh\necho "{\\"version\\":\\"0.6.2\\"}"\n' > "$P/base/releases/0.6.2/run"; chmod 700 "$P/base/releases/0.6.2/run"
  ln -s releases/0.6.2 "$P/base/current"
  printf 'HARNESSDOCTOR_BASE=%s/base\nHARNESSDOCTOR_DATA=%s/data\n' "$P" "$P" > "$P/etc/upgrade.env"; chmod 600 "$P/etc/upgrade.env"
@@ -72,13 +72,13 @@ release() { # VERSION [wrong-sum]
 M
  sign
 }
-request() { printf '%s' "$1" > "$P/data/upgrade-request.json"; chmod 600 "$P/data/upgrade-request.json"; }
+request() { printf '%s' "$1" > "$P/data/live/upgrade-request.json"; chmod 600 "$P/data/live/upgrade-request.json"; }
 good() { printf '{"version":"%s","nonce":"0123456789abcdef0123456789abcdef","at":1797950000,"by":"owner"}' "$1"; }
 apply() { HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 && rc=0 || rc=$?; }
 state() { sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$P/base/state/upgrade-status.json" 2>/dev/null || true; }
 version() { "$P/base/current/run" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 called() { [ -e "$P/helper-called" ] && echo yes || echo no; }
-taken() { [ -e "$P/data/upgrade-request.json" ] || [ -L "$P/data/upgrade-request.json" ] && echo kept || echo taken; }
+taken() { [ -e "$P/data/live/upgrade-request.json" ] || [ -L "$P/data/live/upgrade-request.json" ] && echo kept || echo taken; }
 
 fresh; release 0.6.3; request "$(good 0.6.3)"; apply
 check "success: exit" "$rc" 0; check "success: state" "$(state)" succeeded; check "success: running" "$(version)" 0.6.3; check "success: request taken" "$(taken)" taken
@@ -114,10 +114,10 @@ for bad in '{"version":"0.6.3-rc1","nonce":"0123456789abcdef0123456789abcdef","a
  check "shape '$bad': state" "$(state)" refused; check "shape: helper" "$(called)" no
 done
 
-fresh; release 0.6.3; head -c 600 /dev/zero | tr '\0' x > "$P/data/upgrade-request.json"; apply
+fresh; release 0.6.3; head -c 600 /dev/zero | tr '\0' x > "$P/data/live/upgrade-request.json"; apply
 check "oversize: state" "$(state)" refused; check "oversize: helper" "$(called)" no
 
-fresh; release 0.6.3; good 0.6.3 > "$P/elsewhere.json"; ln -s "$P/elsewhere.json" "$P/data/upgrade-request.json"; apply
+fresh; release 0.6.3; good 0.6.3 > "$P/elsewhere.json"; ln -s "$P/elsewhere.json" "$P/data/live/upgrade-request.json"; apply
 check "symlinked request: state" "$(state)" refused; check "symlinked request: helper" "$(called)" no
 check "symlinked request: target untouched" "$(cat "$P/elsewhere.json")" "$(good 0.6.3)"
 
@@ -201,7 +201,7 @@ fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 500 "$P/base/state"; apply
 check "write error: exit" "$([ "$rc" != 0 ] && echo failed || echo ran)" failed; check "write error: request taken" "$(taken)" taken; check "write error: helper" "$(called)" no
 chmod 700 "$P/base/state"
 # The request is read once and bounded: a file that grows after its size was checked is refused as too large.
-fresh; release 0.6.3; { printf '%s' "$(good 0.6.3)"; head -c 4000 /dev/zero | tr '\0' ' '; } > "$P/data/upgrade-request.json"; chmod 600 "$P/data/upgrade-request.json"; apply
+fresh; release 0.6.3; { printf '%s' "$(good 0.6.3)"; head -c 4000 /dev/zero | tr '\0' ' '; } > "$P/data/live/upgrade-request.json"; chmod 600 "$P/data/live/upgrade-request.json"; apply
 check "padded request: state" "$(state)" refused; check "padded request: helper" "$(called)" no
 
 # A run told to stop (SIGTERM) while the helper works ends through the trap: failed, request taken.
@@ -217,9 +217,9 @@ sleep 6
 for swap in 'fifo' 'link' 'link-in-place'; do
  fresh; release 0.6.3; request "$(good 0.6.3)"
  case $swap in
-  fifo) printf '#!/bin/sh\nrm -f "%s" && mkfifo "%s"\n' "$P/data/upgrade-request.json" "$P/data/upgrade-request.json" > "$P/swap";;
-  link) good 0.6.3 > "$P/elsewhere.json"; printf '#!/bin/sh\nrm -f "%s" && ln -s "%s" "%s"\n' "$P/data/upgrade-request.json" "$P/elsewhere.json" "$P/data/upgrade-request.json" > "$P/swap";;
-  link-in-place) good 0.6.3 > "$P/elsewhere.json"; rm -f "$P/data/upgrade-request.json"; ln -s "$P/elsewhere.json" "$P/data/upgrade-request.json"; printf '#!/bin/sh\nexit 0\n' > "$P/swap";;
+  fifo) printf '#!/bin/sh\nrm -f "%s" && mkfifo "%s"\n' "$P/data/live/upgrade-request.json" "$P/data/live/upgrade-request.json" > "$P/swap";;
+  link) good 0.6.3 > "$P/elsewhere.json"; printf '#!/bin/sh\nrm -f "%s" && ln -s "%s" "%s"\n' "$P/data/live/upgrade-request.json" "$P/elsewhere.json" "$P/data/live/upgrade-request.json" > "$P/swap";;
+  link-in-place) good 0.6.3 > "$P/elsewhere.json"; rm -f "$P/data/live/upgrade-request.json"; ln -s "$P/elsewhere.json" "$P/data/live/upgrade-request.json"; printf '#!/bin/sh\nexit 0\n' > "$P/swap";;
  esac
  chmod 700 "$P/swap"
  ( HARNESSDOCTOR_APPLY_BEFORE_OPEN=$P/swap HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 ) & job=$!

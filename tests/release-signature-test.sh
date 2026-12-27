@@ -10,7 +10,7 @@ openssl=$(command -v "${OPENSSL:-openssl}") || openssl=openssl
 P=$(mktemp -d); chmod 700 "$P"; P=$(cd "$P" && pwd -P)
 trap 'rm -rf "$P"' EXIT
 fail() { echo "FAIL $*"; exit 1; }
-mkdir -p "$P/fix" "$P/etc" "$P/bin" "$P/data" "$P/base/releases/0.6.2" "$P/base/state"
+mkdir -p "$P/fix" "$P/etc" "$P/bin" "$P/data/live" "$P/base/releases/0.6.2" "$P/base/state"
 for file in harnessdoctor-1.2.3.zip harnessdoctor-1.2.3-collector-linux-amd64 harnessdoctor-1.2.3-collector-linux-arm64 harnessdoctor-1.2.3-collector-darwin-arm64; do
  printf 'contents of %s\n' "$file" > "$P/fix/$file"
 done
@@ -34,7 +34,7 @@ printf '#!/bin/sh\necho x >> "%s/calls"\n' "$P" > "$P/bin/harnessdoctor-upgrade"
 printf '#!/bin/sh\ncp "%s/fix/$1" "$2"\n' "$P" > "$P/fetch"; chmod 700 "$P/fetch"
 apply() {
  rm -f "$P/calls" "$P/base/state/upgrade-status.json"
- printf '{"version":"1.2.3","nonce":"0123456789abcdef0123456789abcdef","at":1,"by":"owner"}' > "$P/data/upgrade-request.json"
+ printf '{"version":"1.2.3","nonce":"0123456789abcdef0123456789abcdef","at":1,"by":"owner"}' > "$P/data/live/upgrade-request.json"
  HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$openssl sh "$root/upgrade-apply.sh" >/dev/null 2>&1 || true
 }
 apply

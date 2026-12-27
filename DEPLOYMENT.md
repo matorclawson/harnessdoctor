@@ -251,7 +251,7 @@ Then start it when the request appears. On Linux, `/etc/systemd/system/harnessdo
 
 ```ini
 [Path]
-PathExists=/var/lib/harnessdoctor/upgrade-request.json
+PathExists=/var/lib/harnessdoctor/live/upgrade-request.json
 [Install]
 WantedBy=multi-user.target
 ```
@@ -264,7 +264,7 @@ Type=oneshot
 ExecStart=/usr/local/bin/harnessdoctor-upgrade-apply
 ```
 
-then `sudo systemctl enable --now harnessdoctor-upgrade-apply.path`. On macOS, `/Library/LaunchDaemons/ac.zeo.harnessdoctor.upgrade-apply.plist` runs `/usr/local/bin/harnessdoctor-upgrade-apply` with `WatchPaths` set to `/var/lib/harnessdoctor/upgrade-request.json`, and is loaded with `sudo launchctl bootstrap system` that file. Use your own `HARNESSDOCTOR_DATA` for the path if it is not the default. Last, tell the page the job is there: `sudo touch /opt/harnessdoctor/state/upgrade-apply.installed`. Delete that file to take the button away.
+then `sudo systemctl enable --now harnessdoctor-upgrade-apply.path`. The request is in `live/` under the server's `-data` directory, which is what `HARNESSDOCTOR_DATA` names; releases up to 0.6.6 had the job and this path look one directory higher, where no request arrives. On macOS, `/Library/LaunchDaemons/ac.zeo.harnessdoctor.upgrade-apply.plist` runs `/usr/local/bin/harnessdoctor-upgrade-apply` with `WatchPaths` set to `/var/lib/harnessdoctor/live/upgrade-request.json`, and is loaded with `sudo launchctl bootstrap system` that file. Use your own `HARNESSDOCTOR_DATA` for the path if it is not the default. Last, tell the page the job is there: `sudo touch /opt/harnessdoctor/state/upgrade-apply.installed`. Delete that file to take the button away.
 
 The job refuses, and says so on the page, a request that is not exactly the shape the server writes, a release that is not newer than the one running, a release without a manifest signed by the release key, a download the manifest does not name, and any file that is a link or belongs to an account other than the one that owns the data directory. Two requests make one upgrade, and a second job waits for the first.
 

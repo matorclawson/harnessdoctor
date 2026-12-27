@@ -1,7 +1,8 @@
 #!/bin/sh
 # Apply the upgrade an owner asked for under Settings, Updates & About.
 #
-# Run as root by a job that watches DATA/upgrade-request.json (see DEPLOYMENT.md);
+# Run as root by a job that watches DATA/live/upgrade-request.json (see
+# DEPLOYMENT.md), DATA being the server's -data directory, to which it adds live;
 # never by the service. The request is only an intent: a version and a nonce. This
 # script does not trust any file the service account can write. It reads the
 # request as a small, strictly shaped text, fetches the release itself from the
@@ -61,7 +62,9 @@ if [ -e "$settings" ] || [ -L "$settings" ]; then
 fi
 base=${HARNESSDOCTOR_BASE:-/opt/harnessdoctor}
 data=${HARNESSDOCTOR_DATA:-/var/lib/harnessdoctor}
-drop=$data/upgrade-request.json
+# Where the server writes what it is asked: its -data directory and live.
+queue=$data/live
+drop=$queue/upgrade-request.json
 if [ -n "$prefix" ]; then
  for path in "$base" "$data"; do case "$path" in "$prefix"/*) ;; *) die "A test run keeps every path under $prefix: $path";; esac; done
 fi
@@ -69,7 +72,8 @@ trusted_dir "$base"
 trusted_dir "$base/state"
 [ -d "$data" ] && [ ! -L "$data" ] || die "No data directory at $data."
 origin=https://github.com/rodriveracom/harnessdoctor/releases/download
-req=$data/upgrade-request.json
+[ ! -L "$queue" ] || die "Refusing $queue: it is a link."
+req=$queue/upgrade-request.json
 status=$base/state/upgrade-status.json
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$1" | cut -d' ' -f1; }; else sum() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
 now() { date +%s; }
