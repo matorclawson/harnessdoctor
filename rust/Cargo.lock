@@ -11,6 +11,10 @@ name = "harnessdoctor-github"
 version = "0.0.0"
 
 [[package]]
+name = "harnessdoctor-release"
+version = "0.0.0"
+
+[[package]]
 name = "harnessdoctor-state"
 version = "0.0.0"
 
