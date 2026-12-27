@@ -33,8 +33,18 @@ pub fn command(args: &[&str]) -> Option<Command> {
         ["-f", query, "-f", owner, "-f", more] => (query, owner, Some(more)),
         _ => return None,
     };
-    let query = query.strip_prefix("query=").filter(|q| reads_only(q))?;
+    let query = query.strip_prefix("query=")?;
     let owner = owner.strip_prefix("owner=").filter(|o| name(o, b"-_"))?;
+    // Only the two reads the server makes, each with the variables it has.
+    let repository = more.is_some_and(|m| m.starts_with("repo="));
+    let known = if repository {
+        reads_repository(query)
+    } else {
+        query == OWNER_QUERY
+    };
+    if !known {
+        return None;
+    }
     let mut variables = vec![("owner", Value::Text(owner.as_bytes()))];
     if let Some(more) = more {
         let (name, value) = match more.split_once('=')? {
@@ -61,47 +71,61 @@ fn name(value: &str, also: &[u8]) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || also.contains(&b))
 }
 
-/// Whether `document` is one query and nothing else, in the form the server
-/// writes: `query`, its variables, and one block of braces to the end. Anything
-/// else GraphQL allows (a second operation, fragments, comments, block strings,
-/// default values) is refused.
-fn reads_only(document: &str) -> bool {
-    let Some(mut rest) = document.strip_prefix("query") else {
+// The server's two reads, as `github.go` and `repository.go` write them. The
+// shared cases carry them too, and a Go test compares the cases with what the
+// server passes, so a change there fails until it is made here.
+const OWNER_QUERY: &str = r#"query($owner:String!,$after:String){rateLimit{remaining resetAt} repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt
+defaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}
+open:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}
+aged:pullRequests(first:100,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){nodes{createdAt updatedAt commits(last:1){nodes{commit{committedDate}}}}}
+merged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}"#;
+const REPOSITORY_START: &str = r#"query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){
+ pushedAt isArchived isPrivate
+ refs(refPrefix:"refs/heads/",first:1){totalCount}
+ all:pullRequests(first:1,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{number state createdAt updatedAt}}
+ open:pullRequests(first:1,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number state createdAt updatedAt}}
+ merged:pullRequests(first:50,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{createdAt mergedAt}}
+ defaultBranchRef{name target{... on Commit{oid committedDate}}}
+ "#;
+const BRANCH_START: &str = r#":ref(qualifiedName:"refs/heads/"#;
+const BRANCH_END: &str = r#"){associatedPullRequests(first:1,states:[OPEN],orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state createdAt updatedAt headRefName headRepository{nameWithOwner}}}}
+"#;
+const REPOSITORY_END: &str = "\n}}";
+
+/// What follows a string's closing quote, given what follows its opening one.
+fn after_string(mut rest: &str) -> Option<&str> {
+    loop {
+        let at = rest.find(['"', '\\', '\n', '\r'])?;
+        match rest.as_bytes()[at] {
+            b'"' => return Some(&rest[at + 1..]),
+            b'\\' => {
+                let escaped = rest[at + 1..].chars().next()?;
+                rest = &rest[at + 1 + escaped.len_utf8()..];
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// Whether `document` is the server's read of one repository: its own text, with
+/// one field for each branch asked about. Only the branch names vary.
+fn reads_repository(document: &str) -> bool {
+    let Some(mut rest) = document.strip_prefix(REPOSITORY_START) else {
         return false;
     };
-    if let Some(variables) = rest.strip_prefix('(') {
-        let Some((inside, after)) = variables.split_once(')') else {
+    let mut branch = 0;
+    while rest != REPOSITORY_END {
+        let start = format!("b{branch}{BRANCH_START}");
+        let next = rest
+            .strip_prefix(start.as_str())
+            .and_then(after_string)
+            .and_then(|after| after.strip_prefix(BRANCH_END));
+        let Some(next) = next else {
             return false;
         };
-        let plain = |b: u8| b.is_ascii_alphanumeric() || b"_$:!,[] \n".contains(&b);
-        if !inside.bytes().all(plain) {
-            return false;
-        }
-        rest = after;
+        (rest, branch) = (next, branch + 1);
     }
-    if !rest.starts_with('{') || rest.contains(r#"""""#) {
-        return false;
-    }
-    let (mut depth, mut text, mut escaped) = (0usize, false, false);
-    for (at, c) in rest.char_indices() {
-        match c {
-            _ if escaped => escaped = false,
-            '\\' if text => escaped = true,
-            '\n' | '\r' if text => return false,
-            '"' => text = !text,
-            _ if text => {}
-            '#' => return false,
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return rest[at + 1..].trim_ascii().is_empty();
-                }
-            }
-            _ => {}
-        }
-    }
-    false
+    true
 }
 
 fn base64url(bytes: &[u8]) -> String {
