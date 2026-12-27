@@ -33,13 +33,13 @@ pub fn command(args: &[&str]) -> Option<Command> {
         ["-f", query, "-f", owner, "-f", more] => (query, owner, Some(more)),
         _ => return None,
     };
-    let query = query.strip_prefix("query=")?;
-    let owner = owner.strip_prefix("owner=").filter(|o| !o.is_empty())?;
+    let query = query.strip_prefix("query=").filter(|q| reads_only(q))?;
+    let owner = owner.strip_prefix("owner=").filter(|o| name(o, b"-_"))?;
     let mut variables = vec![("owner", Value::Text(owner.as_bytes()))];
     if let Some(more) = more {
         let (name, value) = match more.split_once('=')? {
-            ("after", value) => ("after", value),
-            ("repo", value) => ("repo", value),
+            ("after", value) if !value.is_empty() => ("after", value),
+            ("repo", value) if name(value, b"-_.") => ("repo", value),
             _ => return None,
         };
         variables.push((name, Value::Text(value.as_bytes())));
@@ -51,6 +51,57 @@ pub fn command(args: &[&str]) -> Option<Command> {
             ("variables", Value::Object(variables)),
         ])),
     })
+}
+
+/// Letters, digits and `also`, and not empty.
+fn name(value: &str, also: &[u8]) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || also.contains(&b))
+}
+
+/// Whether `document` is one query and nothing else, in the form the server
+/// writes: `query`, its variables, and one block of braces to the end. Anything
+/// else GraphQL allows (a second operation, fragments, comments, block strings,
+/// default values) is refused.
+fn reads_only(document: &str) -> bool {
+    let Some(mut rest) = document.strip_prefix("query") else {
+        return false;
+    };
+    if let Some(variables) = rest.strip_prefix('(') {
+        let Some((inside, after)) = variables.split_once(')') else {
+            return false;
+        };
+        let plain = |b: u8| b.is_ascii_alphanumeric() || b"_$:!,[] \n".contains(&b);
+        if !inside.bytes().all(plain) {
+            return false;
+        }
+        rest = after;
+    }
+    if !rest.starts_with('{') || rest.contains(r#"""""#) {
+        return false;
+    }
+    let (mut depth, mut text, mut escaped) = (0usize, false, false);
+    for (at, c) in rest.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' if text => escaped = true,
+            '\n' | '\r' if text => return false,
+            '"' => text = !text,
+            _ if text => {}
+            '#' => return false,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return rest[at + 1..].trim_ascii().is_empty();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn base64url(bytes: &[u8]) -> String {
@@ -102,7 +153,9 @@ pub fn installation(list: &[u8], owner: &str) -> Option<i64> {
         let login = members(found[1]?, &["login"])?[0]?;
         let named = matches!(login, Read::Text(l) if l.eq_ignore_ascii_case(owner));
         match (found[0]?, found[2]) {
-            (Read::Number(id), None | Some(Read::Null)) if named => id.parse().ok(),
+            (Read::Number(id), None | Some(Read::Null)) if named => {
+                id.parse().ok().filter(|&id| id > 0)
+            }
             _ => None,
         }
     })

@@ -17,7 +17,7 @@
     "github.com",
     "graphql",
     "-f",
-    "query=Q",
+    "query=query($owner:String!,$after:String){rateLimit{remaining resetAt} repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt\ndefaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}\nopen:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}\naged:pullRequests(first:100,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){nodes{createdAt updatedAt commits(last:1){nodes{commit{committedDate}}}}}\nmerged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}",
     "-f",
     "owner=acme"
    ],
@@ -25,7 +25,7 @@
     "kind": "query",
     "owner": "acme",
     "body": {
-     "query": "Q",
+     "query": "query($owner:String!,$after:String){rateLimit{remaining resetAt} repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt\ndefaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}\nopen:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}\naged:pullRequests(first:100,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){nodes{createdAt updatedAt commits(last:1){nodes{commit{committedDate}}}}}\nmerged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}",
      "variables": {
       "owner": "acme"
      }
@@ -40,7 +40,7 @@
     "github.com",
     "graphql",
     "-f",
-    "query=Q",
+    "query=query($owner:String!,$after:String){rateLimit{remaining resetAt} repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt\ndefaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}\nopen:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}\naged:pullRequests(first:100,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){nodes{createdAt updatedAt commits(last:1){nodes{commit{committedDate}}}}}\nmerged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}",
     "-f",
     "owner=acme",
     "-f",
@@ -50,7 +50,7 @@
     "kind": "query",
     "owner": "acme",
     "body": {
-     "query": "Q",
+     "query": "query($owner:String!,$after:String){rateLimit{remaining resetAt} repositoryOwner(login:$owner){repositories(first:20,after:$after,ownerAffiliations:OWNER,orderBy:{field:PUSHED_AT,direction:DESC}){pageInfo{hasNextPage endCursor} nodes{nameWithOwner isArchived isFork isPrivate pushedAt\ndefaultBranchRef{target{... on Commit{statusCheckRollup{state}}}}\nopen:pullRequests(first:10,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{number title isDraft updatedAt commits(last:1){nodes{commit{statusCheckRollup{state}}}}}}\naged:pullRequests(first:100,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){nodes{createdAt updatedAt commits(last:1){nodes{commit{committedDate}}}}}\nmerged:pullRequests(first:5,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number mergedAt}}}}}}",
      "variables": {
       "owner": "acme",
       "after": "C1"
@@ -66,7 +66,7 @@
     "github.com",
     "graphql",
     "-f",
-    "query=Q",
+    "query=query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){\n pushedAt isArchived isPrivate\n refs(refPrefix:\"refs/heads/\",first:1){totalCount}\n all:pullRequests(first:1,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{number state createdAt updatedAt}}\n open:pullRequests(first:1,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number state createdAt updatedAt}}\n merged:pullRequests(first:50,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{createdAt mergedAt}}\n defaultBranchRef{name target{... on Commit{oid committedDate}}}\n \n}}",
     "-f",
     "owner=acme",
     "-f",
@@ -76,10 +76,59 @@
     "kind": "query",
     "owner": "acme",
     "body": {
-     "query": "Q",
+     "query": "query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){\n pushedAt isArchived isPrivate\n refs(refPrefix:\"refs/heads/\",first:1){totalCount}\n all:pullRequests(first:1,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{number state createdAt updatedAt}}\n open:pullRequests(first:1,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number state createdAt updatedAt}}\n merged:pullRequests(first:50,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{createdAt mergedAt}}\n defaultBranchRef{name target{... on Commit{oid committedDate}}}\n \n}}",
      "variables": {
       "owner": "acme",
       "repo": "tool"
+     }
+    }
+   }
+  },
+  {
+   "name": "one-repository-and-a-branch-with-braces",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){\n pushedAt isArchived isPrivate\n refs(refPrefix:\"refs/heads/\",first:1){totalCount}\n all:pullRequests(first:1,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{number state createdAt updatedAt}}\n open:pullRequests(first:1,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number state createdAt updatedAt}}\n merged:pullRequests(first:50,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{createdAt mergedAt}}\n defaultBranchRef{name target{... on Commit{oid committedDate}}}\n b0:ref(qualifiedName:\"refs/heads/fix/{x}\"){associatedPullRequests(first:1,states:[OPEN],orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state createdAt updatedAt headRefName headRepository{nameWithOwner}}}}\n\n}}",
+    "-f",
+    "owner=acme",
+    "-f",
+    "repo=tool"
+   ],
+   "want": {
+    "kind": "query",
+    "owner": "acme",
+    "body": {
+     "query": "query($owner:String!,$repo:String!){repository(owner:$owner,name:$repo){\n pushedAt isArchived isPrivate\n refs(refPrefix:\"refs/heads/\",first:1){totalCount}\n all:pullRequests(first:1,orderBy:{field:CREATED_AT,direction:DESC}){totalCount nodes{number state createdAt updatedAt}}\n open:pullRequests(first:1,states:OPEN,orderBy:{field:CREATED_AT,direction:ASC}){totalCount nodes{number state createdAt updatedAt}}\n merged:pullRequests(first:50,states:MERGED,orderBy:{field:UPDATED_AT,direction:DESC}){totalCount nodes{createdAt mergedAt}}\n defaultBranchRef{name target{... on Commit{oid committedDate}}}\n b0:ref(qualifiedName:\"refs/heads/fix/{x}\"){associatedPullRequests(first:1,states:[OPEN],orderBy:{field:CREATED_AT,direction:DESC}){nodes{number state createdAt updatedAt headRefName headRepository{nameWithOwner}}}}\n\n}}",
+     "variables": {
+      "owner": "acme",
+      "repo": "tool"
+     }
+    }
+   }
+  },
+  {
+   "name": "braces-and-the-word-mutation-in-a-string",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){a(x:\"}mutation{\\\"}\"){b}}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "query",
+    "owner": "acme",
+    "body": {
+     "query": "query($owner:String!){a(x:\"}mutation{\\\"}\"){b}}",
+     "variables": {
+      "owner": "acme"
      }
     }
    }
@@ -147,7 +196,7 @@
     "github.com",
     "graphql",
     "-f",
-    "query=Q",
+    "query=query($owner:String!){viewer{login}}",
     "-f",
     "owner=acme",
     "-f",
@@ -165,7 +214,7 @@
     "github.com",
     "graphql",
     "-f",
-    "query=Q",
+    "query=query($owner:String!){viewer{login}}",
     "-f",
     "owner=acme",
     "-F",
@@ -183,23 +232,7 @@
     "github.com",
     "graphql",
     "-f",
-    "query=Q"
-   ],
-   "want": {
-    "kind": "refused"
-   }
-  },
-  {
-   "name": "empty-owner",
-   "args": [
-    "api",
-    "--hostname",
-    "github.com",
-    "graphql",
-    "-f",
-    "query=Q",
-    "-f",
-    "owner="
+    "query=query($owner:String!){viewer{login}}"
    ],
    "want": {
     "kind": "refused"
@@ -213,13 +246,307 @@
     "github.com",
     "graphql",
     "-f",
-    "query=Q",
+    "query=query($owner:String!){viewer{login}}",
     "-f",
     "owner=acme",
     "-f",
     "after=C1",
     "-f",
     "repo=tool"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "empty-cursor",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){viewer{login}}",
+    "-f",
+    "owner=acme",
+    "-f",
+    "after="
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "empty-repository",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){viewer{login}}",
+    "-f",
+    "owner=acme",
+    "-f",
+    "repo="
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-repository-with-a-path",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){viewer{login}}",
+    "-f",
+    "owner=acme",
+    "-f",
+    "repo=a/b"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "empty-owner",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){viewer{login}}",
+    "-f",
+    "owner="
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "an-owner-with-a-path",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){viewer{login}}",
+    "-f",
+    "owner=a/b"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "an-owner-with-a-newline",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){viewer{login}}",
+    "-f",
+    "owner=a\nb"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "an-empty-query",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-mutation",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=mutation{addStar(input:{}){clientMutationId}}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-mutation-with-variables",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=mutation($owner:String!){a{b}}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-subscription",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=subscription{a}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-query-then-a-mutation",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){a} mutation{b}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-shorthand-query",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query={viewer{login}}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-default-that-closes-early",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($a:X={}){a} mutation{b}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-comment",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){a #}\n} mutation{b}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-block-string",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){a(x:\"\"\"}\"\"\")}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-string-left-open",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){a(x:\"}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "braces-left-open",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=query($owner:String!){a{b}",
+    "-f",
+    "owner=acme"
+   ],
+   "want": {
+    "kind": "refused"
+   }
+  },
+  {
+   "name": "a-word-that-starts-with-query",
+   "args": [
+    "api",
+    "--hostname",
+    "github.com",
+    "graphql",
+    "-f",
+    "query=querymutation{a}",
+    "-f",
+    "owner=acme"
    ],
    "want": {
     "kind": "refused"
@@ -269,6 +596,12 @@
    "name": "not-a-list",
    "owner": "acme",
    "answer": "{\"message\":\"Bad credentials\"}",
+   "want": null
+  },
+  {
+   "name": "an-id-of-zero",
+   "owner": "acme",
+   "answer": "[{\"id\": 0, \"account\": {\"login\": \"acme\"}, \"suspended_at\": null}]",
    "want": null
   }
  ],

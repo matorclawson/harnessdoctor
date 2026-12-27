@@ -171,7 +171,7 @@ Input: the `files` of a home folder, the symbolic `links` and `hard` links in it
 
 The server runs one program for GitHub (`ghPath`). A program that stands in for `gh` there, signing in as a GitHub App, answers:
 
-- `commands`: `args` as the server passes them. `version` prints a line and exits 0; `query` posts `body` to GitHub's GraphQL API as the installation of `owner`; anything else is `refused`.
+- `commands`: `args` as the server passes them. `version` prints a line and exits 0; `query` posts `body` to GitHub's GraphQL API as the installation of `owner`; anything else is `refused`: the document must be one `query` as the server writes it, never a mutation or a second operation, and the owner and repository plain names.
 - `claims`: the signing input of the App's RS256 token for an `app` at `now`: issued 60 seconds before, expiring 540 after.
 - `installations`: the id, in GitHub's list of the App's installations, that reads `owner`; null when none does.
 - `tokens`: the token in GitHub's answer to asking for one; null when there is none to use.

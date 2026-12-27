@@ -38,11 +38,6 @@ func TestContractGitHubAppServer(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
-		for i, a := range got {
-			if strings.HasPrefix(a, "query=") {
-				got[i] = "query=Q"
-			}
-		}
 		return got
 	}
 	says := func(w string) {
@@ -51,7 +46,13 @@ func TestContractGitHubAppServer(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
+	// The queries themselves are in the cases, so that the program's idea of a
+	// read is tried against what the server really sends.
 	says("")
+	readRemote(ctx, RepoFact{Slug: "acme/tool", Trees: []TreeFact{{RemoteBranch: "fix/{x}", Sessions: []string{"s"}}}})
+	if got := args(); !slices.Equal(got, want["one-repository-and-a-branch-with-braces"]) {
+		t.Errorf("a branch with braces: %q", got)
+	}
 	for name, cursor := range map[string]string{"owner-first-page": "", "owner-next-page": "C1"} {
 		ghOwnerPage(ctx, GitHubOwner{Name: "acme"}, cursor)
 		if got := args(); !slices.Equal(got, want[name]) {
