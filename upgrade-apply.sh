@@ -245,6 +245,11 @@ tr -d '\r\n' < "$stage/MANIFEST.json.sig" | "$openssl" base64 -d -A > "$stage/si
  reject "MANIFEST.json is not signed by the release key, or this openssl cannot check Ed25519 (OpenSSL 3 can)"
 # The whole document must be the one scripts/write-manifest.sh writes for this
 # version: with the digests, the commit and the time masked, byte for byte.
+# What is masked below must first be what it stands for.
+[ "$(grep -c '"sha256": "[0-9a-f]\{64\}"' "$stage/MANIFEST.json")" = 4 ] &&
+ grep -qx '"commit": "[0-9a-f]\{40\}",' "$stage/MANIFEST.json" &&
+ grep -qx '"released_at": "[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z",' "$stage/MANIFEST.json" ||
+ reject "The signed manifest is not that of harnessdoctor $to"
 sed -e 's/"sha256": "[0-9a-f]\{64\}"/"sha256": "H"/' \
  -e 's/^"commit": "[0-9a-f]\{40\}",$/"commit": "C",/' \
  -e 's/^"released_at": "[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z",$/"released_at": "T",/' \

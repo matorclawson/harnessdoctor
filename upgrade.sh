@@ -251,6 +251,11 @@ if [ $# -ge 1 ]; then
   # The whole document must be the one scripts/write-manifest.sh writes: with the
   # digests, the commit and the time masked, byte for byte, as upgrade-apply.sh has it.
   version=$(sed -n 's/^"version": "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)",$/\1/p' "$stage/MANIFEST.json" | head -n 1)
+  # What is masked below must first be what it stands for.
+  [ "$(grep -c '"sha256": "[0-9a-f]\{64\}"' "$stage/MANIFEST.json")" = 4 ] &&
+   grep -qx '"commit": "[0-9a-f]\{40\}",' "$stage/MANIFEST.json" &&
+   grep -qx '"released_at": "[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z",' "$stage/MANIFEST.json" ||
+   die 'The signed manifest is not that of a Harnessdoctor release. Nothing changed.'
   sed -e 's/"sha256": "[0-9a-f]\{64\}"/"sha256": "H"/' \
    -e 's/^"commit": "[0-9a-f]\{40\}",$/"commit": "C",/' \
    -e 's/^"released_at": "[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z",$/"released_at": "T",/' \
