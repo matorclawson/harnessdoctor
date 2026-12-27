@@ -6,7 +6,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -450,6 +453,51 @@ func TestContractSharedTranscripts(t *testing.T) {
 		slices.Sort(got)
 		if !slices.Equal(got, c.Want) || len(late) != 0 {
 			t.Errorf("%s: kept %q, late %q, want %q", c.Name, got, late, c.Want)
+		}
+	}
+}
+
+func TestContractProcessFacts(t *testing.T) {
+	var cases struct {
+		Starts []struct {
+			Name, Listing string
+			Want          map[string]int64
+		}
+		Open []struct {
+			Name, Listing string
+			Want          map[string][]string
+		}
+	}
+	contractCases(t, "collector/process-facts.json", &cases)
+	for _, c := range cases.Starts {
+		got := map[string]int64{}
+		for pid, began := range parseStarts(c.Listing) {
+			got[strconv.Itoa(pid)] = began.Unix()
+		}
+		if !reflect.DeepEqual(got, c.Want) {
+			t.Errorf("%s: %v, want %v", c.Name, got, c.Want)
+		}
+	}
+	if runtime.GOOS == "linux" {
+		return // the open files are read from /proc there
+	}
+	// A stand-in lsof, first on PATH, prints each case's listing.
+	dir := t.TempDir()
+	listing := filepath.Join(dir, "listing")
+	if err := os.WriteFile(filepath.Join(dir, "lsof"), []byte("#!/bin/sh\ncat '"+listing+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	for _, c := range cases.Open {
+		if err := os.WriteFile(listing, []byte(c.Listing), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string][]string{}
+		for pid, paths := range openFiles(context.Background(), []int{1}) {
+			got[strconv.Itoa(pid)] = paths
+		}
+		if !reflect.DeepEqual(got, c.Want) {
+			t.Errorf("%s: %q, want %q", c.Name, got, c.Want)
 		}
 	}
 }

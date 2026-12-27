@@ -15,6 +15,7 @@ pub mod lookup;
 pub mod mail;
 mod parse;
 pub mod places;
+pub mod processes;
 pub mod records;
 mod regex;
 pub mod screen;
