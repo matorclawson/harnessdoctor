@@ -2,6 +2,11 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## 0.6.6 · 27 December 2026
+
+- Nothing that runs has changed since 0.6.5: the server, collector, command line and web app behave as they did.
+- The source gains Rust that nothing uses yet: the port finds which transcript a harness writes and drops one that two rows would show, and there are first parts, without keys or network, of signing in to GitHub as a GitHub App, reading a release manifest and checking a passkey answer. None of them checks a signature.
+
 ## 0.6.5 · 26 December 2026
 
 - A release carries `health.json` (status, version, commit and release time), and [DEPLOYMENT.md](DEPLOYMENT.md#health-endpoint) shows how a Caddy front serves it at `GET /health` while the server answers. The server itself has no new route.
