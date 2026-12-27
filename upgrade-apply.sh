@@ -22,8 +22,14 @@ umask 077
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 # A request that was left waiting would fire the job again and again and show the owner
 # "waiting" for ever, so a refusal that cannot write a status still takes the request.
-drop=
-die() { echo "$*" >&2; [ -z "$drop" ] || rm -f "$drop" 2>/dev/null || true; exit 1; }
+queue=
+# The server's folder is in a tree the service account can change, so the request is
+# only ever named from inside it: entered, then proved to be that folder and no link
+# to another. Whatever is swapped afterwards, ./ stays the folder that was entered.
+enter() { cd "$queue" 2>/dev/null && [ "$(pwd -P)" = "$queue" ]; }
+waiting() { ( enter && { [ -e upgrade-request.json ] || [ -L upgrade-request.json ]; } ); }
+take() { ( enter && rm -f ./upgrade-request.json ) 2>/dev/null || true; }
+die() { echo "$*" >&2; [ -z "$queue" ] || take; exit 1; }
 prefix=${HARNESSDOCTOR_TEST_PREFIX:-}
 if [ -n "$prefix" ]; then
  [ "$(id -u)" != 0 ] || die 'A test run must not be root.'
@@ -62,24 +68,25 @@ if [ -e "$settings" ] || [ -L "$settings" ]; then
 fi
 base=${HARNESSDOCTOR_BASE:-/opt/harnessdoctor}
 data=${HARNESSDOCTOR_DATA:-/var/lib/harnessdoctor}
-# Where the server writes what it is asked: its -data directory and live.
-queue=$data/live
-drop=$queue/upgrade-request.json
 if [ -n "$prefix" ]; then
  for path in "$base" "$data"; do case "$path" in "$prefix"/*) ;; *) die "A test run keeps every path under $prefix: $path";; esac; done
 fi
+[ -d "$data" ] && [ ! -L "$data" ] || die "No data directory at $data."
+# Where the server writes what it is asked: its -data directory and live. A server
+# that has not made it yet has asked nothing.
+live=$(cd "$data" && pwd -P)/live
+[ -e "$live" ] || [ -L "$live" ] || exit 0
+[ -d "$live" ] && [ ! -L "$live" ] || die "Refusing $live: not a directory, or a link."
+queue=$live
 trusted_dir "$base"
 trusted_dir "$base/state"
-[ -d "$data" ] && [ ! -L "$data" ] || die "No data directory at $data."
 origin=https://github.com/rodriveracom/harnessdoctor/releases/download
-[ ! -L "$queue" ] || die "Refusing $queue: it is a link."
-req=$queue/upgrade-request.json
 status=$base/state/upgrade-status.json
 if command -v sha256sum >/dev/null 2>&1; then sum() { sha256sum "$1" | cut -d' ' -f1; }; else sum() { shasum -a 256 "$1" | cut -d' ' -f1; }; fi
 now() { date +%s; }
 
 # Nothing waiting is not an error: the job may run for a file that was already taken.
-[ -e "$req" ] || [ -L "$req" ] || exit 0
+waiting || exit 0
 
 # One apply at a time, whatever starts it. The lock is a kernel lock on a file in the
 # root-owned state directory, taken on descriptor 8 of this shell: it is held while
@@ -129,12 +136,12 @@ ended() {
  code=$?
  trap - EXIT
  cleanup
- if [ -e "$req" ] || [ -L "$req" ]; then
+ if waiting; then
   if safe_dir "$base" && safe_dir "$base/state"; then
    note "The upgrade stopped on an error before it finished (exit $code). Check the server: sudo harnessdoctor-upgrade." 2>/dev/null || true
    write_status failed 2>/dev/null || true
   fi
-  rm -f "$req"
+  take
  fi
  exit "$code"
 }
@@ -147,7 +154,7 @@ trap 'exit 130' INT
 trap 'exit 129' HUP
 : > "$logfile"
 # refuse WHY: the request is taken and nothing is changed.
-refuse() { note "Refused: $*"; write_status refused; rm -f "$req"; echo "$*" >&2; exit 0; }
+refuse() { note "Refused: $*"; write_status refused; take; echo "$*" >&2; exit 0; }
 
 # A run that holds the lock is the only one. If the status still says an earlier run
 # was working, that run died without finishing (the lock was its, and it is gone):
@@ -160,7 +167,7 @@ case "$prev" in
   note "An earlier upgrade stopped before it finished. Check the server, then ask again."
   write_status interrupted
   rm -rf "$base"/state/apply.* 2>/dev/null || true
-  rm -f "$req"
+  take
   exit 0;;
 esac
 
@@ -179,7 +186,8 @@ safe "$helper" || refuse "the upgrade helper must be a regular file owned by the
 command -v perl >/dev/null 2>&1 || refuse 'perl is needed to read the request safely'
 owner_of() { stat_of '%u' "$1" '%u'; }
 [ -z "$prefix" ] || [ -z "${HARNESSDOCTOR_APPLY_BEFORE_OPEN:-}" ] || "$HARNESSDOCTOR_APPLY_BEFORE_OPEN"
-if body=$(perl -e 'use Fcntl qw(:DEFAULT :mode); my ($p, $uid) = @ARGV; sysopen(my $f, $p, O_RDONLY|O_NONBLOCK|O_NOFOLLOW) or exit 2; my @s = stat($f); S_ISREG($s[2]) or exit 3; $s[4] == $uid or exit 4; my $n = sysread($f, my $b, 513); defined $n or exit 2; $n <= 512 or exit 5; binmode STDOUT; print $b' "$req" "$(owner_of "$data")"); then :; else
+owner=$(owner_of "$data")
+if body=$(enter || exit 2; perl -e 'use Fcntl qw(:DEFAULT :mode); my ($p, $uid) = @ARGV; sysopen(my $f, $p, O_RDONLY|O_NONBLOCK|O_NOFOLLOW) or exit 2; my @s = stat($f); S_ISREG($s[2]) or exit 3; $s[4] == $uid or exit 4; my $n = sysread($f, my $b, 513); defined $n or exit 2; $n <= 512 or exit 5; binmode STDOUT; print $b' ./upgrade-request.json "$owner"); then :; else
  case $? in
   3) refuse 'the request is not a regular file';;
   4) refuse 'the request is not owned by the account that owns the data';;
@@ -226,7 +234,7 @@ beat=$!
 write_status running
 note "Fetching $to from github.com/rodriveracom/harnessdoctor"
 # reject WHY: as refuse, once the run has said it is working.
-reject() { note "$*"; write_status refused; rm -f "$req"; exit 0; }
+reject() { note "$*"; write_status refused; take; exit 0; }
 for file in MANIFEST.json MANIFEST.json.sig "$zip"; do
  get "$file" >/dev/null 2>&1 || reject "Could not fetch $file"
 done
@@ -235,11 +243,22 @@ done
 tr -d '\r\n' < "$stage/MANIFEST.json.sig" | "$openssl" base64 -d -A > "$stage/signature" 2>/dev/null || true
 "$openssl" pkeyutl -verify -pubin -inkey "$trust" -rawin -in "$stage/MANIFEST.json" -sigfile "$stage/signature" >/dev/null 2>&1 ||
  reject "MANIFEST.json is not signed by the release key, or this openssl cannot check Ed25519 (OpenSSL 3 can)"
-for line in '"schema": "zeo.release-manifest/v1",' '"product": "harnessdoctor",' "\"version\": \"$to\","; do
- [ "$(grep -Fxc "$line" "$stage/MANIFEST.json")" = 1 ] || reject "The signed manifest is not that of harnessdoctor $to"
-done
-named=$(printf '%s' "$zip" | sed 's/\./\\./g')
-listed=$(sed -n "s/^\"server\": {\"file\": \"$named\", \"sha256\": \"\([0-9a-f]\{64\}\)\", \"sig_file\": \"$named\.sig\"},\$/\1/p" "$stage/MANIFEST.json")
+# The whole document must be the one scripts/write-manifest.sh writes for this
+# version: with the digests, the commit and the time masked, byte for byte.
+sed -e 's/"sha256": "[0-9a-f]\{64\}"/"sha256": "H"/' \
+ -e 's/^"commit": "[0-9a-f]\{40\}",$/"commit": "C",/' \
+ -e 's/^"released_at": "[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z",$/"released_at": "T",/' \
+ "$stage/MANIFEST.json" > "$stage/shape"
+entry() { printf '"%s": {"file": "%s", "sha256": "H", "sig_file": "%s.sig"}' "$1" "$2" "$2"; }
+name=harnessdoctor-$to
+{
+ printf '{\n"schema": "zeo.release-manifest/v1",\n"product": "harnessdoctor",\n"version": "%s",\n' "$to"
+ printf '"commit": "C",\n"released_at": "T",\n"artifacts": {\n'
+ printf '%s,\n' "$(entry server "$name.zip")" "$(entry collector-linux-amd64 "$name-collector-linux-amd64")" "$(entry collector-linux-arm64 "$name-collector-linux-arm64")"
+ printf '%s\n}\n}\n' "$(entry collector-darwin-arm64 "$name-collector-darwin-arm64")"
+} > "$stage/expected"
+cmp -s "$stage/shape" "$stage/expected" || reject "The signed manifest is not that of harnessdoctor $to"
+listed=$(sed -n 's/^"server": {[^}]*"sha256": "\([0-9a-f]\{64\}\)".*/\1/p' "$stage/MANIFEST.json")
 [ -n "$listed" ] && [ "$listed" = "$(sum "$stage/$zip")" ] || reject "$zip is not the file the signed manifest names"
 note "Checked $zip against the signed manifest"
 # harnessdoctor-upgrade expects the archive's digest beside it.
@@ -260,4 +279,4 @@ else
  write_status failed
 fi
 # The request is the claim on this upgrade, and it stays until the work is done.
-rm -f "$req"
+take

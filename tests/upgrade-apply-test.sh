@@ -57,19 +57,9 @@ S
 sign() { printf 'signed %s\n' "$(sum "$P/fix/MANIFEST.json")" > "$P/fix/MANIFEST.json.sig"; }
 release() { # VERSION [wrong-sum]
  printf 'zip of %s\n' "$1" > "$P/fix/harnessdoctor-$1.zip"
- h=$(sum "$P/fix/harnessdoctor-$1.zip"); [ "${2:-}" != wrong ] || h=0000000000000000000000000000000000000000000000000000000000000000
- cat > "$P/fix/MANIFEST.json" <<M
-{
-"schema": "zeo.release-manifest/v1",
-"product": "harnessdoctor",
-"version": "$1",
-"commit": "0123456789abcdef0123456789abcdef01234567",
-"released_at": "2026-01-02T03:04:05Z",
-"artifacts": {
-"server": {"file": "harnessdoctor-$1.zip", "sha256": "$h", "sig_file": "harnessdoctor-$1.zip.sig"},
-}
-}
-M
+ h=$(sum "$P/fix/harnessdoctor-$1.zip"); for p in linux-amd64 linux-arm64 darwin-arm64; do echo "$p" > "$P/fix/harnessdoctor-$1-collector-$p"; done
+ sh scripts/write-manifest.sh "$P/fix" "$1" 0123456789abcdef0123456789abcdef01234567 2026-01-02T03:04:05Z
+ [ "${2:-}" != wrong ] || { sed "s/$h/0000000000000000000000000000000000000000000000000000000000000000/" "$P/fix/MANIFEST.json" > "$P/fix/wrong" && mv "$P/fix/wrong" "$P/fix/MANIFEST.json"; }
  sign
 }
 request() { printf '%s' "$1" > "$P/data/live/upgrade-request.json"; chmod 600 "$P/data/live/upgrade-request.json"; }
@@ -98,6 +88,22 @@ fresh; release 0.6.3; request "$(good 0.6.3)"; echo >> "$P/fix/MANIFEST.json"; a
 fresh; release 0.6.2; cp "$P/fix/MANIFEST.json" "$P/old"; release 0.6.3; cp "$P/old" "$P/fix/MANIFEST.json"; sign; request "$(good 0.6.3)"; apply; refused "another version's manifest"
 fresh; release 0.6.3; sed 's/"harnessdoctor",/"openpassword",/' "$P/fix/MANIFEST.json" > "$P/new"; cp "$P/new" "$P/fix/MANIFEST.json"; sign; request "$(good 0.6.3)"; apply; refused "another product's manifest"
 fresh; release 0.6.3; echo tampered >> "$P/fix/harnessdoctor-0.6.3.zip"; request "$(good 0.6.3)"; apply; refused "another archive"
+
+# Signed, but not the document the reader of the schema would take.
+reshaped() { fresh; release 0.6.3; sed "$2" "$P/fix/MANIFEST.json" > "$P/new"; cp "$P/new" "$P/fix/MANIFEST.json"; sign; request "$(good 0.6.3)"; apply; refused "$1"; }
+reshaped "another field" 's/^"artifacts": {$/"extra": "1",\
+"artifacts": {/'
+reshaped "the lines inside another object" 's/^"artifacts": {$/"artifacts": {}, "not": {/'
+reshaped "no collector" '/^"collector-linux-arm64"/d'
+reshaped "a bad commit" 's/^"commit": ".*",$/"commit": "main",/'
+
+# The server's folder swapped for a link: root removes nothing through it.
+victim() { mkdir "$P/victim"; good 0.6.3 > "$P/victim/upgrade-request.json"; }
+kept_victim() { check "$1: the other folder's file" "$(cat "$P/victim/upgrade-request.json" 2>/dev/null)" "$(good 0.6.3)"; check "$1: helper" "$(called)" no; }
+fresh; release 0.6.3; victim; rmdir "$P/data/live"; ln -s "$P/victim" "$P/data/live"; apply; kept_victim "a linked queue"
+fresh; release 0.6.3; victim; request "$(good 0.6.3)"
+printf '#!/bin/sh\nmv "%s/data/live" "%s/data/was" && ln -s "%s/victim" "%s/data/live"\n' "$P" "$P" "$P" "$P" > "$P/swap"; chmod 700 "$P/swap"
+HARNESSDOCTOR_APPLY_BEFORE_OPEN=$P/swap; export HARNESSDOCTOR_APPLY_BEFORE_OPEN; apply; unset HARNESSDOCTOR_APPLY_BEFORE_OPEN; kept_victim "a queue swapped during the run"
 
 fresh; release 0.6.1; request "$(good 0.6.1)"; apply
 check "older: state" "$(state)" refused; check "older: helper" "$(called)" no
