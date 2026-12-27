@@ -6,8 +6,8 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 
 | Row | Crate | Ported | Not yet |
 | --- | --- | --- | --- |
-| 1 | `harnessdoctor-census` | reading the two process listings and a tmux pane listing, naming mail listeners, sorting a machine's census and printing it | what each session runs (`facts`, `--emails`), `--compare` |
-| 2 | `harnessdoctor-census` | the command: its arguments and exit status, finding this account's tmux sockets, running `ps` and tmux (1 s each, 30 s in all), the incomplete notice (`harnessdoctor-census` binary) | `--emails`, `--compare` |
+| 1 | `harnessdoctor-census` | reading the two process listings and a tmux pane listing, naming mail listeners, sorting a machine's census and printing it | `--compare` |
+| 2 | `harnessdoctor-census` | the command: its arguments and exit status, finding this account's tmux sockets, running `ps` and tmux (1 s each, 30 s in all), the incomplete notice (`harnessdoctor-census` binary) | `--compare` |
 | 3 | `harnessdoctor-census` | what a session runs, from its transcript lines (`session_facts`) | reading the files around it |
 | 4 | `harnessdoctor-census` | the activity line: cleaning text, what a transcript entry says, reading a transcript from its end (`activity`), with its own small regex matcher | the consent steps, which are the server's (`consent` cases) |
 | 5 | `harnessdoctor-census` | what a transcript line says of context and turns: tokens, window, latency, model, level, version (`parse_usage`; `session_facts` now runs on it) | reading the transcript files and finding them |
@@ -27,7 +27,8 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 19 | `harnessdoctor-census` | which transcript a Claude Code or Codex process writes, from the session record and the files held open (`transcripts::of`, `transcripts` cases); stricter than Go about a session record | running `ps` and `lsof` (row 21 reads their listings) |
 | 20 | `harnessdoctor-census` | opening a found transcript again only as the file in a store, and dropping one that two rows would show (`transcripts::{open,unshared}`, `shared` cases) | the deadline on a file system that does not answer |
 | 21 | `harnessdoctor-census` | reading the `ps` listing of when processes began and the `lsof` listing of what they hold open (`processes::{starts,open_files}`, `process-facts` cases); a fraction of a second is refused | running the commands, and `/proc` on Linux |
-| 22 | `harnessdoctor-census` | what each harness process is running, from its transcript or `agy` log and its settings file (`running::facts`, `census-facts` cases); stricter than Go about a settings file | adding it to the command's report, which takes running `ps` and `lsof` |
+| 22 | `harnessdoctor-census` | what each harness process is running, from its transcript or `agy` log and its settings file (`running::facts`, `census-facts` cases); stricter than Go about a settings file | |
+| 23 | `harnessdoctor-census` | what each session runs in the command's report, and `--emails`: running `ps` and `lsof`, or reading `/proc` on Linux (`census-cli` cases); nothing is used from a command that did not answer in time, and with no `HOME` no record is read | `--compare` |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle

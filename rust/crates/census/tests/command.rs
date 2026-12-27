@@ -37,6 +37,10 @@ fn census_command() {
     let cases = json::parse(&source);
     for (number, c) in cases.list().iter().enumerate() {
         let name = c["name"].text();
+        // Linux reads /proc in place of lsof.
+        if c["darwin"].flag() && !cfg!(target_os = "macos") {
+            continue;
+        }
         // A socket's path must be short.
         let dir = PathBuf::from(format!("/tmp/hdr{}-{number}", std::process::id()));
         fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
@@ -94,9 +98,37 @@ fn census_command() {
             0o600,
         );
         let exit = u8::from(c["psFails"].flag());
+        let files = |key: &str| c.object().get(key).map(Json::object).into_iter().flatten();
+        for (path, content) in files("home") {
+            let path = dir.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            write(&path, content.text(), 0o600);
+        }
+        for (pids, content) in files("starts") {
+            write(&fake.join(format!("starts.{pids}")), content.text(), 0o600);
+        }
+        for (pids, content) in files("lsof") {
+            write(
+                &fake.join(format!("lsof.{pids}")),
+                &here(content.text()),
+                0o600,
+            );
+        }
+        let status = |key: &str| c.object().get(key).map_or(0, Json::number);
+        // ps -o pid=,lstart= -p LIST, in UTC and the C locale, or
+        // ps -axww -o pid=,ppid=,uid=,FORMAT=
         write(
             &bin.join("ps"),
-            &format!("#!/bin/sh\nf=${{3##*,}}\n/bin/cat {f}/${{f%=}}\nexit {exit}\n"),
+            &format!("#!/bin/sh\nif [ \"$1\" = -o ]; then\n[ \"$LC_ALL,$TZ\" = C,UTC0 ] && /bin/cat {f}/starts.$4\nexit {}\nfi\nf=${{3##*,}}\n/bin/cat {f}/${{f%=}}\nexit {exit}\n", status("startsExit")),
+            0o700,
+        );
+        // lsof -n -P -a -p LIST -Fpn
+        write(
+            &bin.join("lsof"),
+            &format!(
+                "#!/bin/sh\n/bin/cat {f}/lsof.$5\nexit {}\n",
+                status("lsofExit")
+            ),
             0o700,
         );
         let open: Vec<UnixListener> = c["sockets"]

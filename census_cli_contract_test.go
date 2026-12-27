@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -27,7 +28,12 @@ type censusCLICase struct {
 	}
 	NoTmux, PSFails bool
 	Names, Process  string
-	Want            struct {
+	// Home is files of the home folder. Starts and LSOF are what those commands
+	// print when asked for that list of processes, and nothing for another.
+	Home, Starts, LSOF   map[string]string
+	StartsExit, LSOFExit int
+	Darwin               bool // Linux reads /proc in place of lsof
+	Want                 struct {
 		Exit           int
 		Stdout, Stderr string
 		StderrPrefix   string // where the rest is the implementation's own wording
@@ -41,6 +47,9 @@ func TestContractCensusCommand(t *testing.T) {
 	contractCases(t, "collector/census-cli.json", &cases)
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
+			if c.Darwin && runtime.GOOS != "darwin" {
+				t.Skip("asks lsof")
+			}
 			// A socket's path must be short.
 			dir, err := os.MkdirTemp("/tmp", "hd")
 			if err != nil {
@@ -78,8 +87,24 @@ func TestContractCensusCommand(t *testing.T) {
 			if c.PSFails {
 				exit = "1"
 			}
+			for path, content := range c.Home {
+				path = filepath.Join(dir, path)
+				if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				write(path, content, 0600)
+			}
+			for pids, content := range c.Starts {
+				write(filepath.Join(fake, "starts."+pids), content, 0600)
+			}
+			for pids, content := range c.LSOF {
+				write(filepath.Join(fake, "lsof."+pids), strings.ReplaceAll(content, "{dir}", dir), 0600)
+			}
+			// ps -o pid=,lstart= -p LIST, in UTC and the C locale, or
 			// ps -axww -o pid=,ppid=,uid=,FORMAT=
-			write(filepath.Join(bin, "ps"), "#!/bin/sh\nf=${3##*,}\n/bin/cat "+fake+"/${f%=}\nexit "+exit+"\n", 0700)
+			write(filepath.Join(bin, "ps"), "#!/bin/sh\nif [ \"$1\" = -o ]; then\n[ \"$LC_ALL,$TZ\" = C,UTC0 ] && /bin/cat "+fake+"/starts.$4\nexit "+strconv.Itoa(c.StartsExit)+"\nfi\nf=${3##*,}\n/bin/cat "+fake+"/${f%=}\nexit "+exit+"\n", 0700)
+			// lsof -n -P -a -p LIST -Fpn
+			write(filepath.Join(bin, "lsof"), "#!/bin/sh\n/bin/cat "+fake+"/lsof.$5\nexit "+strconv.Itoa(c.LSOFExit)+"\n", 0700)
 			for _, name := range c.Sockets {
 				l, err := net.Listen("unix", filepath.Join(sockets, name))
 				if err != nil {
