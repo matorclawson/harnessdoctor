@@ -61,4 +61,7 @@ rm "$P/fix/MANIFEST.json"; refused_by_hand 'Put the release' 'no manifest'
 cp "$P/kept" "$P/fix/MANIFEST.json"; echo more >> "$P/fix/harnessdoctor-1.2.3.zip"
 (cd "$P/fix" && if command -v sha256sum >/dev/null 2>&1; then sha256sum harnessdoctor-1.2.3.zip; else shasum -a 256 harnessdoctor-1.2.3.zip; fi > SHA256SUMS)
 refused_by_hand 'not the server archive' 'another archive'
+sed 's/^"artifacts": {$/"artifacts": {}, "not": {/' "$P/kept" > "$P/fix/MANIFEST.json"
+"$openssl" pkeyutl -sign -inkey "$P/key" -rawin -in "$P/fix/MANIFEST.json" -out "$P/raw"; "$openssl" base64 -A -in "$P/raw" > "$P/fix/MANIFEST.json.sig"
+refused_by_hand 'not that of a Harnessdoctor release' 'a signed document of another shape'
 echo 'release signature: passed'

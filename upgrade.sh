@@ -248,8 +248,23 @@ if [ $# -ge 1 ]; then
   tr -d '\r\n' < "$stage/MANIFEST.json.sig" | "$openssl" base64 -d -A > "$stage/signature" 2>/dev/null || true
   "$openssl" pkeyutl -verify -pubin -inkey "$trust" -rawin -in "$stage/MANIFEST.json" -sigfile "$stage/signature" >/dev/null 2>&1 ||
    die 'MANIFEST.json is not signed by the release key, or this openssl cannot check Ed25519 (OpenSSL 3 can). Nothing changed.'
-  [ "$(grep -Fxc '"product": "harnessdoctor",' "$stage/MANIFEST.json")" = 1 ] &&
-   [ "$(sed -n 's/^"server": {"file": "[^"]*", "sha256": "\([0-9a-f]\{64\}\)",.*/\1/p' "$stage/MANIFEST.json")" = "${got%% *}" ] ||
+  # The whole document must be the one scripts/write-manifest.sh writes: with the
+  # digests, the commit and the time masked, byte for byte, as upgrade-apply.sh has it.
+  version=$(sed -n 's/^"version": "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)",$/\1/p' "$stage/MANIFEST.json" | head -n 1)
+  sed -e 's/"sha256": "[0-9a-f]\{64\}"/"sha256": "H"/' \
+   -e 's/^"commit": "[0-9a-f]\{40\}",$/"commit": "C",/' \
+   -e 's/^"released_at": "[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z",$/"released_at": "T",/' \
+   "$stage/MANIFEST.json" > "$stage/shape"
+  entry() { printf '"%s": {"file": "%s", "sha256": "H", "sig_file": "%s.sig"}' "$1" "$2" "$2"; }
+  release=harnessdoctor-$version
+  {
+   printf '{\n"schema": "zeo.release-manifest/v1",\n"product": "harnessdoctor",\n"version": "%s",\n' "$version"
+   printf '"commit": "C",\n"released_at": "T",\n"artifacts": {\n'
+   printf '%s,\n' "$(entry server "$release.zip")" "$(entry collector-linux-amd64 "$release-collector-linux-amd64")" "$(entry collector-linux-arm64 "$release-collector-linux-arm64")"
+   printf '%s\n}\n}\n' "$(entry collector-darwin-arm64 "$release-collector-darwin-arm64")"
+  } > "$stage/expected"
+  [ -n "$version" ] && cmp -s "$stage/shape" "$stage/expected" || die 'The signed manifest is not that of a Harnessdoctor release. Nothing changed.'
+  [ "$(sed -n 's/^"server": {[^}]*"sha256": "\([0-9a-f]\{64\}\)".*/\1/p' "$stage/MANIFEST.json")" = "${got%% *}" ] ||
    die "$name is not the server archive the signed manifest names. Nothing changed."
  fi
  unzip -q "$stage/release.zip" -d "$stage"
