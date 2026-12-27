@@ -166,3 +166,7 @@ Input: the `files` of a home folder by path with their contents, the symbolic `l
 ## `collector/shared.json`: a transcript two rows would show
 
 Input: the `files` of a home folder, the symbolic `links` and `hard` links in it (path to target), the logs `configured` for rows, and the transcript `found` for each other row (`cli`, `path`), all paths from the home folder. Expected: the rows that keep their found transcript. It must be a file of the account, no link, in a store of its harness, and no other row's, told by the file and not by the path; a configured log keeps its file.
+
+## `server/passkey.json`: checking a passkey answer
+
+The checks of WebAuthn that need no key. `client`: whether the browser's `json` answers this `challenge` (unpadded base64url) for a `kind` (`registration` or `assertion`) from one of the `origins`, and not from a frame of another page. `authenticator`: for the authenticator data `hex`, the signature counter to keep, or null when refused: it must be for `rp_id`, with the user present and verified, and a counter that either side counts must have risen. `challenges`: a challenge is taken once, within 300 seconds, for what it was issued for. Passing these proves nothing by itself: the signature is checked apart.
