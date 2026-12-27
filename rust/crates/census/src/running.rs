@@ -236,3 +236,27 @@ pub fn facts(home: &Path, running: &[Running], emails: bool, account: u32) -> Ve
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::signed_in;
+
+    /// Where the port is stricter than Go, which the shared cases cannot hold.
+    #[test]
+    fn a_settings_file_that_is_not_one_plain_value_names_no_address() {
+        let account = r#""oauthAccount":{"emailAddress":"a@example.test"}"#;
+        let read = |text: String| signed_in(text.as_bytes());
+        assert_eq!(
+            read(format!("{{{account}}}")).as_deref(),
+            Some("a@example.test")
+        );
+        for text in [
+            format!("{{{account}}} {{}}"),
+            format!("{{{account},{account}}}"),
+            r#"{"oauthAccount":{"emailAddress":"a@example.test","emailAddress":"b@example.test"}}"#
+                .to_string(),
+        ] {
+            assert_eq!(read(text.clone()), None, "{text}");
+        }
+    }
+}
