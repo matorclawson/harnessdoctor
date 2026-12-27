@@ -18,6 +18,7 @@ pub mod places;
 pub mod processes;
 pub mod records;
 mod regex;
+pub mod running;
 pub mod screen;
 // The same source hd-watch builds, which stands alone and so is not depended on.
 #[path = "../../hd-watch/src/sha256.rs"]

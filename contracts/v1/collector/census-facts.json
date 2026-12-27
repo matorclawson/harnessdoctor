@@ -1,0 +1,559 @@
+[
+ {
+  "name": "census-facts.claude-emails-not-asked",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n"
+  },
+  "emails": false,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "2.1.2",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "config": "~/.claude",
+    "config_email": "not asked",
+    "model_at": 1767225602,
+    "model_since": 1767225601,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-the-usual-folder-keeps-settings-beside-it",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n",
+   ".claude.json": "{\"numStartups\": 3.5, \"projects\": {\"/x\": {}}, \"oauthAccount\": {\"emailAddress\": \"a@example.test\", \"uuid\": \"u\"}}"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "2.1.2",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "config": "~/.claude",
+    "config_email": "a@example.test",
+    "model_at": 1767225602,
+    "model_since": 1767225601,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-the-usual-folder-named-explicitly",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n",
+   ".claude/.claude.json": "{\"numStartups\": 3.5, \"projects\": {\"/x\": {}}, \"oauthAccount\": {\"emailAddress\": \"b@example.test\", \"uuid\": \"u\"}}"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "2.1.2",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "config": "~/.claude",
+    "config_email": "b@example.test",
+    "model_at": 1767225602,
+    "model_since": 1767225601,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-settings-both-beside-and-inside-name-nobody",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n",
+   ".claude.json": "{\"numStartups\": 3.5, \"projects\": {\"/x\": {}}, \"oauthAccount\": {\"emailAddress\": \"a@example.test\", \"uuid\": \"u\"}}",
+   ".claude/.claude.json": "{\"numStartups\": 3.5, \"projects\": {\"/x\": {}}, \"oauthAccount\": {\"emailAddress\": \"b@example.test\", \"uuid\": \"u\"}}"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "2.1.2",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "config": "~/.claude",
+    "config_email": "unknown",
+    "model_at": 1767225602,
+    "model_since": 1767225601,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-a-further-folder",
+  "files": {
+   ".claude-work/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude-work/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n",
+   ".claude-work/.claude.json": "{\"numStartups\": 3.5, \"projects\": {\"/x\": {}}, \"oauthAccount\": {\"emailAddress\": \"c@example.test\", \"uuid\": \"u\"}}"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "2.1.2",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "config": "~/.claude-work",
+    "config_email": "c@example.test",
+    "model_at": 1767225602,
+    "model_since": 1767225601,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-names-in-any-case",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n",
+   ".claude.json": "{\"OAuthAccount\":{\"EmailAddress\":\"a@example.test\"}}"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "2.1.2",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "config": "~/.claude",
+    "config_email": "a@example.test",
+    "model_at": 1767225602,
+    "model_since": 1767225601,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-an-email-of-the-wrong-shape",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n",
+   ".claude.json": "{\"numStartups\": 3.5, \"projects\": {\"/x\": {}}, \"oauthAccount\": {\"emailAddress\": \"not an address\", \"uuid\": \"u\"}}"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "2.1.2",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "config": "~/.claude",
+    "config_email": "unknown",
+    "model_at": 1767225602,
+    "model_since": 1767225601,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-no-settings",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "2.1.2",
+    "model": "claude-sonnet-5-5",
+    "effort": "medium",
+    "config": "~/.claude",
+    "config_email": "unknown",
+    "model_at": 1767225602,
+    "model_since": 1767225601,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-one-transcript-for-two-processes-says-nothing-of-either",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n",
+   ".claude/sessions/43.json": "{\"pid\": 43, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}"
+  },
+  "emails": false,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   },
+   {
+    "cli": "Claude Code",
+    "pid": 43,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "unknown",
+    "version": "unknown",
+    "model": "unknown",
+    "effort": "unknown",
+    "config": "~/.claude",
+    "config_email": "not asked",
+    "started": 2000
+   },
+   "43": {
+    "source": "unknown",
+    "version": "unknown",
+    "model": "unknown",
+    "effort": "unknown",
+    "config": "~/.claude",
+    "config_email": "not asked",
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-start-time-unread",
+  "files": {
+   ".claude/sessions/42.json": "{\"pid\": 42, \"sessionId\": \"0123abcd-0123-4567-89ab-0123456789ab\", \"startedAt\": 2000000}",
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n",
+   ".claude.json": "{\"numStartups\": 3.5, \"projects\": {\"/x\": {}}, \"oauthAccount\": {\"emailAddress\": \"a@example.test\", \"uuid\": \"u\"}}"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": null,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "unknown",
+    "version": "unknown",
+    "model": "unknown",
+    "effort": "unknown",
+    "config": "unknown",
+    "config_email": "unknown"
+   }
+  }
+ },
+ {
+  "name": "census-facts.claude-no-session-record",
+  "files": {
+   ".claude/projects/p/0123abcd-0123-4567-89ab-0123456789ab.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"high\",\"message\":{\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"isSidechain\":false,\"version\":\"2.1.1\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"isSidechain\":false,\"version\":\"2.1.2\",\"effort\":\"medium\",\"message\":{\"model\":\"claude-sonnet-5-5\",\"usage\":{\"input_tokens\":3}}}\n"
+  },
+  "emails": false,
+  "processes": [
+   {
+    "cli": "Claude Code",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "unknown",
+    "version": "unknown",
+    "model": "unknown",
+    "effort": "unknown",
+    "config": "unknown",
+    "config_email": "not asked",
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.codex-the-rollout-held-open",
+  "files": {
+   ".codex/sessions/rollout-a.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"cli_version\":\"0.167.1\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"payload\":{\"model\":\"example-model-1\",\"effort\":\"high\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"payload\":{\"model\":\"example-model-1\",\"effort\":\"high\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:03Z\",\"payload\":{\"model\":\"example-model-1\",\"effort\":\"low\"}}\n"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "Codex",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": [
+     ".codex/sessions/rollout-a.jsonl"
+    ]
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the session's own transcript",
+    "version": "0.167.1",
+    "model": "example-model-1",
+    "effort": "low",
+    "config": "~/.codex",
+    "config_email": "unknown",
+    "model_at": 1767225603,
+    "model_since": 1767225603,
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.codex-with-no-rollout",
+  "files": {
+   ".codex/sessions/rollout-a.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"cli_version\":\"0.167.1\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:01Z\",\"payload\":{\"model\":\"example-model-1\",\"effort\":\"high\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:02Z\",\"payload\":{\"model\":\"example-model-1\",\"effort\":\"high\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:03Z\",\"payload\":{\"model\":\"example-model-1\",\"effort\":\"low\"}}\n"
+  },
+  "emails": false,
+  "processes": [
+   {
+    "cli": "Codex",
+    "pid": 42,
+    "args": [],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "unknown",
+    "version": "unknown",
+    "model": "unknown",
+    "effort": "unknown",
+    "config": "unknown",
+    "config_email": "unknown",
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.agy-model-from-the-arguments",
+  "files": {
+   ".gemini/antigravity-cli/log/cli-20261226_1.log": "I1226 12:00:00.000000 973 server_oauth.go:251] applyAuthResult: email=g@example.test, authMethod=consumer\n"
+  },
+  "emails": false,
+  "processes": [
+   {
+    "cli": "agy",
+    "pid": 42,
+    "args": [
+     "agy",
+     "--model",
+     "gemini-3-pro",
+     "--dangerously"
+    ],
+    "began": 2000,
+    "open": [
+     ".gemini/antigravity-cli/log/cli-20261226_1.log"
+    ]
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the process arguments",
+    "version": "unknown",
+    "model": "gemini-3-pro",
+    "effort": "unknown",
+    "config": "unknown",
+    "config_email": "not asked",
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.agy-account-from-the-log-held-open",
+  "files": {
+   ".gemini/antigravity-cli/log/cli-20261226_1.log": "I1226 12:00:00.000000 973 server_oauth.go:251] applyAuthResult: email=g@example.test, authMethod=consumer\n"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "agy",
+    "pid": 42,
+    "args": [
+     "agy",
+     "--model",
+     "gemini-3-pro",
+     "--dangerously"
+    ],
+    "began": 2000,
+    "open": [
+     ".gemini/antigravity-cli/log/cli-20261226_1.log"
+    ]
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the process arguments",
+    "version": "unknown",
+    "model": "gemini-3-pro",
+    "effort": "unknown",
+    "config": "unknown",
+    "config_email": "g@example.test",
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.agy-no-model-and-no-log",
+  "files": {},
+  "emails": true,
+  "processes": [
+   {
+    "cli": "agy",
+    "pid": 42,
+    "args": [
+     "agy"
+    ],
+    "began": 2000,
+    "open": []
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "unknown",
+    "version": "unknown",
+    "model": "unknown",
+    "effort": "unknown",
+    "config": "unknown",
+    "config_email": "unknown",
+    "started": 2000
+   }
+  }
+ },
+ {
+  "name": "census-facts.agy-one-log-for-two-processes-names-no-account",
+  "files": {
+   ".gemini/antigravity-cli/log/cli-20261226_1.log": "I1226 12:00:00.000000 973 server_oauth.go:251] applyAuthResult: email=g@example.test, authMethod=consumer\n"
+  },
+  "emails": true,
+  "processes": [
+   {
+    "cli": "agy",
+    "pid": 42,
+    "args": [
+     "agy",
+     "--model",
+     "gemini-3-pro",
+     "--dangerously"
+    ],
+    "began": 2000,
+    "open": [
+     ".gemini/antigravity-cli/log/cli-20261226_1.log"
+    ]
+   },
+   {
+    "cli": "agy",
+    "pid": 43,
+    "args": [
+     "agy",
+     "--model",
+     "gemini-3-pro",
+     "--dangerously"
+    ],
+    "began": 2000,
+    "open": [
+     ".gemini/antigravity-cli/log/cli-20261226_1.log"
+    ]
+   }
+  ],
+  "want": {
+   "42": {
+    "source": "the process arguments",
+    "version": "unknown",
+    "model": "gemini-3-pro",
+    "effort": "unknown",
+    "config": "unknown",
+    "config_email": "unknown",
+    "started": 2000
+   },
+   "43": {
+    "source": "the process arguments",
+    "version": "unknown",
+    "model": "gemini-3-pro",
+    "effort": "unknown",
+    "config": "unknown",
+    "config_email": "unknown",
+    "started": 2000
+   }
+  }
+ }
+]
