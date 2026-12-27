@@ -170,3 +170,13 @@ Input: the `files` of a home folder, the symbolic `links` and `hard` links in it
 ## `server/release-manifest.json`: what a release is made of
 
 `manifests`: the text of a `MANIFEST.json`; expected what is read from it, or null when it is refused. It has exactly `schema` (`zeo.release-manifest/v1`), `product` (`harnessdoctor`), `version` (three numbers, no `v`), `commit` (40 lower-case hex), `released_at` (UTC) and `artifacts`: exactly `server` and the three collectors, each exactly `file` (the name that version and platform have), `sha256` and `sig_file` (`file` and `.sig`). `files`: whether `content` is the file with that `sha256`. Neither says who wrote the manifest: its signature is checked apart, before it is read.
+
+## `server/github-app.json`: GitHub through a GitHub App
+
+The server runs one program for GitHub (`ghPath`). A program that stands in for `gh` there, signing in as a GitHub App, answers:
+
+- `commands`: `args` as the server passes them. `version` prints a line and exits 0; `query` posts `body` to GitHub's GraphQL API as the installation of `owner`; anything else is `refused`: the document must be one of the server's two reads, word for word but for the branch names asked about, with that read's variables, and the owner and repository plain names.
+- `claims`: the signing input of the App's RS256 token for an `app` at `now`: issued 60 seconds before, expiring 540 after.
+- `installations`: the id, in GitHub's list of the App's installations, that reads `owner`; null when none does.
+- `tokens`: the token in GitHub's answer to asking for one; null when there is none to use.
+- `answers`: GitHub's `status`, its `x-ratelimit-remaining` and `body`; expected the `exit` status, whether the body goes to standard output, and what standard error `says`, which the server reads: `rate-limit`, `sign-in`, `not-found` or `unavailable`, `""` for nothing.
