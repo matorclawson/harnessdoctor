@@ -43,4 +43,22 @@ cp "$P/fix/MANIFEST.json" "$P/kept"; echo >> "$P/fix/MANIFEST.json"; apply
 [ ! -f "$P/calls" ] || fail 'an altered manifest was installed'
 cp "$P/kept" "$P/fix/MANIFEST.json"; "$openssl" pkey -in "$P/other" -pubout -out "$P/etc/release-trust.pub"; apply
 [ ! -f "$P/calls" ] || fail 'a release signed by another key was installed'
+
+# The upgrade run by hand, on the same install. A signed archive gets as far as
+# being unpacked, which this stand-in for one cannot be.
+"$openssl" pkey -in "$P/key" -pubout -out "$P/etc/release-trust.pub"
+mkdir -p "$P/config" "$P/units"
+if [ "$(uname -s)" = Darwin ]; then printf '<string>%s</string>\n' "$P/base/current/run" > "$P/units/unit"; else printf 'ExecStart=%s server\n' "$P/base/current/run" > "$P/units/unit"; fi
+printf 'HARNESSDOCTOR_CONFIG=%s/config\nHARNESSDOCTOR_UNIT=%s/units/unit\n' "$P" "$P" >> "$P/etc/upgrade.env"
+(cd "$P/fix" && if command -v sha256sum >/dev/null 2>&1; then sha256sum harnessdoctor-1.2.3.zip; else shasum -a 256 harnessdoctor-1.2.3.zip; fi > SHA256SUMS)
+by_hand() { rm -rf "$P/base/upgrade.lock"; HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_TEST_OPENSSL=$openssl sh "$root/upgrade.sh" "$P/fix/harnessdoctor-1.2.3.zip" > "$P/out" 2>&1 || true; }
+refused_by_hand() { by_hand; grep -q "$1" "$P/out" || fail "by hand, $2: $(cat "$P/out")"; }
+by_hand
+! grep -q 'MANIFEST\|signed manifest' "$P/out" || fail "by hand, a signed release was refused: $(cat "$P/out")"
+grep -qi 'zip' "$P/out" || fail "by hand, unpacking was not reached: $(cat "$P/out")"
+echo >> "$P/fix/MANIFEST.json"; refused_by_hand 'not signed by the release key' 'an altered manifest'
+rm "$P/fix/MANIFEST.json"; refused_by_hand 'Put the release' 'no manifest'
+cp "$P/kept" "$P/fix/MANIFEST.json"; echo more >> "$P/fix/harnessdoctor-1.2.3.zip"
+(cd "$P/fix" && if command -v sha256sum >/dev/null 2>&1; then sha256sum harnessdoctor-1.2.3.zip; else shasum -a 256 harnessdoctor-1.2.3.zip; fi > SHA256SUMS)
+refused_by_hand 'not the server archive' 'another archive'
 echo 'release signature: passed'

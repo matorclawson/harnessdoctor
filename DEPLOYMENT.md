@@ -193,7 +193,7 @@ Every path the upgrade trusts must be owned by root and not writable by group or
 
 **One upgrade at a time on Linux.** The installed command of an earlier release keeps upgrades apart only by making a directory, which some `mkdir` programs let two callers both do. Until the installed command is from a release that holds the file lock, make sure nobody else starts an upgrade. For that first upgrade run the new release's own command from its unpacked folder (`sudo sh upgrade.sh`): it holds the file lock and while it runs the older installed command cannot be run by its name (it is made non-executable, which does not stop someone who passes it to `sh`). Going back to an earlier release installs its older command again. An upgrade that was killed outright can leave the lock directory `BASE/upgrade.lock` behind and, on Linux, the earlier installed command disabled: once no upgrade is running, remove that directory and, if `/usr/local/bin/harnessdoctor-upgrade` is not executable, run `sudo chmod 755 /usr/local/bin/harnessdoctor-upgrade`.
 
-Server, with SHA256SUMS beside the zip. It backs up, checks health and rolls back by itself.
+Server, with SHA256SUMS beside the zip. It backs up, checks health and rolls back by itself. Once the release key is in `/etc/harnessdoctor/release-trust.pub` ([Upgrade from Settings](#upgrade-from-settings)), put `MANIFEST.json` and `MANIFEST.json.sig` beside the zip too: it then installs only what that key signed, so going back to an unsigned release means taking the key away first.
 
 **Run as:** an administrator, with sudo · **Where:** the server · **sudo:** yes
 

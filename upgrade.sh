@@ -18,12 +18,14 @@ if [ -n "$prefix" ]; then
  settings=$prefix/etc/upgrade.env
  helper=$prefix/bin/harnessdoctor-upgrade
  fault=${HARNESSDOCTOR_TEST_FAIL:-}
+ openssl=${HARNESSDOCTOR_TEST_OPENSSL:-openssl}
 else
  [ "$(id -u)" = 0 ] || die "Run as: an administrator · On: the server · Needs sudo
   sudo $0 ${1:-RELEASE.zip}"
  trusted=0
  settings=/etc/harnessdoctor/upgrade.env
  helper=/usr/local/bin/harnessdoctor-upgrade
+ openssl=openssl
 fi
 
 # kept PATH: owned by the trusted account and not writable by group or others.
@@ -235,6 +237,21 @@ if [ $# -ge 1 ]; then
  cp "$archive" "$stage/release.zip"
  got=$(sum "$stage/release.zip")
  [ -n "$want" ] && [ "$want" = "${got%% *}" ] || die "$name does not match SHA256SUMS. Nothing changed."
+ # Where an administrator has put the release key, only what it signed is
+ # installed: MANIFEST.json and its signature, beside the archive.
+ trust=$(dirname "$settings")/release-trust.pub
+ if [ -e "$trust" ] || [ -L "$trust" ]; then
+  trusted_file "$trust"
+  [ -f "$folder/MANIFEST.json" ] && [ -f "$folder/MANIFEST.json.sig" ] ||
+   die "Put the release's MANIFEST.json and MANIFEST.json.sig beside $name: $trust pins the release key. Nothing changed."
+  cp "$folder/MANIFEST.json" "$folder/MANIFEST.json.sig" "$stage/"
+  tr -d '\r\n' < "$stage/MANIFEST.json.sig" | "$openssl" base64 -d -A > "$stage/signature" 2>/dev/null || true
+  "$openssl" pkeyutl -verify -pubin -inkey "$trust" -rawin -in "$stage/MANIFEST.json" -sigfile "$stage/signature" >/dev/null 2>&1 ||
+   die 'MANIFEST.json is not signed by the release key, or this openssl cannot check Ed25519 (OpenSSL 3 can). Nothing changed.'
+  [ "$(grep -Fxc '"product": "harnessdoctor",' "$stage/MANIFEST.json")" = 1 ] &&
+   [ "$(sed -n 's/^"server": {"file": "[^"]*", "sha256": "\([0-9a-f]\{64\}\)",.*/\1/p' "$stage/MANIFEST.json")" = "${got%% *}" ] ||
+   die "$name is not the server archive the signed manifest names. Nothing changed."
+ fi
  unzip -q "$stage/release.zip" -d "$stage"
  tree=$stage/harnessdoctor
  digest=$want
