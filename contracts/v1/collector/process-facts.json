@@ -1,0 +1,139 @@
+{
+ "starts": [
+  {
+   "name": "starts.two-processes",
+   "listing": "  42 Thu Jan  1 00:00:00 1970\n 43 Sat Dec 26 21:42:36 2026\n",
+   "want": {
+    "42": 0,
+    "43": 1798321356
+   }
+  },
+  {
+   "name": "starts.a-leap-day",
+   "listing": "7 Thu Feb 29 12:00:00 2024\n",
+   "want": {
+    "7": 1709208000
+   }
+  },
+  {
+   "name": "starts.names-in-any-case",
+   "listing": "7 tHU fEB 29 12:00:00 2024\n",
+   "want": {
+    "7": 1709208000
+   }
+  },
+  {
+   "name": "starts.the-weekday-is-not-checked",
+   "listing": "7 Mon Feb 29 12:00:00 2024\n",
+   "want": {
+    "7": 1709208000
+   }
+  },
+  {
+   "name": "starts.a-short-hour",
+   "listing": "7 Thu Feb 29 9:00:00 2024\n",
+   "want": {
+    "7": 1709197200
+   }
+  },
+  {
+   "name": "starts.a-day-the-month-lacks",
+   "listing": "7 Wed Feb 29 12:00:00 2023\n",
+   "want": {}
+  },
+  {
+   "name": "starts.a-day-of-zero",
+   "listing": "7 Wed Feb 0 12:00:00 2023\n",
+   "want": {}
+  },
+  {
+   "name": "starts.an-hour-of-24",
+   "listing": "7 Thu Feb 29 24:00:00 2024\n",
+   "want": {}
+  },
+  {
+   "name": "starts.a-short-minute",
+   "listing": "7 Thu Feb 29 12:0:00 2024\n",
+   "want": {}
+  },
+  {
+   "name": "starts.a-long-weekday",
+   "listing": "7 Thursday Feb 29 12:00:00 2024\n",
+   "want": {}
+  },
+  {
+   "name": "starts.a-year-of-two-digits",
+   "listing": "7 Thu Feb 29 12:00:00 24\n",
+   "want": {}
+  },
+  {
+   "name": "starts.a-pid-that-is-no-number",
+   "listing": "x Thu Feb 29 12:00:00 2024\n",
+   "want": {}
+  },
+  {
+   "name": "starts.a-field-more",
+   "listing": "7 Thu Feb 29 12:00:00 2024 x\n",
+   "want": {}
+  },
+  {
+   "name": "starts.the-last-line-for-a-pid-stands",
+   "listing": "7 Thu Feb 29 12:00:00 2024\n7 Thu Feb 29 12:00:01 2024\n",
+   "want": {
+    "7": 1709208001
+   }
+  },
+  {
+   "name": "starts.nothing",
+   "listing": "",
+   "want": {}
+  }
+ ],
+ "open": [
+  {
+   "name": "open.two-processes",
+   "listing": "p42\nfcwd\nn/home/a\nf3\nn/home/a/rollout.jsonl\np43\nn/tmp/x y\n",
+   "want": {
+    "42": [
+     "/home/a",
+     "/home/a/rollout.jsonl"
+    ],
+    "43": [
+     "/tmp/x y"
+    ]
+   }
+  },
+  {
+   "name": "open.only-paths",
+   "listing": "p42\nnpipe\nn->0x1\nnlocalhost:80\nn/dev/null\n",
+   "want": {
+    "42": [
+     "/dev/null"
+    ]
+   }
+  },
+  {
+   "name": "open.a-process-with-none",
+   "listing": "p42\np43\nn/a\n",
+   "want": {
+    "43": [
+     "/a"
+    ]
+   }
+  },
+  {
+   "name": "open.a-pid-that-is-no-number",
+   "listing": "px\nn/a\n",
+   "want": {
+    "0": [
+     "/a"
+    ]
+   }
+  },
+  {
+   "name": "open.nothing",
+   "listing": "",
+   "want": {}
+  }
+ ]
+}

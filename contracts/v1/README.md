@@ -180,3 +180,7 @@ The server runs one program for GitHub (`ghPath`). A program that stands in for 
 - `installations`: the id, in GitHub's list of the App's installations, that reads `owner`; null when none does.
 - `tokens`: the token in GitHub's answer to asking for one; null when there is none to use.
 - `answers`: GitHub's `status`, its `x-ratelimit-remaining` and `body`; expected the `exit` status, whether the body goes to standard output, and what standard error `says`, which the server reads: `rate-limit`, `sign-in`, `not-found` or `unavailable`, `""` for nothing.
+
+## `collector/process-facts.json`: what is read of a process
+
+`starts`: the `listing` of `ps -o pid=,lstart=` under `LC_ALL=C` and `TZ=UTC0`; expected, by pid, when each process began in Unix seconds. A line that does not read is passed over. `open`: the `listing` of `lsof -Fpn`; expected, by pid, the paths each holds open.
