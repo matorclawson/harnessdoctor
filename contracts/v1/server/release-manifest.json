@@ -1,0 +1,229 @@
+{
+ "manifests": [
+  {
+   "name": "a-release",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": {
+    "version": "1.2.3",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "released_at": "2026-01-02T03:04:05Z",
+    "files": {
+     "server": {
+      "file": "harnessdoctor-1.2.3.zip",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "collector-linux-amd64": {
+      "file": "harnessdoctor-1.2.3-collector-linux-amd64",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "collector-linux-arm64": {
+      "file": "harnessdoctor-1.2.3-collector-linux-arm64",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "collector-darwin-arm64": {
+      "file": "harnessdoctor-1.2.3-collector-darwin-arm64",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   }
+  },
+  {
+   "name": "a-fraction-of-a-second",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05.123Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": {
+    "version": "1.2.3",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "released_at": "2026-01-02T03:04:05.123Z",
+    "files": {
+     "server": {
+      "file": "harnessdoctor-1.2.3.zip",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "collector-linux-amd64": {
+      "file": "harnessdoctor-1.2.3-collector-linux-amd64",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "collector-linux-arm64": {
+      "file": "harnessdoctor-1.2.3-collector-linux-arm64",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     },
+     "collector-darwin-arm64": {
+      "file": "harnessdoctor-1.2.3-collector-darwin-arm64",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+     }
+    }
+   }
+  },
+  {
+   "name": "not-json",
+   "manifest": "release",
+   "want": null
+  },
+  {
+   "name": "text-after-the-manifest",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}{}",
+   "want": null
+  },
+  {
+   "name": "a-member-twice",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}},\"version\":\"1.2.3\"}",
+   "want": null
+  },
+  {
+   "name": "a-member-more",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}, \"notes\": \"x\"}",
+   "want": null
+  },
+  {
+   "name": "a-member-less",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-member-in-another-case",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}, \"Commit\": \"0123456789abcdef0123456789abcdef01234567\"}",
+   "want": null
+  },
+  {
+   "name": "another-schema",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v2\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "another-product",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"openpassword\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-version-with-a-v",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"v1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-version-of-two-numbers",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-version-with-a-leading-zero",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.02.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-version-with-a-suffix",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3-rc1\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-version-that-is-a-number",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": 1, \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-short-commit",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef0123456\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-commit-in-capitals",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789ABCDEF0123456789ABCDEF01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-time-without-a-zone",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-time-with-an-offset",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05+00:00\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-time-that-is-a-date",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-time-with-an-empty-fraction",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05.Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "artifacts-as-a-list",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": []}",
+   "want": null
+  },
+  {
+   "name": "a-platform-missing",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-platform-unknown",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}, \"collector-windows-amd64\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-file-of-another-version",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.2.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-file-with-a-path",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"../harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-file-of-another-platform",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-signature-of-another-file",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"other.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-short-digest",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "a-digest-in-capitals",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  },
+  {
+   "name": "an-artifact-with-a-member-more",
+   "manifest": "{\"schema\": \"zeo.release-manifest/v1\", \"product\": \"harnessdoctor\", \"version\": \"1.2.3\", \"commit\": \"0123456789abcdef0123456789abcdef01234567\", \"released_at\": \"2026-01-02T03:04:05Z\", \"artifacts\": {\"server\": {\"file\": \"harnessdoctor-1.2.3.zip\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3.zip.sig\", \"url\": \"https://example.com/x\"}, \"collector-linux-amd64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-amd64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-amd64.sig\"}, \"collector-linux-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-linux-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-linux-arm64.sig\"}, \"collector-darwin-arm64\": {\"file\": \"harnessdoctor-1.2.3-collector-darwin-arm64\", \"sha256\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"sig_file\": \"harnessdoctor-1.2.3-collector-darwin-arm64.sig\"}}}",
+   "want": null
+  }
+ ],
+ "files": [
+  {
+   "name": "the-file",
+   "content": "release",
+   "sha256": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829",
+   "want": true
+  },
+  {
+   "name": "an-empty-file",
+   "content": "",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "want": true
+  },
+  {
+   "name": "a-changed-file",
+   "content": "releasf",
+   "sha256": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829",
+   "want": false
+  },
+  {
+   "name": "a-longer-file",
+   "content": "release\n",
+   "sha256": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829",
+   "want": false
+  }
+ ]
+}
