@@ -21,6 +21,8 @@ pub enum Kind {
 const LIFE: i64 = 300;
 /// How many can wait for an answer; the oldest goes first.
 const WAITING: usize = 64;
+/// The longest credential id WebAuthn allows.
+const LONGEST_ID: usize = 1023;
 
 /// The challenges issued and not yet answered.
 #[derive(Default)]
@@ -29,7 +31,8 @@ pub struct Challenges(Vec<(String, Kind, i64)>);
 impl Challenges {
     /// Keeps `value`, which the caller made from a random source.
     pub fn issue(&mut self, value: &str, kind: Kind, now: i64) {
-        self.0.retain(|c| c.0 != value && now - c.2 < LIFE);
+        self.0
+            .retain(|c| c.0 != value && now.saturating_sub(c.2) < LIFE);
         if self.0.len() == WAITING {
             self.0.remove(0);
         }
@@ -42,7 +45,7 @@ impl Challenges {
             return false;
         };
         let (_, issued_for, issued) = self.0.remove(at);
-        issued_for == kind && (0..LIFE).contains(&(now - issued))
+        issued_for == kind && (0..LIFE).contains(&now.saturating_sub(issued))
     }
 }
 
@@ -50,6 +53,9 @@ impl Challenges {
 /// one of `origins`, and was not made in a frame of another page. A browser may
 /// add members of its own; none may be given twice.
 pub fn client_data(source: &[u8], kind: Kind, challenge: &str, origins: &[&str]) -> bool {
+    // WebAuthn has the reader drop a byte order mark. The signature is over
+    // the bytes as sent.
+    let source = source.strip_prefix(b"\xef\xbb\xbf").unwrap_or(source);
     let Ok(Read::Object(members)) = json::decode(source) else {
         return false;
     };
@@ -103,16 +109,60 @@ pub fn authenticator(data: &[u8], kind: Kind, rp_id: &str, stored: u32) -> Optio
     {
         return None;
     }
-    let after = match kind {
+    // What follows is framed exactly: a new credential, then the extensions
+    // if the flag says so, and nothing else.
+    let mut after = match kind {
         Kind::Assertion => rest,
         Kind::Registration => {
             // 16 bytes of model, the length of the credential id, the id, and
-            // then its public key, which is not empty.
+            // then its public key, one CBOR map. The key is read elsewhere.
             let (length, rest) = rest.get(16..)?.split_at_checked(2)?;
             let length = usize::from(u16::from_be_bytes(length.try_into().ok()?));
-            rest.get(length..).filter(|key| !key.is_empty())?;
-            return (length > 0).then_some(count);
+            if !(1..=LONGEST_ID).contains(&length) {
+                return None;
+            }
+            map(rest.get(length..)?)?
         }
     };
-    (after.is_empty() != set(EXTENSIONS)).then_some(count)
+    if set(EXTENSIONS) {
+        after = map(after)?;
+    }
+    after.is_empty().then_some(count)
+}
+
+/// What follows the one CBOR map that `data` starts with.
+fn map(data: &[u8]) -> Option<&[u8]> {
+    (data.first()? >> 5 == 5).then(|| item(data, 0))?
+}
+
+/// What follows the one CBOR item that `data` starts with: only its length is
+/// read. Indefinite lengths and tags, which authenticators do not write, are
+/// refused.
+fn item(data: &[u8], depth: u8) -> Option<&[u8]> {
+    let (&head, mut rest) = data.split_first()?;
+    let (major, short) = (head >> 5, head & 31);
+    let argument = match short {
+        0..=23 => u64::from(short),
+        24..=27 => {
+            let (bytes, after) = rest.split_at_checked(1 << (short - 24))?;
+            rest = after;
+            bytes.iter().fold(0, |n, &b| n << 8 | u64::from(b))
+        }
+        _ => return None,
+    };
+    let items = match major {
+        0 | 1 | 7 => 0,
+        2 | 3 => return rest.get(usize::try_from(argument).ok()?..),
+        4 => argument,
+        5 => argument.checked_mul(2)?,
+        _ => return None,
+    };
+    if items > 0 && depth == 8 {
+        return None;
+    }
+    // Each takes at least a byte, so a count that is too large runs out.
+    for _ in 0..items {
+        rest = item(rest, depth + 1)?;
+    }
+    Some(rest)
 }
