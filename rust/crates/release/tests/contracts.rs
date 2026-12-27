@@ -44,3 +44,15 @@ fn release_manifest_cases() {
         assert_eq!(Json::Bool(got), case["want"], "{}", case["name"].text());
     }
 }
+
+/// What `scripts/write-manifest.sh` writes, which its shell test holds to this file.
+#[test]
+fn the_written_manifest_is_read() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/v1/server/release-manifest-written.json"
+    );
+    let manifest = harnessdoctor_release::read(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(manifest.version, "1.2.3");
+    assert_eq!(manifest.artifacts.len(), 4);
+}

@@ -5,14 +5,17 @@
 # never by the service. The request is only an intent: a version and a nonce. This
 # script does not trust any file the service account can write. It reads the
 # request as a small, strictly shaped text, fetches the release itself from the
-# fixed origin into a root-owned directory, checks it there against that release's
-# SHA256SUMS, and hands it to harnessdoctor-upgrade, which keeps its own checks,
-# its lock, its health check and its rollback. It writes its progress to
+# fixed origin into a root-owned directory, and installs it only if the release's
+# MANIFEST.json is signed by the release key an administrator put in
+# release-trust.pub beside upgrade.env, and names that very file. Then it hands it
+# to harnessdoctor-upgrade, which keeps its own checks, its lock, its health check
+# and its rollback. It writes its progress to
 # BASE/state/upgrade-status.json, which only root can write and the service reads.
 #
 # A test run sets HARNESSDOCTOR_TEST_PREFIX, must not be root, keeps everything
 # under it, and may name HARNESSDOCTOR_APPLY_FETCH, a program that stands in for
-# the download: it is run as FETCH NAME DESTINATION.
+# the download: it is run as FETCH NAME DESTINATION. It may also name
+# HARNESSDOCTOR_APPLY_OPENSSL in place of openssl.
 set -eu
 umask 077
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -27,12 +30,14 @@ if [ -n "$prefix" ]; then
  settings=$prefix/etc/upgrade.env
  helper=$prefix/bin/harnessdoctor-upgrade
  fetch=${HARNESSDOCTOR_APPLY_FETCH:-}
+ openssl=${HARNESSDOCTOR_APPLY_OPENSSL:-openssl}
 else
  [ "$(id -u)" = 0 ] || die 'Run as root, by the upgrade job.'
  trusted=0
  settings=/etc/harnessdoctor/upgrade.env
  helper=/usr/local/bin/harnessdoctor-upgrade
  fetch=
+ openssl=openssl
 fi
 stat_of() { if [ "$(uname -s)" = Darwin ]; then stat -f "$1" "$2"; else stat -c "$3" "$2"; fi; }
 kept() { set -- $(stat_of '%u %Lp' "$1" '%u %a'); [ "$1" = "$trusted" ] || return 1; case "$2" in *[2367]?|*[2367]) return 1;; esac; }
@@ -190,11 +195,17 @@ from=$("$base/current/run" discover 2>/dev/null | sed -n 's/.*"version":"\([^"]*
 newer=$(awk -v a="$to" -v b="$from" 'BEGIN{split(a,x,".");split(b,y,".");for(i=1;i<=3;i++){if(x[i]+0!=y[i]+0){print (x[i]+0>y[i]+0)?"yes":"no";exit}}print "no"}')
 [ "$from" != unknown ] && [ "$newer" = yes ] || refuse "version $to is not newer than the one running ($from)"
 
+# Without the release key nothing is installed.
+trust=$(dirname "$settings")/release-trust.pub
+[ -e "$trust" ] || [ -L "$trust" ] || refuse "no release key at $trust: see DEPLOYMENT.md"
+safe "$trust" || refuse "$trust must be a regular file owned by the trusted account, not writable by others"
+trusted_dir "$(dirname "$trust")"
+command -v "$openssl" >/dev/null 2>&1 || refuse 'openssl is needed to check the signature'
+
 # Fetch into a directory only root can write, so that nothing can be swapped between
 # the check and the use.
 stage=$(mktemp -d "$base/state/apply.XXXXXX")
 zip=harnessdoctor-$to.zip
-sums=harnessdoctor-$to-SHA256SUMS
 get() {
  if [ -n "$fetch" ]; then "$fetch" "$1" "$stage/$1"
  else curl --proto '=https' --tlsv1.2 -fsSL --max-time 600 --max-filesize 67108864 -o "$stage/$1" "$origin/v$to/$1"
@@ -210,13 +221,25 @@ parent=$$
 beat=$!
 write_status running
 note "Fetching $to from github.com/rodriveracom/harnessdoctor"
-get "$sums" >/dev/null 2>&1 || { note "Could not fetch $sums"; write_status refused; rm -f "$req"; exit 0; }
-get "$zip" >/dev/null 2>&1 || { note "Could not fetch $zip"; write_status refused; rm -f "$req"; exit 0; }
-listed=$(awk -v n="$zip" '$2==n||$2=="*"n{print $1}' "$stage/$sums" | head -n 1)
-[ -n "$listed" ] && [ "$listed" = "$(sum "$stage/$zip")" ] || { note "$zip does not match $sums"; write_status refused; rm -f "$req"; exit 0; }
-note "Checked $zip against $sums"
-# The release's own checksums file is named as harnessdoctor-upgrade expects it.
-cp "$stage/$sums" "$stage/SHA256SUMS" 2>/dev/null || true
+# reject WHY: as refuse, once the run has said it is working.
+reject() { note "$*"; write_status refused; rm -f "$req"; exit 0; }
+for file in MANIFEST.json MANIFEST.json.sig "$zip"; do
+ get "$file" >/dev/null 2>&1 || reject "Could not fetch $file"
+done
+# The signature is base64 Ed25519 over the manifest's bytes. Nothing in the manifest
+# is read before it holds.
+tr -d '\r\n' < "$stage/MANIFEST.json.sig" | "$openssl" base64 -d -A > "$stage/signature" 2>/dev/null || true
+"$openssl" pkeyutl -verify -pubin -inkey "$trust" -rawin -in "$stage/MANIFEST.json" -sigfile "$stage/signature" >/dev/null 2>&1 ||
+ reject "MANIFEST.json is not signed by the release key, or this openssl cannot check Ed25519 (OpenSSL 3 can)"
+for line in '"schema": "zeo.release-manifest/v1",' '"product": "harnessdoctor",' "\"version\": \"$to\","; do
+ [ "$(grep -Fxc "$line" "$stage/MANIFEST.json")" = 1 ] || reject "The signed manifest is not that of harnessdoctor $to"
+done
+named=$(printf '%s' "$zip" | sed 's/\./\\./g')
+listed=$(sed -n "s/^\"server\": {\"file\": \"$named\", \"sha256\": \"\([0-9a-f]\{64\}\)\", \"sig_file\": \"$named\.sig\"},\$/\1/p" "$stage/MANIFEST.json")
+[ -n "$listed" ] && [ "$listed" = "$(sum "$stage/$zip")" ] || reject "$zip is not the file the signed manifest names"
+note "Checked $zip against the signed manifest"
+# harnessdoctor-upgrade expects the archive's digest beside it.
+printf '%s  %s\n' "$listed" "$zip" > "$stage/SHA256SUMS"
 out=$base/state/upgrade-apply.out
 if "$helper" "$stage/$zip" > "$out" 2>&1; then rc=0; else rc=$?; fi
 while IFS= read -r line; do note "$line"; done < "$out"

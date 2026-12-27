@@ -1,0 +1,46 @@
+#!/bin/sh
+# A release as it is published: the manifest that is written, signed by a throwaway
+# key, then taken by upgrade-apply.sh with the real openssl. Where no openssl can
+# sign with Ed25519 (macOS's own cannot) only the manifest's layout is checked;
+# OPENSSL names one that can.
+set -eu
+cd "$(dirname "$0")/.."
+root=$PWD
+openssl=$(command -v "${OPENSSL:-openssl}") || openssl=openssl
+P=$(mktemp -d); chmod 700 "$P"; P=$(cd "$P" && pwd -P)
+trap 'rm -rf "$P"' EXIT
+fail() { echo "FAIL $*"; exit 1; }
+mkdir -p "$P/fix" "$P/etc" "$P/bin" "$P/data" "$P/base/releases/0.6.2" "$P/base/state"
+for file in harnessdoctor-1.2.3.zip harnessdoctor-1.2.3-collector-linux-amd64 harnessdoctor-1.2.3-collector-linux-arm64 harnessdoctor-1.2.3-collector-darwin-arm64; do
+ printf 'contents of %s\n' "$file" > "$P/fix/$file"
+done
+sh scripts/write-manifest.sh "$P/fix" 1.2.3 0123456789abcdef0123456789abcdef01234567 2026-01-02T03:04:05Z
+# The Rust reader is given this same file (rust/crates/release/tests).
+cmp "$P/fix/MANIFEST.json" contracts/v1/server/release-manifest-written.json || fail 'the manifest is not laid out as the contract has it'
+
+if ! { "$openssl" genpkey -algorithm ed25519 -out "$P/key" && "$openssl" genpkey -algorithm ed25519 -out "$P/other"; } >/dev/null 2>&1; then
+ echo 'SKIP release signature: this openssl has no Ed25519.'
+ exit 0
+fi
+"$openssl" pkey -in "$P/key" -pubout -out "$P/etc/release-trust.pub"; chmod 644 "$P/etc/release-trust.pub"
+! OPENSSL=$openssl sh scripts/sign-release.sh "$P/fix" "$P/other" "$P/etc/release-trust.pub" >/dev/null 2>&1 || fail 'a key the servers do not pin was accepted'
+OPENSSL=$openssl sh scripts/sign-release.sh "$P/fix" "$P/key" "$P/etc/release-trust.pub" >/dev/null
+[ -f "$P/fix/harnessdoctor-1.2.3.zip.sig" ] || fail 'the archive has no signature'
+
+printf '#!/bin/sh\necho "{\\"version\\":\\"0.6.2\\"}"\n' > "$P/base/releases/0.6.2/run"; chmod 700 "$P/base/releases/0.6.2/run"
+ln -s releases/0.6.2 "$P/base/current"
+printf 'HARNESSDOCTOR_BASE=%s/base\nHARNESSDOCTOR_DATA=%s/data\n' "$P" "$P" > "$P/etc/upgrade.env"; chmod 600 "$P/etc/upgrade.env"
+printf '#!/bin/sh\necho x >> "%s/calls"\n' "$P" > "$P/bin/harnessdoctor-upgrade"; chmod 700 "$P/bin/harnessdoctor-upgrade"
+printf '#!/bin/sh\ncp "%s/fix/$1" "$2"\n' "$P" > "$P/fetch"; chmod 700 "$P/fetch"
+apply() {
+ rm -f "$P/calls" "$P/base/state/upgrade-status.json"
+ printf '{"version":"1.2.3","nonce":"0123456789abcdef0123456789abcdef","at":1,"by":"owner"}' > "$P/data/upgrade-request.json"
+ HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$openssl sh "$root/upgrade-apply.sh" >/dev/null 2>&1 || true
+}
+apply
+[ -f "$P/calls" ] || fail "a signed release was not installed: $(cat "$P/base/state/upgrade-status.json")"
+cp "$P/fix/MANIFEST.json" "$P/kept"; echo >> "$P/fix/MANIFEST.json"; apply
+[ ! -f "$P/calls" ] || fail 'an altered manifest was installed'
+cp "$P/kept" "$P/fix/MANIFEST.json"; "$openssl" pkey -in "$P/other" -pubout -out "$P/etc/release-trust.pub"; apply
+[ ! -f "$P/calls" ] || fail 'a release signed by another key was installed'
+echo 'release signature: passed'

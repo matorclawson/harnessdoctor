@@ -39,15 +39,42 @@ S
 cp "$P/fix/\$1" "\$2"
 S
  chmod 700 "$P/fetch"
+ # A stand-in openssl: a signature holds if it is the text "signed " and the
+ # digest of the manifest. tests/release-signature-test.sh uses the real one.
+ cat > "$P/openssl" <<'S'
+#!/bin/sh
+digest() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+case "$1" in
+ base64) cat;;
+ pkeyutl) shift; while [ $# -gt 0 ]; do case "$1" in -in) in=$2; shift;; -sigfile) sig=$2; shift;; esac; shift; done
+  [ "$(cat "$sig")" = "signed $(digest "$in")" ];;
+ *) exit 2;;
+esac
+S
+ chmod 700 "$P/openssl"
+ echo 'test key' > "$P/etc/release-trust.pub"; chmod 644 "$P/etc/release-trust.pub"
 }
+sign() { printf 'signed %s\n' "$(sum "$P/fix/MANIFEST.json")" > "$P/fix/MANIFEST.json.sig"; }
 release() { # VERSION [wrong-sum]
  printf 'zip of %s\n' "$1" > "$P/fix/harnessdoctor-$1.zip"
  h=$(sum "$P/fix/harnessdoctor-$1.zip"); [ "${2:-}" != wrong ] || h=0000000000000000000000000000000000000000000000000000000000000000
- printf '%s  harnessdoctor-%s.zip\n' "$h" "$1" > "$P/fix/harnessdoctor-$1-SHA256SUMS"
+ cat > "$P/fix/MANIFEST.json" <<M
+{
+"schema": "zeo.release-manifest/v1",
+"product": "harnessdoctor",
+"version": "$1",
+"commit": "0123456789abcdef0123456789abcdef01234567",
+"released_at": "2026-01-02T03:04:05Z",
+"artifacts": {
+"server": {"file": "harnessdoctor-$1.zip", "sha256": "$h", "sig_file": "harnessdoctor-$1.zip.sig"},
+}
+}
+M
+ sign
 }
 request() { printf '%s' "$1" > "$P/data/upgrade-request.json"; chmod 600 "$P/data/upgrade-request.json"; }
 good() { printf '{"version":"%s","nonce":"0123456789abcdef0123456789abcdef","at":1797950000,"by":"owner"}' "$1"; }
-apply() { HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 && rc=0 || rc=$?; }
+apply() { HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 && rc=0 || rc=$?; }
 state() { sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$P/base/state/upgrade-status.json" 2>/dev/null || true; }
 version() { "$P/base/current/run" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 called() { [ -e "$P/helper-called" ] && echo yes || echo no; }
@@ -60,6 +87,17 @@ grep -q '"to":"0.6.3"' "$P/base/state/upgrade-status.json" || { echo "FAIL succe
 
 fresh; release 0.6.3 wrong; request "$(good 0.6.3)"; apply
 check "bad checksum: state" "$(state)" refused; check "bad checksum: helper" "$(called)" no; check "bad checksum: unchanged" "$(version)" 0.6.2
+
+# Only a manifest the release key signed, that names this version and this file.
+refused() { check "$1: state" "$(state)" refused; check "$1: helper" "$(called)" no; check "$1: unchanged" "$(version)" 0.6.2; check "$1: request" "$(taken)" taken; }
+fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/etc/release-trust.pub"; apply; refused "no release key"
+fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/release-trust.pub"; apply; refused "writable release key"
+fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/fix/MANIFEST.json"; apply; refused "no manifest"
+fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/fix/MANIFEST.json.sig"; apply; refused "no signature"
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo >> "$P/fix/MANIFEST.json"; apply; refused "altered manifest"
+fresh; release 0.6.2; cp "$P/fix/MANIFEST.json" "$P/old"; release 0.6.3; cp "$P/old" "$P/fix/MANIFEST.json"; sign; request "$(good 0.6.3)"; apply; refused "another version's manifest"
+fresh; release 0.6.3; sed 's/"harnessdoctor",/"openpassword",/' "$P/fix/MANIFEST.json" > "$P/new"; cp "$P/new" "$P/fix/MANIFEST.json"; sign; request "$(good 0.6.3)"; apply; refused "another product's manifest"
+fresh; release 0.6.3; echo tampered >> "$P/fix/harnessdoctor-0.6.3.zip"; request "$(good 0.6.3)"; apply; refused "another archive"
 
 fresh; release 0.6.1; request "$(good 0.6.1)"; apply
 check "older: state" "$(state)" refused; check "older: helper" "$(called)" no
@@ -123,7 +161,7 @@ check "linked lock file: refused" "$([ "$rc" != 0 ] && echo refused || echo ran)
 # Eight runs started at once: one does the work.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 1 > "$P/pause"
 pids=
-for i in 1 2 3 4 5 6 7 8; do HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out.$i" 2>&1 & pids="$pids $!"; done
+for i in 1 2 3 4 5 6 7 8; do HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out.$i" 2>&1 & pids="$pids $!"; done
 for p in $pids; do wait "$p" || true; done
 check "concurrent: helper runs" "$(wc -l < "$P/calls" | tr -d ' ')" 1
 check "concurrent: state" "$(state)" succeeded; check "concurrent: running" "$(version)" 0.6.3
@@ -131,7 +169,7 @@ check "concurrent: others told" "$(cat "$P"/out.* | grep -c 'already being appli
 
 # While the work is under way the request stays, the status says running and a beat is kept.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 3 > "$P/pause"
-HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
 n=0; while [ ! -e "$P/helper-called" ] && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done
 check "in flight: request still there" "$(taken)" kept; check "in flight: status" "$(state)" running
 check "in flight: beat kept" "$([ -f "$P/base/state/upgrade-heartbeat" ] && echo yes || echo no)" yes
@@ -168,7 +206,7 @@ check "padded request: state" "$(state)" refused; check "padded request: helper"
 
 # A run told to stop (SIGTERM) while the helper works ends through the trap: failed, request taken.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 5 > "$P/pause"
-HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
 n=0; while [ ! -e "$P/helper-called" ] && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done
 kill -TERM "$job" 2>/dev/null; wait "$job" 2>/dev/null || true
 check "terminated: state" "$(state)" failed; check "terminated: request taken" "$(taken)" taken
@@ -184,7 +222,7 @@ for swap in 'fifo' 'link' 'link-in-place'; do
   link-in-place) good 0.6.3 > "$P/elsewhere.json"; rm -f "$P/data/upgrade-request.json"; ln -s "$P/elsewhere.json" "$P/data/upgrade-request.json"; printf '#!/bin/sh\nexit 0\n' > "$P/swap";;
  esac
  chmod 700 "$P/swap"
- ( HARNESSDOCTOR_APPLY_BEFORE_OPEN=$P/swap HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 ) & job=$!
+ ( HARNESSDOCTOR_APPLY_BEFORE_OPEN=$P/swap HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 ) & job=$!
  n=0; while kill -0 "$job" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done
  if kill -0 "$job" 2>/dev/null; then echo "FAIL $swap: the job is blocked"; fail=1; pkill -P "$job" 2>/dev/null; kill -9 "$job" 2>/dev/null; else wait "$job" || true; fi
  check "$swap swap: state" "$(state)" refused; check "$swap swap: request taken" "$(taken)" taken; check "$swap swap: helper" "$(called)" no
@@ -215,7 +253,7 @@ while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$P/services"
 # The lock is free the moment the job ends: nothing left behind may hold it, with or
 # without pkill to end the heartbeat's sleep.
 fresh; release 0.6.3; request "$(good 0.6.3)"
-HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=20 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 || true
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=20 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 || true
 check 'ended job: apply lock' "$(perl -e 'use Fcntl qw(:flock); open(my $f, ">>", shift) or exit 1; print flock($f, LOCK_EX|LOCK_NB) ? "free" : "held"' "$P/base/state/upgrade-apply.flock")" free
 
 [ "$fail" = 0 ] && echo PASS upgrade-apply || { echo FAILED; exit 1; }
