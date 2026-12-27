@@ -86,7 +86,9 @@ fn write_text(out: &mut String, s: &[u8]) {
 #[derive(Debug)]
 pub enum Read {
     Null,
-    Bool,
+    /// Read by the passkey checks, which build this source.
+    #[allow(dead_code)]
+    Bool(bool),
     /// As written, so that whoever reads it says what a number may be.
     Number(String),
     Text(String),
@@ -156,8 +158,10 @@ impl Decoder<'_> {
         self.space();
         if self.eat("null") {
             Ok(Read::Null)
-        } else if self.eat("true") || self.eat("false") {
-            Ok(Read::Bool)
+        } else if self.eat("true") {
+            Ok(Read::Bool(true))
+        } else if self.eat("false") {
+            Ok(Read::Bool(false))
         } else if self.eat("\"") {
             Ok(Read::Text(self.text()?))
         } else if self.eat("[") {

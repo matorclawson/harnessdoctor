@@ -167,6 +167,10 @@ Input: the `files` of a home folder by path with their contents, the symbolic `l
 
 Input: the `files` of a home folder, the symbolic `links` and `hard` links in it (path to target), the logs `configured` for rows, and the transcript `found` for each other row (`cli`, `path`), all paths from the home folder. Expected: the rows that keep their found transcript. It must be a file of the account, no link, in a store of its harness, and no other row's, told by the file and not by the path; a configured log keeps its file.
 
+## `server/passkey.json`: checking a passkey answer
+
+The checks of WebAuthn that need no key. `client`: whether the browser's `json` answers this `challenge` (unpadded base64url) for a `kind` (`registration` or `assertion`) from one of the `origins`, and not from a frame of another page. `authenticator`: for the authenticator data `hex`, the signature counter to keep, or null when refused: it must be for `rp_id`, with the user present and verified, and a counter that either side counts must have risen; and the data must be framed exactly (at registration a credential id of 1 to 1023 bytes and one CBOR map for its key, then one map of extensions if flagged, and nothing after). These checks own the framing, not what the key says. A byte order mark before `json` is dropped. `challenges`: a challenge is taken once, within 300 seconds, for what it was issued for. Passing these proves nothing by itself: the signature is checked apart.
+
 ## `server/release-manifest.json`: what a release is made of
 
 `manifests`: the text of a `MANIFEST.json`; expected what is read from it, or null when it is refused. It has exactly `schema` (`zeo.release-manifest/v1`), `product` (`harnessdoctor`), `version` (three numbers, no `v`), `commit` (40 lower-case hex), `released_at` (UTC) and `artifacts`: exactly `server` and the three collectors, each exactly `file` (the name that version and platform have), `sha256` and `sig_file` (`file` and `.sig`). `files`: whether `content` is the file with that `sha256`. Neither says who wrote the manifest: its signature is checked apart, before it is read.

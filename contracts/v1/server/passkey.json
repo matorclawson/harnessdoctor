@@ -1,0 +1,589 @@
+{
+ "client": [
+  {
+   "name": "a-sign-in",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false}",
+   "want": true
+  },
+  {
+   "name": "a-registration",
+   "kind": "registration",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.create\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false}",
+   "want": true
+  },
+  {
+   "name": "a-browser-s-own-member",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false,\"other_keys_can_be_added_here\":\"x\"}",
+   "want": true
+  },
+  {
+   "name": "cross-origin-not-said",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\"}",
+   "want": true
+  },
+  {
+   "name": "a-registration-answer-for-a-sign-in",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.create\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false}",
+   "want": false
+  },
+  {
+   "name": "a-sign-in-answer-for-a-registration",
+   "kind": "registration",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false}",
+   "want": false
+  },
+  {
+   "name": "another-challenge",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false}",
+   "want": false
+  },
+  {
+   "name": "a-padded-challenge",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false}",
+   "want": false
+  },
+  {
+   "name": "another-origin",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://evil.example.com\",\"crossOrigin\":false}",
+   "want": false
+  },
+  {
+   "name": "the-origin-with-a-slash",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com/\",\"crossOrigin\":false}",
+   "want": false
+  },
+  {
+   "name": "the-origin-over-http",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"http://doctor.example.com\",\"crossOrigin\":false}",
+   "want": false
+  },
+  {
+   "name": "from-another-page-s-frame",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":true}",
+   "want": false
+  },
+  {
+   "name": "cross-origin-that-is-not-a-truth-value",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":\"false\"}",
+   "want": false
+  },
+  {
+   "name": "with-a-top-origin",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false,\"topOrigin\":\"https://doctor.example.com\"}",
+   "want": false
+  },
+  {
+   "name": "the-origin-twice",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false,\"origin\":\"https://doctor.example.com\"}",
+   "want": false
+  },
+  {
+   "name": "no-origin",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"crossOrigin\":false}",
+   "want": false
+  },
+  {
+   "name": "not-json",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "x",
+   "want": false
+  },
+  {
+   "name": "a-byte-order-mark",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "\ufeff{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false}",
+   "want": true
+  },
+  {
+   "name": "two-byte-order-marks",
+   "kind": "assertion",
+   "challenge": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+   "origins": [
+    "https://doctor.example.com"
+   ],
+   "json": "\ufeff\ufeff{\"type\":\"webauthn.get\",\"challenge\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"origin\":\"https://doctor.example.com\",\"crossOrigin\":false}",
+   "want": false
+  }
+ ],
+ "authenticator": [
+  {
+   "name": "present-and-verified",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110500000000",
+   "want": 0
+  },
+  {
+   "name": "a-counter-that-rose",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 7,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110500000008",
+   "want": 8
+  },
+  {
+   "name": "a-first-count",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110500000001",
+   "want": 1
+  },
+  {
+   "name": "a-counter-that-stayed",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 7,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110500000007",
+   "want": null
+  },
+  {
+   "name": "a-counter-that-fell",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 7,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110500000006",
+   "want": null
+  },
+  {
+   "name": "a-counter-gone-to-zero",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 7,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110500000000",
+   "want": null
+  },
+  {
+   "name": "a-synced-passkey",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5111d00000000",
+   "want": 0
+  },
+  {
+   "name": "backed-up-but-not-able-to-be",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5111500000000",
+   "want": null
+  },
+  {
+   "name": "not-verified",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110100000000",
+   "want": null
+  },
+  {
+   "name": "not-present",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110400000000",
+   "want": null
+  },
+  {
+   "name": "another-site",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce19470500000000",
+   "want": null
+  },
+  {
+   "name": "too-short",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51105000000",
+   "want": null
+  },
+  {
+   "name": "bytes-left-over",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e511050000000000",
+   "want": null
+  },
+  {
+   "name": "extensions-said-to-follow",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5118500000000a0",
+   "want": 0
+  },
+  {
+   "name": "extensions-said-and-none",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5118500000000",
+   "want": null
+  },
+  {
+   "name": "a-credential-in-a-sign-in",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000000000",
+   "want": null
+  },
+  {
+   "name": "a-registration",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964a0",
+   "want": 0
+  },
+  {
+   "name": "a-registration-without-a-credential",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5110500000000",
+   "want": null
+  },
+  {
+   "name": "a-registration-cut-short",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000206964",
+   "want": null
+  },
+  {
+   "name": "a-registration-with-a-key",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964a301020326204100",
+   "want": 0
+  },
+  {
+   "name": "a-registration-with-a-key-and-extensions",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e511c5000000000000000000000000000000000000000000026964a301020326204100a16b6372656450726f7465637401",
+   "want": 0
+  },
+  {
+   "name": "a-key-that-is-not-a-map",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5114500000000000000000000000000000000000000000002696401",
+   "want": null
+  },
+  {
+   "name": "bytes-after-the-key",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964a30102032620410000",
+   "want": null
+  },
+  {
+   "name": "a-key-cut-short",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964a3010203262041",
+   "want": null
+  },
+  {
+   "name": "a-key-of-indefinite-length",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964bf0102ff",
+   "want": null
+  },
+  {
+   "name": "a-key-with-a-tag",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964a101c000",
+   "want": null
+  },
+  {
+   "name": "a-key-counting-more-than-it-holds",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964bbffffffffffffffff",
+   "want": null
+  },
+  {
+   "name": "a-key-nested-too-deep",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964a10181818181818181818100",
+   "want": null
+  },
+  {
+   "name": "extensions-after-the-key-unannounced",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000000026964a301020326204100a16b6372656450726f7465637401",
+   "want": null
+  },
+  {
+   "name": "extensions-announced-after-the-key-and-none",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e511c5000000000000000000000000000000000000000000026964a301020326204100",
+   "want": null
+  },
+  {
+   "name": "an-empty-credential-id",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5114500000000000000000000000000000000000000000000a301020326204100",
+   "want": null
+  },
+  {
+   "name": "a-credential-id-too-long",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e511450000000000000000000000000000000000000000040078787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878a301020326204100",
+   "want": null
+  },
+  {
+   "name": "the-longest-credential-id",
+   "kind": "registration",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e51145000000000000000000000000000000000000000003ff787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878a301020326204100",
+   "want": 0
+  },
+  {
+   "name": "extensions-that-are-not-a-map",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e511850000000000",
+   "want": null
+  },
+  {
+   "name": "bytes-after-the-extensions",
+   "kind": "assertion",
+   "rp_id": "doctor.example.com",
+   "stored": 0,
+   "hex": "083f70260b479b1646a3f19f03e320b54aa62b72dd413f6b0f66be111cb2e5118500000000a16b6372656450726f746563740100",
+   "want": null
+  }
+ ],
+ "challenges": [
+  {
+   "name": "used-once",
+   "steps": [
+    {
+     "op": "issue",
+     "value": "a",
+     "at": 100,
+     "kind": "assertion"
+    },
+    {
+     "op": "take",
+     "value": "a",
+     "at": 101,
+     "kind": "assertion",
+     "want": true
+    },
+    {
+     "op": "take",
+     "value": "a",
+     "at": 102,
+     "kind": "assertion",
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "never-issued",
+   "steps": [
+    {
+     "op": "take",
+     "value": "a",
+     "at": 100,
+     "kind": "assertion",
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "five-minutes",
+   "steps": [
+    {
+     "op": "issue",
+     "value": "a",
+     "at": 100,
+     "kind": "assertion"
+    },
+    {
+     "op": "take",
+     "value": "a",
+     "at": 399,
+     "kind": "assertion",
+     "want": true
+    },
+    {
+     "op": "issue",
+     "value": "b",
+     "at": 100,
+     "kind": "assertion"
+    },
+    {
+     "op": "take",
+     "value": "b",
+     "at": 400,
+     "kind": "assertion",
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "only-for-what-it-was-issued-for",
+   "steps": [
+    {
+     "op": "issue",
+     "value": "a",
+     "at": 100,
+     "kind": "registration"
+    },
+    {
+     "op": "take",
+     "value": "a",
+     "at": 101,
+     "kind": "assertion",
+     "want": false
+    },
+    {
+     "op": "take",
+     "value": "a",
+     "at": 102,
+     "kind": "registration",
+     "want": false
+    }
+   ]
+  },
+  {
+   "name": "a-clock-set-back",
+   "steps": [
+    {
+     "op": "issue",
+     "value": "a",
+     "at": 100,
+     "kind": "assertion"
+    },
+    {
+     "op": "take",
+     "value": "a",
+     "at": 99,
+     "kind": "assertion",
+     "want": false
+    }
+   ]
+  }
+ ]
+}

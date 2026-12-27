@@ -32,6 +32,8 @@ and processes whether a session is at work, asking, stopped or idle, never idle 
 one is idle from the end of its last reply. It marks a harness's own processes by
 what they run, so that a waiting session with them can read idle; a tool server or Codex's code-mode host is not one. Nothing runs it yet: there is no Rust collector or receiver around it.
 
+`harnessdoctor-passkey` is new behaviour too: the checks of a passkey answer that need no key (`server/passkey` cases). It checks no signature, and no sign-in uses it.
+
 `harnessdoctor-release` is new behaviour too: it reads a release's `MANIFEST.json` and checks a file against it (`server/release-manifest` cases). It checks no signature, builds no program, and nothing installs by it.
 
 `harnessdoctor-github` is new behaviour too: what a program in the server's `ghPath` slot does when it signs in as a GitHub App (`server/github-app` cases). It has no signing and no HTTPS yet, and builds no program.
