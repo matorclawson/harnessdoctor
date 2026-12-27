@@ -67,6 +67,8 @@ pub struct Harness {
     pub pid: i64,
     /// Outside every pane: the seat whose mail listener started it.
     pub seat: Vec<u8>,
+    /// What it is running, where that was read.
+    pub facts: Option<running::Record>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -401,6 +403,7 @@ pub fn take_census(processes: &[Process], panes: &[Pane]) -> Report {
             cli,
             pid: p.pid,
             seat: Vec::new(),
+            facts: None,
         };
         // A run of this account that another seat's listener started, at or
         // below the first process of a pane, is that seat's.
@@ -485,10 +488,38 @@ fn harnesses(items: &[Harness]) -> Value<'_> {
                 if !h.seat.is_empty() {
                     o.push(("seat", Value::Text(&h.seat)));
                 }
+                if let Some(f) = &h.facts {
+                    o.push(("facts", facts_value(f)));
+                }
                 Value::Object(o)
             })
             .collect(),
     )
+}
+
+fn facts_value(f: &running::Record) -> Value<'_> {
+    let text = |s: &'static str| Value::Text(s.as_bytes());
+    let mut o = vec![
+        ("source", text(f.source)),
+        ("version", Value::Text(f.version.as_bytes())),
+        ("model", Value::Text(f.model.as_bytes())),
+        ("effort", Value::Text(f.effort.as_bytes())),
+    ];
+    if f.model_at != 0 {
+        o.push(("model_at", Value::Number(f.model_at)));
+    }
+    if f.model_since != 0 {
+        o.push(("model_since", Value::Number(f.model_since)));
+    }
+    if f.or_earlier {
+        o.push(("model_since_or_earlier", Value::Bool(true)));
+    }
+    o.push(("config", Value::Text(f.config.as_bytes())));
+    o.push(("config_email", Value::Text(f.config_email.as_bytes())));
+    if f.started != 0 {
+        o.push(("started", Value::Number(f.started)));
+    }
+    Value::Object(o)
 }
 
 impl Report {

@@ -1,19 +1,26 @@
 //! The census command: its arguments, reading tmux and the process table, and
 //! its exit status. This is the port of `censusCommand` in `census.go`, without
-//! what each session runs and without `--compare`.
+//! `--compare`.
+//!
+//! Stricter than Go in two places: nothing is used from a `ps` or `lsof` that did
+//! not answer in time, and with no `HOME` no record of a session is read.
 
-use std::ffi::OsString;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::{census_panes, go, join_processes, ps_rows, take_census, Pane, Rows, Socket};
+use crate::{
+    census_panes, go, join_processes, processes, ps_rows, running, take_census, Pane, Process,
+    Report, Rows, Socket,
+};
 
 const USAGE: &str = "usage: harnessdoctor census [--emails] [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]... [--show-logs]]";
 const FORMAT: &str = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{session_name}";
@@ -56,7 +63,8 @@ fn options(args: &[OsString]) -> Option<Options> {
 enum Failure {
     Missing,
     TimedOut,
-    Exited(ExitStatus, Vec<u8>),
+    /// With what it said on standard error and what it printed.
+    Exited(ExitStatus, Vec<u8>, Vec<u8>),
     Other(String),
 }
 
@@ -76,7 +84,7 @@ impl Failure {
             Failure::Missing => b"tmux was not found".to_vec(),
             Failure::TimedOut => b"tmux did not answer in time".to_vec(),
             Failure::Other(e) => e.clone().into_bytes(),
-            Failure::Exited(status, stderr) => {
+            Failure::Exited(status, stderr, _) => {
                 let said = go::trim_space(stderr);
                 let line = said.split(|&b| b == b'\n').next().unwrap_or_default();
                 if !line.is_empty() {
@@ -144,7 +152,7 @@ fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
     if status.success() {
         Ok(out)
     } else {
-        Err(Failure::Exited(status, err))
+        Err(Failure::Exited(status, err, out))
     }
 }
 
@@ -231,13 +239,133 @@ fn process_rows(format: &str, until: Instant) -> Result<Rows, String> {
         .map_err(|_| NO_PROCESSES.to_string())
 }
 
+/// What a command printed, even when it then failed: `ps` and `lsof` do when a
+/// listed process has gone.
+fn printed(result: Result<Vec<u8>, Failure>) -> Vec<u8> {
+    match result {
+        Ok(out) | Err(Failure::Exited(_, _, out)) => out,
+        Err(_) => Vec::new(),
+    }
+}
+
+/// When each process began.
+fn process_starts(pids: &str, until: Instant) -> BTreeMap<i64, i64> {
+    let mut ps = Command::new("ps");
+    ps.args(["-o", "pid=,lstart=", "-p", pids])
+        .env("LC_ALL", "C")
+        .env("TZ", "UTC0");
+    let until = until.min(Instant::now() + Duration::from_secs(2));
+    processes::starts(&printed(output(&mut ps, until)))
+}
+
+/// The files each process holds open.
+fn open_files(pids: &[i64], until: Instant) -> BTreeMap<i64, Vec<Vec<u8>>> {
+    if cfg!(target_os = "linux") {
+        return pids.iter().map(|&pid| (pid, descriptors(pid))).collect();
+    }
+    let list: Vec<String> = pids.iter().map(i64::to_string).collect();
+    let until = until.min(Instant::now() + Duration::from_secs(5));
+    let ask = |program: &str| {
+        let mut lsof = Command::new(program);
+        lsof.args(["-n", "-P", "-a", "-p", &list.join(","), "-Fpn"]);
+        output(&mut lsof, until)
+    };
+    let listing = match ask("lsof") {
+        // It is not on a service's usual PATH.
+        Err(Failure::Missing) => ask("/usr/sbin/lsof"),
+        found => found,
+    };
+    processes::open_files(&printed(listing))
+}
+
+/// What a process holds open, from `/proc`, in the order of the descriptor names.
+fn descriptors(pid: i64) -> Vec<Vec<u8>> {
+    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return Vec::new();
+    };
+    let mut names: Vec<PathBuf> = entries.filter_map(|e| Some(e.ok()?.path())).collect();
+    names.sort();
+    names
+        .iter()
+        .filter_map(|name| std::fs::read_link(name).ok())
+        .map(|path| path.into_os_string().into_encoded_bytes())
+        .collect()
+}
+
+/// Adds what each harness of the census is running.
+fn add_facts(report: &mut Report, table: &[Process], emails: bool, account: u32, until: Instant) {
+    let mut all: Vec<_> = report
+        .sessions
+        .iter_mut()
+        .flat_map(|s| s.harnesses.iter_mut())
+        .chain(report.headless.iter_mut())
+        .collect();
+    if all.is_empty() {
+        return;
+    }
+    let pids: Vec<String> = all.iter().map(|h| h.pid.to_string()).collect();
+    let began = process_starts(&pids.join(","), until);
+    let home = std::env::var_os("HOME").filter(|v| !v.is_empty());
+    // With no HOME no record is read, so what is held open is not asked for.
+    let holding: Vec<i64> = all
+        .iter()
+        .filter(|h| home.is_some() && (h.cli == "Codex" || h.cli == "agy"))
+        .map(|h| h.pid)
+        .collect();
+    let open = if holding.is_empty() {
+        BTreeMap::new()
+    } else {
+        open_files(&holding, until)
+    };
+    let held: Vec<Vec<PathBuf>> = all
+        .iter()
+        .map(|h| {
+            open.get(&h.pid)
+                .into_iter()
+                .flatten()
+                .map(|p| PathBuf::from(OsStr::from_bytes(p)))
+                .collect()
+        })
+        .collect();
+    // Only an agy process is asked about by its arguments.
+    let args: Vec<Vec<_>> = all
+        .iter()
+        .map(|h| {
+            table
+                .iter()
+                .find(|p| h.cli == "agy" && p.pid == h.pid)
+                .map(|p| p.args.iter().map(|a| String::from_utf8_lossy(a)).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    let args: Vec<Vec<&str>> = args
+        .iter()
+        .map(|a| a.iter().map(AsRef::as_ref).collect())
+        .collect();
+    let asked: Vec<running::Running> = all
+        .iter()
+        .zip(&args)
+        .zip(&held)
+        .map(|((h, args), open)| running::Running {
+            cli: h.cli,
+            pid: h.pid,
+            args,
+            began: began.get(&h.pid).copied(),
+            open,
+        })
+        .collect();
+    // With no HOME, a place where nothing can be.
+    let home = home.as_deref().map_or(Path::new("/dev/null"), Path::new);
+    let records = running::facts(home, &asked, emails, account);
+    for (harness, record) in all.iter_mut().zip(records) {
+        harness.facts = Some(record);
+    }
+}
+
 fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result<(), String> {
     let o = options(args).ok_or(USAGE)?;
     if !o.compare.is_empty() {
         return Err("census --compare is not ported to Rust yet".into());
-    }
-    if o.emails {
-        return Err("census --emails is not ported to Rust yet".into());
     }
     let until = Instant::now() + Duration::from_secs(30);
     let own = own_account(until).ok_or("the account could not be read")?;
@@ -267,6 +395,7 @@ fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result
         .map_or(0, |d| d.as_secs() as i64);
     report.sockets = read;
     report.tmux_problem = problem.into();
+    add_facts(&mut report, &table, o.emails, account, until);
     out.write_all(&report.encode()).map_err(|e| e.to_string())?;
     if !problem.is_empty() || sockets.is_empty() {
         return Err(INCOMPLETE.into());
@@ -309,14 +438,14 @@ mod tests {
 
     #[test]
     fn a_feature_that_is_not_ported_is_refused_not_ignored() {
-        for (flag, value) in [("--emails", None), ("--compare", Some("inventory.json"))] {
-            let mut args = vec![OsString::from(flag)];
-            args.extend(value.map(OsString::from));
-            let (mut out, mut log) = (Vec::new(), Vec::new());
-            assert_eq!(run(&args, &mut out, &mut log), 1, "{flag}");
-            assert!(out.is_empty(), "{flag} printed a census");
-            let said = String::from_utf8(log).expect("text");
-            assert!(said.contains("not ported to Rust yet"), "{flag}: {said}");
-        }
+        let args = [
+            OsString::from("--compare"),
+            OsString::from("inventory.json"),
+        ];
+        let (mut out, mut log) = (Vec::new(), Vec::new());
+        assert_eq!(run(&args, &mut out, &mut log), 1);
+        assert!(out.is_empty(), "it printed a census");
+        let said = String::from_utf8(log).expect("text");
+        assert!(said.contains("not ported to Rust yet"), "{said}");
     }
 }

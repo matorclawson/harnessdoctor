@@ -4,6 +4,7 @@
 use std::fmt::Write;
 
 pub enum Value<'a> {
+    Bool(bool),
     Number(i64),
     Text(&'a [u8]),
     List(Vec<Value<'a>>),
@@ -20,6 +21,7 @@ pub fn encode(value: &Value) -> Vec<u8> {
 
 fn write_value(out: &mut String, value: &Value, depth: usize) {
     match value {
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::Number(n) => {
             let _ = write!(out, "{n}");
         }
