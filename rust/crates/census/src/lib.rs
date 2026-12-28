@@ -11,6 +11,7 @@ pub mod facts;
 pub mod flags;
 pub mod follow;
 mod go;
+pub mod inventory;
 mod json;
 pub mod liveness;
 pub mod lookup;

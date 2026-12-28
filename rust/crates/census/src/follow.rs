@@ -121,7 +121,7 @@ fn place(row: &mut Row, pane: &str, session: &str, server: &str) {
     row.name = display_name(&row.id, session);
 }
 
-fn is_pane(id: &str) -> bool {
+pub(crate) fn is_pane(id: &str) -> bool {
     id.strip_prefix('%')
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
