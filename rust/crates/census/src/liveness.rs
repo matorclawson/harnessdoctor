@@ -71,7 +71,7 @@ impl<'a> Tree<'a> {
     /// The harnesses from a pane's first process down, nearest first. What
     /// another seat's listener started is that seat's run and not the pane's,
     /// unless it belongs to another account.
-    fn harnesses(&self, pid: i64, own: &[&str]) -> Vec<&'static str> {
+    pub(crate) fn harnesses(&self, pid: i64, own: &[&str]) -> Vec<&'static str> {
         let mut found = Vec::new();
         let mut seen = BTreeSet::new();
         let mut queue = VecDeque::from([(pid, false)]);
