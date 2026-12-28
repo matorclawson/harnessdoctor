@@ -57,6 +57,10 @@ func copyTree(source, destination string) error {
 		return end
 	})
 }
+
+// builtPages are the web app's pages, which a server's release must hold built.
+var builtPages = []string{"start", "sessions", "repositories", "settings", "session-detail", "worktree-detail", "repository-detail"}
+
 func installRelease() error {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -161,7 +165,7 @@ func installRelease() error {
 		if _, err := loadRules(filepath.Join(release, "config/rules.json")); err != nil {
 			return err
 		}
-		for _, route := range []string{"start", "sessions", "attention", "repositories", "settings", "session-detail", "worktree-detail", "repository-detail"} {
+		for _, route := range builtPages {
 			page, err := os.ReadFile(filepath.Join(release, "web/out", route, "index.html"))
 			if err != nil || !bytes.Contains(page, []byte("<!--HD_DOCUMENT-->")) {
 				return fmt.Errorf("missing built page %s", route)
