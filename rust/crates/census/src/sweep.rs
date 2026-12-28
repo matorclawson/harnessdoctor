@@ -1,5 +1,5 @@
 //! One `list-panes -a` of the collector's sweep, read: `parseSweep` of
-//! `panes.go`. tmux is not run here and no screen is read.
+//! `panes.go`. `capture` runs tmux and reads the screens.
 //!
 //! One difference: a session name or path that is not UTF-8 is read with each
 //! such byte replaced, where Go keeps the bytes.
@@ -17,6 +17,10 @@ pub const FORMAT: &str = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{window_activi
 pub struct Swept {
     pub pane: Sampled,
     pub path: String,
+    /// The model and reasoning level each status line form shows, both empty
+    /// until the screen is read and where it shows none.
+    pub agy: (String, String),
+    pub codex: (String, String),
 }
 
 fn exact_pane(id: &[u8]) -> bool {
@@ -58,6 +62,8 @@ pub fn parse(listing: &[u8]) -> (String, BTreeMap<String, Swept>) {
                     ..Sampled::default()
                 },
                 path: text(path),
+                agy: Default::default(),
+                codex: Default::default(),
             });
     }
     (server, panes)

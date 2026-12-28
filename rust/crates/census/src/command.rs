@@ -60,7 +60,7 @@ fn options(args: &[OsString]) -> Option<Options> {
     Some(o)
 }
 
-enum Failure {
+pub(crate) enum Failure {
     Missing,
     TimedOut,
     /// With what it said on standard error and what it printed.
@@ -70,7 +70,7 @@ enum Failure {
 
 impl Failure {
     /// Why tmux could not be read.
-    fn rule(&self) -> &'static str {
+    pub(crate) fn rule(&self) -> &'static str {
         match self {
             Failure::TimedOut => "tmux.timeout",
             Failure::Missing => "tmux.missing",
@@ -79,7 +79,7 @@ impl Failure {
     }
 
     /// For this machine's log only: it can name a socket path.
-    fn detail(&self) -> Vec<u8> {
+    pub(crate) fn detail(&self) -> Vec<u8> {
         match self {
             Failure::Missing => b"tmux was not found".to_vec(),
             Failure::TimedOut => b"tmux did not answer in time".to_vec(),
@@ -115,7 +115,7 @@ fn collect(mut from: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
 /// allowed covers the whole of it: starting the program, its running, and the
 /// reading of everything it printed, including what a child of its own still
 /// holds open.
-fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
+pub(crate) fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
     if Instant::now() >= until {
         return Err(Failure::TimedOut);
     }
