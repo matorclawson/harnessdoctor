@@ -191,7 +191,7 @@ Every path the upgrade trusts must be owned by root and not writable by group or
 
 ## Upgrade
 
-**One upgrade at a time on Linux.** The installed command of an earlier release keeps upgrades apart only by making a directory, which some `mkdir` programs let two callers both do. Until the installed command is from a release that holds the file lock, make sure nobody else starts an upgrade. For that first upgrade run the new release's own command from its unpacked folder (`sudo sh upgrade.sh`): it holds the file lock and while it runs the older installed command cannot be run by its name (it is made non-executable, which does not stop someone who passes it to `sh`). Going back to an earlier release installs its older command again. An upgrade that was killed outright can leave the lock directory `BASE/upgrade.lock` behind and, on Linux, the earlier installed command disabled: once no upgrade is running, remove that directory and, if `/usr/local/bin/harnessdoctor-upgrade` is not executable, run `sudo chmod 755 /usr/local/bin/harnessdoctor-upgrade`.
+**One upgrade at a time on Linux.** The installed command of an earlier release keeps upgrades apart only by making a directory, which some `mkdir` programs let two callers both do. Until the installed command is from a release that holds the file lock, make sure nobody else starts an upgrade. For that first upgrade run the new release's own command from its unpacked folder on the release archive (`sudo sh upgrade.sh /path/to/harnessdoctor-VERSION.zip`): it holds the file lock and while it runs the older installed command cannot be run by its name (it is made non-executable, which does not stop someone who passes it to `sh`). Going back to an earlier release installs its older command again. An upgrade that was killed outright can leave the lock directory `BASE/upgrade.lock` behind and, on Linux, the earlier installed command disabled: once no upgrade is running, remove that directory and, if `/usr/local/bin/harnessdoctor-upgrade` is not executable, run `sudo chmod 755 /usr/local/bin/harnessdoctor-upgrade`.
 
 Server, with SHA256SUMS beside the zip. It backs up, checks health and rolls back by itself.
 
@@ -200,6 +200,16 @@ Server, with SHA256SUMS beside the zip. It backs up, checks health and rolls bac
 ```sh
 sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip
 ```
+
+The command installs only a release that the release key signed. Put the public key at `/etc/harnessdoctor/release-trust.pub`, owned by root (see [Sign a release](#sign-a-release)), and keep the release's `MANIFEST.json` and `MANIFEST.json.sig` beside the zip. The `openssl` on the command's `PATH` must be an OpenSSL 3 that only root can change; the one macOS ships cannot check the signature. An unpacked release folder carries no signature, so with the key installed give the command the zip.
+
+Where the key is not there, the command changes nothing. For the one step onto signed releases, `--allow-unsigned-bootstrap`, given before the archive, installs a release on its checksums alone and says so:
+
+```sh
+sudo sh upgrade.sh --allow-unsigned-bootstrap /path/to/harnessdoctor-VERSION.zip
+```
+
+The flag never sets an installed key aside, and the Settings page cannot give it. The installed command of release 0.6.6 and earlier checks no signature and does not know the flag. Going back to an unsigned release means taking the key away first and giving the flag.
 
 Collector; its pairing is checked and kept.
 
@@ -243,7 +253,7 @@ sudo install -o root -m 0755 /opt/harnessdoctor/current/upgrade-apply.sh /usr/lo
 sudo install -o root -m 0644 release-public.pem /etc/harnessdoctor/release-trust.pub
 ```
 
-Without that key the job installs nothing. Checking the signature needs an `openssl` with Ed25519, as OpenSSL 3 on a current Linux has; the one macOS ships cannot, so there the job refuses and the upgrade is run by hand.
+Without that key the job installs nothing. Checking the signature needs an `openssl` with Ed25519, as OpenSSL 3 on a current Linux has; the one macOS ships cannot, so there the job refuses and the upgrade is run by hand. By hand, with the key installed, the check still runs: the `openssl` found on the command's `PATH` must be an OpenSSL 3, one that only root can change.
 
 The job needs `perl` on the server, on Linux and on macOS: it reads the request with one open that cannot block and cannot follow a link, which the shell cannot do. macOS includes `perl`; on Debian and Ubuntu it is `perl-base`, which is installed by default; on a minimal image, install it first. Without it the job refuses the request and the page shows "refused" with the reason. It also keeps one apply at a time with `flock` from util-linux where that exists, and with `perl` otherwise.
 
@@ -269,6 +279,8 @@ then `sudo systemctl enable --now harnessdoctor-upgrade-apply.path`. The request
 The job refuses, and says so on the page, a request that is not exactly the shape the server writes, a release that is not newer than the one running, a release without a manifest signed by the release key, a download the manifest does not name, and any file that is a link or belongs to an account other than the one that owns the data directory. Two requests make one upgrade, and a second job waits for the first.
 
 ## Sign a release
+
+A signed release is numbered `N.N.N`: the manifest takes no suffix, so a hotfix is the next number.
 
 For the holder of the release key. `scripts/package-release.sh` leaves `dist/MANIFEST.json` beside the release files; sign it and the files it names, with OpenSSL 3, and publish every file of `dist` including the `.sig` files:
 

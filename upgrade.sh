@@ -1,7 +1,11 @@
 #!/bin/sh
 # Upgrade a Harnessdoctor server:   sudo harnessdoctor-upgrade RELEASE.zip
 # Set the owner password:           sudo harnessdoctor-upgrade setup
-# or, from an unpacked release:     sudo sh upgrade.sh [RELEASE.zip]
+# or, from an unpacked release:     sudo sh upgrade.sh RELEASE.zip
+#
+# Only a release that the key in release-trust.pub signed is installed. Where
+# that key is not installed yet, --allow-unsigned-bootstrap, given first, takes a
+# release on its checksums alone: for the one step onto signed releases.
 #
 # A managed install always needs root and reads its settings only from
 # /etc/harnessdoctor/upgrade.env, which root must own. A test run sets
@@ -10,6 +14,8 @@ set -eu
 umask 077
 PATH=$PATH:/usr/sbin:/sbin
 die() { echo "$*" >&2; exit 1; }
+unsigned=
+if [ "${1:-}" = --allow-unsigned-bootstrap ]; then unsigned=1; shift; fi
 prefix=${HARNESSDOCTOR_TEST_PREFIX:-}
 fault=
 if [ -n "$prefix" ]; then
@@ -18,12 +24,14 @@ if [ -n "$prefix" ]; then
  settings=$prefix/etc/upgrade.env
  helper=$prefix/bin/harnessdoctor-upgrade
  fault=${HARNESSDOCTOR_TEST_FAIL:-}
+ openssl=${HARNESSDOCTOR_TEST_OPENSSL:-openssl}
 else
  [ "$(id -u)" = 0 ] || die "Run as: an administrator · On: the server · Needs sudo
   sudo $0 ${1:-RELEASE.zip}"
  trusted=0
  settings=/etc/harnessdoctor/upgrade.env
  helper=/usr/local/bin/harnessdoctor-upgrade
+ openssl=openssl
 fi
 
 # kept PATH: owned by the trusted account and not writable by group or others.
@@ -222,7 +230,18 @@ if [ "$(uname -s)" != Darwin ] && [ -f "$helper" ] && [ ! -L "$helper" ] && [ -x
 fi
 stage=$(mktemp -d "$base/.stage.XXXXXX")
 
-# 1. Verify the archive before anything runs from it.
+# 1. Verify the release before anything runs from it. Where the release key is
+# installed, only what it signed is installed, whatever was asked.
+trust=$(dirname "$settings")/release-trust.pub
+keyed=
+if [ -e "$trust" ] || [ -L "$trust" ]; then trusted_file "$trust"; keyed=1; fi
+if [ -z "$keyed" ]; then
+ [ -n "$unsigned" ] || die "No release key at $trust, so no signature can be checked. Nothing changed.
+Install the release's public key there (DEPLOYMENT.md, Sign a release). To install
+this one release on its checksums alone, give --allow-unsigned-bootstrap first."
+ echo "WARNING: --allow-unsigned-bootstrap: no release key at $trust. This release's" >&2
+ echo "signature is NOT checked; its checksums only show that it arrived whole." >&2
+fi
 if [ $# -ge 1 ]; then
  archive=$1
  [ -f "$archive" ] || die "No such file: $archive"
@@ -235,10 +254,44 @@ if [ $# -ge 1 ]; then
  cp "$archive" "$stage/release.zip"
  got=$(sum "$stage/release.zip")
  [ -n "$want" ] && [ "$want" = "${got%% *}" ] || die "$name does not match SHA256SUMS. Nothing changed."
+ # What the key signed: MANIFEST.json and its signature, beside the archive.
+ if [ -n "$keyed" ]; then
+  [ -f "$folder/MANIFEST.json" ] && [ -f "$folder/MANIFEST.json.sig" ] ||
+   die "Put the release's MANIFEST.json and MANIFEST.json.sig beside $name: $trust pins the release key. Nothing changed."
+  cp "$folder/MANIFEST.json" "$folder/MANIFEST.json.sig" "$stage/"
+  tr -d '\r\n' < "$stage/MANIFEST.json.sig" | "$openssl" base64 -d -A > "$stage/signature" 2>/dev/null || true
+  "$openssl" pkeyutl -verify -pubin -inkey "$trust" -rawin -in "$stage/MANIFEST.json" -sigfile "$stage/signature" >/dev/null 2>&1 ||
+   die 'MANIFEST.json is not signed by the release key, or this openssl cannot check Ed25519 (OpenSSL 3 can). Nothing changed.'
+  # The whole document must be the one scripts/write-manifest.sh writes: with the
+  # digests, the commit and the time masked, byte for byte, as upgrade-apply.sh has it.
+  version=$(sed -n 's/^"version": "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)",$/\1/p' "$stage/MANIFEST.json" | head -n 1)
+  # What is masked below must first be what it stands for.
+  [ "$(grep -c '"sha256": "[0-9a-f]\{64\}"' "$stage/MANIFEST.json")" = 4 ] &&
+   grep -qx '"commit": "[0-9a-f]\{40\}",' "$stage/MANIFEST.json" &&
+   grep -qx '"released_at": "[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z",' "$stage/MANIFEST.json" ||
+   die 'The signed manifest is not that of a Harnessdoctor release. Nothing changed.'
+  sed -e 's/"sha256": "[0-9a-f]\{64\}"/"sha256": "H"/' \
+   -e 's/^"commit": "[0-9a-f]\{40\}",$/"commit": "C",/' \
+   -e 's/^"released_at": "[0-9]\{4\}-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z",$/"released_at": "T",/' \
+   "$stage/MANIFEST.json" > "$stage/shape"
+  entry() { printf '"%s": {"file": "%s", "sha256": "H", "sig_file": "%s.sig"}' "$1" "$2" "$2"; }
+  release=harnessdoctor-$version
+  {
+   printf '{\n"schema": "zeo.release-manifest/v1",\n"product": "harnessdoctor",\n"version": "%s",\n' "$version"
+   printf '"commit": "C",\n"released_at": "T",\n"artifacts": {\n'
+   printf '%s,\n' "$(entry server "$release.zip")" "$(entry collector-linux-amd64 "$release-collector-linux-amd64")" "$(entry collector-linux-arm64 "$release-collector-linux-arm64")"
+   printf '%s\n}\n}\n' "$(entry collector-darwin-arm64 "$release-collector-darwin-arm64")"
+  } > "$stage/expected"
+  [ -n "$version" ] && cmp -s "$stage/shape" "$stage/expected" || die 'The signed manifest is not that of a Harnessdoctor release. Nothing changed.'
+  [ "$(sed -n 's/^"server": {[^}]*"sha256": "\([0-9a-f]\{64\}\)".*/\1/p' "$stage/MANIFEST.json")" = "${got%% *}" ] ||
+   die "$name is not the server archive the signed manifest names. Nothing changed."
+ fi
  unzip -q "$stage/release.zip" -d "$stage"
  tree=$stage/harnessdoctor
  digest=$want
 else
+ [ -z "$keyed" ] || die "An unpacked folder has no signature to check, and $trust pins the release key. Nothing changed.
+Give the release archive: sudo harnessdoctor-upgrade RELEASE.zip"
  tree=$(cd "$(dirname "$0")" && pwd)
  [ -f "$tree/SHA256SUMS" ] || die 'Run as: an administrator · On: the server · Needs sudo
   sudo harnessdoctor-upgrade RELEASE.zip'
