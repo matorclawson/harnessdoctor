@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- Settings, Updates no longer says releases are not signed. It says which upgrade jobs check a release's signature: one installed from 0.6.6 or earlier checks checksums only, so install it again and change the path it watches ([DEPLOYMENT.md](DEPLOYMENT.md#upgrade-from-settings)).
 - **Licence: AGPL-3.0-only.** Harnessdoctor moves from the MIT license to the GNU Affero General Public License v3.0 only. This applies from here on. Releases up to 0.6.6, and their source tags, stay under the MIT license they were published with. Third-party components keep their own terms.
 
 ## 0.6.6 · 27 December 2026
