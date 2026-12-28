@@ -118,6 +118,8 @@ The list of sessions is fixed at registration. A collector can instead [follow i
 - Registration needs a tmux pane. A plain shell works inside tmux.
 - Token usage is read from Codex and Claude Code logs. A session without a readable token log can show as unknown.
 
+Every URL path is listed in [ROUTES.md](ROUTES.md).
+
 ## License
 
 Open source under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only) · Copyright (c) 2026 Dreamhuggers Pte. Ltd., Singapore, and harnessdoctor contributors. Releases up to 0.6.6 were published under the MIT license and stay under it. Third-party components keep their own terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

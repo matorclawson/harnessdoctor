@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -454,11 +455,19 @@ func (a *access) ownerPages(w http.ResponseWriter, r *http.Request, f *fleet, to
 	parts := strings.Split(strings.TrimPrefix(path, "/devices/add/"), "/")
 	switch {
 	case get && path == "/settings":
-		q := r.URL.Query()
-		a.showAccount(w, r, f, token, 200, accountView{Tab: settingsTab(q.Get("tab")), Next: q.Get("next"), Saved: q.Get("saved") != ""})
+		settingsCanonical(w, r)
+	case get && strings.HasPrefix(path, "/settings/"):
+		if section, ok := settingsSection(path); ok {
+			q := r.URL.Query()
+			a.showAccount(w, r, f, token, 200, accountView{Tab: section, Next: q.Get("next"), Saved: q.Get("saved") != ""})
+		} else if _, ok := settingsSection(strings.TrimSuffix(path, "/")); ok {
+			http.Redirect(w, r, (&url.URL{Path: strings.TrimSuffix(path, "/"), RawQuery: r.URL.RawQuery}).String(), http.StatusPermanentRedirect)
+		} else {
+			http.NotFound(w, r)
+		}
 	case post && path == "/settings/updates/check":
 		a.updates.latest(r.Context(), true)
-		http.Redirect(w, r, "/settings?tab=updates", 303)
+		http.Redirect(w, r, "/settings/updates", 303)
 	case post && path == "/settings/updates/upgrade":
 		a.requestUpgrade(w, r, f)
 	case get && path == "/account":

@@ -23,11 +23,13 @@ func TestSettingsHasThreeTabsAndTheOwnerPagesAreInIt(t *testing.T) {
 		return body
 	}
 	for path, c := range map[string]struct{ has, hasNot []string }{
-		"/settings": {[]string{"<h1>Settings</h1>", "Appearance", "What each session is doing", `href="/settings?tab=security"`, "Updates &amp; About"},
+		"/settings/general": {[]string{"<h1>Settings</h1>", "Appearance", "What each session is doing", `href="/settings/security"`, `href="/settings/about"`, `href="/settings/updates"`},
 			[]string{"Change the password", "Sign out everywhere", "Release checksum"}},
-		"/settings?tab=updates": {[]string{"Release checksum", "Last upgrade"},
-			[]string{"Appearance", "Change the password", "Sign out everywhere"}},
-		"/settings?tab=security": {[]string{"Sign out everywhere", `action="/owner/logout"`, `id="feed"`, "password"},
+		"/settings/about": {[]string{"Release checksum", "Last upgrade"},
+			[]string{"Appearance", "Change the password", "Sign out everywhere", "Check for updates"}},
+		"/settings/updates": {[]string{"Check for updates"},
+			[]string{"Appearance", "Release checksum", "Change the password", "Sign out everywhere"}},
+		"/settings/security": {[]string{"Sign out everywhere", `action="/owner/logout"`, `id="feed"`, "password"},
 			[]string{"Appearance", "Release checksum"}},
 		"/account":  {[]string{"Sign out everywhere", `id="feed"`}, []string{"Appearance"}},
 		"/activity": {[]string{`id="feed"`, "Sign out everywhere"}, []string{"Appearance"}},
@@ -62,7 +64,7 @@ func TestSettingsHasThreeTabsAndTheOwnerPagesAreInIt(t *testing.T) {
 			t.Errorf("Devices still has %q", never)
 		}
 	}
-	for _, want := range []string{`data-dialog="setup"`, `<dialog id="setup"`, "Connect a host", "Register a session", `href="/settings?tab=security"`} {
+	for _, want := range []string{`data-dialog="setup"`, `<dialog id="setup"`, "Connect a host", "Register a session", `href="/settings/security"`} {
 		if !strings.Contains(devices, want) {
 			t.Errorf("Devices lacks %q", want)
 		}
@@ -152,7 +154,7 @@ func TestTheActivityChoiceReturnsToGeneral(t *testing.T) {
 	s := newSite(t)
 	b := s.owner()
 	s.pair(b, true)
-	_, page := b.do("GET", "/settings", nil)
+	_, page := b.do("GET", "/settings/general", nil)
 	csrf := b.match(page, `name="csrf" value="([^"]+)"`)
 	r, err := http.NewRequest("POST", s.url+"/account/activity", strings.NewReader(url.Values{"on": {"1"}, "csrf": {csrf}}.Encode()))
 	if err != nil {
@@ -164,7 +166,7 @@ func TestTheActivityChoiceReturnsToGeneral(t *testing.T) {
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings?tab=general" {
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings/general" {
 		t.Fatalf("%d %q", res.StatusCode, res.Header.Get("Location"))
 	}
 }

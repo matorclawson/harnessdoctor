@@ -151,7 +151,7 @@ Go serves a fresh HTML document for each navigation. The initial HTML includes t
 | GitHub repository | `/repositories/{owner}/{repo}` |
 | Local-only repository | `/repositories/{local-id}` |
 | Worktree | Append `/worktrees/{worktree-id}` to its repository URL |
-| Settings | `/settings` |
+| Settings | `/settings/{section}`: `about`, `general`, `updates`, `security`. `/settings` goes to `about` |
 | Onboarding | `/start` |
 
 Search, status, harness and sort travel in query parameters, for example `/sessions?status=working&harness=claude-code&sort=context` or `/attention?q=approval`. Sort values are priority, age, context, name and active (last active, most recent first); `dir=asc` or `dir=desc` turns a sort around. Column headings set both. The home URL redirects to /sessions. Earlier fragment bookmarks migrate in browsers with JavaScript enabled. An unknown or currently unobserved resource returns HTTP 404. Worktree identifiers are derived from the checkout path and stay stable across branch changes at that path. Share a URL on the monitor host reachable by the recipient. Client appearance is a device preference.
