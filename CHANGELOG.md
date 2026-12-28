@@ -2,6 +2,10 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- **Licence: AGPL-3.0-only.** Harnessdoctor moves from the MIT license to the GNU Affero General Public License v3.0 only. This applies from here on. Releases up to 0.6.6, and their source tags, stay under the MIT license they were published with. Third-party components keep their own terms.
+
 ## 0.6.6 · 27 December 2026
 
 - Nothing that runs has changed since 0.6.5: the server, collector, command line and web app behave as they did.
