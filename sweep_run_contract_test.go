@@ -96,7 +96,9 @@ func TestContractSweepRun(t *testing.T) {
 	}
 }
 
-// A sequence stops at its first failing command, as tmux's does.
+// A sequence stops at its first failing command, as tmux's does. Screens are
+// printed by the shell itself: a process for each pane would take a long
+// sequence past its second.
 const sweepRunTmux = `#!/bin/sh
 d='{dir}'
 [ "$1" = list-panes ] && { echo list >>$d/log; /bin/cat $d/listing; /bin/cat $d/stderr >&2; exit {exit}; }
@@ -110,7 +112,7 @@ while [ $# -gt 0 ]; do
 		asked="$asked $4"
 		[ -f $d/hangs.$4 ] && { echo "$asked" >>$d/log; exec /bin/sleep 5; }
 		[ -f $d/screen.$4 ] || { echo "$asked" >>$d/log; echo "can't find pane: $4" >&2; exit 1; }
-		/bin/cat $d/screen.$4
+		while IFS= read -r line; do printf '%s\n' "$line"; done <$d/screen.$4
 		shift 4 ;;
 	*) shift ;;
 	esac
