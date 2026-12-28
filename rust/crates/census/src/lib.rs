@@ -7,6 +7,7 @@ pub mod agy;
 pub mod capture;
 pub mod command;
 pub mod compare;
+pub mod discovery;
 pub mod facts;
 pub mod flags;
 pub mod follow;
