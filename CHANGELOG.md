@@ -5,6 +5,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 ## Unreleased
 
 - **Licence: AGPL-3.0-only.** Harnessdoctor moves from the MIT license to the GNU Affero General Public License v3.0 only. This applies from here on. Releases up to 0.6.6, and their source tags, stay under the MIT license they were published with. Third-party components keep their own terms.
+- The Rust port takes one look at tmux and the processes as the collector does: it places the rows, judges them and reads the screens of the panes they are in. Nothing runs it yet; the Go collector still reads live sessions.
 
 ## 0.6.6 · 27 December 2026
 

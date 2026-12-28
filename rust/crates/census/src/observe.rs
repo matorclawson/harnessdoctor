@@ -3,8 +3,9 @@
 //! `batchPanes` and `observed` of the Go program, put together from `capture`
 //! and `liveness`. The cases are `contracts/v1/collector/observed.json`.
 //!
-//! One difference: the process table is read at every look that has rows, where
-//! Go reads it only when a row could be changed by it.
+//! One difference: the process table is read at every look that has rows and
+//! either lists tmux or finds no server, where Go reads it only when a row could
+//! be changed by it. A tmux that fails otherwise has it read by neither.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
