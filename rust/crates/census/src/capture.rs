@@ -164,6 +164,14 @@ fn capture(
     }
 }
 
+/// Lists every pane, with the server they are on. The listing ends by `until`.
+pub fn list(tmux: &Tmux, until: Instant) -> Result<(String, BTreeMap<String, Swept>), Refused> {
+    let listing = tmux
+        .run(&["list-panes", "-a", "-F", sweep::FORMAT], until)
+        .map_err(|f| refused(f, until))?;
+    Ok(sweep::parse(&listing))
+}
+
 /// Lists every pane and reads the screens of those `wanted` names, each once and
 /// none that is dead. `wanted` is asked once the panes are known, so that rows
 /// can first be placed. Everything ends by `until`.
@@ -173,10 +181,7 @@ pub fn take(
     wanted: impl FnOnce(&str, &BTreeMap<String, Swept>) -> Vec<String>,
     until: Instant,
 ) -> Result<Taken, Refused> {
-    let listing = tmux
-        .run(&["list-panes", "-a", "-F", sweep::FORMAT], until)
-        .map_err(|f| refused(f, until))?;
-    let (server, panes) = sweep::parse(&listing);
+    let (server, panes) = list(tmux, until)?;
     let ids = wanted(&server, &panes);
     let mut taken = Taken {
         server,
