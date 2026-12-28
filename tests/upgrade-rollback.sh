@@ -192,7 +192,7 @@ ln -s collectors.elsewhere "$record"
 mkdir "$work/base/releases/$new"
 echo kept >"$work/base/releases/$new/marker"
 refusal=0
-sh "$upgrade" "$work/$name" >"$work/linked.out" 2>"$work/linked.log" || refusal=$?
+sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" >"$work/linked.out" 2>"$work/linked.log" || refusal=$?
 cat "$work/linked.log" >&2
 curl -s "$url/api/health" >&2; echo >&2
 rm "$record" "$work/data/live/collectors.elsewhere"
@@ -209,7 +209,7 @@ rm -rf "$work/base/releases/$new"
 
 echo '1e. a second upgrade is refused while one holds the lock' >&2
 mkdir "$work/base/upgrade.lock"
-if sh "$upgrade" "$work/$name" 2>"$work/locked.log"; then fail 'upgraded past the lock directory'; fi
+if sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" 2>"$work/locked.log"; then fail 'upgraded past the lock directory'; fi
 grep -q 'Another upgrade holds' "$work/locked.log" || fail 'no refusal for the lock directory'
 rmdir "$work/base/upgrade.lock"
 if [ "$(uname -s)" != Darwin ]; then
@@ -219,7 +219,7 @@ if [ "$(uname -s)" != Darwin ]; then
  flock "$work/base/upgrade.flock" sleep 60 &
  holder=$!
  i=0; while flock -n "$work/base/upgrade.flock" true 2>/dev/null; do i=$((i+1)); [ $i -lt 100 ] || fail 'the lock was not taken'; sleep 0.1; done
- if sh "$upgrade" "$work/$name" 2>"$work/flocked.log"; then fail 'upgraded past a held lock'; fi
+ if sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" 2>"$work/flocked.log"; then fail 'upgraded past a held lock'; fi
  grep -q 'upgrade.flock' "$work/flocked.log" || fail 'no refusal for the held lock'
  [ ! -e "$work/base/upgrade.lock" ] || fail 'a refused run left the lock directory'
  pkill -P "$holder" 2>/dev/null || true; kill "$holder" 2>/dev/null || true; wait "$holder" 2>/dev/null || true
@@ -234,7 +234,7 @@ if [ "$(uname -s)" != Darwin ]; then
  chmod 0755 "$older"
  cp "$work/service" "$work/service.saved"
  { echo '#!/bin/sh'; echo "[ ! -x \"$older\" ] || echo \"\$1\" >>\"$work/older.enabled\""; sed 1d "$work/service.saved"; } >"$work/service"
- if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" "$work/$name" 2>"$work/older.log"; then fail 'injected switch failure ignored'; fi
+ if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" 2>"$work/older.log"; then fail 'injected switch failure ignored'; fi
  cp "$work/service.saved" "$work/service"
  [ ! -e "$work/older.enabled" ] || fail 'the older command was enabled during the upgrade'
  [ -x "$older" ] || fail 'the older command was not enabled again'
@@ -244,23 +244,23 @@ fi
 
 echo '2. unsafe settings are refused' >&2
 chmod 0620 "$work/etc/upgrade.env"
-if sh "$upgrade" "$work/$name" 2>"$work/unsafe.log"; then fail 'group-writable settings accepted'; fi
+if sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" 2>"$work/unsafe.log"; then fail 'group-writable settings accepted'; fi
 grep -q 'Refusing' "$work/unsafe.log" || fail 'no refusal message'
 chmod 0600 "$work/etc/upgrade.env"
 chmod 0775 "$work/base"
-if sh "$upgrade" "$work/$name" 2>"$work/unsafe-base.log"; then fail 'group-writable base accepted'; fi
+if sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" 2>"$work/unsafe-base.log"; then fail 'group-writable base accepted'; fi
 grep -q 'Refusing' "$work/unsafe-base.log" || fail 'no refusal for the base directory'
 chmod 0755 "$work/base"
 
 mkdir -p "$work/base/backups"
 chmod 0777 "$work/base/backups"
-if sh "$upgrade" "$work/$name" 2>"$work/unsafe-backups.log"; then fail 'writable backup directory accepted'; fi
+if sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" 2>"$work/unsafe-backups.log"; then fail 'writable backup directory accepted'; fi
 grep -q 'Refusing' "$work/unsafe-backups.log" || fail 'no refusal for the backup directory'
 chmod 0700 "$work/base/backups"
 serving_old || fail 'a refusal changed something'
 
 echo '3. a failed link switch restarts the previous release' >&2
-if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" "$work/$name" 2>"$work/switch.log"; then fail 'injected switch failure ignored'; fi
+if HARNESSDOCTOR_TEST_FAIL=switch sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" 2>"$work/switch.log"; then fail 'injected switch failure ignored'; fi
 grep -q "Rolled back to $old" "$work/switch.log" || fail 'switch failure not rolled back'
 wait_for serving_old
 paired || fail 'collector lost its pairing after a failed switch'
@@ -269,7 +269,7 @@ echo '4. upgrade with data present, with a failing metadata write' >&2
 # A directory where the record file belongs makes the write itself fail.
 rm -f "$work/base/state/upgrade.json"
 mkdir -p "$work/base/state/upgrade.json"
-sh "$upgrade" "$work/$name" >"$work/upgrade.log" 2>"$work/record.log" || fail 'upgrade failed'
+sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" >"$work/upgrade.log" 2>"$work/record.log" || fail 'upgrade failed'
 grep -q '2 approved device pairings' "$work/upgrade.log" || fail 'pairings not counted'
 grep -q 'record could not be written' "$work/record.log" || fail 'metadata failure not reported'
 rmdir "$work/base/state/upgrade.json"
@@ -288,21 +288,21 @@ grep -q '/setup#' "$work/setup.log" && fail 'a link reached the log'
 
 echo '4a. a missing or broken upgrade command is repaired' >&2
 echo broken >"$next"
-sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'broken helper not repaired'
+sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" | grep -q 'Repaired' || fail 'broken helper not repaired'
 rm -f "$next"
-sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'missing helper not repaired'
+sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" | grep -q 'Repaired' || fail 'missing helper not repaired'
 [ -x "$next" ] && cmp -s "$next" "$work/base/current/upgrade.sh" || fail 'helper still wrong'
 
 echo '4a2. the same version, not serving, is not success' >&2
 "$work/service" stop
 rm -f "$next"
-if sh "$upgrade" "$work/$name" >"$work/offline.out" 2>"$work/offline.log"; then fail 'an offline release reported success'; fi
+if sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" >"$work/offline.out" 2>"$work/offline.log"; then fail 'an offline release reported success'; fi
 grep -q 'NOT serving' "$work/offline.log" || fail 'no recovery instructions'
 grep -q 'Already serving' "$work/offline.out" && fail 'claimed to be serving'
 [ ! -e "$next" ] || fail 'changed something while offline'
 "$work/service" start
 wait_for serving
-sh "$upgrade" "$work/$name" | grep -q 'Repaired' || fail 'did not repair once serving'
+sh "$upgrade" --allow-unsigned-bootstrap "$work/$name" | grep -q 'Repaired' || fail 'did not repair once serving'
 
 echo '4b. install the new CLI over the full launcher, with its collector running' >&2
 if [ "$(uname -s)" = Darwin ] && [ $legacy = 1 ]; then
@@ -349,7 +349,7 @@ kill "$running" 2>/dev/null || true
 running=
 
 echo '5. the installed command: already serving' >&2
-"$next" "$work/$name" | grep -q "Already serving $new" || fail 'no no-op message'
+"$next" --allow-unsigned-bootstrap "$work/$name" | grep -q "Already serving $new" || fail 'no no-op message'
 
 echo '6. the installed command: a failed health check rolls back' >&2
 broken=$work/broken
@@ -365,12 +365,12 @@ BROKEN
 (cd "$broken/harnessdoctor" && rm SHA256SUMS && find . -type f ! -name SHA256SUMS -exec sh -c 'if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi' sh {} + >SHA256SUMS)
 (cd "$broken" && zip -q -r broken.zip harnessdoctor && sum broken.zip >SHA256SUMS)
 # A recovery that cannot restore the link stops, deletes nothing and says how to finish.
-if HARNESSDOCTOR_TEST_FAIL=recover-switch "$next" "$broken/broken.zip" 2>"$work/stuck.log"; then fail 'broken release was accepted'; fi
+if HARNESSDOCTOR_TEST_FAIL=recover-switch "$next" --allow-unsigned-bootstrap "$broken/broken.zip" 2>"$work/stuck.log"; then fail 'broken release was accepted'; fi
 grep -q 'ROLLBACK FAILED' "$work/stuck.log" || fail 'failed recovery not announced'
 grep -q 'Rolled back' "$work/stuck.log" && fail 'a failed recovery claimed success'
 [ -d "$work/base/releases/9.9.9" ] && [ "$(readlink "$work/base/current")" = releases/9.9.9 ] || fail 'failed recovery deleted the release in use'
 # The same package again must not call that success.
-if "$next" "$broken/broken.zip" >"$work/again.out" 2>"$work/again.log"; then fail 'a rerun after failed recovery reported success'; fi
+if "$next" --allow-unsigned-bootstrap "$broken/broken.zip" >"$work/again.out" 2>"$work/again.log"; then fail 'a rerun after failed recovery reported success'; fi
 grep -q 'Already serving' "$work/again.out" && fail 'claimed to be serving after a failed recovery'
 grep -q 'NOT serving' "$work/again.log" || fail 'no instructions on rerun'
 # Finish by hand, as it said. The new release never served, so the data is intact.
@@ -379,7 +379,7 @@ ln -sfn "releases/$new" "$work/base/current"
 "$work/service" start
 wait_for serving
 
-if "$next" "$broken/broken.zip" 2>"$work/rollback.log"; then fail 'broken release was accepted'; fi
+if "$next" --allow-unsigned-bootstrap "$broken/broken.zip" 2>"$work/rollback.log"; then fail 'broken release was accepted'; fi
 grep -q 'Rolled back' "$work/rollback.log" || fail 'rollback not announced'
 wait_for serving
 grep -q '"rolledBack":true' "$work/base/state/upgrade.json" || fail 'rollback not recorded'

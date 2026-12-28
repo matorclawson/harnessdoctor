@@ -1,7 +1,11 @@
 #!/bin/sh
 # Upgrade a Harnessdoctor server:   sudo harnessdoctor-upgrade RELEASE.zip
 # Set the owner password:           sudo harnessdoctor-upgrade setup
-# or, from an unpacked release:     sudo sh upgrade.sh [RELEASE.zip]
+# or, from an unpacked release:     sudo sh upgrade.sh RELEASE.zip
+#
+# Only a release that the key in release-trust.pub signed is installed. Where
+# that key is not installed yet, --allow-unsigned-bootstrap, given first, takes a
+# release on its checksums alone: for the one step onto signed releases.
 #
 # A managed install always needs root and reads its settings only from
 # /etc/harnessdoctor/upgrade.env, which root must own. A test run sets
@@ -10,6 +14,8 @@ set -eu
 umask 077
 PATH=$PATH:/usr/sbin:/sbin
 die() { echo "$*" >&2; exit 1; }
+unsigned=
+if [ "${1:-}" = --allow-unsigned-bootstrap ]; then unsigned=1; shift; fi
 prefix=${HARNESSDOCTOR_TEST_PREFIX:-}
 fault=
 if [ -n "$prefix" ]; then
@@ -224,7 +230,18 @@ if [ "$(uname -s)" != Darwin ] && [ -f "$helper" ] && [ ! -L "$helper" ] && [ -x
 fi
 stage=$(mktemp -d "$base/.stage.XXXXXX")
 
-# 1. Verify the archive before anything runs from it.
+# 1. Verify the release before anything runs from it. Where the release key is
+# installed, only what it signed is installed, whatever was asked.
+trust=$(dirname "$settings")/release-trust.pub
+keyed=
+if [ -e "$trust" ] || [ -L "$trust" ]; then trusted_file "$trust"; keyed=1; fi
+if [ -z "$keyed" ]; then
+ [ -n "$unsigned" ] || die "No release key at $trust, so no signature can be checked. Nothing changed.
+Install the release's public key there (DEPLOYMENT.md, Sign a release). To install
+this one release on its checksums alone, give --allow-unsigned-bootstrap first."
+ echo "WARNING: --allow-unsigned-bootstrap: no release key at $trust. This release's" >&2
+ echo "signature is NOT checked; its checksums only show that it arrived whole." >&2
+fi
 if [ $# -ge 1 ]; then
  archive=$1
  [ -f "$archive" ] || die "No such file: $archive"
@@ -237,11 +254,8 @@ if [ $# -ge 1 ]; then
  cp "$archive" "$stage/release.zip"
  got=$(sum "$stage/release.zip")
  [ -n "$want" ] && [ "$want" = "${got%% *}" ] || die "$name does not match SHA256SUMS. Nothing changed."
- # Where an administrator has put the release key, only what it signed is
- # installed: MANIFEST.json and its signature, beside the archive.
- trust=$(dirname "$settings")/release-trust.pub
- if [ -e "$trust" ] || [ -L "$trust" ]; then
-  trusted_file "$trust"
+ # What the key signed: MANIFEST.json and its signature, beside the archive.
+ if [ -n "$keyed" ]; then
   [ -f "$folder/MANIFEST.json" ] && [ -f "$folder/MANIFEST.json.sig" ] ||
    die "Put the release's MANIFEST.json and MANIFEST.json.sig beside $name: $trust pins the release key. Nothing changed."
   cp "$folder/MANIFEST.json" "$folder/MANIFEST.json.sig" "$stage/"
@@ -276,6 +290,8 @@ if [ $# -ge 1 ]; then
  tree=$stage/harnessdoctor
  digest=$want
 else
+ [ -z "$keyed" ] || die "An unpacked folder has no signature to check, and $trust pins the release key. Nothing changed.
+Give the release archive: sudo harnessdoctor-upgrade RELEASE.zip"
  tree=$(cd "$(dirname "$0")" && pwd)
  [ -f "$tree/SHA256SUMS" ] || die 'Run as: an administrator · On: the server · Needs sudo
   sudo harnessdoctor-upgrade RELEASE.zip'

@@ -209,7 +209,7 @@ if as_server_owner "$work/new/harnessdoctor/run" count-pairings "$work/data" > "
 fi
 test ! -s "$stage/COUNT-LINK.out"
 refusal=0
-sh "$work/new/harnessdoctor/upgrade.sh" "$work/harnessdoctor-0.4.4-hotfix.1.zip" > "$stage/UPGRADE-LINK.log" 2>&1 || refusal=$?
+sh "$work/new/harnessdoctor/upgrade.sh" --allow-unsigned-bootstrap "$work/harnessdoctor-0.4.4-hotfix.1.zip" > "$stage/UPGRADE-LINK.log" 2>&1 || refusal=$?
 cat "$stage/UPGRADE-LINK.log"
 test "$refusal" = 1
 grep -Fq 'The pairing record is not a readable regular file. Nothing changed' "$stage/UPGRADE-LINK.log"
@@ -225,7 +225,7 @@ start
 assert_live "$old"
 test "$(as_server_owner "$work/new/harnessdoctor/run" count-pairings "$work/data")" = 1
 printf '%s\n' 'PASS managed upgrade refused a link to an inert fixture file and recovered the original pairing'
-sh "$work/new/harnessdoctor/upgrade.sh" "$work/harnessdoctor-0.4.4-hotfix.1.zip" > "$stage/UPGRADE-COUNT.log" 2>&1
+sh "$work/new/harnessdoctor/upgrade.sh" --allow-unsigned-bootstrap "$work/harnessdoctor-0.4.4-hotfix.1.zip" > "$stage/UPGRADE-COUNT.log" 2>&1
 cat "$stage/UPGRADE-COUNT.log"
 grep -Fq 'and 1 approved device pairings are on record as before' "$stage/UPGRADE-COUNT.log"
 assert_live "$new"
@@ -233,7 +233,7 @@ candidate_pid=$manager_pid
 test -x /usr/local/bin/harnessdoctor-upgrade
 cmp /usr/local/bin/harnessdoctor-upgrade "$work/new/harnessdoctor/upgrade.sh"
 grep -Fq '"rolledBack":false' "$base/state/upgrade.json"
-/usr/local/bin/harnessdoctor-upgrade "$work/harnessdoctor-0.4.4-hotfix.1.zip" | grep -F "Already serving $new"
+/usr/local/bin/harnessdoctor-upgrade --allow-unsigned-bootstrap "$work/harnessdoctor-0.4.4-hotfix.1.zip" | grep -F "Already serving $new"
 test "$candidate_pid" = "$(pid)"
 install -m 0640 -o nobody /dev/null "$work/data/rollback-probe.txt"
 printf '%s\n' rollback-fixture-data > "$work/data/rollback-probe.txt"
@@ -256,7 +256,7 @@ with zipfile.ZipFile(root / 'broken.zip', 'w') as out:
         out.write(item, item.relative_to(root))
 PY
 (cd "$broken"; sum broken.zip > broken-SHA256SUMS)
-if /usr/local/bin/harnessdoctor-upgrade "$broken/broken.zip" > "$work/rollback.log" 2>&1; then
+if /usr/local/bin/harnessdoctor-upgrade --allow-unsigned-bootstrap "$broken/broken.zip" > "$work/rollback.log" 2>&1; then
   fail 'negative fixture unexpectedly succeeded'
 fi
 cat "$work/rollback.log"
