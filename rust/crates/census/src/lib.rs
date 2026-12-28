@@ -4,6 +4,7 @@
 
 pub mod activity;
 pub mod agy;
+pub mod capture;
 pub mod command;
 pub mod compare;
 pub mod facts;

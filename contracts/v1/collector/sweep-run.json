@@ -1,0 +1,2178 @@
+{
+ "rules": {
+  "version": 2,
+  "revision": "cases",
+  "rules": [
+   {
+    "id": "busy",
+    "state": "working",
+    "pattern": "esc to interrupt",
+    "lines": 3
+   },
+   {
+    "id": "ask",
+    "state": "blocked",
+    "pattern": "Proceed\\?",
+    "lines": 3
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "screens of the rows' panes are read in one sequence",
+   "listing": "%1\t0\t101\t0\t1\t900.1700000000\ta\t/work\n%2\t0\t102\t0\t1\t900.1700000000\ta\t/work\n%3\t0\t103\t0\t1\t900.1700000000\ta\t/work\n",
+   "screens": {
+    "%1": "• Working (esc to interrupt)\n",
+    "%2": "Proceed?\n",
+    "%3": "$ \n"
+   },
+   "rows": [
+    "%2",
+    "%1"
+   ],
+   "calls": [
+    "list",
+    "sequence %2 %1"
+   ],
+   "want": {
+    "problem": "",
+    "captureDetail": "",
+    "noServer": false,
+    "panes": {
+     "%1": {
+      "state": "working",
+      "rule": "busy",
+      "hash": "826d2dfcb307d6968a3685cb",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%2": {
+      "state": "blocked",
+      "rule": "ask",
+      "hash": "37f023aa0b274b462d738043",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%3": {
+      "state": "unknown",
+      "rule": "capture.unavailable",
+      "hash": "",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     }
+    }
+   },
+   "stderr": "",
+   "exit": 0
+  },
+  {
+   "name": "a pane two rows are in is read once; a dead or unlisted one is not",
+   "listing": "%1\t0\t101\t0\t1\t900.1700000000\ta\t/work\n%2\t1\t102\t0\t1\t900.1700000000\ta\t/work\n",
+   "screens": {
+    "%1": "$ \n",
+    "%2": "• Working (esc to interrupt)\n"
+   },
+   "rows": [
+    "%1",
+    "%1",
+    "%2",
+    "%9"
+   ],
+   "calls": [
+    "list",
+    "sequence %1"
+   ],
+   "want": {
+    "problem": "",
+    "captureDetail": "",
+    "noServer": false,
+    "panes": {
+     "%1": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%2": {
+      "state": "unknown",
+      "rule": "capture.unavailable",
+      "hash": "",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     }
+    }
+   },
+   "stderr": "",
+   "exit": 0
+  },
+  {
+   "name": "no rows ask tmux nothing",
+   "listing": "%1\t0\t101\t0\t1\t900.1700000000\ta\t/work\n",
+   "screens": {
+    "%1": "• Working (esc to interrupt)\n"
+   },
+   "rows": [],
+   "calls": [
+    ""
+   ],
+   "want": {
+    "problem": "",
+    "captureDetail": "",
+    "noServer": false,
+    "panes": {}
+   },
+   "stderr": "",
+   "exit": 0
+  },
+  {
+   "name": "no pane to read is only a listing",
+   "listing": "%1\t0\t101\t0\t1\t900.1700000000\ta\t/work\n",
+   "screens": {
+    "%1": "• Working (esc to interrupt)\n"
+   },
+   "rows": [
+    "%9"
+   ],
+   "calls": [
+    "list"
+   ],
+   "want": {
+    "problem": "",
+    "captureDetail": "",
+    "noServer": false,
+    "panes": {
+     "%1": {
+      "state": "unknown",
+      "rule": "capture.unavailable",
+      "hash": "",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     }
+    }
+   },
+   "stderr": "",
+   "exit": 0
+  },
+  {
+   "name": "a pane that has gone leaves the others read one by one",
+   "listing": "%1\t0\t101\t0\t1\t900.1700000000\ta\t/work\n%2\t0\t102\t0\t1\t900.1700000000\ta\t/work\n%3\t0\t103\t0\t1\t900.1700000000\ta\t/work\n",
+   "screens": {
+    "%1": "• Working (esc to interrupt)\n",
+    "%3": "Proceed?\n"
+   },
+   "rows": [
+    "%1",
+    "%2",
+    "%3"
+   ],
+   "calls": [
+    "list",
+    "sequence %1 %2",
+    "one %1",
+    "one %2",
+    "one %3"
+   ],
+   "want": {
+    "problem": "",
+    "captureDetail": "pane %2: can't find pane: %2",
+    "noServer": false,
+    "panes": {
+     "%1": {
+      "state": "working",
+      "rule": "busy",
+      "hash": "826d2dfcb307d6968a3685cb",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%2": {
+      "state": "unknown",
+      "rule": "capture.unavailable",
+      "hash": "",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%3": {
+      "state": "blocked",
+      "rule": "ask",
+      "hash": "37f023aa0b274b462d738043",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     }
+    }
+   },
+   "stderr": "",
+   "exit": 0
+  },
+  {
+   "name": "a capture that hangs is a timeout of that pane",
+   "listing": "%1\t0\t101\t0\t1\t900.1700000000\ta\t/work\n%2\t0\t102\t0\t1\t900.1700000000\ta\t/work\n",
+   "screens": {
+    "%1": "• Working (esc to interrupt)\n",
+    "%2": "• Working (esc to interrupt)\n"
+   },
+   "rows": [
+    "%1",
+    "%2"
+   ],
+   "calls": [
+    "list",
+    "sequence %1",
+    "one %1",
+    "one %2"
+   ],
+   "want": {
+    "problem": "",
+    "captureDetail": "pane %1: tmux did not answer in time",
+    "noServer": false,
+    "panes": {
+     "%1": {
+      "state": "unknown",
+      "rule": "tmux.timeout",
+      "hash": "",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%2": {
+      "state": "working",
+      "rule": "busy",
+      "hash": "826d2dfcb307d6968a3685cb",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     }
+    }
+   },
+   "hangs": [
+    "%1"
+   ],
+   "stderr": "",
+   "exit": 0
+  },
+  {
+   "name": "a sequence ends once it holds 1024 arguments",
+   "listing": "%1\t0\t101\t0\t1\t900.1700000000\ta\t/work\n%2\t0\t102\t0\t1\t900.1700000000\ta\t/work\n%3\t0\t103\t0\t1\t900.1700000000\ta\t/work\n%4\t0\t104\t0\t1\t900.1700000000\ta\t/work\n%5\t0\t105\t0\t1\t900.1700000000\ta\t/work\n%6\t0\t106\t0\t1\t900.1700000000\ta\t/work\n%7\t0\t107\t0\t1\t900.1700000000\ta\t/work\n%8\t0\t108\t0\t1\t900.1700000000\ta\t/work\n%9\t0\t109\t0\t1\t900.1700000000\ta\t/work\n%10\t0\t110\t0\t1\t900.1700000000\ta\t/work\n%11\t0\t111\t0\t1\t900.1700000000\ta\t/work\n%12\t0\t112\t0\t1\t900.1700000000\ta\t/work\n%13\t0\t113\t0\t1\t900.1700000000\ta\t/work\n%14\t0\t114\t0\t1\t900.1700000000\ta\t/work\n%15\t0\t115\t0\t1\t900.1700000000\ta\t/work\n%16\t0\t116\t0\t1\t900.1700000000\ta\t/work\n%17\t0\t117\t0\t1\t900.1700000000\ta\t/work\n%18\t0\t118\t0\t1\t900.1700000000\ta\t/work\n%19\t0\t119\t0\t1\t900.1700000000\ta\t/work\n%20\t0\t120\t0\t1\t900.1700000000\ta\t/work\n%21\t0\t121\t0\t1\t900.1700000000\ta\t/work\n%22\t0\t122\t0\t1\t900.1700000000\ta\t/work\n%23\t0\t123\t0\t1\t900.1700000000\ta\t/work\n%24\t0\t124\t0\t1\t900.1700000000\ta\t/work\n%25\t0\t125\t0\t1\t900.1700000000\ta\t/work\n%26\t0\t126\t0\t1\t900.1700000000\ta\t/work\n%27\t0\t127\t0\t1\t900.1700000000\ta\t/work\n%28\t0\t128\t0\t1\t900.1700000000\ta\t/work\n%29\t0\t129\t0\t1\t900.1700000000\ta\t/work\n%30\t0\t130\t0\t1\t900.1700000000\ta\t/work\n%31\t0\t131\t0\t1\t900.1700000000\ta\t/work\n%32\t0\t132\t0\t1\t900.1700000000\ta\t/work\n%33\t0\t133\t0\t1\t900.1700000000\ta\t/work\n%34\t0\t134\t0\t1\t900.1700000000\ta\t/work\n%35\t0\t135\t0\t1\t900.1700000000\ta\t/work\n%36\t0\t136\t0\t1\t900.1700000000\ta\t/work\n%37\t0\t137\t0\t1\t900.1700000000\ta\t/work\n%38\t0\t138\t0\t1\t900.1700000000\ta\t/work\n%39\t0\t139\t0\t1\t900.1700000000\ta\t/work\n%40\t0\t140\t0\t1\t900.1700000000\ta\t/work\n%41\t0\t141\t0\t1\t900.1700000000\ta\t/work\n%42\t0\t142\t0\t1\t900.1700000000\ta\t/work\n%43\t0\t143\t0\t1\t900.1700000000\ta\t/work\n%44\t0\t144\t0\t1\t900.1700000000\ta\t/work\n%45\t0\t145\t0\t1\t900.1700000000\ta\t/work\n%46\t0\t146\t0\t1\t900.1700000000\ta\t/work\n%47\t0\t147\t0\t1\t900.1700000000\ta\t/work\n%48\t0\t148\t0\t1\t900.1700000000\ta\t/work\n%49\t0\t149\t0\t1\t900.1700000000\ta\t/work\n%50\t0\t150\t0\t1\t900.1700000000\ta\t/work\n%51\t0\t151\t0\t1\t900.1700000000\ta\t/work\n%52\t0\t152\t0\t1\t900.1700000000\ta\t/work\n%53\t0\t153\t0\t1\t900.1700000000\ta\t/work\n%54\t0\t154\t0\t1\t900.1700000000\ta\t/work\n%55\t0\t155\t0\t1\t900.1700000000\ta\t/work\n%56\t0\t156\t0\t1\t900.1700000000\ta\t/work\n%57\t0\t157\t0\t1\t900.1700000000\ta\t/work\n%58\t0\t158\t0\t1\t900.1700000000\ta\t/work\n%59\t0\t159\t0\t1\t900.1700000000\ta\t/work\n%60\t0\t160\t0\t1\t900.1700000000\ta\t/work\n%61\t0\t161\t0\t1\t900.1700000000\ta\t/work\n%62\t0\t162\t0\t1\t900.1700000000\ta\t/work\n%63\t0\t163\t0\t1\t900.1700000000\ta\t/work\n%64\t0\t164\t0\t1\t900.1700000000\ta\t/work\n%65\t0\t165\t0\t1\t900.1700000000\ta\t/work\n%66\t0\t166\t0\t1\t900.1700000000\ta\t/work\n%67\t0\t167\t0\t1\t900.1700000000\ta\t/work\n%68\t0\t168\t0\t1\t900.1700000000\ta\t/work\n%69\t0\t169\t0\t1\t900.1700000000\ta\t/work\n%70\t0\t170\t0\t1\t900.1700000000\ta\t/work\n%71\t0\t171\t0\t1\t900.1700000000\ta\t/work\n%72\t0\t172\t0\t1\t900.1700000000\ta\t/work\n%73\t0\t173\t0\t1\t900.1700000000\ta\t/work\n%74\t0\t174\t0\t1\t900.1700000000\ta\t/work\n%75\t0\t175\t0\t1\t900.1700000000\ta\t/work\n%76\t0\t176\t0\t1\t900.1700000000\ta\t/work\n%77\t0\t177\t0\t1\t900.1700000000\ta\t/work\n%78\t0\t178\t0\t1\t900.1700000000\ta\t/work\n%79\t0\t179\t0\t1\t900.1700000000\ta\t/work\n%80\t0\t180\t0\t1\t900.1700000000\ta\t/work\n%81\t0\t181\t0\t1\t900.1700000000\ta\t/work\n%82\t0\t182\t0\t1\t900.1700000000\ta\t/work\n%83\t0\t183\t0\t1\t900.1700000000\ta\t/work\n%84\t0\t184\t0\t1\t900.1700000000\ta\t/work\n%85\t0\t185\t0\t1\t900.1700000000\ta\t/work\n%86\t0\t186\t0\t1\t900.1700000000\ta\t/work\n%87\t0\t187\t0\t1\t900.1700000000\ta\t/work\n%88\t0\t188\t0\t1\t900.1700000000\ta\t/work\n%89\t0\t189\t0\t1\t900.1700000000\ta\t/work\n%90\t0\t190\t0\t1\t900.1700000000\ta\t/work\n%91\t0\t191\t0\t1\t900.1700000000\ta\t/work\n%92\t0\t192\t0\t1\t900.1700000000\ta\t/work\n%93\t0\t193\t0\t1\t900.1700000000\ta\t/work\n%94\t0\t194\t0\t1\t900.1700000000\ta\t/work\n%95\t0\t195\t0\t1\t900.1700000000\ta\t/work\n%96\t0\t196\t0\t1\t900.1700000000\ta\t/work\n%97\t0\t197\t0\t1\t900.1700000000\ta\t/work\n%98\t0\t198\t0\t1\t900.1700000000\ta\t/work\n%99\t0\t199\t0\t1\t900.1700000000\ta\t/work\n%100\t0\t200\t0\t1\t900.1700000000\ta\t/work\n%101\t0\t201\t0\t1\t900.1700000000\ta\t/work\n%102\t0\t202\t0\t1\t900.1700000000\ta\t/work\n%103\t0\t203\t0\t1\t900.1700000000\ta\t/work\n%104\t0\t204\t0\t1\t900.1700000000\ta\t/work\n%105\t0\t205\t0\t1\t900.1700000000\ta\t/work\n%106\t0\t206\t0\t1\t900.1700000000\ta\t/work\n%107\t0\t207\t0\t1\t900.1700000000\ta\t/work\n%108\t0\t208\t0\t1\t900.1700000000\ta\t/work\n%109\t0\t209\t0\t1\t900.1700000000\ta\t/work\n%110\t0\t210\t0\t1\t900.1700000000\ta\t/work\n%111\t0\t211\t0\t1\t900.1700000000\ta\t/work\n%112\t0\t212\t0\t1\t900.1700000000\ta\t/work\n%113\t0\t213\t0\t1\t900.1700000000\ta\t/work\n%114\t0\t214\t0\t1\t900.1700000000\ta\t/work\n%115\t0\t215\t0\t1\t900.1700000000\ta\t/work\n",
+   "screens": {
+    "%1": "$ \n",
+    "%2": "$ \n",
+    "%3": "$ \n",
+    "%4": "$ \n",
+    "%5": "$ \n",
+    "%6": "$ \n",
+    "%7": "$ \n",
+    "%8": "$ \n",
+    "%9": "$ \n",
+    "%10": "$ \n",
+    "%11": "$ \n",
+    "%12": "$ \n",
+    "%13": "$ \n",
+    "%14": "$ \n",
+    "%15": "$ \n",
+    "%16": "$ \n",
+    "%17": "$ \n",
+    "%18": "$ \n",
+    "%19": "$ \n",
+    "%20": "$ \n",
+    "%21": "$ \n",
+    "%22": "$ \n",
+    "%23": "$ \n",
+    "%24": "$ \n",
+    "%25": "$ \n",
+    "%26": "$ \n",
+    "%27": "$ \n",
+    "%28": "$ \n",
+    "%29": "$ \n",
+    "%30": "$ \n",
+    "%31": "$ \n",
+    "%32": "$ \n",
+    "%33": "$ \n",
+    "%34": "$ \n",
+    "%35": "$ \n",
+    "%36": "$ \n",
+    "%37": "$ \n",
+    "%38": "$ \n",
+    "%39": "$ \n",
+    "%40": "$ \n",
+    "%41": "$ \n",
+    "%42": "$ \n",
+    "%43": "$ \n",
+    "%44": "$ \n",
+    "%45": "$ \n",
+    "%46": "$ \n",
+    "%47": "$ \n",
+    "%48": "$ \n",
+    "%49": "$ \n",
+    "%50": "$ \n",
+    "%51": "$ \n",
+    "%52": "$ \n",
+    "%53": "$ \n",
+    "%54": "$ \n",
+    "%55": "$ \n",
+    "%56": "$ \n",
+    "%57": "$ \n",
+    "%58": "$ \n",
+    "%59": "$ \n",
+    "%60": "$ \n",
+    "%61": "$ \n",
+    "%62": "$ \n",
+    "%63": "$ \n",
+    "%64": "$ \n",
+    "%65": "$ \n",
+    "%66": "$ \n",
+    "%67": "$ \n",
+    "%68": "$ \n",
+    "%69": "$ \n",
+    "%70": "$ \n",
+    "%71": "$ \n",
+    "%72": "$ \n",
+    "%73": "$ \n",
+    "%74": "$ \n",
+    "%75": "$ \n",
+    "%76": "$ \n",
+    "%77": "$ \n",
+    "%78": "$ \n",
+    "%79": "$ \n",
+    "%80": "$ \n",
+    "%81": "$ \n",
+    "%82": "$ \n",
+    "%83": "$ \n",
+    "%84": "$ \n",
+    "%85": "$ \n",
+    "%86": "$ \n",
+    "%87": "$ \n",
+    "%88": "$ \n",
+    "%89": "$ \n",
+    "%90": "$ \n",
+    "%91": "$ \n",
+    "%92": "$ \n",
+    "%93": "$ \n",
+    "%94": "$ \n",
+    "%95": "$ \n",
+    "%96": "$ \n",
+    "%97": "$ \n",
+    "%98": "$ \n",
+    "%99": "$ \n",
+    "%100": "$ \n",
+    "%101": "$ \n",
+    "%102": "$ \n",
+    "%103": "$ \n",
+    "%104": "$ \n",
+    "%105": "$ \n",
+    "%106": "$ \n",
+    "%107": "$ \n",
+    "%108": "$ \n",
+    "%109": "$ \n",
+    "%110": "$ \n",
+    "%111": "$ \n",
+    "%112": "$ \n",
+    "%113": "$ \n",
+    "%114": "$ \n",
+    "%115": "$ \n"
+   },
+   "rows": [
+    "%1",
+    "%2",
+    "%3",
+    "%4",
+    "%5",
+    "%6",
+    "%7",
+    "%8",
+    "%9",
+    "%10",
+    "%11",
+    "%12",
+    "%13",
+    "%14",
+    "%15",
+    "%16",
+    "%17",
+    "%18",
+    "%19",
+    "%20",
+    "%21",
+    "%22",
+    "%23",
+    "%24",
+    "%25",
+    "%26",
+    "%27",
+    "%28",
+    "%29",
+    "%30",
+    "%31",
+    "%32",
+    "%33",
+    "%34",
+    "%35",
+    "%36",
+    "%37",
+    "%38",
+    "%39",
+    "%40",
+    "%41",
+    "%42",
+    "%43",
+    "%44",
+    "%45",
+    "%46",
+    "%47",
+    "%48",
+    "%49",
+    "%50",
+    "%51",
+    "%52",
+    "%53",
+    "%54",
+    "%55",
+    "%56",
+    "%57",
+    "%58",
+    "%59",
+    "%60",
+    "%61",
+    "%62",
+    "%63",
+    "%64",
+    "%65",
+    "%66",
+    "%67",
+    "%68",
+    "%69",
+    "%70",
+    "%71",
+    "%72",
+    "%73",
+    "%74",
+    "%75",
+    "%76",
+    "%77",
+    "%78",
+    "%79",
+    "%80",
+    "%81",
+    "%82",
+    "%83",
+    "%84",
+    "%85",
+    "%86",
+    "%87",
+    "%88",
+    "%89",
+    "%90",
+    "%91",
+    "%92",
+    "%93",
+    "%94",
+    "%95",
+    "%96",
+    "%97",
+    "%98",
+    "%99",
+    "%100",
+    "%101",
+    "%102",
+    "%103",
+    "%104",
+    "%105",
+    "%106",
+    "%107",
+    "%108",
+    "%109",
+    "%110",
+    "%111",
+    "%112",
+    "%113",
+    "%114",
+    "%115"
+   ],
+   "calls": [
+    "list",
+    "sequence %1 %2 %3 %4 %5 %6 %7 %8 %9 %10 %11 %12 %13 %14 %15 %16 %17 %18 %19 %20 %21 %22 %23 %24 %25 %26 %27 %28 %29 %30 %31 %32 %33 %34 %35 %36 %37 %38 %39 %40 %41 %42 %43 %44 %45 %46 %47 %48 %49 %50 %51 %52 %53 %54 %55 %56 %57 %58 %59 %60 %61 %62 %63 %64 %65 %66 %67 %68 %69 %70 %71 %72 %73 %74 %75 %76 %77 %78 %79 %80 %81 %82 %83 %84 %85 %86 %87 %88 %89 %90 %91 %92 %93 %94 %95 %96 %97 %98 %99 %100 %101 %102 %103 %104 %105 %106 %107 %108 %109 %110 %111 %112 %113 %114",
+    "sequence %115"
+   ],
+   "want": {
+    "problem": "",
+    "captureDetail": "",
+    "noServer": false,
+    "panes": {
+     "%1": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%2": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%3": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%4": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%5": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%6": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%7": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%8": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%9": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%10": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%11": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%12": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%13": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%14": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%15": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%16": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%17": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%18": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%19": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%20": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%21": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%22": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%23": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%24": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%25": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%26": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%27": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%28": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%29": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%30": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%31": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%32": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%33": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%34": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%35": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%36": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%37": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%38": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%39": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%40": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%41": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%42": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%43": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%44": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%45": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%46": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%47": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%48": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%49": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%50": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%51": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%52": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%53": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%54": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%55": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%56": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%57": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%58": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%59": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%60": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%61": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%62": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%63": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%64": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%65": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%66": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%67": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%68": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%69": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%70": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%71": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%72": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%73": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%74": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%75": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%76": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%77": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%78": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%79": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%80": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%81": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%82": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%83": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%84": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%85": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%86": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%87": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%88": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%89": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%90": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%91": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%92": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%93": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%94": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%95": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%96": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%97": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%98": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%99": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%100": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%101": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%102": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%103": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%104": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%105": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%106": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%107": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%108": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%109": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%110": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%111": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%112": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%113": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%114": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     },
+     "%115": {
+      "state": "unknown",
+      "rule": "screen.unrecognized",
+      "hash": "fe20de20f281a42ebd34bde0",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "",
+       ""
+      ]
+     }
+    }
+   },
+   "stderr": "",
+   "exit": 0
+  },
+  {
+   "name": "no server",
+   "listing": "",
+   "screens": {},
+   "rows": [
+    "%1"
+   ],
+   "calls": [
+    "list"
+   ],
+   "want": {
+    "problem": "tmux.failed",
+    "captureDetail": "",
+    "noServer": true,
+    "panes": {}
+   },
+   "exit": 1,
+   "stderr": "no server running on /tmp/tmux-1/default\n"
+  },
+  {
+   "name": "no socket",
+   "listing": "",
+   "screens": {},
+   "rows": [
+    "%1"
+   ],
+   "calls": [
+    "list"
+   ],
+   "want": {
+    "problem": "tmux.failed",
+    "captureDetail": "",
+    "noServer": true,
+    "panes": {}
+   },
+   "exit": 1,
+   "stderr": "error connecting to /tmp/tmux-1/default (No such file or directory)\n"
+  },
+  {
+   "name": "a socket that refuses is not an absent server",
+   "listing": "",
+   "screens": {},
+   "rows": [
+    "%1"
+   ],
+   "calls": [
+    "list"
+   ],
+   "want": {
+    "problem": "tmux.failed",
+    "captureDetail": "",
+    "noServer": false,
+    "panes": {}
+   },
+   "exit": 1,
+   "stderr": "error connecting to /tmp/tmux-1/default (Permission denied)\n"
+  },
+  {
+   "name": "no tmux",
+   "listing": "",
+   "screens": {},
+   "rows": [
+    "%1"
+   ],
+   "calls": [
+    ""
+   ],
+   "want": {
+    "problem": "tmux.missing",
+    "captureDetail": "",
+    "noServer": true,
+    "panes": {}
+   },
+   "noTmux": true,
+   "stderr": "",
+   "exit": 0
+  },
+  {
+   "name": "a status line is read for its model and level",
+   "listing": "%1\t0\t101\t0\t1\t900.1700000000\ta\t/work\n",
+   "screens": {
+    "%1": "Proceed?\n\n  GPT-6.1 Sol high · ~/work\n"
+   },
+   "rows": [
+    "%1"
+   ],
+   "calls": [
+    "list",
+    "sequence %1"
+   ],
+   "want": {
+    "problem": "",
+    "captureDetail": "",
+    "noServer": false,
+    "panes": {
+     "%1": {
+      "state": "blocked",
+      "rule": "ask",
+      "hash": "33a4ddd8805c499e6673dfaa",
+      "agy": [
+       "",
+       ""
+      ],
+      "codex": [
+       "gpt-6.1-sol",
+       "high"
+      ]
+     }
+    }
+   },
+   "stderr": "",
+   "exit": 0
+  }
+ ]
+}

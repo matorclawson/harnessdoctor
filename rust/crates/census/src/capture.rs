@@ -1,0 +1,210 @@
+//! The collector's look at tmux: one listing of every pane, then the screens of
+//! the panes that rows are in, read in command sequences. This is the port of
+//! the tmux calls of `samplePanes` in `pane_batch.go`. A screen is not kept:
+//! only what `screen` and `status` say of it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
+use std::fs::File;
+use std::io::Read;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use crate::command::{output, Failure};
+use crate::screen::{self, Rule};
+use crate::status;
+use crate::sweep::{self, Swept};
+
+/// The arguments after which a sequence of captures is run, as in Go.
+const SEQUENCE: usize = 1024;
+
+pub struct Tmux<'a> {
+    /// `tmux`, or a path to it.
+    pub program: &'a OsStr,
+    pub socket: Option<&'a OsStr>,
+}
+
+#[derive(Debug)]
+pub struct Taken {
+    pub server: String,
+    pub panes: BTreeMap<String, Swept>,
+    /// Why the first screen that could not be captured was not, for this
+    /// machine's log only: it can name a socket path. Empty where all were.
+    pub capture_detail: String,
+}
+
+/// Why tmux could not be listed.
+#[derive(Debug)]
+pub struct Refused {
+    /// As a rule.
+    pub problem: &'static str,
+    /// As tmux said it, for this machine's log only.
+    pub detail: String,
+    /// There is no tmux to hold a session, so the processes alone still tell of
+    /// seats that need no pane.
+    pub no_server: bool,
+}
+
+impl Tmux<'_> {
+    /// One command or sequence, within a second and by `until`.
+    fn run(&self, args: &[&str], until: Instant) -> Result<Vec<u8>, Failure> {
+        let mut tmux = Command::new(self.program);
+        if let Some(socket) = self.socket {
+            tmux.arg("-S").arg(socket);
+        }
+        // Without a UTF-8 locale tmux replaces the tabs and other characters.
+        tmux.args(args).env("LC_ALL", "C.UTF-8");
+        output(
+            &mut tmux,
+            until.min(Instant::now() + Duration::from_secs(1)),
+        )
+    }
+}
+
+fn detail(failure: &Failure) -> String {
+    String::from_utf8_lossy(&failure.detail()).into_owned()
+}
+
+fn refused(failure: Failure, until: Instant) -> Refused {
+    let detail = detail(&failure);
+    let no_server = matches!(failure, Failure::Missing)
+        || detail.starts_with("no server running")
+        || detail.starts_with("error connecting to") && detail.contains("No such file");
+    Refused {
+        // A command cut off by the end of the whole sweep did not itself hang.
+        problem: match failure {
+            Failure::TimedOut if Instant::now() >= until => "tmux.failed",
+            _ => failure.rule(),
+        },
+        detail,
+        no_server,
+    }
+}
+
+/// 16 random bytes in hex, so that no screen can be taken for a label.
+fn marker() -> std::io::Result<String> {
+    let mut bytes = [0u8; 16];
+    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect::<String>() + ":")
+}
+
+/// Takes from a captured screen what a row may need of it.
+fn read(pane: &mut Swept, rules: &[Rule], screen: &[u8]) {
+    let (state, rule) = screen::classify(rules, &String::from_utf8_lossy(screen));
+    pane.pane.state = state.into();
+    pane.pane.rule = rule.into();
+    pane.pane.hash = screen::hash(screen);
+    pane.agy = status::model("agy", screen).unwrap_or_default();
+    pane.codex = status::model("Codex", screen).unwrap_or_default();
+}
+
+/// Reads the screens of one sequence, and each by itself where that failed: one
+/// pane that has gone ends the whole sequence.
+fn capture(
+    tmux: &Tmux,
+    rules: &[Rule],
+    taken: &mut Taken,
+    ids: &[String],
+    marker: &str,
+    until: Instant,
+) {
+    let labels: Vec<String> = (0..ids.len()).map(|n| format!("{marker}{n}")).collect();
+    let mut args: Vec<&str> = Vec::new();
+    for (label, id) in labels.iter().zip(ids) {
+        if !args.is_empty() {
+            args.push(";");
+        }
+        args.extend(["display-message", "-p", label, ";"]);
+        args.extend(["capture-pane", "-p", "-t", id]);
+    }
+    let Ok(out) = tmux.run(&args, until) else {
+        for id in ids {
+            if Instant::now() >= until {
+                return;
+            }
+            let result = tmux.run(&["capture-pane", "-p", "-t", id], until);
+            let Some(pane) = taken.panes.get_mut(id) else {
+                continue;
+            };
+            match result {
+                Ok(screen) => read(pane, rules, &screen),
+                Err(failure) => {
+                    let in_time = Instant::now() < until;
+                    if in_time && matches!(failure, Failure::TimedOut) {
+                        pane.pane.rule = "tmux.timeout".into();
+                    }
+                    if in_time && taken.capture_detail.is_empty() {
+                        taken.capture_detail = format!("pane {id}: {}", detail(&failure));
+                    }
+                }
+            }
+        }
+        return;
+    };
+    let mut rest = &out[..];
+    let mut segments = Vec::new();
+    let mark = marker.as_bytes();
+    while let Some(at) = rest.windows(mark.len()).position(|w| w == mark) {
+        segments.push(&rest[..at]);
+        rest = &rest[at + mark.len()..];
+    }
+    segments.push(rest);
+    for segment in segments.into_iter().skip(1) {
+        let Some(end) = segment.iter().position(|&b| b == b'\n') else {
+            continue;
+        };
+        let pane = std::str::from_utf8(&segment[..end])
+            .ok()
+            .and_then(|label| label.parse::<usize>().ok())
+            .and_then(|n| ids.get(n))
+            .and_then(|id| taken.panes.get_mut(id));
+        if let Some(pane) = pane {
+            read(pane, rules, &segment[end + 1..]);
+        }
+    }
+}
+
+/// Lists every pane and reads the screens of those `wanted` names, each once and
+/// none that is dead. `wanted` is asked once the panes are known, so that rows
+/// can first be placed. Everything ends by `until`.
+pub fn take(
+    tmux: &Tmux,
+    rules: &[Rule],
+    wanted: impl FnOnce(&str, &BTreeMap<String, Swept>) -> Vec<String>,
+    until: Instant,
+) -> Result<Taken, Refused> {
+    let listing = tmux
+        .run(&["list-panes", "-a", "-F", sweep::FORMAT], until)
+        .map_err(|f| refused(f, until))?;
+    let (server, panes) = sweep::parse(&listing);
+    let ids = wanted(&server, &panes);
+    let mut taken = Taken {
+        server,
+        panes,
+        capture_detail: String::new(),
+    };
+    let marker = marker().map_err(|e| Refused {
+        problem: "tmux.failed",
+        detail: e.to_string(),
+        no_server: false,
+    })?;
+    let mut listed = BTreeSet::new();
+    let (mut sequence, mut args) = (Vec::new(), 0);
+    for id in ids {
+        if !taken.panes.get(&id).is_some_and(|p| !p.pane.dead) || !listed.insert(id.clone()) {
+            continue;
+        }
+        // Eight arguments a pane, and a ";" between two.
+        args += if sequence.is_empty() { 8 } else { 9 };
+        sequence.push(id);
+        if args >= SEQUENCE {
+            capture(tmux, rules, &mut taken, &sequence, &marker, until);
+            sequence.clear();
+            args = 0;
+        }
+    }
+    if !sequence.is_empty() {
+        capture(tmux, rules, &mut taken, &sequence, &marker, until);
+    }
+    Ok(taken)
+}
