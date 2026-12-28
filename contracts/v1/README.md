@@ -204,3 +204,7 @@ Input: the `files` of a home folder, the harness `processes` (`cli`, `pid`, `arg
 ## `collector/observed.json`: one look of the collector
 
 Input: screen `rules`; per case the inventory `rows`, what a fake tmux answers (`listing`, `stderr`, `exit`, `screens` by pane) and the `processes`, which cannot be read where `noProcesses` is set. Expected: each row's `state`, `rule`, `pane` and screen `hash`, empty where there is none; `problem` and `captureDetail`; and in `calls` what tmux was asked, so that the screen read is that of the pane the row has moved to.
+
+## `collector/inventory.json`: the rows a sweep takes
+
+Input: the text of an `inventory`. Expected: `refused` where it does not load, else in `want` the rows to sweep, registered before discovered: discovered rows only while discovery is on and following is off, and with following off neither the rows it added nor the names it set.
