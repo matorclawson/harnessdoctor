@@ -30,3 +30,7 @@ if command -v sha256sum >/dev/null; then checksum=sha256sum; else checksum="shas
 rm -f "$dest/$name.zip"
 (cd "$stage" && zip -q -r "$dest/$name.zip" harnessdoctor)
 (cd "$dest" && $checksum "$name.zip" "$name-source.zip" "$name"-collector-* > "$name-SHA256SUMS")
+# Unsigned until the key holder runs scripts/sign-release.sh: no server installs
+# it from Settings before that.
+rm -f "$dest"/*.sig
+sh scripts/write-manifest.sh "$dest" "${version#v}" "$(git rev-parse HEAD)" "$released"

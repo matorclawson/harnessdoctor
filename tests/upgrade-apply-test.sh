@@ -10,7 +10,7 @@ sum() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' '
 
 fresh() {
  P=$(mktemp -d); chmod 700 "$P"; P=$(cd "$P" && pwd -P)
- mkdir -p "$P/etc" "$P/bin" "$P/data" "$P/fix" "$P/base/releases/0.6.2" "$P/base/state"
+ mkdir -p "$P/etc" "$P/bin" "$P/data/live" "$P/fix" "$P/base/releases/0.6.2" "$P/base/state"
  printf '#!/bin/sh\necho "{\\"version\\":\\"0.6.2\\"}"\n' > "$P/base/releases/0.6.2/run"; chmod 700 "$P/base/releases/0.6.2/run"
  ln -s releases/0.6.2 "$P/base/current"
  printf 'HARNESSDOCTOR_BASE=%s/base\nHARNESSDOCTOR_DATA=%s/data\n' "$P" "$P" > "$P/etc/upgrade.env"; chmod 600 "$P/etc/upgrade.env"
@@ -39,19 +39,36 @@ S
 cp "$P/fix/\$1" "\$2"
 S
  chmod 700 "$P/fetch"
+ # A stand-in openssl: a signature holds if it is the text "signed " and the
+ # digest of the manifest. tests/release-signature-test.sh uses the real one.
+ cat > "$P/openssl" <<'S'
+#!/bin/sh
+digest() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+case "$1" in
+ base64) cat;;
+ pkeyutl) shift; while [ $# -gt 0 ]; do case "$1" in -in) in=$2; shift;; -sigfile) sig=$2; shift;; esac; shift; done
+  [ "$(cat "$sig")" = "signed $(digest "$in")" ];;
+ *) exit 2;;
+esac
+S
+ chmod 700 "$P/openssl"
+ echo 'test key' > "$P/etc/release-trust.pub"; chmod 644 "$P/etc/release-trust.pub"
 }
+sign() { printf 'signed %s\n' "$(sum "$P/fix/MANIFEST.json")" > "$P/fix/MANIFEST.json.sig"; }
 release() { # VERSION [wrong-sum]
  printf 'zip of %s\n' "$1" > "$P/fix/harnessdoctor-$1.zip"
- h=$(sum "$P/fix/harnessdoctor-$1.zip"); [ "${2:-}" != wrong ] || h=0000000000000000000000000000000000000000000000000000000000000000
- printf '%s  harnessdoctor-%s.zip\n' "$h" "$1" > "$P/fix/harnessdoctor-$1-SHA256SUMS"
+ h=$(sum "$P/fix/harnessdoctor-$1.zip"); for p in linux-amd64 linux-arm64 darwin-arm64; do echo "$p" > "$P/fix/harnessdoctor-$1-collector-$p"; done
+ sh scripts/write-manifest.sh "$P/fix" "$1" 0123456789abcdef0123456789abcdef01234567 2026-01-02T03:04:05Z
+ [ "${2:-}" != wrong ] || { sed "s/$h/0000000000000000000000000000000000000000000000000000000000000000/" "$P/fix/MANIFEST.json" > "$P/fix/wrong" && mv "$P/fix/wrong" "$P/fix/MANIFEST.json"; }
+ sign
 }
-request() { printf '%s' "$1" > "$P/data/upgrade-request.json"; chmod 600 "$P/data/upgrade-request.json"; }
+request() { printf '%s' "$1" > "$P/data/live/upgrade-request.json"; chmod 600 "$P/data/live/upgrade-request.json"; }
 good() { printf '{"version":"%s","nonce":"0123456789abcdef0123456789abcdef","at":1797950000,"by":"owner"}' "$1"; }
-apply() { HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 && rc=0 || rc=$?; }
+apply() { HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 && rc=0 || rc=$?; }
 state() { sed -n 's/.*"state":"\([^"]*\)".*/\1/p' "$P/base/state/upgrade-status.json" 2>/dev/null || true; }
 version() { "$P/base/current/run" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 called() { [ -e "$P/helper-called" ] && echo yes || echo no; }
-taken() { [ -e "$P/data/upgrade-request.json" ] || [ -L "$P/data/upgrade-request.json" ] && echo kept || echo taken; }
+taken() { [ -e "$P/data/live/upgrade-request.json" ] || [ -L "$P/data/live/upgrade-request.json" ] && echo kept || echo taken; }
 
 fresh; release 0.6.3; request "$(good 0.6.3)"; apply
 check "success: exit" "$rc" 0; check "success: state" "$(state)" succeeded; check "success: running" "$(version)" 0.6.3; check "success: request taken" "$(taken)" taken
@@ -60,6 +77,33 @@ grep -q '"to":"0.6.3"' "$P/base/state/upgrade-status.json" || { echo "FAIL succe
 
 fresh; release 0.6.3 wrong; request "$(good 0.6.3)"; apply
 check "bad checksum: state" "$(state)" refused; check "bad checksum: helper" "$(called)" no; check "bad checksum: unchanged" "$(version)" 0.6.2
+
+# Only a manifest the release key signed, that names this version and this file.
+refused() { check "$1: state" "$(state)" refused; check "$1: helper" "$(called)" no; check "$1: unchanged" "$(version)" 0.6.2; check "$1: request" "$(taken)" taken; }
+fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/etc/release-trust.pub"; apply; refused "no release key"
+fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/release-trust.pub"; apply; refused "writable release key"
+fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/fix/MANIFEST.json"; apply; refused "no manifest"
+fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/fix/MANIFEST.json.sig"; apply; refused "no signature"
+fresh; release 0.6.3; request "$(good 0.6.3)"; echo >> "$P/fix/MANIFEST.json"; apply; refused "altered manifest"
+fresh; release 0.6.2; cp "$P/fix/MANIFEST.json" "$P/old"; release 0.6.3; cp "$P/old" "$P/fix/MANIFEST.json"; sign; request "$(good 0.6.3)"; apply; refused "another version's manifest"
+fresh; release 0.6.3; sed 's/"harnessdoctor",/"openpassword",/' "$P/fix/MANIFEST.json" > "$P/new"; cp "$P/new" "$P/fix/MANIFEST.json"; sign; request "$(good 0.6.3)"; apply; refused "another product's manifest"
+fresh; release 0.6.3; echo tampered >> "$P/fix/harnessdoctor-0.6.3.zip"; request "$(good 0.6.3)"; apply; refused "another archive"
+
+# Signed, but not the document the reader of the schema would take.
+reshaped() { fresh; release 0.6.3; sed "$2" "$P/fix/MANIFEST.json" > "$P/new"; cp "$P/new" "$P/fix/MANIFEST.json"; sign; request "$(good 0.6.3)"; apply; refused "$1"; }
+reshaped "another field" 's/^"artifacts": {$/"extra": "1",\
+"artifacts": {/'
+reshaped "the lines inside another object" 's/^"artifacts": {$/"artifacts": {}, "not": {/'
+reshaped "no collector" '/^"collector-linux-arm64"/d'
+reshaped "a bad commit" 's/^"commit": ".*",$/"commit": "main",/'
+
+# The server's folder swapped for a link: root removes nothing through it.
+victim() { mkdir "$P/victim"; good 0.6.3 > "$P/victim/upgrade-request.json"; }
+kept_victim() { check "$1: the other folder's file" "$(cat "$P/victim/upgrade-request.json" 2>/dev/null)" "$(good 0.6.3)"; check "$1: helper" "$(called)" no; }
+fresh; release 0.6.3; victim; rmdir "$P/data/live"; ln -s "$P/victim" "$P/data/live"; apply; kept_victim "a linked queue"
+fresh; release 0.6.3; victim; request "$(good 0.6.3)"
+printf '#!/bin/sh\nmv "%s/data/live" "%s/data/was" && ln -s "%s/victim" "%s/data/live"\n' "$P" "$P" "$P" "$P" > "$P/swap"; chmod 700 "$P/swap"
+HARNESSDOCTOR_APPLY_BEFORE_OPEN=$P/swap; export HARNESSDOCTOR_APPLY_BEFORE_OPEN; apply; unset HARNESSDOCTOR_APPLY_BEFORE_OPEN; kept_victim "a queue swapped during the run"
 
 fresh; release 0.6.1; request "$(good 0.6.1)"; apply
 check "older: state" "$(state)" refused; check "older: helper" "$(called)" no
@@ -76,10 +120,10 @@ for bad in '{"version":"0.6.3-rc1","nonce":"0123456789abcdef0123456789abcdef","a
  check "shape '$bad': state" "$(state)" refused; check "shape: helper" "$(called)" no
 done
 
-fresh; release 0.6.3; head -c 600 /dev/zero | tr '\0' x > "$P/data/upgrade-request.json"; apply
+fresh; release 0.6.3; head -c 600 /dev/zero | tr '\0' x > "$P/data/live/upgrade-request.json"; apply
 check "oversize: state" "$(state)" refused; check "oversize: helper" "$(called)" no
 
-fresh; release 0.6.3; good 0.6.3 > "$P/elsewhere.json"; ln -s "$P/elsewhere.json" "$P/data/upgrade-request.json"; apply
+fresh; release 0.6.3; good 0.6.3 > "$P/elsewhere.json"; ln -s "$P/elsewhere.json" "$P/data/live/upgrade-request.json"; apply
 check "symlinked request: state" "$(state)" refused; check "symlinked request: helper" "$(called)" no
 check "symlinked request: target untouched" "$(cat "$P/elsewhere.json")" "$(good 0.6.3)"
 
@@ -123,7 +167,7 @@ check "linked lock file: refused" "$([ "$rc" != 0 ] && echo refused || echo ran)
 # Eight runs started at once: one does the work.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 1 > "$P/pause"
 pids=
-for i in 1 2 3 4 5 6 7 8; do HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out.$i" 2>&1 & pids="$pids $!"; done
+for i in 1 2 3 4 5 6 7 8; do HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out.$i" 2>&1 & pids="$pids $!"; done
 for p in $pids; do wait "$p" || true; done
 check "concurrent: helper runs" "$(wc -l < "$P/calls" | tr -d ' ')" 1
 check "concurrent: state" "$(state)" succeeded; check "concurrent: running" "$(version)" 0.6.3
@@ -131,7 +175,7 @@ check "concurrent: others told" "$(cat "$P"/out.* | grep -c 'already being appli
 
 # While the work is under way the request stays, the status says running and a beat is kept.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 3 > "$P/pause"
-HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
 n=0; while [ ! -e "$P/helper-called" ] && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done
 check "in flight: request still there" "$(taken)" kept; check "in flight: status" "$(state)" running
 check "in flight: beat kept" "$([ -f "$P/base/state/upgrade-heartbeat" ] && echo yes || echo no)" yes
@@ -163,12 +207,12 @@ fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 500 "$P/base/state"; apply
 check "write error: exit" "$([ "$rc" != 0 ] && echo failed || echo ran)" failed; check "write error: request taken" "$(taken)" taken; check "write error: helper" "$(called)" no
 chmod 700 "$P/base/state"
 # The request is read once and bounded: a file that grows after its size was checked is refused as too large.
-fresh; release 0.6.3; { printf '%s' "$(good 0.6.3)"; head -c 4000 /dev/zero | tr '\0' ' '; } > "$P/data/upgrade-request.json"; chmod 600 "$P/data/upgrade-request.json"; apply
+fresh; release 0.6.3; { printf '%s' "$(good 0.6.3)"; head -c 4000 /dev/zero | tr '\0' ' '; } > "$P/data/live/upgrade-request.json"; chmod 600 "$P/data/live/upgrade-request.json"; apply
 check "padded request: state" "$(state)" refused; check "padded request: helper" "$(called)" no
 
 # A run told to stop (SIGTERM) while the helper works ends through the trap: failed, request taken.
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo 5 > "$P/pause"
-HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 & job=$!
 n=0; while [ ! -e "$P/helper-called" ] && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done
 kill -TERM "$job" 2>/dev/null; wait "$job" 2>/dev/null || true
 check "terminated: state" "$(state)" failed; check "terminated: request taken" "$(taken)" taken
@@ -179,12 +223,12 @@ sleep 6
 for swap in 'fifo' 'link' 'link-in-place'; do
  fresh; release 0.6.3; request "$(good 0.6.3)"
  case $swap in
-  fifo) printf '#!/bin/sh\nrm -f "%s" && mkfifo "%s"\n' "$P/data/upgrade-request.json" "$P/data/upgrade-request.json" > "$P/swap";;
-  link) good 0.6.3 > "$P/elsewhere.json"; printf '#!/bin/sh\nrm -f "%s" && ln -s "%s" "%s"\n' "$P/data/upgrade-request.json" "$P/elsewhere.json" "$P/data/upgrade-request.json" > "$P/swap";;
-  link-in-place) good 0.6.3 > "$P/elsewhere.json"; rm -f "$P/data/upgrade-request.json"; ln -s "$P/elsewhere.json" "$P/data/upgrade-request.json"; printf '#!/bin/sh\nexit 0\n' > "$P/swap";;
+  fifo) printf '#!/bin/sh\nrm -f "%s" && mkfifo "%s"\n' "$P/data/live/upgrade-request.json" "$P/data/live/upgrade-request.json" > "$P/swap";;
+  link) good 0.6.3 > "$P/elsewhere.json"; printf '#!/bin/sh\nrm -f "%s" && ln -s "%s" "%s"\n' "$P/data/live/upgrade-request.json" "$P/elsewhere.json" "$P/data/live/upgrade-request.json" > "$P/swap";;
+  link-in-place) good 0.6.3 > "$P/elsewhere.json"; rm -f "$P/data/live/upgrade-request.json"; ln -s "$P/elsewhere.json" "$P/data/live/upgrade-request.json"; printf '#!/bin/sh\nexit 0\n' > "$P/swap";;
  esac
  chmod 700 "$P/swap"
- ( HARNESSDOCTOR_APPLY_BEFORE_OPEN=$P/swap HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 ) & job=$!
+ ( HARNESSDOCTOR_APPLY_BEFORE_OPEN=$P/swap HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=1 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 ) & job=$!
  n=0; while kill -0 "$job" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done
  if kill -0 "$job" 2>/dev/null; then echo "FAIL $swap: the job is blocked"; fail=1; pkill -P "$job" 2>/dev/null; kill -9 "$job" 2>/dev/null; else wait "$job" || true; fi
  check "$swap swap: state" "$(state)" refused; check "$swap swap: request taken" "$(taken)" taken; check "$swap swap: helper" "$(called)" no
@@ -215,7 +259,7 @@ while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$P/services"
 # The lock is free the moment the job ends: nothing left behind may hold it, with or
 # without pkill to end the heartbeat's sleep.
 fresh; release 0.6.3; request "$(good 0.6.3)"
-HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=20 HARNESSDOCTOR_APPLY_FETCH=$P/fetch sh "$SCRIPT" > "$P/out" 2>&1 || true
+HARNESSDOCTOR_TEST_PREFIX=$P HARNESSDOCTOR_APPLY_BEAT=20 HARNESSDOCTOR_APPLY_FETCH=$P/fetch HARNESSDOCTOR_APPLY_OPENSSL=$P/openssl sh "$SCRIPT" > "$P/out" 2>&1 || true
 check 'ended job: apply lock' "$(perl -e 'use Fcntl qw(:flock); open(my $f, ">>", shift) or exit 1; print flock($f, LOCK_EX|LOCK_NB) ? "free" : "held"' "$P/base/state/upgrade-apply.flock")" free
 
 [ "$fail" = 0 ] && echo PASS upgrade-apply || { echo FAILED; exit 1; }

@@ -233,13 +233,17 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ac.zeo.harnessdoctor.col
 
 ## Upgrade from Settings
 
-Settings, then Updates & About, can show the latest release and ask for an upgrade with one click. The server itself installs nothing: the button writes a request (a version and a nonce) into the data directory, and a job that runs as root picks it up. The job does not trust any file the service writes. It fetches the release itself from `https://github.com/rodriveracom/harnessdoctor/releases/download`, checks it against that release's `SHA256SUMS` in a directory only root can write, and runs `harnessdoctor-upgrade` on it, so the backup, the health check and the rollback are the ones described above. Its progress is in `BASE/state/upgrade-status.json`, which only root can write and the page reads. Releases are not signed yet: the checksum shows the download is intact, not who published it.
+Settings, then Updates & About, can show the latest release and ask for an upgrade with one click. The server itself installs nothing: the button writes a request (a version and a nonce) into the data directory, and a job that runs as root picks it up. The job does not trust any file the service writes. It fetches the release itself from `https://github.com/rodriveracom/harnessdoctor/releases/download`, installs it only if the release's `MANIFEST.json` is signed by the release key and names that very archive, checked in a directory only root can write, and runs `harnessdoctor-upgrade` on it, so the backup, the health check and the rollback are the ones described above. Its progress is in `BASE/state/upgrade-status.json`, which only root can write and the page reads. The page itself still says that releases are not signed: it has no part in the check, which the job makes.
 
 The button appears only after an administrator installs the job, once. **Run as:** an administrator, with sudo · **Where:** the server · **sudo:** yes
 
 ```sh
 sudo install -o root -m 0755 /opt/harnessdoctor/current/upgrade-apply.sh /usr/local/bin/harnessdoctor-upgrade-apply
+# The release public key, from whoever holds the release key.
+sudo install -o root -m 0644 release-public.pem /etc/harnessdoctor/release-trust.pub
 ```
+
+Without that key the job installs nothing. Checking the signature needs an `openssl` with Ed25519, as OpenSSL 3 on a current Linux has; the one macOS ships cannot, so there the job refuses and the upgrade is run by hand.
 
 The job needs `perl` on the server, on Linux and on macOS: it reads the request with one open that cannot block and cannot follow a link, which the shell cannot do. macOS includes `perl`; on Debian and Ubuntu it is `perl-base`, which is installed by default; on a minimal image, install it first. Without it the job refuses the request and the page shows "refused" with the reason. It also keeps one apply at a time with `flock` from util-linux where that exists, and with `perl` otherwise.
 
@@ -247,7 +251,7 @@ Then start it when the request appears. On Linux, `/etc/systemd/system/harnessdo
 
 ```ini
 [Path]
-PathExists=/var/lib/harnessdoctor/upgrade-request.json
+PathExists=/var/lib/harnessdoctor/live/upgrade-request.json
 [Install]
 WantedBy=multi-user.target
 ```
@@ -260,9 +264,21 @@ Type=oneshot
 ExecStart=/usr/local/bin/harnessdoctor-upgrade-apply
 ```
 
-then `sudo systemctl enable --now harnessdoctor-upgrade-apply.path`. On macOS, `/Library/LaunchDaemons/ac.zeo.harnessdoctor.upgrade-apply.plist` runs `/usr/local/bin/harnessdoctor-upgrade-apply` with `WatchPaths` set to `/var/lib/harnessdoctor/upgrade-request.json`, and is loaded with `sudo launchctl bootstrap system` that file. Use your own `HARNESSDOCTOR_DATA` for the path if it is not the default. Last, tell the page the job is there: `sudo touch /opt/harnessdoctor/state/upgrade-apply.installed`. Delete that file to take the button away.
+then `sudo systemctl enable --now harnessdoctor-upgrade-apply.path`. The request is in `live/` under the server's `-data` directory, which is what `HARNESSDOCTOR_DATA` names; releases up to 0.6.6 had the job and this path look one directory higher, where no request arrives. On macOS, `/Library/LaunchDaemons/ac.zeo.harnessdoctor.upgrade-apply.plist` runs `/usr/local/bin/harnessdoctor-upgrade-apply` with `WatchPaths` set to `/var/lib/harnessdoctor/live/upgrade-request.json`, and is loaded with `sudo launchctl bootstrap system` that file. Use your own `HARNESSDOCTOR_DATA` for the path if it is not the default. Last, tell the page the job is there: `sudo touch /opt/harnessdoctor/state/upgrade-apply.installed`. Delete that file to take the button away.
 
-The job refuses, and says so on the page, a request that is not exactly the shape the server writes, a release that is not newer than the one running, a download that does not match its `SHA256SUMS`, and any file that is a link or belongs to an account other than the one that owns the data directory. Two requests make one upgrade, and a second job waits for the first.
+The job refuses, and says so on the page, a request that is not exactly the shape the server writes, a release that is not newer than the one running, a release without a manifest signed by the release key, a download the manifest does not name, and any file that is a link or belongs to an account other than the one that owns the data directory. Two requests make one upgrade, and a second job waits for the first.
+
+## Sign a release
+
+For the holder of the release key. `scripts/package-release.sh` leaves `dist/MANIFEST.json` beside the release files; sign it and the files it names, with OpenSSL 3, and publish every file of `dist` including the `.sig` files:
+
+**Run as:** the key holder · **Where:** the machine that keeps the key · **sudo:** no
+
+```sh
+sh scripts/sign-release.sh dist release-key.pem release-public.pem
+```
+
+A key is made once with `openssl genpkey -algorithm ed25519 -out release-key.pem` and its public half with `openssl pkey -in release-key.pem -pubout -out release-public.pem`. Only the public half goes to servers.
 
 ## Health endpoint
 

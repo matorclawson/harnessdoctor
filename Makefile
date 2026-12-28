@@ -6,6 +6,7 @@ web:
 test:
 	go test -race ./...
 	sh tests/upgrade-apply-test.sh
+	sh tests/release-signature-test.sh
 demo: build
 	bin/harnessdoctor -demo
 
@@ -28,6 +29,7 @@ verify:
 	go vet ./...
 	go test -race ./...
 	sh tests/upgrade-apply-test.sh
+	sh tests/release-signature-test.sh
 	$(MAKE) build
 	node scripts/web-dependencies.mjs check
 	node scripts/check-zeo-tokens.mjs . --ui-dir web/app
