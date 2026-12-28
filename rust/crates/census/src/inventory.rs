@@ -4,7 +4,8 @@
 //!
 //! Two differences from Go. Only the settings named here are read, so a wrong
 //! type in another one refuses nothing. And the reader is the stricter one of
-//! `json`: a name given twice is refused, where Go merges the two.
+//! `json`: a name given twice is refused, where Go merges the two, and so is a byte that
+//! is not UTF-8 or an unpaired surrogate, where Go replaces it.
 
 use std::collections::BTreeSet;
 
