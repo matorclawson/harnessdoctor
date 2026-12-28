@@ -1,10 +1,15 @@
 //! How the collector's reading of each row is set against the census: `compare`
-//! and `unexpected` of `compare.go`. The sweep that reads the rows is not here.
+//! and `unexpected` of `compare.go`, and `sweep`, which reads the rows as
+//! `compareCommand` does. What a row's transcript says is not read here. The
+//! cases are `contracts/v1/collector/compare.json` and `compare-run.json`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
+use crate::capture::Tmux;
 use crate::places::Row;
-use crate::{is_job, Report};
+use crate::screen::Rule;
+use crate::{discovery, inventory, is_job, observe, Process, Report};
 
 /// A row of the inventory and what the collector would report of it, both empty
 /// where the sweep said nothing.
@@ -114,6 +119,71 @@ pub fn compare(observed: &[Observed], report: &Report) -> Vec<Compared> {
     }
     rows.sort_by(|a, b| a.name.cmp(&b.name));
     rows
+}
+
+/// Where and how one sweep looks.
+pub struct Looking<'a> {
+    pub tmux: Tmux<'a>,
+    pub rules: &'a [Rule],
+    /// This machine's name, for a row discovery adds to an empty inventory.
+    pub host: &'a str,
+    /// Unix seconds.
+    pub at: i64,
+    /// tmux is done with by then.
+    pub until: Instant,
+}
+
+/// Sweeps the rows of `source`, the text of an inventory, with those discovery
+/// finds where it is on, and sets them against `report`. There is no conclusion
+/// where the inventory has no rows, or tmux or the process table cannot be
+/// read. Stricter than Go, which goes on without a table when no row needs it.
+pub fn sweep(
+    source: &[u8],
+    looking: &Looking,
+    mut processes: impl FnMut() -> Option<Vec<Process>>,
+    report: &Report,
+) -> Result<Vec<Compared>, String> {
+    let (mut rows, discover) = inventory::load(source)?;
+    if discover {
+        let found = discovery::look(
+            &rows,
+            &looking.tmux,
+            &mut processes,
+            looking.host,
+            looking.until,
+        )
+        .map_err(|_| "no conclusion: the machine could not be looked at")?;
+        rows.extend(found.keep);
+        rows.extend(found.passing);
+    }
+    let mut unread = false;
+    let seen = observe::observe(
+        &rows,
+        &looking.tmux,
+        looking.rules,
+        || {
+            let table = processes();
+            unread = table.is_none();
+            table
+        },
+        looking.at,
+        looking.until,
+    );
+    if rows.is_empty() || !seen.problem.is_empty() || unread {
+        return Err("no conclusion: tmux or the process table could not be read".into());
+    }
+    let observed: Vec<Observed> = rows
+        .iter()
+        .map(|e| {
+            let judged = seen.rows.get(&e.row.id);
+            Observed {
+                row: &e.row,
+                state: judged.map_or("", |j| &j.state),
+                rule: judged.map_or("", |j| &j.rule),
+            }
+        })
+        .collect();
+    Ok(compare(&observed, report))
 }
 
 /// The names that are not as someone who knows them said, in name order. The
