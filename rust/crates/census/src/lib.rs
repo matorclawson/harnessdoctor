@@ -5,6 +5,7 @@
 pub mod activity;
 pub mod agy;
 pub mod command;
+pub mod compare;
 pub mod facts;
 pub mod flags;
 pub mod follow;
