@@ -292,6 +292,38 @@ sh scripts/sign-release.sh dist release-key.pem release-public.pem
 
 A key is made once with `openssl genpkey -algorithm ed25519 -out release-key.pem` and its public half with `openssl pkey -in release-key.pem -pubout -out release-public.pem`. Only the public half goes to servers.
 
+## Move the server to a new name
+
+A paired machine keeps working at a new name without pairing again: its requests are signed for the server's key, not for its address. Old and new names can serve side by side while machines move.
+
+1. Give the new name DNS and a certificate, and route it to the same server, passing the `Host` header unchanged.
+2. Restart the server with both names in `-allowed-hosts`, the new one first: `-allowed-hosts new.example.com,old.example.com`. A name that is not listed gets HTTP 403, and setup links use the first. Do not redirect the old name: collectors and read-only keys do not follow redirects.
+3. On each machine, as the account that runs the sessions, without sudo, change `"Server"` in `collector.json`, then restart the collector. `reader.json` and `owner.json`, where present, hold the address the same way. The files are in `~/Library/Application Support/harnessdoctor` on macOS and `~/.config/harnessdoctor` on Linux (or `$XDG_CONFIG_HOME/harnessdoctor`), or in `$HARNESSDOCTOR_CONFIG_DIR` where that is set.
+
+   macOS:
+
+   ```sh
+   f="$HOME/Library/Application Support/harnessdoctor/collector.json"
+   cp -p "$f" "$f.before-move"
+   sed -i '' 's#https://old\.example\.com#https://new.example.com#' "$f"
+   launchctl kickstart -k "gui/$(id -u)/ac.zeo.harnessdoctor.collector"
+   ```
+
+   Linux:
+
+   ```sh
+   f="${XDG_CONFIG_HOME:-$HOME/.config}/harnessdoctor/collector.json"
+   cp -p "$f" "$f.before-move"
+   sed -i 's#https://old\.example\.com#https://new.example.com#' "$f"
+   systemctl --user restart ac.zeo.harnessdoctor.collector.service
+   ```
+
+   An install from before the current service names has `harnessdoctor-collector.service` on Linux.
+4. Under **Devices**, check that each machine has been seen since its restart. To go back, restore the `.before-move` copy and restart.
+5. When every machine uses the new name, remove the old one from `-allowed-hosts` and take down its route.
+
+Browsers sign in again at the new name, with the same password. Read-only programs that are given a server address must be given the new one.
+
 ## Health endpoint
 
 A release of 0.6.5 or later carries `health.json`:
