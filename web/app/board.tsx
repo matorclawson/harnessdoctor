@@ -290,7 +290,7 @@ export default function Board({initial}:{initial:PageData}) {
   const showStart = health.split ? !health.collectors : !sessions.length;
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
   const places=[{title:'Sessions',detail:'Page',href:'/sessions'},{title:'Needs attention',detail:'Page',href:'/attention'},{title:'Repositories',detail:'Page',href:'/repositories'},
-    ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · updates, version and releases',href:'/settings?tab=updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
+    ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · updates, version and releases',href:'/settings/updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
     ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})).map((item,i)=>{const at=checkoutBySession.get(sessions[i].ID);return at?{...item,detail:[item.detail,at.repo,at.branch].filter(Boolean).join(' · ')}:item}),
     ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:['Repository',r.Slug,...(r.Hosts||[])].join(' · '),href:repositoryURL(r.ID)}))];
   const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v)};
@@ -308,8 +308,8 @@ export default function Board({initial}:{initial:PageData}) {
       <small className="sectionlabel">MODULES</small>
       <nav>{link('', 'Sessions', <Layers3 />)}{link('repositories', 'Repositories', <FolderGit2/>)}{health?.split && link('devices', 'Devices', <Radio/>, undefined, health.devices)}{link('settings', 'Settings', <Settings2 />)}{showStart && link('start','Get started',<Terminal/>)}</nav>
       <div className="sidefoot">
-        {/* A split server has one owner and renders /settings itself; its security tab signs out. A local monitor has no sign-in. */}
-        <a className="userchip" href={health.split&&!health.demo?'/settings?tab=security':'/settings?tab=updates'}>
+        {/* A split server has one owner and renders /settings itself; its security section signs out. A local monitor has no sign-in. */}
+        <a className="userchip" href={health.split&&!health.demo?'/settings/security':'/settings/about'}>
           <span className="monogram" aria-hidden="true">{health.demo?'D':health.split?'O':'L'}</span>
           <span><strong>{health.demo?'Demo':health.split?'Owner':'Local'}</strong><small>{health.demo?'Sample sessions':health.split?'Signed in':'No sign-in'}</small></span>
         </a>

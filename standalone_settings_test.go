@@ -34,7 +34,7 @@ func TestSettingsInAStandaloneMonitorIsTheWebPage(t *testing.T) {
 	rec := httptest.NewRecorder()
 	a.cookie(rec, mint, "owner")
 	cookies := rec.Result().Cookies()
-	for _, path := range []string{"/settings", "/settings?tab=updates", "/settings?tab=general"} {
+	for _, path := range []string{"/settings", "/settings?tab=updates", "/settings/about", "/settings/general", "/settings/updates", "/settings/security"} {
 		r := httptest.NewRequest("GET", path, nil)
 		r.Host = "127.0.0.1:8812"
 		for _, c := range cookies {
@@ -44,6 +44,9 @@ func TestSettingsInAStandaloneMonitorIsTheWebPage(t *testing.T) {
 		h.ServeHTTP(w, r)
 		if w.Code == http.StatusConflict || strings.Contains(w.Body.String(), "owner secret") {
 			t.Fatalf("%s: %d %q", path, w.Code, w.Body.String())
+		}
+		if strings.HasPrefix(path, "/settings/") && w.Code != 200 {
+			t.Fatalf("%s: %d", path, w.Code)
 		}
 	}
 }
