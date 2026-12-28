@@ -1,0 +1,330 @@
+{
+ "rules": {
+  "version": 2,
+  "revision": "cases",
+  "rules": [
+   {
+    "id": "busy",
+    "state": "working",
+    "pattern": "esc to interrupt",
+    "lines": 3
+   },
+   {
+    "id": "ask",
+    "state": "blocked",
+    "pattern": "Proceed\\?",
+    "lines": 3
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "observed.no-rows-ask-tmux-nothing",
+   "listing": "",
+   "stderr": "",
+   "exit": 0,
+   "screens": {},
+   "rows": [],
+   "processes": [],
+   "calls": [],
+   "problem": "",
+   "captureDetail": "",
+   "want": {}
+  },
+  {
+   "name": "observed.a-screen-is-read-for-the-row-in-its-pane",
+   "listing": "%1\t0\t10\t0\t1\t900.1700000000\ta\t/work\n",
+   "stderr": "",
+   "exit": 0,
+   "screens": {
+    "%1": "• Working (esc to interrupt)\n"
+   },
+   "rows": [
+    {
+     "id": "x",
+     "cli": "Codex",
+     "host": "h",
+     "pane": "%1",
+     "session": "a",
+     "tmux": "900.1700000000"
+    }
+   ],
+   "processes": [
+    {
+     "pid": 10,
+     "parent": 1,
+     "name": "codex",
+     "command": "codex"
+    }
+   ],
+   "calls": [
+    "list",
+    "sequence %1"
+   ],
+   "problem": "",
+   "captureDetail": "",
+   "want": {
+    "x": {
+     "state": "working",
+     "rule": "busy",
+     "pane": "%1",
+     "hash": "826d2dfcb307d6968a3685cb"
+    }
+   }
+  },
+  {
+   "name": "observed.the-screen-read-is-that-of-the-pane-the-harness-moved-to",
+   "listing": "%1\t0\t10\t0\t1\t900.1700000000\ta\t/work\n%2\t0\t20\t0\t1\t900.1700000000\ta\t/work\n",
+   "stderr": "",
+   "exit": 0,
+   "screens": {
+    "%1": "$ \n",
+    "%2": "• Working (esc to interrupt)\n"
+   },
+   "rows": [
+    {
+     "id": "x",
+     "cli": "Codex",
+     "host": "h",
+     "pane": "%1",
+     "session": "a",
+     "tmux": "900.1700000000"
+    }
+   ],
+   "processes": [
+    {
+     "pid": 10,
+     "parent": 1,
+     "name": "zsh",
+     "command": "-zsh"
+    },
+    {
+     "pid": 20,
+     "parent": 1,
+     "name": "codex",
+     "command": "codex"
+    }
+   ],
+   "calls": [
+    "list",
+    "sequence %2"
+   ],
+   "problem": "",
+   "captureDetail": "",
+   "want": {
+    "x": {
+     "state": "working",
+     "rule": "busy",
+     "pane": "%2",
+     "hash": "826d2dfcb307d6968a3685cb"
+    }
+   }
+  },
+  {
+   "name": "observed.a-harness-that-exited-is-stopped-whatever-the-screen-says",
+   "listing": "%1\t0\t10\t0\t1\t900.1700000000\ta\t/work\n",
+   "stderr": "",
+   "exit": 0,
+   "screens": {
+    "%1": "• Working (esc to interrupt)\n"
+   },
+   "rows": [
+    {
+     "id": "x",
+     "cli": "Codex",
+     "host": "h",
+     "pane": "%1",
+     "session": "a",
+     "tmux": "900.1700000000"
+    }
+   ],
+   "processes": [
+    {
+     "pid": 10,
+     "parent": 1,
+     "name": "zsh",
+     "command": "-zsh"
+    }
+   ],
+   "calls": [
+    "list",
+    "sequence %1"
+   ],
+   "problem": "",
+   "captureDetail": "",
+   "want": {
+    "x": {
+     "state": "gone",
+     "rule": "harness.exited",
+     "pane": "%1",
+     "hash": ""
+    }
+   }
+  },
+  {
+   "name": "observed.without-a-process-table-a-missing-pane-is-not-called-gone",
+   "listing": "%1\t0\t10\t0\t1\t900.1700000000\ta\t/work\n",
+   "stderr": "",
+   "exit": 0,
+   "screens": {
+    "%1": "• Working (esc to interrupt)\n"
+   },
+   "rows": [
+    {
+     "id": "x",
+     "cli": "Codex",
+     "host": "h",
+     "pane": "%1",
+     "session": "a",
+     "tmux": "900.1700000000"
+    },
+    {
+     "id": "y",
+     "cli": "Codex",
+     "host": "h",
+     "pane": "%9",
+     "session": "b",
+     "tmux": "900.1700000000"
+    }
+   ],
+   "processes": [],
+   "calls": [
+    "list",
+    "sequence %1"
+   ],
+   "problem": "",
+   "captureDetail": "",
+   "want": {
+    "x": {
+     "state": "working",
+     "rule": "busy",
+     "pane": "%1",
+     "hash": "826d2dfcb307d6968a3685cb"
+    },
+    "y": {
+     "state": "unknown",
+     "rule": "processes.unavailable",
+     "pane": "",
+     "hash": ""
+    }
+   },
+   "noProcesses": true
+  },
+  {
+   "name": "observed.a-screen-that-cannot-be-captured-says-so",
+   "listing": "%1\t0\t10\t0\t1\t900.1700000000\ta\t/work\n",
+   "stderr": "",
+   "exit": 0,
+   "screens": {},
+   "rows": [
+    {
+     "id": "x",
+     "cli": "Codex",
+     "host": "h",
+     "pane": "%1",
+     "session": "a",
+     "tmux": "900.1700000000"
+    }
+   ],
+   "processes": [
+    {
+     "pid": 10,
+     "parent": 1,
+     "name": "codex",
+     "command": "codex"
+    }
+   ],
+   "calls": [
+    "list",
+    "sequence %1",
+    "one %1"
+   ],
+   "problem": "",
+   "captureDetail": "pane %1: can't find pane: %1",
+   "want": {
+    "x": {
+     "state": "unknown",
+     "rule": "capture.unavailable",
+     "pane": "%1",
+     "hash": ""
+    }
+   }
+  },
+  {
+   "name": "observed.with-no-tmux-server-a-listener-still-tells",
+   "listing": "",
+   "stderr": "no server running on /tmp/x\n",
+   "exit": 1,
+   "screens": {},
+   "rows": [
+    {
+     "id": "x",
+     "cli": "Codex",
+     "host": "h",
+     "pane": "",
+     "session": "a",
+     "tmux": "900.1700000000"
+    }
+   ],
+   "processes": [
+    {
+     "pid": 30,
+     "parent": 1,
+     "name": "openagentinbox-client",
+     "command": "openagentinbox-client --seat a notify listen"
+    }
+   ],
+   "calls": [
+    "list"
+   ],
+   "problem": "tmux.failed",
+   "captureDetail": "",
+   "want": {
+    "x": {
+     "state": "no-runner",
+     "rule": "runner.absent",
+     "pane": "",
+     "hash": ""
+    }
+   }
+  },
+  {
+   "name": "observed.a-tmux-that-failed-claims-nothing-from-processes",
+   "listing": "",
+   "stderr": "protocol version mismatch\n",
+   "exit": 1,
+   "screens": {},
+   "rows": [
+    {
+     "id": "x",
+     "cli": "Codex",
+     "host": "h",
+     "pane": "",
+     "session": "a",
+     "tmux": "900.1700000000"
+    }
+   ],
+   "processes": [
+    {
+     "pid": 30,
+     "parent": 1,
+     "name": "openagentinbox-client",
+     "command": "openagentinbox-client --seat a notify listen"
+    }
+   ],
+   "calls": [
+    "list"
+   ],
+   "problem": "tmux.failed",
+   "captureDetail": "",
+   "want": {
+    "x": {
+     "state": "unknown",
+     "rule": "tmux.failed",
+     "pane": "",
+     "hash": ""
+    }
+   }
+  }
+ ]
+}
