@@ -2,6 +2,8 @@
 set -eu
 version=$(git describe --tags --exact-match HEAD)
 case "$version" in v[0-9]*) :;; *) echo 'Check out a version tag first.' >&2; exit 1;; esac
+# Refused before anything is built: write-manifest.sh takes no suffix.
+case "$version" in *[!v0-9.]*) echo "A signed release is numbered N.N.N: $version is not." >&2; exit 1;; esac
 name=harnessdoctor-${version#v}
 dest=$(pwd)/dist
 mkdir -p "$dest"

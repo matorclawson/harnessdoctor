@@ -15,6 +15,9 @@ for file in harnessdoctor-1.2.3.zip harnessdoctor-1.2.3-collector-linux-amd64 ha
  printf 'contents of %s\n' "$file" > "$P/fix/$file"
 done
 sh scripts/write-manifest.sh "$P/fix" 1.2.3 0123456789abcdef0123456789abcdef01234567 2026-01-02T03:04:05Z
+for version in 1.2.3-hotfix.1 1.2 01.2.3; do
+ ! sh scripts/write-manifest.sh "$P/fix" "$version" 0123456789abcdef0123456789abcdef01234567 2026-01-02T03:04:05Z >/dev/null 2>&1 || fail "a manifest was written for $version"
+done
 # The Rust reader is given this same file (rust/crates/release/tests).
 cmp "$P/fix/MANIFEST.json" contracts/v1/server/release-manifest-written.json || fail 'the manifest is not laid out as the contract has it'
 

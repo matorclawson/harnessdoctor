@@ -243,7 +243,7 @@ sudo install -o root -m 0755 /opt/harnessdoctor/current/upgrade-apply.sh /usr/lo
 sudo install -o root -m 0644 release-public.pem /etc/harnessdoctor/release-trust.pub
 ```
 
-Without that key the job installs nothing. Checking the signature needs an `openssl` with Ed25519, as OpenSSL 3 on a current Linux has; the one macOS ships cannot, so there the job refuses and the upgrade is run by hand.
+Without that key the job installs nothing. Checking the signature needs an `openssl` with Ed25519, as OpenSSL 3 on a current Linux has; the one macOS ships cannot, so there the job refuses and the upgrade is run by hand. By hand, with the key installed, the check still runs: the `openssl` found on the command's `PATH` must be an OpenSSL 3, one that only root can change.
 
 The job needs `perl` on the server, on Linux and on macOS: it reads the request with one open that cannot block and cannot follow a link, which the shell cannot do. macOS includes `perl`; on Debian and Ubuntu it is `perl-base`, which is installed by default; on a minimal image, install it first. Without it the job refuses the request and the page shows "refused" with the reason. It also keeps one apply at a time with `flock` from util-linux where that exists, and with `perl` otherwise.
 
@@ -269,6 +269,8 @@ then `sudo systemctl enable --now harnessdoctor-upgrade-apply.path`. The request
 The job refuses, and says so on the page, a request that is not exactly the shape the server writes, a release that is not newer than the one running, a release without a manifest signed by the release key, a download the manifest does not name, and any file that is a link or belongs to an account other than the one that owns the data directory. Two requests make one upgrade, and a second job waits for the first.
 
 ## Sign a release
+
+A signed release is numbered `N.N.N`: the manifest takes no suffix, so a hotfix is the next number.
 
 For the holder of the release key. `scripts/package-release.sh` leaves `dist/MANIFEST.json` beside the release files; sign it and the files it names, with OpenSSL 3, and publish every file of `dist` including the `.sig` files:
 
