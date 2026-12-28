@@ -290,6 +290,11 @@ func resolvePage(e *Engine, demo bool, r *http.Request) (pageView, bool) {
 		default:
 			return v, false
 		}
+	case parts[0] == "settings" && len(parts) == 2:
+		if _, ok := settingsSection(r.URL.Path); !ok {
+			return v, false
+		}
+		v.Kind, v.Route, v.Title = "settings", "settings", "Settings"
 	case parts[0] == "sessions" && len(parts) == 2:
 		id := parts[1]
 		if id == "~." || id == "~.." {
@@ -369,6 +374,10 @@ func pageRoutes(m *http.ServeMux, e *Engine, demo bool, web string) {
 			q := r.URL.Query()
 			q.Set("status", "attention")
 			http.Redirect(w, r, (&url.URL{Path: "/sessions", RawQuery: q.Encode()}).String(), http.StatusPermanentRedirect)
+			return
+		}
+		if r.URL.Path == "/settings" {
+			settingsCanonical(w, r)
 			return
 		}
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {

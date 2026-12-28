@@ -2,8 +2,10 @@ package main
 
 import (
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -30,11 +32,31 @@ func (a *access) settingsOf(r *http.Request, f *fleet, v accountView, tab string
 	return s
 }
 
-// settingsTab is the tab a request names; anything else is General.
+// Each section of Settings has its own page, /settings/<section>.
+var settingsSections = []string{"about", "general", "updates", "security"}
+
+// settingsSection is the section whose page a path is.
+func settingsSection(path string) (string, bool) {
+	name, ok := strings.CutPrefix(path, "/settings/")
+	return name, ok && slices.Contains(settingsSections, name)
+}
+
+// settingsCanonical sends /settings, and the ?tab= form that sections used to
+// have, to the section's page. The rest of the query goes with it.
+func settingsCanonical(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	section, status := "about", http.StatusSeeOther
+	if q.Has("tab") {
+		section, status = settingsTab(q.Get("tab")), http.StatusPermanentRedirect
+		q.Del("tab")
+	}
+	http.Redirect(w, r, (&url.URL{Path: "/settings/" + section, RawQuery: q.Encode()}).String(), status)
+}
+
+// settingsTab is the section a name means; anything else is General.
 func settingsTab(name string) string {
-	switch strings.ToLower(name) {
-	case "updates", "security":
-		return strings.ToLower(name)
+	if name = strings.ToLower(name); slices.Contains(settingsSections, name) {
+		return name
 	}
 	return "general"
 }
@@ -92,5 +114,5 @@ func (a *access) requestUpgrade(w http.ResponseWriter, r *http.Request, f *fleet
 		return
 	}
 	a.feed.add("An upgrade to " + r.FormValue("version") + " was requested.")
-	http.Redirect(w, r, "/settings?tab=updates&queued=1", 303)
+	http.Redirect(w, r, "/settings/updates?queued=1", 303)
 }
