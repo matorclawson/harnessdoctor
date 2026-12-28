@@ -1,16 +1,45 @@
 //! The rows an inventory lacks, when its owner has switched discovery on: the
-//! port of `unregistered` in `discover.go`. The cases are
-//! `contracts/v1/collector/discovery.json`.
+//! port of `unregistered` and `lookAround` in `discover.go`. The cases are
+//! `contracts/v1/collector/discovery.json` and `discovery-run.json`.
 //!
 //! Recording the rows, and giving up the pane numbers of rows that are stale,
 //! is the collector's and is not ported.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
+use crate::capture::{self, Tmux};
 use crate::follow::Entry;
 use crate::liveness::Sampled;
 use crate::places::{locate, Listed, Row};
 use crate::{listener_seat, Process, Tree};
+
+/// One look for what `rows` lack: tmux listed and the process table read. Only
+/// the caller knows whether the inventory asks for it: discovery on and
+/// following off. Nothing is learned, and the reason given for this machine's
+/// log, where tmux cannot be listed for a reason other than that there is none,
+/// or where `processes` gives nothing. A `host` that cannot be one is "host".
+pub fn look(
+    rows: &[Entry],
+    tmux: &Tmux,
+    processes: impl FnOnce() -> Option<Vec<Process>>,
+    host: &str,
+    until: Instant,
+) -> Result<Found, String> {
+    let (server, panes) = match capture::list(tmux, until) {
+        Ok(listed) => listed,
+        Err(refused) if refused.no_server => Default::default(),
+        Err(refused) => return Err(refused.detail),
+    };
+    let panes = panes.into_iter().map(|(id, p)| (id, p.pane)).collect();
+    let table = processes().ok_or("the process table could not be read")?;
+    let host = if crate::valid_id(host.as_bytes()) {
+        host
+    } else {
+        "host"
+    };
+    Ok(unregistered(rows, &server, &panes, &table, host))
+}
 
 #[derive(Debug, Default)]
 pub struct Found {

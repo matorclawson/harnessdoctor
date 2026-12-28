@@ -208,3 +208,7 @@ Input: screen `rules`; per case the inventory `rows`, what a fake tmux answers (
 ## `collector/inventory.json`: the rows a sweep takes
 
 Input: the text of an `inventory`. Expected: `refused` where it does not load, else in `want` the rows to sweep, registered before discovered: discovered rows only while discovery is on and following is off, and with following off neither the rows it added nor the names it set.
+
+## `collector/discovery-run.json`: one look for discovery
+
+Input: per case the inventory `rows`, what a fake tmux answers (`listing`, `stderr`, `exit`) and the `processes`, which cannot be read where `noProcesses` is set. Expected: `failed` where nothing is learned, else the rows to `keep` and the `passing` ones; and in `calls` what tmux was asked.
