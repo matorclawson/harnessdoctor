@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -124,23 +125,41 @@ func TestRoutesRedirectAsListed(t *testing.T) {
 	}
 }
 
-// A page row's view is the page the router draws there.
+// A page row's view is the page the router draws there. A row for one session,
+// repository or worktree is asked of one that the demo fixtures hold.
 func TestRoutesDrawTheViewListed(t *testing.T) {
 	s := newSite(t)
+	if err := seed(context.Background(), s.e); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedRepositories(context.Background(), s.e); err != nil {
+		t.Fatal(err)
+	}
+	repo := s.e.repoSnapshot().Repos[0]
+	real := strings.NewReplacer(
+		"/sessions/{session-id}", sessionPath("api-refactor"),
+		"/repositories/{repository}/worktrees/{worktree-id}", treePath(repo.ID, repo.Trees[0].ID),
+		"/repositories/{repository}", repoPath(repo.ID),
+	)
 	checked := 0
 	for _, row := range routeRows(t) {
 		for _, view := range row.view {
 			dir, ok := strings.CutPrefix(view, "web/app/")
-			if !ok || strings.Contains(row.path, "{") {
+			if !ok {
 				continue
 			}
-			got, found := resolvePage(s.e, false, httptest.NewRequest("GET", row.path, nil))
+			path := real.Replace(row.path)
+			if strings.Contains(path, "{") {
+				t.Errorf("%s: there is no fixture to ask for it", row.path)
+				continue
+			}
+			got, found := resolvePage(s.e, false, httptest.NewRequest("GET", path, nil))
 			if checked++; !found || got.Kind+"/page.tsx" != dir {
 				t.Errorf("%s draws %q, ROUTES.md says %s", row.path, got.Kind, view)
 			}
 		}
 	}
-	if checked < 7 {
+	if checked < 10 {
 		t.Fatalf("only %d views were checked", checked)
 	}
 }
