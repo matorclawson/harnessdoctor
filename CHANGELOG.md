@@ -7,12 +7,12 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 ### Changed
 
 - **Licence: AGPL-3.0-only.** Harnessdoctor moves from the MIT license to the GNU Affero General Public License v3.0 only. This applies from here on. Releases up to 0.6.6, and their source tags, stay under the MIT license they were published with. Third-party components keep their own terms.
-- **Each Settings section has its own address** (`/settings/general`, `/settings/about`, `/settings/updates`, `/settings/security`), and About is a section of its own. Old `?tab=` links are not followed. [ROUTES.md](ROUTES.md) lists every route.
+- **Each Settings section has its own address** (`/settings/general`, `/settings/about`, `/settings/updates`, `/settings/security`), and About is a section of its own. Old `/settings?tab=` links redirect to them. [ROUTES.md](ROUTES.md) lists every route.
 - Settings, Updates says which upgrade jobs check a release's signature, in place of saying releases are not signed. A job installed from 0.6.6 or earlier checks checksums only: install it again.
 
 ### Security
 
-- **A release can be signed, and only a signed one is installed.** Where `/etc/harnessdoctor/release-trust.pub` holds the release key, a current Settings job and `harnessdoctor-upgrade` install only what that key signed ([DEPLOYMENT.md](DEPLOYMENT.md#sign-a-release)). Where there is no key, `harnessdoctor-upgrade` changes nothing unless `--allow-unsigned-bootstrap` is given. The command installed by 0.6.6 and earlier checks no signature, so the step to this release runs as before.
+- **A release can be signed, and where the release key is installed only a signed one is installed.** Where `/etc/harnessdoctor/release-trust.pub` holds the release key, a current Settings job and `harnessdoctor-upgrade` install only what that key signed ([DEPLOYMENT.md](DEPLOYMENT.md#sign-a-release)). Where there is no key, `harnessdoctor-upgrade` changes nothing unless `--allow-unsigned-bootstrap` is given. The command installed by 0.6.6 and earlier checks no signature, so the step to this release runs as before.
 
 ### Fixed
 
