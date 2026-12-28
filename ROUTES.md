@@ -2,6 +2,8 @@
 
 Every public URL path of the server, what draws it and what answers it. Paths name pages, sections and resources; a query only filters, sorts or searches. `routes_test.go` fails when a page is added to `web/app`, or a path to the router, without a row here.
 
+`/health` is not a route of the server: the proxy in front of it serves the release's `health.json` there ([DEPLOYMENT.md](DEPLOYMENT.md#health-endpoint)).
+
 A standalone monitor has no owner sign-in: it serves the pages and the read-only API, and each settings section shows the same view. A server with an owner secret renders the settings and device pages itself.
 
 ## Pages
@@ -30,19 +32,19 @@ A standalone monitor has no owner sign-in: it serves the pages and the read-only
 
 | Canonical path | Redirects from | Frontend view | Backend handler |
 | --- | --- | --- | --- |
-| `/account` | — | `password.go` | `devices.go`, `password.go` |
-| `/account/password` | — | — | `devices.go`, `password.go` |
-| `/account/activity` | — | — | `devices.go`, `password.go` |
-| `/activity` | — | `password.go` | `devices.go`, `password.go` |
-| `/devices` | — | `devicelist.go` | `devices.go`, `devicelist.go` |
-| `/collectors` | — | `devicelist.go` | `devices.go`, `devicelist.go` |
-| `/owner/sessions` | — | `devicelist.go` | `devices.go`, `devicelist.go` |
+| `/account` | — | `password.go` | `access.go`, `devices.go`, `password.go` |
+| `/account/password` | — | — | `access.go`, `devices.go`, `password.go` |
+| `/account/activity` | — | — | `access.go`, `devices.go`, `password.go` |
+| `/activity` | — | `password.go` | `access.go`, `devices.go`, `password.go` |
+| `/devices` | — | `devicelist.go` | `access.go`, `devices.go`, `devicelist.go` |
+| `/collectors` | — | `devicelist.go` | `access.go`, `devices.go`, `devicelist.go` |
+| `/owner/sessions` | — | `devicelist.go` | `access.go`, `devices.go`, `devicelist.go` |
 | `/collectors/revoke` | — | — | `access.go`, `fleet.go` |
-| `/devices/add` | — | `devices.go` | `devices.go` |
-| `/devices/add/{flow}` | — | `devices.go` | `devices.go` |
-| `/devices/add/{flow}/{action}` | — | — | `devices.go` |
-| `/devices/events` | — | — | `devices.go` |
-| `/connect` | — | `devices.go` | `devices.go` |
+| `/devices/add` | — | `devices.go` | `access.go`, `devices.go` |
+| `/devices/add/{flow}` | — | `devices.go` | `access.go`, `devices.go` |
+| `/devices/add/{flow}/{action}` | — | — | `access.go`, `devices.go` |
+| `/devices/events` | — | — | `access.go`, `devices.go` |
+| `/connect` | — | `devices.go` | `access.go`, `devices.go` |
 
 ## Sign-in
 
@@ -51,7 +53,7 @@ A standalone monitor has no owner sign-in: it serves the pages and the read-only
 | `/login` | — | `handshake.go` | `access.go`, `handshake.go` |
 | `/login/claim` | — | — | `access.go`, `handshake.go` |
 | `/login/confirm` | — | `handshake.go` | `access.go`, `handshake.go` |
-| `/login/password` | — | — | `access.go`, `password.go` |
+| `/login/password` | — | — | `access.go`, `password.go`, `handshake.go` |
 | `/login/events` | — | — | `access.go`, `devices.go` |
 | `/setup` | — | `ownersetup.go` | `access.go`, `ownersetup.go` |
 | `/owner/logout` | — | — | `access.go` |
@@ -78,6 +80,7 @@ A standalone monitor has no owner sign-in: it serves the pages and the read-only
 | `/api/github` | — | — | `main.go` |
 | `/api/watch` | — | — | `main.go` |
 | `/api/version` | — | — | `download.go` |
+| `/health` | — | — | `scripts/package-release.sh` |
 
 ## Files
 

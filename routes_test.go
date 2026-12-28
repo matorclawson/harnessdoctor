@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -38,16 +39,17 @@ func routeRows(t *testing.T) []routeRow {
 	return rows
 }
 
-// Every path the router matches by name, and every page of the web app, has a
-// row in ROUTES.md, and every file a row names is there.
+// Every path the router matches by name has a row in ROUTES.md that names the
+// file matching it, every page of the web app has a row, and every file a row
+// names is there.
 func TestRoutesListTheRouter(t *testing.T) {
 	rows := routeRows(t)
-	listed := map[string]bool{}
+	// The files each path's rows name.
+	listed := map[string][]string{}
 	var views []string
 	for _, row := range rows {
-		listed[row.path] = true
-		for _, from := range row.from {
-			listed[from] = true
+		for _, path := range append([]string{row.path}, row.from...) {
+			listed[path] = append(listed[path], slices.Concat(row.view, row.back)...)
 		}
 		views = append(views, row.view...)
 		for _, file := range slices.Concat(row.view, row.back) {
@@ -83,13 +85,13 @@ func TestRoutesListTheRouter(t *testing.T) {
 			}
 			for _, m := range literal.FindAllStringSubmatch(appended.ReplaceAllString(line, ""), -1) {
 				path := m[1]
-				covered := listed[path]
-				// A prefix stands for the paths under it.
-				for route := range listed {
-					covered = covered || strings.HasSuffix(path, "/") && strings.HasPrefix(route, path)
+				covered := slices.Contains(listed[path], file)
+				// A prefix stands for the paths under it that the same file answers.
+				for route, files := range listed {
+					covered = covered || strings.HasSuffix(path, "/") && strings.HasPrefix(route, path) && slices.Contains(files, file)
 				}
 				if found++; !covered {
-					t.Errorf("%s matches %q, which ROUTES.md does not list", file, path)
+					t.Errorf("%s matches %q: ROUTES.md has no row for it that names %s", file, path, file)
 				}
 			}
 		}
@@ -119,5 +121,50 @@ func TestRoutesRedirectAsListed(t *testing.T) {
 	}
 	if checked < 7 {
 		t.Fatalf("only %d redirects were checked", checked)
+	}
+}
+
+// A page row's view is the page the router draws there.
+func TestRoutesDrawTheViewListed(t *testing.T) {
+	s := newSite(t)
+	checked := 0
+	for _, row := range routeRows(t) {
+		for _, view := range row.view {
+			dir, ok := strings.CutPrefix(view, "web/app/")
+			if !ok || strings.Contains(row.path, "{") {
+				continue
+			}
+			got, found := resolvePage(s.e, false, httptest.NewRequest("GET", row.path, nil))
+			if checked++; !found || got.Kind+"/page.tsx" != dir {
+				t.Errorf("%s draws %q, ROUTES.md says %s", row.path, got.Kind, view)
+			}
+		}
+	}
+	if checked < 7 {
+		t.Fatalf("only %d views were checked", checked)
+	}
+}
+
+// Nothing links to a settings section by its old address.
+func TestNoLinkUsesAnOldSettingsAddress(t *testing.T) {
+	var files []string
+	for _, pattern := range []string{"*.go", "*.html", "web/app/*.tsx", "web/app/*.ts", "web/app/*/*.tsx"} {
+		found, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, found...)
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "settings?tab=") {
+			t.Errorf("%s links to settings?tab=", file)
+		}
 	}
 }
