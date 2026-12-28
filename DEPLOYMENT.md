@@ -292,6 +292,43 @@ sh scripts/sign-release.sh dist release-key.pem release-public.pem
 
 A key is made once with `openssl genpkey -algorithm ed25519 -out release-key.pem` and its public half with `openssl pkey -in release-key.pem -pubout -out release-public.pem`. Only the public half goes to servers.
 
+## Move the server to a new name
+
+A paired machine keeps working at a new name without pairing again. It signs each request with its own key, the server checks it with the public key it enrolled, and the server's address is not part of what is signed. Old and new names can serve side by side while machines move.
+
+1. Give the new name DNS and a certificate, and route it to the same server, passing the `Host` header unchanged.
+2. Restart the server with both names in `-allowed-hosts`, the new one first: `-allowed-hosts new.example.com,old.example.com`. A name that is not listed gets HTTP 403, and setup links use the first. Do not redirect the old name: collectors and read-only keys do not follow redirects.
+3. Move each collector, as the account that runs the sessions, without sudo. The installed service names the folder that holds `collector.json`, which need not be the one your shell would choose, so take it from the service. Check that the last command before the restart prints the new name.
+
+   macOS:
+
+   ```sh
+   dir=$(plutil -extract EnvironmentVariables.HARNESSDOCTOR_CONFIG_DIR raw "$HOME/Library/LaunchAgents/ac.zeo.harnessdoctor.collector.plist" 2>/dev/null) || dir="$HOME/Library/Application Support/harnessdoctor"
+   f="$dir/collector.json"
+   cp -p "$f" "$f.before-move"
+   sed -i '' 's#https://old\.example\.com#https://new.example.com#' "$f"
+   grep -o '"Server":"[^"]*"' "$f"
+   launchctl kickstart -k "gui/$(id -u)/ac.zeo.harnessdoctor.collector"
+   ```
+
+   Linux:
+
+   ```sh
+   unit=ac.zeo.harnessdoctor.collector.service
+   dir=$(systemctl --user cat "$unit" | sed -n 's/^Environment="HARNESSDOCTOR_CONFIG_DIR=\(.*\)"$/\1/p')
+   f="${dir:-${XDG_CONFIG_HOME:-$HOME/.config}/harnessdoctor}/collector.json"
+   cp -p "$f" "$f.before-move"
+   sed -i 's#https://old\.example\.com#https://new.example.com#' "$f"
+   grep -o '"Server":"[^"]*"' "$f"
+   systemctl --user restart "$unit"
+   ```
+
+   An install from before the current service names has `harnessdoctor-collector.service` on Linux. If you run the collector some other way, or have changed its service file, edit the `collector.json` in the folder it is started with. To go back, restore the `.before-move` copy and restart.
+4. The other stored addresses are held the same way, as `"Server"`, in the folder of the account that owns them: `reader.json` in the account of the program that reads the board (give that program the new address too, where it names one), and `owner.json` in your own account on your own computer, never in the account that runs the sessions.
+5. The server does not record which name a machine used, and **Devices** keeps showing the last report it got, from before a restart too, as **Connected** for up to a minute. When every file shows the new name, remove the old one from `-allowed-hosts`, restart the server and note the time. Wait at least two minutes, then look at **Devices**: each collector that is running must have a **Last seen** time later than the restart. One that has not is still using the old name, or is not reporting at all. Put the name back, fix that machine, and repeat. Only when every one has reported since the restart, take down the old route.
+
+Browsers sign in again at the new name, with the same password.
+
 ## Health endpoint
 
 A release of 0.6.5 or later carries `health.json`:

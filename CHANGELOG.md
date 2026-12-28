@@ -2,6 +2,10 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- [DEPLOYMENT.md](DEPLOYMENT.md#move-the-server-to-a-new-name) says how to move a server to a new name without pairing machines again.
+
 ## 0.6.7 · 28 December 2026
 
 ### Changed
