@@ -2,11 +2,26 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.7 · 28 December 2026
 
-- Settings, Updates no longer says releases are not signed. It says which upgrade jobs check a release's signature: one installed from 0.6.6 or earlier checks checksums only, so install it again and change the path it watches ([DEPLOYMENT.md](DEPLOYMENT.md#upgrade-from-settings)).
+### Changed
+
 - **Licence: AGPL-3.0-only.** Harnessdoctor moves from the MIT license to the GNU Affero General Public License v3.0 only. This applies from here on. Releases up to 0.6.6, and their source tags, stay under the MIT license they were published with. Third-party components keep their own terms.
-- The Rust port takes one look at tmux and the processes as the collector does: it places the rows, judges them and reads the screens of the panes they are in. Nothing runs it yet; the Go collector still reads live sessions.
+- **Each Settings section has its own address** (`/settings/general`, `/settings/about`, `/settings/updates`, `/settings/security`), and About is a section of its own. Old `/settings?tab=` links redirect to them. [ROUTES.md](ROUTES.md) lists every route.
+- Settings, Updates says which upgrade jobs check a release's signature, in place of saying releases are not signed. A job installed from 0.6.6 or earlier checks checksums only: install it again.
+
+### Security
+
+- **A release can be signed, and where the release key is installed only a signed one is installed.** Where `/etc/harnessdoctor/release-trust.pub` holds the release key, a current Settings job and `harnessdoctor-upgrade` install only what that key signed ([DEPLOYMENT.md](DEPLOYMENT.md#sign-a-release)). Where there is no key, `harnessdoctor-upgrade` changes nothing unless `--allow-unsigned-bootstrap` is given. The command installed by 0.6.6 and earlier checks no signature, so the step to this release runs as before.
+
+### Fixed
+
+- **The Settings upgrade never saw its request.** The job and the path that starts it now look in `live/` under the data directory. A server that already has the job installs it again and changes the watched path ([DEPLOYMENT.md](DEPLOYMENT.md#upgrade-from-settings)).
+- **A full install from a release failed** with `missing built page attention`, from 0.6.4 on.
+
+### Rust port (nothing that ships uses it yet)
+
+- Reads a census's processes and what they run, judges the collector's reading against it, reads the tmux pane listing, runs the sweep's tmux calls and reads the screens, and puts these together as one look of the collector.
 
 ## 0.6.6 · 27 December 2026
 
