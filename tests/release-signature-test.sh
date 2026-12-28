@@ -18,6 +18,20 @@ sh scripts/write-manifest.sh "$P/fix" 1.2.3 0123456789abcdef0123456789abcdef0123
 for version in 1.2.3-hotfix.1 1.2 01.2.3; do
  ! sh scripts/write-manifest.sh "$P/fix" "$version" 0123456789abcdef0123456789abcdef01234567 2026-01-02T03:04:05Z >/dev/null 2>&1 || fail "a manifest was written for $version"
 done
+# Packaging refuses such a tag before it touches what an earlier run left.
+mkdir -p "$P/tagged/scripts" "$P/tagged/dist"
+cp scripts/package-release.sh "$P/tagged/scripts/"
+tagged() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$P/tagged" -c user.name=test -c user.email=test@example.invalid "$@"; }
+tagged init -q
+tagged add scripts
+tagged commit -qm test
+for tag in v1.2 v01.2.3 v1..2 v1.2.3. v1.2.3-hotfix.1; do
+ echo signed > "$P/tagged/dist/earlier.sig"
+ tagged tag "$tag" 2>/dev/null || continue
+ ! (cd "$P/tagged" && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 sh scripts/package-release.sh) > "$P/out" 2>&1 || fail "a release was packaged for $tag"
+ grep -q 'numbered N.N.N' "$P/out" && [ -f "$P/tagged/dist/earlier.sig" ] && [ "$(ls "$P/tagged/dist")" = earlier.sig ] || fail "packaging $tag: $(cat "$P/out"; ls "$P/tagged/dist")"
+ tagged tag -d "$tag" >/dev/null
+done
 # The Rust reader is given this same file (rust/crates/release/tests).
 cmp "$P/fix/MANIFEST.json" contracts/v1/server/release-manifest-written.json || fail 'the manifest is not laid out as the contract has it'
 
