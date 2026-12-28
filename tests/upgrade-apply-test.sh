@@ -96,6 +96,9 @@ reshaped "another field" 's/^"artifacts": {$/"extra": "1",\
 reshaped "the lines inside another object" 's/^"artifacts": {$/"artifacts": {}, "not": {/'
 reshaped "no collector" '/^"collector-linux-arm64"/d'
 reshaped "a bad commit" 's/^"commit": ".*",$/"commit": "main",/'
+reshaped "the commit mask" 's/^"commit": ".*",$/"commit": "C",/'
+reshaped "the time mask" 's/^"released_at": ".*",$/"released_at": "T",/'
+reshaped "the digest mask" '/collector-linux-arm64/s/"sha256": "[0-9a-f]*"/"sha256": "H"/'
 
 # The server's folder swapped for a link: root removes nothing through it.
 victim() { mkdir "$P/victim"; good 0.6.3 > "$P/victim/upgrade-request.json"; }
