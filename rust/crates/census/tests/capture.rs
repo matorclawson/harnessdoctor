@@ -1,6 +1,7 @@
 //! `contracts/v1/collector/sweep-run.json`: a sweep of a fake tmux. The Go
 //! program runs the same file.
 
+mod fake;
 mod json;
 
 use std::fs;
@@ -10,51 +11,6 @@ use std::time::{Duration, Instant};
 use harnessdoctor_census::capture::{take, Tmux};
 use harnessdoctor_census::screen;
 use json::Json;
-
-/// A sequence stops at its first failing command, as tmux's does. It is awk and
-/// not a shell: on one of the machines that run these cases, starting a shell
-/// with the thousand arguments of a long sequence takes much of its second.
-const FAKE: &str = r#"#!/usr/bin/awk -f
-function copy(file,    line) {
-	while ((getline line < file) > 0) print line
-}
-BEGIN {
-	d = "{dir}"
-	calls = d "/log"
-	if (ARGV[1] == "list-panes") {
-		print "list" >> calls
-		copy(d "/listing")
-		while ((getline line < (d "/stderr")) > 0) print line > "/dev/stderr"
-		exit {exit}
-	}
-	asked = ARGV[1] == "display-message" ? "sequence" : "one"
-	for (i = 1; i < ARGC; i++) {
-		if (ARGV[i] == "display-message") {
-			i += 2
-			print ARGV[i]
-		} else if (ARGV[i] == "-t") {
-			id = ARGV[++i]
-			asked = asked " " id
-			if ((getline line < (d "/hangs." id)) >= 0) {
-				print asked >> calls
-				close(calls)
-				system("exec /bin/sleep 5 >/dev/null 2>&1")
-				exit 1
-			}
-			screen = d "/screen." id
-			while ((r = (getline line < screen)) > 0) print line
-			if (r < 0) {
-				print asked >> calls
-				print "can't find pane: " id > "/dev/stderr"
-				exit 1
-			}
-			close(screen)
-		}
-	}
-	print asked >> calls
-	exit 0
-}
-"#;
 
 #[test]
 fn sweep_run() {
@@ -87,7 +43,7 @@ fn sweep_run() {
         }
         let fake = dir.join("tmux");
         if !case.object().get("noTmux").is_some_and(Json::flag) {
-            let script = FAKE
+            let script = fake::TMUX
                 .replace("{dir}", dir.to_str().unwrap())
                 .replace("{exit}", &case["exit"].number().to_string());
             write("tmux", &script);

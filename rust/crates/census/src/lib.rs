@@ -15,6 +15,7 @@ mod json;
 pub mod liveness;
 pub mod lookup;
 pub mod mail;
+pub mod observe;
 mod parse;
 pub mod places;
 pub mod processes;

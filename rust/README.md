@@ -32,6 +32,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 24 | `harnessdoctor-census` | how the collector's reading of each row is judged against the census (`compare::{compare,unexpected}`, `compare` cases) | the sweep that reads the rows, so `--compare` in the command |
 | 25 | `harnessdoctor-census` | reading the sweep's pane listing (`sweep::parse`, `sweep` cases); a byte that is not UTF-8 is replaced | |
 | 26 | `harnessdoctor-census` | the sweep's tmux calls: listing every pane, reading the screens of the panes rows are in, in command sequences, one by one where a sequence fails, each within a second (`capture::take`, `sweep-run` cases) | the collector that calls it, so `--compare` in the command |
+| 27 | `harnessdoctor-census` | one look of the collector: placing rows, judging them against the process table, and reading the screens of the panes they are then in (`observe::observe`, `observed` cases); the process table is read at every look that has rows | reading the inventory, the rules file and the process table for it, so `--compare` in the command |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
