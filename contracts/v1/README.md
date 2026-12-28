@@ -200,3 +200,7 @@ The server runs one program for GitHub (`ghPath`). A program that stands in for 
 ## `collector/census-facts.json`: what each harness process is running
 
 Input: the `files` of a home folder, the harness `processes` (`cli`, `pid`, `args`, `began` in Unix seconds or null, the files held `open`) and whether `emails` were asked for. Expected, by pid: the `facts` the census adds, as it prints them. `"unknown"` is what could not be read. A transcript or an `agy` log that two processes hold describes neither.
+
+## `collector/observed.json`: one look of the collector
+
+Input: screen `rules`; per case the inventory `rows`, what a fake tmux answers (`listing`, `stderr`, `exit`, `screens` by pane) and the `processes`, which cannot be read where `noProcesses` is set. Expected: each row's `state`, `rule`, `pane` and screen `hash`, empty where there is none; `problem` and `captureDetail`; and in `calls` what tmux was asked, so that the screen read is that of the pane the row has moved to.
