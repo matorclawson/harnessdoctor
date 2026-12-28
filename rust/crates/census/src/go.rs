@@ -55,20 +55,36 @@ pub fn cut_space(s: &[u8]) -> (&[u8], &[u8]) {
 }
 
 /// `strconv.Atoi`: the number, and whether it was read. Out of range gives the
-/// nearest bound, anything else that is no number gives zero.
+/// nearest bound, anything else that is no number gives zero. Go takes the
+/// digits in turn into 64 bits without a sign and stops when those are full, so
+/// what follows that many digits is not looked at.
 pub fn atoi(s: &[u8]) -> (i64, bool) {
-    let digits = match s.first() {
-        Some(b'+' | b'-') => &s[1..],
-        _ => s,
+    let (negative, digits) = match s.first() {
+        Some(b'-') => (true, &s[1..]),
+        Some(b'+') => (false, &s[1..]),
+        _ => (false, s),
     };
-    if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
+    let bound = if negative { i64::MIN } else { i64::MAX };
+    if digits.is_empty() {
         return (0, false);
     }
-    match std::str::from_utf8(s).ok().and_then(|t| t.parse().ok()) {
-        Some(n) => (n, true),
-        None if s[0] == b'-' => (i64::MIN, false),
-        None => (i64::MAX, false),
+    let mut n: u64 = 0;
+    for &b in digits {
+        if !b.is_ascii_digit() {
+            return (0, false);
+        }
+        let digit = u64::from(b - b'0');
+        match n.checked_mul(10).and_then(|n| n.checked_add(digit)) {
+            Some(next) => n = next,
+            None => return (bound, false),
+        }
     }
+    let number = if negative {
+        0i64.checked_sub_unsigned(n)
+    } else {
+        i64::try_from(n).ok()
+    };
+    number.map_or((bound, false), |n| (n, true))
 }
 
 /// `filepath.Base` on a slash-separated system.
