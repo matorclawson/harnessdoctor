@@ -120,4 +120,4 @@ The list of sessions is fixed at registration. A collector can instead [follow i
 
 ## License
 
-Open source under [MIT](LICENSE) · Dreamhuggers Pte. Ltd., Singapore. Third-party components keep their own terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Open source under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only) · Copyright (c) 2026 Dreamhuggers Pte. Ltd., Singapore, and harnessdoctor contributors. Releases up to 0.6.6 were published under the MIT license and stay under it. Third-party components keep their own terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

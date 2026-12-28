@@ -1,6 +1,6 @@
 # License and credits
 
-Harnessdoctor is an open-source project from Dreamhuggers Pte. Ltd., Singapore. The root LICENSE contains the MIT license and attribution for the project. Vendored components, fonts and bundled dependencies retain their own notices.
+Harnessdoctor is an open-source project from Dreamhuggers Pte. Ltd., Singapore. The root LICENSE contains the GNU Affero General Public License v3.0, under which the project is licensed (AGPL-3.0-only), Copyright (c) 2026 Dreamhuggers Pte. Ltd. and harnessdoctor contributors; releases up to 0.6.6 were published under the MIT license and stay under it. Vendored components, fonts and bundled dependencies retain their own notices.
 
 | Component | Where to find its notice |
 |---|---|
