@@ -30,6 +30,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 22 | `harnessdoctor-census` | what each harness process is running, from its transcript or `agy` log and its settings file (`running::facts`, `census-facts` cases); stricter than Go about a settings file | |
 | 23 | `harnessdoctor-census` | what each session runs in the command's report, and `--emails`: running `ps` and `lsof`, or reading `/proc` on Linux (`census-cli` cases); nothing is used from a command that did not answer in time, and with no `HOME` no record is read | `--compare` |
 | 24 | `harnessdoctor-census` | how the collector's reading of each row is judged against the census (`compare::{compare,unexpected}`, `compare` cases) | the sweep that reads the rows, so `--compare` in the command |
+| 25 | `harnessdoctor-census` | reading the sweep's pane listing (`sweep::parse`, `sweep` cases); a byte that is not UTF-8 is replaced | running tmux and reading screens |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle

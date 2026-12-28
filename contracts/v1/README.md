@@ -126,6 +126,10 @@ Each case has a `kind`. `model`: the process `args`; expected `want`, the value 
 
 Input: inventory `rows`; `seen`, the state and rule the collector's sweep gave each, by row ID; the census's `seats`; and `expected`, runners by name. Expected: the compared rows in `want`, in name order, and in `unmet` the expected names that are absent, of another runner or in disagreement.
 
+## `collector/sweep.json`: the collector's pane listing
+
+Input: a `listing` of `list-panes -a`, tab separated: pane, dead, first process, window activity, panes in the window, server, session, path. Expected: the `server` of the last line read and each pane by ID, listed once with every session that holds it; its screen is not yet read.
+
 ## `collector/panes.json`: one tmux socket's panes
 
 Input: the `socket` name and its pane `listing`, tab separated: pane, dead, first process, session. Expected: the panes in `want`; any other line is dropped.
