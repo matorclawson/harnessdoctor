@@ -5,8 +5,7 @@
 //! Stricter than Go: a time is RFC 3339 with an upper-case `T` and `Z`, with a
 //! point or, as Go also allows, a comma before the fraction, where Go's parser
 //! also takes such as a one-digit hour; and a name twice in one object is
-//! refused. A refusal is looked for in all the client said on standard error,
-//! where Go keeps only the first and last 32 KiB of it.
+//! refused.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};

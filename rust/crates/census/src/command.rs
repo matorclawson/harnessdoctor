@@ -125,6 +125,42 @@ fn collect(mut from: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
     got
 }
 
+/// What is kept of each end of what a program says on standard error, as Go's
+/// `Output` does.
+const SAID: usize = 32 << 10;
+
+/// [`collect`] for standard error, which a program can fill without end: all of
+/// it is read, and its first and last [`SAID`] bytes are sent. What lay between
+/// is marked by a line of its own, so that no word is made of the two.
+fn collect_ends(mut from: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
+    let (send, got) = mpsc::channel();
+    thread::spawn(move || {
+        let mut first = Vec::new();
+        let _ = from.by_ref().take(SAID as u64).read_to_end(&mut first);
+        let mut last = Vec::new();
+        let mut left_out = false;
+        let mut part = [0; 4096];
+        loop {
+            match from.read(&mut part) {
+                Ok(0) => break,
+                Ok(n) => last.extend_from_slice(&part[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            }
+            if let Some(over) = last.len().checked_sub(SAID).filter(|&over| over > 0) {
+                last.drain(..over);
+                left_out = true;
+            }
+        }
+        if left_out {
+            first.extend_from_slice(b"\n...\n");
+        }
+        first.append(&mut last);
+        let _ = send.send(first);
+    });
+    got
+}
+
 /// Runs a program and returns what it printed, giving up at `until`. The time
 /// allowed covers the whole of it: starting the program, its running, and the
 /// reading of everything it printed, including what a child of its own still
@@ -143,7 +179,7 @@ pub(crate) fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, F
             _ => Failure::Other(e.to_string()),
         })?;
     let out = child.stdout.take().map(collect);
-    let err = child.stderr.take().map(collect);
+    let err = child.stderr.take().map(collect_ends);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -569,6 +605,23 @@ pub fn run(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_ends_of_a_long_standard_error_are_kept() {
+        let mut shell = Command::new("sh");
+        shell.args([
+            "-c",
+            "{ echo first; head -c 200000 /dev/zero; echo last; } >&2; exit 3",
+        ]);
+        let got = output(&mut shell, Instant::now() + Duration::from_secs(10));
+        let Err(Failure::Exited(status, said, _)) = got else {
+            panic!("it did not exit");
+        };
+        assert_eq!(status.code(), Some(3));
+        assert!(said.starts_with(b"first\n"));
+        assert!(said.ends_with(b"last\n"));
+        assert_eq!(said.len(), 2 * SAID + b"\n...\n".len());
+    }
 
     #[test]
     fn a_child_holding_the_pipe_open_is_given_up_on_at_the_deadline() {
