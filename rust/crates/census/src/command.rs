@@ -1,6 +1,8 @@
 //! The census command: its arguments, reading tmux and the process table, and
-//! its exit status. This is the port of `censusCommand` in `census.go`, without
-//! `--compare`.
+//! its exit status. This is the port of `censusCommand` in `census.go`, with the
+//! `--compare` of `compare.go` less what each row's transcript says: no row of
+//! its report has `tokens`, `window` or `transcript`, and `--show-logs` is
+//! refused.
 //!
 //! Stricter than Go in two places: nothing is used from a `ps` or `lsof` that did
 //! not answer in time, and with no `HOME` no record of a session is read.
@@ -17,10 +19,16 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::capture::Tmux;
+use crate::compare::{sweep, unexpected, Compared, Looking};
+use crate::json::{self, Value};
 use crate::{
-    census_panes, go, join_processes, processes, ps_rows, running, take_census, Pane, Process,
-    Report, Rows, Socket,
+    census_panes, go, join_processes, processes, ps_rows, running, screen, take_census, Pane,
+    Process, Report, Rows, Socket,
 };
+
+const RULES: &[u8] = include_bytes!("../../../../config/rules.json");
+const DIFFERENT: &str = "the board and the census disagree, or one could not be read";
 
 const USAGE: &str = "usage: harnessdoctor census [--emails] [--socket PATH]... [--compare INVENTORY [--tmux-socket PATH] [--expect NAME=RUNNER]... [--show-logs]]";
 const FORMAT: &str = "#{pane_id}\t#{pane_dead}\t#{pane_pid}\t#{session_name}";
@@ -33,6 +41,8 @@ struct Options {
     compare: OsString,
     collector_socket: OsString,
     emails: bool,
+    show_logs: bool,
+    expected: BTreeMap<Vec<u8>, Vec<u8>>,
 }
 
 fn options(args: &[OsString]) -> Option<Options> {
@@ -41,6 +51,7 @@ fn options(args: &[OsString]) -> Option<Options> {
     while let Some((first, after)) = rest.split_first() {
         match (first.as_bytes(), after.first()) {
             (b"--show-logs", _) => {
+                o.show_logs = true;
                 rest = after;
                 continue;
             }
@@ -52,7 +63,11 @@ fn options(args: &[OsString]) -> Option<Options> {
             (b"--socket", Some(v)) => o.sockets.push(v.clone()),
             (b"--compare", Some(v)) if o.compare.is_empty() => o.compare = v.clone(),
             (b"--tmux-socket", Some(v)) => o.collector_socket = v.clone(),
-            (b"--expect", Some(v)) if v.as_bytes().contains(&b'=') => {}
+            (b"--expect", Some(v)) => {
+                let v = v.as_bytes();
+                let at = v.iter().position(|&b| b == b'=')?;
+                o.expected.insert(v[..at].to_vec(), v[at + 1..].to_vec());
+            }
             _ => return None,
         }
         rest = &after[1..];
@@ -364,21 +379,21 @@ fn add_facts(report: &mut Report, table: &[Process], emails: bool, account: u32,
 
 fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result<(), String> {
     let o = options(args).ok_or(USAGE)?;
-    if !o.compare.is_empty() {
-        return Err("census --compare is not ported to Rust yet".into());
+    if !o.compare.is_empty() && o.show_logs {
+        return Err("census --compare --show-logs is not ported to Rust yet".into());
     }
     let until = Instant::now() + Duration::from_secs(30);
     let own = own_account(until).ok_or("the account could not be read")?;
     let explicit = !o.sockets.is_empty();
     let sockets = if explicit {
-        o.sockets
+        o.sockets.clone()
     } else {
         own_sockets(own)
     };
     let (panes, read, problem) = list_panes(&sockets, until, log);
     // Processes are read for one account: the owner of the collector's socket,
     // or of the single socket asked about, else the one running this program.
-    let mut asked = o.collector_socket;
+    let mut asked = o.collector_socket.clone();
     if asked.is_empty() && explicit && sockets.len() == 1 {
         asked = sockets[0].clone();
     }
@@ -386,21 +401,115 @@ fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result
         .filter(|p| !p.is_empty())
         .and_then(|p| std::fs::metadata(p).ok())
         .map_or(own, |m| m.uid());
-    let names = process_rows("comm", until)?;
-    let arguments = process_rows("args", until)?;
-    let table = join_processes(&names, &arguments, account.to_string().as_bytes());
+    let read_table = || {
+        let names = process_rows("comm", until)?;
+        let arguments = process_rows("args", until)?;
+        Ok::<_, String>(join_processes(
+            &names,
+            &arguments,
+            account.to_string().as_bytes(),
+        ))
+    };
+    let table = read_table()?;
     let mut report = take_census(&table, &panes);
     report.at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     report.sockets = read;
     report.tmux_problem = problem.into();
+    if !o.compare.is_empty() {
+        // The sweep looks as the collector does: at the socket it was started
+        // with, or for one socket asked about, at that one.
+        let socket = Some(o.collector_socket.as_os_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| (explicit && sockets.len() == 1).then(|| sockets[0].as_os_str()));
+        return comparison(&o, socket, || read_table().ok(), &report, out, until);
+    }
     add_facts(&mut report, &table, o.emails, account, until);
     out.write_all(&report.encode()).map_err(|e| e.to_string())?;
     if !problem.is_empty() || sockets.is_empty() {
         return Err(INCOMPLETE.into());
     }
     Ok(())
+}
+
+/// Sweeps the inventory, prints how it stands against the census, and says by
+/// its error whether the two agree.
+fn comparison(
+    o: &Options,
+    socket: Option<&OsStr>,
+    processes: impl FnMut() -> Option<Vec<Process>>,
+    report: &Report,
+    out: &mut dyn Write,
+    until: Instant,
+) -> Result<(), String> {
+    let source = std::fs::read(&o.compare).map_err(|_| "the inventory could not be read")?;
+    let rules = screen::load(RULES)?;
+    let looking = Looking {
+        tmux: Tmux {
+            program: OsStr::new("tmux"),
+            socket,
+        },
+        rules: &rules.rules,
+        // Only an inventory without a row takes it, and no report shows it.
+        host: "",
+        at: report.at,
+        until,
+    };
+    let rows = sweep(&source, &looking, processes, report)?;
+    let unmet = unexpected(&o.expected, &rows);
+    out.write_all(&compared(report, &rows, &unmet))
+        .map_err(|e| e.to_string())?;
+    if rows.iter().any(|r| !r.agrees) || !unmet.is_empty() || !report.tmux_problem.is_empty() {
+        return Err(DIFFERENT.into());
+    }
+    Ok(())
+}
+
+/// The report of a comparison, with its members in the order Go writes a map.
+fn compared(report: &Report, rows: &[Compared], unmet: &[&[u8]]) -> Vec<u8> {
+    let different = rows.iter().filter(|r| !r.agrees).count();
+    let listed = rows.iter().map(|r| {
+        let mut o = vec![("name", Value::Text(&r.name))];
+        if !r.row.is_empty() {
+            o.push(("row", Value::Text(r.row.as_bytes())));
+        }
+        o.push(("board", Value::Text(r.board.as_bytes())));
+        if !r.rule.is_empty() {
+            o.push(("rule", Value::Text(r.rule.as_bytes())));
+        }
+        o.push(("census", Value::Text(r.census.as_bytes())));
+        let evidence = r.evidence.iter().map(|e| Value::Text(e));
+        o.push(("evidence", Value::List(evidence.collect())));
+        o.push(("agrees", Value::Bool(r.agrees)));
+        Value::Object(o)
+    });
+    let sockets = report.sockets.iter().map(|s| {
+        let mut o = vec![("name", Value::Text(&s.name))];
+        if !s.problem.is_empty() {
+            o.push(("problem", Value::Text(&s.problem)));
+        }
+        Value::Object(o)
+    });
+    json::encode(&Value::Object(vec![
+        ("at", Value::Number(report.at)),
+        ("compared", Value::Number(rows.len() as i64)),
+        ("disagree", Value::Number(different as i64)),
+        ("rows", Value::List(listed.collect())),
+        // Go writes no list at all as null.
+        (
+            "sockets",
+            if report.sockets.is_empty() {
+                Value::Null
+            } else {
+                Value::List(sockets.collect())
+            },
+        ),
+        (
+            "unmet",
+            Value::List(unmet.iter().map(|n| Value::Text(n)).collect()),
+        ),
+    ]))
 }
 
 /// Runs the census command and returns its exit status.
@@ -441,6 +550,7 @@ mod tests {
         let args = [
             OsString::from("--compare"),
             OsString::from("inventory.json"),
+            OsString::from("--show-logs"),
         ];
         let (mut out, mut log) = (Vec::new(), Vec::new());
         assert_eq!(run(&args, &mut out, &mut log), 1);

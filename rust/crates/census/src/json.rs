@@ -4,6 +4,10 @@
 use std::fmt::Write;
 
 pub enum Value<'a> {
+    /// Written only by the census command, which the other users of this source
+    /// do not have.
+    #[allow(dead_code)]
+    Null,
     Bool(bool),
     Number(i64),
     Text(&'a [u8]),
@@ -21,6 +25,7 @@ pub fn encode(value: &Value) -> Vec<u8> {
 
 fn write_value(out: &mut String, value: &Value, depth: usize) {
     match value {
+        Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
         Value::Number(n) => {
             let _ = write!(out, "{n}");

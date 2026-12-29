@@ -152,7 +152,7 @@ pub fn sweep(
             looking.host,
             looking.until,
         )
-        .map_err(|_| "no conclusion: the machine could not be looked at")?;
+        .map_err(|_| "no conclusion: the machine could not be looked at as the collector looks")?;
         rows.extend(found.keep);
         rows.extend(found.passing);
     }
