@@ -398,5 +398,90 @@
   "stale": [],
   "refused": true,
   "want": null
+ },
+ {
+  "name": "add-rows.a-legacy-list-named-twice-is-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"seats\":[],\"Seats\":[{\"id\":\"kept\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\"}]}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
+ },
+ {
+  "name": "add-rows.both-registered-keys-are-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"seats\":null,\"sessions\":[{\"id\":\"kept\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\"}]}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
+ },
+ {
+  "name": "add-rows.a-setting-named-twice-is-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[],\"note\":1,\"Note\":2}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
+ },
+ {
+  "name": "add-rows.a-row-field-named-twice-is-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[{\"id\":\"kept\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%3\",\"Pane\":\"%1\"}]}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
+ },
+ {
+  "name": "add-rows.a-found-row-field-named-twice-is-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[],\"discovered\":[{\"id\":\"kept\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"log\":\"/a\",\"Log\":\"/b\"}]}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
  }
 ]

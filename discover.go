@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -102,6 +101,23 @@ func retiredPane(used map[string]bool) string {
 	}
 }
 
+// twice reports whether two names are one to the loader, which takes any case.
+// The two keys of the registered list count as one name.
+func twice(names map[string]json.RawMessage) bool {
+	seen := map[string]bool{}
+	for k := range names {
+		k = strings.ToLower(strings.ToUpper(k))
+		if k == "seats" {
+			k = "sessions"
+		}
+		if seen[k] {
+			return true
+		}
+		seen[k] = true
+	}
+	return false
+}
+
 // addRows records discovered rows in an inventory that still asks for them.
 func addRows(b []byte, d discovered) ([]byte, error) {
 	c, err := parseInventory(b)
@@ -112,18 +128,10 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
-	// The loader takes one list where a name is given under two spellings. Which
-	// one it took is not known here, so the file is left as it is.
-	for _, name := range []string{"sessions", foundKey} {
-		given := 0
-		for k := range raw {
-			if strings.EqualFold(k, name) {
-				given++
-			}
-		}
-		if given > 1 {
-			return nil, fmt.Errorf("the inventory gives %q twice", name)
-		}
+	// The rewrite sorts names, so where one is given under two spellings the
+	// loader could then take the other: the file is left as it is.
+	if twice(raw) {
+		return nil, errors.New("the inventory gives a name twice")
 	}
 	key := "sessions"
 	for k := range raw {
@@ -146,6 +154,11 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 			if err = json.Unmarshal(v, into); err != nil {
 				return nil, err
 			}
+		}
+	}
+	for _, row := range append(append([]map[string]json.RawMessage(nil), rows...), found...) {
+		if twice(row) {
+			return nil, errors.New("a row of the inventory gives a name twice")
 		}
 	}
 	used := map[string]bool{}

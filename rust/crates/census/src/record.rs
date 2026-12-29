@@ -51,6 +51,9 @@ pub fn add_rows(source: &[u8], found: &Found) -> Result<Option<Vec<u8>>, Refused
     ];
     let mut used: BTreeSet<String> = BTreeSet::new();
     for row in lists.iter().flatten() {
+        if let Read::Object(row) = row {
+            once(row)?;
+        }
         used.insert(row_of(row)?.row.pane);
     }
     let mut added = false;
@@ -104,7 +107,6 @@ pub fn add_rows(source: &[u8], found: &Found) -> Result<Option<Vec<u8>>, Refused
     let [mut registered, mut discovered] = lists;
     for row in registered.iter_mut().chain(&mut discovered) {
         if let Read::Object(row) = row {
-            once(row)?;
             row.sort_by(|a, b| a.0.cmp(&b.0));
         }
     }
@@ -129,10 +131,23 @@ fn same(key: &str, name: &str) -> bool {
         .eq_ignore_ascii_case(name)
 }
 
-/// No name is given twice.
+/// No name is given twice, as the loader takes names: in any case. The two keys
+/// of the registered list count as one name. The rewrite sorts names, so the
+/// loader could otherwise take the other of two.
 fn once(members: &Members) -> Result<(), Refused> {
     let mut names = BTreeSet::new();
-    if members.iter().all(|(name, _)| names.insert(name)) {
+    let fold = |name: &str| {
+        let name = name
+            .replace('\u{17f}', "s")
+            .replace('\u{212a}', "k")
+            .to_ascii_lowercase();
+        if name == "seats" {
+            "sessions".to_owned()
+        } else {
+            name
+        }
+    };
+    if members.iter().all(|(name, _)| names.insert(fold(name))) {
         Ok(())
     } else {
         Err(Refused)

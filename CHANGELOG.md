@@ -4,7 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
-- Discovery no longer drops found rows from an inventory that spells their list other than `discovered`: it adds to that list and writes it as `discovered`. An inventory that gives a list under two spellings is left unchanged.
+- Discovery no longer drops found rows from an inventory that spells their list other than `discovered`: it adds to that list and writes it as `discovered`. An inventory that gives a name twice under two spellings, or has both `seats` and `sessions`, is left unchanged.
 - The Rust census crate can write discovered rows into an inventory's text, as discovery does. Nothing writes the file yet. It keeps only the ends of a long standard error from a program it runs, as Go does.
 - The Rust census crate can ask for mail counts and keep the answer, as the Go collector does. Nothing runs it yet.
 - [DEPLOYMENT.md](DEPLOYMENT.md#move-the-server-to-a-new-name) says how to move a server to a new name without pairing machines again.
