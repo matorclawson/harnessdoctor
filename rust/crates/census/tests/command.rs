@@ -184,7 +184,11 @@ fn census_command() {
         }
         let want = &c["want"];
         let (code, printed, said) = run(number, c);
-        assert_eq!(code, Some(want["exit"].number() as i32), "{name}");
+        assert_eq!(
+            code,
+            Some(want["exit"].number() as i32),
+            "{name}: it said {said:?} and printed {printed}"
+        );
         assert_eq!(printed, want["stdout"].text(), "{name}");
         match want["stderrPrefix"].text() {
             "" => assert_eq!(said, want["stderr"].text(), "{name}"),
