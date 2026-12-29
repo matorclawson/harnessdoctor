@@ -16,7 +16,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 8 | `harnessdoctor-census` | reading a rules file (`screen::load`, `rules-file` cases), with its own JSON reader, and from disk within a size limit (`screen::load_file`) | choosing which file, capturing the screen |
 | 9 | `harnessdoctor-census` | which pane each inventory row is in (`places::locate`, `places` cases) | |
 | 10 | `harnessdoctor-census` | what a row shows while its transcript cannot be looked up (`lookup`, `lookup` cases) | the lookup itself and reading what it finds |
-| 11 | `harnessdoctor-census` | reading a mail-counts answer (`mail::parse`, the parsing part of the `mail` cases) | asking for it and keeping it |
+| 11 | `harnessdoctor-census` | reading a mail-counts answer (`mail::parse`, the parsing part of the `mail` cases) | |
 | 12 | `harnessdoctor-census` | what is flagged on a session that was read: unanswered mail and a heavy context (`flags::flag`; `flags` cases and the states in `mail` cases) | the collector that supplies what it judges |
 | 13 | `harnessdoctor-census` | a reading set against the one before: last activity, time in state, loops, and times held through failed readings (`times::derive`, `times::Holds`; `times` cases) | keeping the held times across a restart |
 | 14 | `harnessdoctor-census` | which rows move to where their sessions were found (`records::moves`, `records` cases) and the rule of a screen that could not be captured (`captures` cases) | writing the inventory file, and capturing |
@@ -39,6 +39,7 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 31 | `harnessdoctor-census` | the sweep of a comparison: the rows of an inventory, those discovery finds, looked at and set against the census (`compare::sweep`, `compare-run` cases, with `inventory::load`); no conclusion without a process table, where Go goes on if no row needs it | |
 | 32 | `harnessdoctor-census` | `--compare` in the command: the sweep at the collector's tmux socket, its report, `--expect` and the exit status (`census-cli` cases) | |
 | 33 | `harnessdoctor-census` | what each row's transcript says in `--compare`, and `--show-logs`: the one harness found for a row, its transcript, dropped where another row would show it, and read from its end (`logs::figures`, `inventory::logs`, `census-cli` cases); what an `agy` log says is not read, as a comparison shows none of it | the deadline on a file system that does not answer |
+| 34 | `harnessdoctor-census` | asking for the mail counts and keeping the answer: the client run at most once a minute with 3 s to answer, an answer kept for three minutes, a refusal ending it, and another mailbox or client starting over (`mail::Counter`, `mail-counter` cases); nothing runs it yet | the counts from a `mailUrl`, and passing them to the rows |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
