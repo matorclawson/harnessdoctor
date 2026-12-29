@@ -92,6 +92,12 @@ fn named(e: &Entry) -> bool {
 
 /// The rows to sweep, or why the inventory does not load.
 pub fn read(source: &[u8]) -> Result<Vec<Entry>, String> {
+    load(source).map(|(rows, _)| rows)
+}
+
+/// The rows to sweep, and whether the machine is to be looked at for rows it
+/// lacks: discovery on and following off.
+pub fn load(source: &[u8]) -> Result<(Vec<Entry>, bool), String> {
     let file = decode(source)?;
     let top = fields(
         &file,
@@ -162,5 +168,5 @@ pub fn read(source: &[u8]) -> Result<Vec<Entry>, String> {
             e.row.name.clear();
         }
     }
-    Ok(rows)
+    Ok((rows, discover && !follow))
 }
