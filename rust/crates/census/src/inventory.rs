@@ -97,31 +97,34 @@ fn named(e: &Entry) -> bool {
 pub struct Logs {
     pub find: bool,
     pub windows: BTreeMap<String, i64>,
-    pub configured: Vec<PathBuf>,
-    /// The rows that have one, which are not looked for.
-    pub logged: BTreeSet<String>,
+    pub configured: BTreeMap<String, PathBuf>,
 }
 
 /// Those settings of an inventory that [`load`] accepts. A wrong type among them
 /// refuses it, as in Go.
 pub fn logs(source: &[u8]) -> Result<Logs, String> {
     let file = decode(source)?;
-    let top = fields(&file, &["findLogs", "seats", "sessions", "discovered"])?;
+    let names = ["findLogs", "seats", "sessions", "discovered", "follow"];
+    let top = fields(&file, &names)?;
+    let follow = flag(top[4])?;
     let mut logs = Logs {
         find: flag(top[0])?,
         ..Logs::default()
     };
-    for (at, list) in top.iter().enumerate().skip(1) {
+    for (at, list) in top.iter().enumerate().take(4).skip(1) {
         let Some(Read::List(items)) = list else {
             continue;
         };
         for item in items {
-            let f = fields(item, &["id", "window", "log"])?;
+            let f = fields(item, &["id", "window", "log", "followed"])?;
             let (id, window, log) = (text(f[0])?, whole(f[1])?, text(f[2])?);
+            // A row withheld from the sweep has no say in it.
+            if flag(f[3])? && !follow {
+                continue;
+            }
             // A discovered row is not configured by anyone.
             if at < 3 && !log.is_empty() {
-                logs.configured.push(log.into());
-                logs.logged.insert(id.clone());
+                logs.configured.insert(id.clone(), log.into());
             }
             logs.windows.entry(id).or_insert(window);
         }

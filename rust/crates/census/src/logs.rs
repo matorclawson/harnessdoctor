@@ -118,15 +118,16 @@ pub fn figures(
     let mut runners: BTreeMap<&str, (&'static str, i64)> = BTreeMap::new();
     for e in rows {
         let id = e.row.id.as_str();
-        if settings.logged.contains(id) {
-            continue;
-        }
         let runs = seen
             .rows
             .get(id)
             .map(|j| j.cli.as_str())
             .filter(|c| !c.is_empty())
             .unwrap_or(&e.cli);
+        // A configured log is that of the harness the row was written for.
+        if runs == e.cli && settings.configured.contains_key(id) {
+            continue;
+        }
         if let [one] = candidates(e, runs, seen, &tree, &headless)[..] {
             runners.insert(id, one);
             *asking.entry(one.1).or_default() += 1;
@@ -168,7 +169,8 @@ pub fn figures(
             (id, held)
         })
         .collect();
-    transcripts::unshared(&held, &settings.configured, account.id)
+    let reserved: Vec<PathBuf> = settings.configured.values().cloned().collect();
+    transcripts::unshared(&held, &reserved, account.id)
         .into_iter()
         .filter_map(|(id, file)| {
             let (file, _) = transcripts::open(&held[id], Some(file), account.id)?;
