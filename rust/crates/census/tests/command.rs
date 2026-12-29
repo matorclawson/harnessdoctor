@@ -91,7 +91,7 @@ fn run(number: usize, c: &Json) -> (Option<i32>, String, String) {
     for (path, content) in files("home") {
         let path = dir.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        write(&path, content.text(), 0o600);
+        write(&path, &here(content.text()), 0o600);
     }
     for (pids, content) in files("starts") {
         write(&fake.join(format!("starts.{pids}")), content.text(), 0o600);
@@ -140,7 +140,7 @@ fn run(number: usize, c: &Json) -> (Option<i32>, String, String) {
     let ran = command.output().unwrap();
     drop(open);
     fs::remove_dir_all(&dir).unwrap();
-    let printed = String::from_utf8(ran.stdout).unwrap();
+    let printed = String::from_utf8(ran.stdout).unwrap().replace(at, "{dir}");
     let said = String::from_utf8(ran.stderr).unwrap().replace(at, "{dir}");
     (ran.status.code(), without_time(&printed), said)
 }
@@ -184,7 +184,11 @@ fn census_command() {
         }
         let want = &c["want"];
         let (code, printed, said) = run(number, c);
-        assert_eq!(code, Some(want["exit"].number() as i32), "{name}");
+        assert_eq!(
+            code,
+            Some(want["exit"].number() as i32),
+            "{name}: it said {said:?} and printed {printed}"
+        );
         assert_eq!(printed, want["stdout"].text(), "{name}");
         match want["stderrPrefix"].text() {
             "" => assert_eq!(said, want["stderr"].text(), "{name}"),

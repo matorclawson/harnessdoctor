@@ -21,6 +21,8 @@ use crate::Process;
 pub struct Observed {
     /// Every row by its ID.
     pub rows: BTreeMap<String, Judged>,
+    /// The panes tmux listed, empty where it listed none.
+    pub panes: BTreeMap<String, Sampled>,
     /// Why tmux could not be listed, as a rule, and empty where it was.
     pub problem: &'static str,
     /// What tmux said of that, and of the first screen it could not capture.
@@ -108,6 +110,7 @@ pub fn observe(
     };
     Observed {
         rows: judge(rows, &sweep, at),
+        panes: sweep.panes,
         problem: taken.as_ref().err().map_or("", |refused| refused.problem),
         detail,
         capture_detail,

@@ -92,7 +92,7 @@ func TestContractCensusCommand(t *testing.T) {
 				if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 					t.Fatal(err)
 				}
-				write(path, content, 0600)
+				write(path, strings.ReplaceAll(content, "{dir}", dir), 0600)
 			}
 			for pids, content := range c.Starts {
 				write(filepath.Join(fake, "starts."+pids), content, 0600)
@@ -140,7 +140,7 @@ func TestContractCensusCommand(t *testing.T) {
 			}
 			w.Close()
 			tmuxSocket, os.Stderr = previous, stderr
-			printed := censusAt.ReplaceAllString(out.String(), "\n \"at\": 0,")
+			printed := censusAt.ReplaceAllString(strings.ReplaceAll(out.String(), dir, "{dir}"), "\n \"at\": 0,")
 			complaint := strings.ReplaceAll(string(<-said), dir, "{dir}")
 			if code != c.Want.Exit || printed != c.Want.Stdout {
 				t.Errorf("exit %d, printed %q; want %d, %q", code, printed, c.Want.Exit, c.Want.Stdout)

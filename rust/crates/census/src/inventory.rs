@@ -7,7 +7,8 @@
 //! `json`: a name given twice is refused, where Go merges the two, and so is a byte that
 //! is not UTF-8 or an unpaired surrogate, where Go replaces it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use crate::follow::{is_pane, Entry};
 use crate::json::{decode, fields, Read};
@@ -88,6 +89,47 @@ fn valid(s: &str) -> bool {
 /// Whether an ID, host and harness can be reported.
 fn named(e: &Entry) -> bool {
     valid(&e.row.id) && valid(&e.host) && (e.cli == "Claude Code" || valid(&e.cli))
+}
+
+/// The settings by which a comparison reads transcripts: `findLogs`, and of each
+/// row its `window` and the `log` it is configured with.
+#[derive(Debug, Default)]
+pub struct Logs {
+    pub find: bool,
+    pub windows: BTreeMap<String, i64>,
+    pub configured: BTreeMap<String, PathBuf>,
+}
+
+/// Those settings of an inventory that [`load`] accepts. A wrong type among them
+/// refuses it, as in Go.
+pub fn logs(source: &[u8]) -> Result<Logs, String> {
+    let file = decode(source)?;
+    let names = ["findLogs", "seats", "sessions", "discovered", "follow"];
+    let top = fields(&file, &names)?;
+    let follow = flag(top[4])?;
+    let mut logs = Logs {
+        find: flag(top[0])?,
+        ..Logs::default()
+    };
+    for (at, list) in top.iter().enumerate().take(4).skip(1) {
+        let Some(Read::List(items)) = list else {
+            continue;
+        };
+        for item in items {
+            let f = fields(item, &["id", "window", "log", "followed"])?;
+            let (id, window, log) = (text(f[0])?, whole(f[1])?, text(f[2])?);
+            // A row withheld from the sweep has no say in it.
+            if flag(f[3])? && !follow {
+                continue;
+            }
+            // A discovered row is not configured by anyone.
+            if at < 3 && !log.is_empty() {
+                logs.configured.insert(id.clone(), log.into());
+            }
+            logs.windows.entry(id).or_insert(window);
+        }
+    }
+    Ok(logs)
 }
 
 /// The rows to sweep, or why the inventory does not load.

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use crate::capture::Tmux;
+use crate::follow::Entry;
 use crate::places::Row;
 use crate::screen::Rule;
 use crate::{discovery, inventory, is_job, observe, Process, Report};
@@ -140,9 +141,27 @@ pub struct Looking<'a> {
 pub fn sweep(
     source: &[u8],
     looking: &Looking,
-    mut processes: impl FnMut() -> Option<Vec<Process>>,
+    processes: impl FnMut() -> Option<Vec<Process>>,
     report: &Report,
 ) -> Result<Vec<Compared>, String> {
+    look(source, looking, processes, report).map(|swept| swept.compared)
+}
+
+/// A sweep with what it saw, for whoever reads the rows' transcripts.
+pub struct Sweeping {
+    pub compared: Vec<Compared>,
+    /// The rows swept, those discovery added among them.
+    pub rows: Vec<Entry>,
+    pub seen: observe::Observed,
+}
+
+/// As [`sweep`].
+pub fn look(
+    source: &[u8],
+    looking: &Looking,
+    mut processes: impl FnMut() -> Option<Vec<Process>>,
+    report: &Report,
+) -> Result<Sweeping, String> {
     let (mut rows, discover) = inventory::load(source)?;
     if discover {
         let found = discovery::look(
@@ -183,7 +202,12 @@ pub fn sweep(
             }
         })
         .collect();
-    Ok(compare(&observed, report))
+    let compared = compare(&observed, report);
+    Ok(Sweeping {
+        compared,
+        rows,
+        seen,
+    })
 }
 
 /// The names that are not as someone who knows them said, in name order. The

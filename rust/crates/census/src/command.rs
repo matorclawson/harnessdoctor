@@ -1,8 +1,6 @@
 //! The census command: its arguments, reading tmux and the process table, and
 //! its exit status. This is the port of `censusCommand` in `census.go`, with the
-//! `--compare` of `compare.go` less what each row's transcript says: no row of
-//! its report has `tokens`, `window` or `transcript`, and `--show-logs` is
-//! refused.
+//! `--compare` of `compare.go`.
 //!
 //! Stricter than Go in two places: nothing is used from a `ps` or `lsof` that did
 //! not answer in time, and with no `HOME` no record of a session is read.
@@ -20,11 +18,12 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::capture::Tmux;
-use crate::compare::{sweep, unexpected, Compared, Looking};
+use crate::compare::{look, unexpected, Compared, Looking};
 use crate::json::{self, Value};
+use crate::logs::{figures, Account, Figure};
 use crate::{
-    census_panes, go, join_processes, processes, ps_rows, running, screen, take_census, Pane,
-    Process, Report, Rows, Socket,
+    census_panes, go, inventory, join_processes, processes, ps_rows, running, screen, take_census,
+    Pane, Process, Report, Rows, Socket,
 };
 
 const RULES: &[u8] = include_bytes!("../../../../config/rules.json");
@@ -379,9 +378,6 @@ fn add_facts(report: &mut Report, table: &[Process], emails: bool, account: u32,
 
 fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result<(), String> {
     let o = options(args).ok_or(USAGE)?;
-    if !o.compare.is_empty() && o.show_logs {
-        return Err("census --compare --show-logs is not ported to Rust yet".into());
-    }
     let until = Instant::now() + Duration::from_secs(30);
     let own = own_account(until).ok_or("the account could not be read")?;
     let explicit = !o.sockets.is_empty();
@@ -423,7 +419,7 @@ fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result
         let socket = Some(o.collector_socket.as_os_str())
             .filter(|s| !s.is_empty())
             .or_else(|| (explicit && sockets.len() == 1).then(|| sockets[0].as_os_str()));
-        return comparison(&o, socket, || read_table().ok(), &report, out, until);
+        return comparison(&o, socket, || read_table().ok(), &report, own, out, until);
     }
     add_facts(&mut report, &table, o.emails, account, until);
     out.write_all(&report.encode()).map_err(|e| e.to_string())?;
@@ -438,8 +434,9 @@ fn census(args: &[OsString], out: &mut dyn Write, log: &mut dyn Write) -> Result
 fn comparison(
     o: &Options,
     socket: Option<&OsStr>,
-    processes: impl FnMut() -> Option<Vec<Process>>,
+    mut processes: impl FnMut() -> Option<Vec<Process>>,
     report: &Report,
+    own: u32,
     out: &mut dyn Write,
     until: Instant,
 ) -> Result<(), String> {
@@ -456,9 +453,37 @@ fn comparison(
         at: report.at,
         until,
     };
-    let rows = sweep(&source, &looking, processes, report)?;
-    let unmet = unexpected(&o.expected, &rows);
-    out.write_all(&compared(report, &rows, &unmet))
+    let settings = inventory::logs(&source)?;
+    let swept = look(&source, &looking, &mut processes, report)?;
+    let rows = &swept.compared;
+    let unmet = unexpected(&o.expected, rows);
+    let home = std::env::var_os("HOME").filter(|v| !v.is_empty());
+    // With no HOME, a place where nothing can be.
+    let account = Account {
+        home: home.as_deref().map_or(Path::new("/dev/null"), Path::new),
+        id: own,
+    };
+    let figures = figures(
+        &swept.rows,
+        &swept.seen,
+        &settings,
+        &processes().unwrap_or_default(),
+        &account,
+        |pids| {
+            let pids: Vec<String> = pids.iter().map(i64::to_string).collect();
+            process_starts(&pids.join(","), until)
+        },
+        |pids| {
+            open_files(pids, until)
+                .into_iter()
+                .map(|(pid, files)| {
+                    let paths = files.iter().map(|f| PathBuf::from(OsStr::from_bytes(f)));
+                    (pid, paths.collect())
+                })
+                .collect()
+        },
+    );
+    out.write_all(&compared(report, rows, &figures, o.show_logs, &unmet))
         .map_err(|e| e.to_string())?;
     if rows.iter().any(|r| !r.agrees) || !unmet.is_empty() || !report.tmux_problem.is_empty() {
         return Err(DIFFERENT.into());
@@ -467,7 +492,13 @@ fn comparison(
 }
 
 /// The report of a comparison, with its members in the order Go writes a map.
-fn compared(report: &Report, rows: &[Compared], unmet: &[&[u8]]) -> Vec<u8> {
+fn compared(
+    report: &Report,
+    rows: &[Compared],
+    figures: &BTreeMap<String, Figure>,
+    show_logs: bool,
+    unmet: &[&[u8]],
+) -> Vec<u8> {
     let different = rows.iter().filter(|r| !r.agrees).count();
     let listed = rows.iter().map(|r| {
         let mut o = vec![("name", Value::Text(&r.name))];
@@ -482,6 +513,18 @@ fn compared(report: &Report, rows: &[Compared], unmet: &[&[u8]]) -> Vec<u8> {
         let evidence = r.evidence.iter().map(|e| Value::Text(e));
         o.push(("evidence", Value::List(evidence.collect())));
         o.push(("agrees", Value::Bool(r.agrees)));
+        if let Some(f) = figures.get(&r.row) {
+            if f.tokens != 0 {
+                o.push(("tokens", Value::Number(f.tokens)));
+            }
+            if f.window != 0 {
+                o.push(("window", Value::Number(f.window)));
+            }
+            o.push(("transcript", Value::Bool(true)));
+            if show_logs {
+                o.push(("log", Value::Text(f.path.as_os_str().as_bytes())));
+            }
+        }
         Value::Object(o)
     });
     let sockets = report.sockets.iter().map(|s| {
@@ -543,19 +586,5 @@ mod tests {
         let until = Instant::now();
         let got = output(&mut Command::new("/no/such/program"), until);
         assert!(matches!(got, Err(Failure::TimedOut)));
-    }
-
-    #[test]
-    fn a_feature_that_is_not_ported_is_refused_not_ignored() {
-        let args = [
-            OsString::from("--compare"),
-            OsString::from("inventory.json"),
-            OsString::from("--show-logs"),
-        ];
-        let (mut out, mut log) = (Vec::new(), Vec::new());
-        assert_eq!(run(&args, &mut out, &mut log), 1);
-        assert!(out.is_empty(), "it printed a census");
-        let said = String::from_utf8(log).expect("text");
-        assert!(said.contains("not ported to Rust yet"), "{said}");
     }
 }

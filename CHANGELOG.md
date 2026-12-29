@@ -8,7 +8,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 - The Rust port reads the rows a sweep takes from an inventory as Go does, checking only the settings the sweep uses. Nothing runs it yet.
 - The Rust port finds the sessions and seats an inventory lacks, as discovery does. It records nothing, and nothing runs it yet.
 - The Rust port looks at tmux and the processes for discovery as the collector does. Nothing runs it yet.
-- The Rust census command takes `--compare`: it sweeps an inventory and sets it against the census. It does not read transcripts yet, so its report has no token or window figures and it refuses `--show-logs`. The Go command is what ships.
+- The Rust census command takes `--compare`, with `--expect` and `--show-logs`: it sweeps an inventory, sets it against the census and, where `findLogs` is on, says what each row's transcript holds. The Go command is what ships.
 
 ## 0.6.7 · 28 December 2026
 
