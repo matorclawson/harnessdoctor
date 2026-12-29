@@ -41,5 +41,24 @@
   "steps":[
    {"at":1000,"state":"gone","rule":"pane.missing","want":{"since":1000,"activity":0}},
    {"at":1100,"state":"unknown","rule":"tmux.timeout","want":{"since":1100,"activity":0}},
-   {"at":2000,"state":"gone","rule":"pane.missing","want":{"since":1000,"activity":0}}]}
+   {"at":2000,"state":"gone","rule":"pane.missing","want":{"since":1000,"activity":0}}]},
+ {"name":"times.a-turn-between-two-looks-starts-idle-again",
+  "steps":[
+   {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"usageAt":390,"file":7,"want":{"since":400,"activity":400}},
+   {"at":2000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":1950,"usageAt":1950,"file":7,"want":{"since":1950,"activity":1950}},
+   {"at":2100,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":1950,"usageAt":1950,"file":7,"want":{"since":1950,"activity":1950}}]},
+ {"name":"times.a-new-transcript-starts-idle-again",
+  "steps":[
+   {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"usageAt":390,"file":7,"want":{"since":400,"activity":400}},
+   {"at":2000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":1900,"file":8,"want":{"since":2000,"activity":1900}},
+   {"at":2100,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":1900,"file":8,"want":{"since":2000,"activity":1900}}]},
+ {"name":"times.a-transcript-not-found-for-a-look-does-not",
+  "steps":[
+   {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"usageAt":390,"file":7,"want":{"since":400,"activity":400}},
+   {"at":2000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"want":{"since":400,"activity":400}},
+   {"at":2100,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"usageAt":390,"file":7,"want":{"since":400,"activity":400}}]},
+ {"name":"times.a-turn-while-working-does-not-start-working-again",
+  "steps":[
+   {"at":1000,"state":"working","rule":"turn.progress","hash":"aa","activity":990,"usageAt":990,"file":7,"want":{"since":1000,"activity":990}},
+   {"at":1100,"state":"working","rule":"turn.progress","hash":"bb","activity":1090,"usageAt":1090,"file":7,"want":{"since":1000,"activity":1090}}]}
 ]

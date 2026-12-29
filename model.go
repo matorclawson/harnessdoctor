@@ -260,6 +260,17 @@ func derive(prev Seat, s Seat, c Config) Seat {
 			s.Since = owing(s)
 		}
 	}
+	// A session can stay "idle" from one look to the next and yet have been at
+	// work between them: its transcript records a later turn, or it is another
+	// transcript, as after /clear or /new.
+	if s.State == "idle-ok" && prev.State == "idle-ok" {
+		switch {
+		case s.Usage.At > prev.Usage.At && s.Usage.At > s.Since:
+			s.Since = min(s.Usage.At, s.At)
+		case s.Usage.File != 0 && prev.Usage.File != 0 && s.Usage.File != prev.Usage.File:
+			s.Since = s.At
+		}
+	}
 	// Keep the last fingerprint through a sweep that read no screen, so that the
 	// next read is compared with it and not counted as activity.
 	if s.Hash == "" {
