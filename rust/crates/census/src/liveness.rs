@@ -54,6 +54,9 @@ pub struct Judged {
     pub cli: String,
     /// Its tmux session is gone, and nothing waits or runs for it.
     pub closed: bool,
+    /// No pane can be taken for the row's, so none is looked in for its
+    /// transcript.
+    pub unplaced: bool,
 }
 
 fn runs_harness(cli: &str) -> bool {
@@ -366,6 +369,10 @@ pub fn judge(rows: &[Entry], sweep: &Sweep, at: i64) -> BTreeMap<String, Judged>
                 pane: judgement.pane_of(&e.row).to_owned(),
                 cli: cli.clone(),
                 closed: judgement.closed(&e.row, sweep),
+                unplaced: judgement
+                    .places
+                    .get(&e.row.id)
+                    .is_some_and(|p| !p.rule.is_empty()),
                 ..judgement.state(&e.row, cli, sweep, at)
             };
             (e.row.id.clone(), judged)

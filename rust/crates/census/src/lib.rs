@@ -15,6 +15,7 @@ mod go;
 pub mod inventory;
 mod json;
 pub mod liveness;
+pub mod logs;
 pub mod lookup;
 pub mod mail;
 pub mod observe;
