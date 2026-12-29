@@ -46,6 +46,7 @@ pub fn add_rows(source: &[u8], found: &Found) -> Result<Option<Vec<u8>>, Refused
     let null = matches!(registered, Some(None));
     let mut lists = [
         registered.flatten().unwrap_or_default(),
+        // Under any spelling the loader takes, and written under one.
         take(&mut top, FOUND)?.flatten().unwrap_or_default(),
     ];
     let mut used: BTreeSet<String> = BTreeSet::new();
@@ -141,7 +142,7 @@ fn once(members: &Members) -> Result<(), Refused> {
 /// The list under `name`, taken out: nothing where there is none, and nothing
 /// within where it is `null`.
 fn take(top: &mut Members, name: &str) -> Result<Option<Option<Vec<Read>>>, Refused> {
-    let Some(at) = top.iter().position(|(k, _)| k == name) else {
+    let Some(at) = top.iter().position(|(k, _)| same(k, name)) else {
         return Ok(None);
     };
     match top.remove(at).1 {

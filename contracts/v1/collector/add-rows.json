@@ -347,5 +347,22 @@
   "refused": false,
   "stale": [],
   "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%1\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "name": "add-rows.a-found-list-under-another-spelling-is-added-to",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[],\"Discovered\":[{\"id\":\"kept\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"session\":\"kept\",\"tmux\":\"now\"}]}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": false,
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"kept\",\n      \"pane\": \"%1\",\n      \"session\": \"kept\",\n      \"tmux\": \"now\"\n    },\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%2\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
  }
 ]

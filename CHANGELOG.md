@@ -4,6 +4,8 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- Discovery no longer drops found rows from an inventory that spells their list other than `discovered`: it adds to that list and writes it as `discovered`.
+- The Rust census crate can write discovered rows into an inventory's text, as discovery does. Nothing writes the file yet. It keeps only the ends of a long standard error from a program it runs, as Go does.
 - The Rust census crate can ask for mail counts and keep the answer, as the Go collector does. Nothing runs it yet.
 - [DEPLOYMENT.md](DEPLOYMENT.md#move-the-server-to-a-new-name) says how to move a server to a new name without pairing machines again.
 - The Rust port reads the rows a sweep takes from an inventory as Go does, checking only the settings the sweep uses. Nothing runs it yet.

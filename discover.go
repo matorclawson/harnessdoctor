@@ -118,6 +118,14 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 			break
 		}
 	}
+	// The loader takes the list of found rows under any spelling; write it under
+	// one, so that none of its rows are left under another.
+	for k := range raw {
+		if k != foundKey && strings.EqualFold(k, foundKey) && raw[foundKey] == nil {
+			raw[foundKey] = raw[k]
+			delete(raw, k)
+		}
+	}
 	rows, found := []map[string]json.RawMessage{}, []map[string]json.RawMessage{}
 	for k, into := range map[string]*[]map[string]json.RawMessage{key: &rows, foundKey: &found} {
 		if v := raw[k]; v != nil {
