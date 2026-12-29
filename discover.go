@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"slices"
 	"strconv"
@@ -111,6 +112,19 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
+	// The loader takes one list where a name is given under two spellings. Which
+	// one it took is not known here, so the file is left as it is.
+	for _, name := range []string{"sessions", foundKey} {
+		given := 0
+		for k := range raw {
+			if strings.EqualFold(k, name) {
+				given++
+			}
+		}
+		if given > 1 {
+			return nil, fmt.Errorf("the inventory gives %q twice", name)
+		}
+	}
 	key := "sessions"
 	for k := range raw {
 		if strings.EqualFold(k, "sessions") || strings.EqualFold(k, "seats") {
@@ -121,7 +135,7 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 	// The loader takes the list of found rows under any spelling; write it under
 	// one, so that none of its rows are left under another.
 	for k := range raw {
-		if k != foundKey && strings.EqualFold(k, foundKey) && raw[foundKey] == nil {
+		if k != foundKey && strings.EqualFold(k, foundKey) {
 			raw[foundKey] = raw[k]
 			delete(raw, k)
 		}
