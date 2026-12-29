@@ -6,8 +6,8 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 
 | Row | Crate | Ported | Not yet |
 | --- | --- | --- | --- |
-| 1 | `harnessdoctor-census` | reading the two process listings and a tmux pane listing, naming mail listeners, sorting a machine's census and printing it | `--compare` |
-| 2 | `harnessdoctor-census` | the command: its arguments and exit status, finding this account's tmux sockets, running `ps` and tmux (1 s each, 30 s in all), the incomplete notice (`harnessdoctor-census` binary) | `--compare` |
+| 1 | `harnessdoctor-census` | reading the two process listings and a tmux pane listing, naming mail listeners, sorting a machine's census and printing it | |
+| 2 | `harnessdoctor-census` | the command: its arguments and exit status, finding this account's tmux sockets, running `ps` and tmux (1 s each, 30 s in all), the incomplete notice (`harnessdoctor-census` binary) | |
 | 3 | `harnessdoctor-census` | what a session runs, from its transcript lines (`session_facts`) | reading the files around it |
 | 4 | `harnessdoctor-census` | the activity line: cleaning text, what a transcript entry says, reading a transcript from its end (`activity`), with its own small regex matcher | the consent steps, which are the server's (`consent` cases) |
 | 5 | `harnessdoctor-census` | what a transcript line says of context and turns: tokens, window, latency, model, level, version (`parse_usage`; `session_facts` now runs on it) | reading the transcript files and finding them |
@@ -36,7 +36,8 @@ type moves to Rust only when all of its rows pass, and the Go one stays availabl
 | 28 | `harnessdoctor-census` | the rows a sweep takes from an inventory: what `parseInventory` accepts less what `consented` withholds (`inventory::read`, `inventory` cases); settings the sweep does not use are not checked, and a name given twice, a byte that is not UTF-8 or an unpaired surrogate is refused | reading the file, looking for further rows, and the rules file and process table, so `--compare` in the command |
 | 29 | `harnessdoctor-census` | the rows discovery finds that an inventory lacks: sessions with a harness, and seats with only their mail listener (`discovery::unregistered`, `discovery` cases); a listener's seat that is not UTF-8 is not listed | recording the rows |
 | 30 | `harnessdoctor-census` | one look for discovery: tmux listed, the process table read, and what the inventory lacks found (`discovery::look`, `discovery-run` cases); nothing is learned from a tmux that cannot be read | asking it of an inventory that has discovery on, and recording the rows |
-| 31 | `harnessdoctor-census` | the sweep of a comparison: the rows of an inventory, those discovery finds, looked at and set against the census (`compare::sweep`, `compare-run` cases, with `inventory::load`); no conclusion without a process table, where Go goes on if no row needs it | `--compare` in the command, and what each row's transcript says |
+| 31 | `harnessdoctor-census` | the sweep of a comparison: the rows of an inventory, those discovery finds, looked at and set against the census (`compare::sweep`, `compare-run` cases, with `inventory::load`); no conclusion without a process table, where Go goes on if no row needs it | what each row's transcript says |
+| 32 | `harnessdoctor-census` | `--compare` in the command: the sweep at the collector's tmux socket, its report, `--expect` and the exit status (`census-cli` cases) | what each row's transcript says (`tokens`, `window`, `transcript`) and `--show-logs`, which is refused |
 
 `harnessdoctor-state` is not a row of the port: it is new behaviour that only Rust has. It decides from a pane's screen
 and processes whether a session is at work, asking, stopped or idle, never idle from a prompt alone, and why an idle
