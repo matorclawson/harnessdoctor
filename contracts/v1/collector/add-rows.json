@@ -483,5 +483,73 @@
   "stale": [],
   "refused": true,
   "want": null
+ },
+ {
+  "name": "add-rows.a-row-field-repeated-exactly-is-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[{\"id\":\"kept\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"log\":\"/a\",\"log\":null}]}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
+ },
+ {
+  "name": "add-rows.a-setting-repeated-exactly-is-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[],\"idleSeconds\":60,\"idleSeconds\":null}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
+ },
+ {
+  "name": "add-rows.a-list-repeated-exactly-is-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[{\"id\":\"kept\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\"}],\"sessions\":null}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
+ },
+ {
+  "name": "add-rows.a-name-repeated-deeper-is-left-alone",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[],\"note\":{\"a\":[{\"b\":1,\"B\":2}]}}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": true,
+  "want": null
  }
 ]

@@ -8,6 +8,7 @@ package main
 // owner switches it on, and following, which keeps its own list, takes its place.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,21 +102,44 @@ func retiredPane(used map[string]bool) string {
 	}
 }
 
-// twice reports whether two names are one to the loader, which takes any case.
-// The two keys of the registered list count as one name.
-func twice(names map[string]json.RawMessage) bool {
-	seen := map[string]bool{}
-	for k := range names {
-		k = strings.ToLower(strings.ToUpper(k))
-		if k == "seats" {
-			k = "sessions"
+// namedTwice reports whether an object anywhere in b gives a name twice, in any
+// case, as the loader takes names. At the top the two keys of the registered
+// list count as one name. It reads the text itself: a map would already have
+// dropped a repeated name.
+func namedTwice(b []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var value func(top bool) bool
+	value = func(top bool) bool {
+		open, err := dec.Token()
+		if err != nil || open != json.Delim('{') && open != json.Delim('[') {
+			return false
 		}
-		if seen[k] {
-			return true
+		seen := map[string]bool{}
+		for dec.More() {
+			if open == json.Delim('{') {
+				token, err := dec.Token()
+				name, ok := token.(string)
+				if err != nil || !ok {
+					return false
+				}
+				name = strings.ToLower(strings.ToUpper(name))
+				if top && name == "seats" {
+					name = "sessions"
+				}
+				if seen[name] {
+					return true
+				}
+				seen[name] = true
+			}
+			if value(false) {
+				return true
+			}
 		}
-		seen[k] = true
+		_, _ = dec.Token()
+		return false
 	}
-	return false
+	return value(true)
 }
 
 // addRows records discovered rows in an inventory that still asks for them.
@@ -128,9 +152,9 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
-	// The rewrite sorts names, so where one is given under two spellings the
-	// loader could then take the other: the file is left as it is.
-	if twice(raw) {
+	// A rewrite sorts names and keeps one of those given twice, so the loader
+	// could then take another value: such a file is left as it is.
+	if namedTwice(b) {
 		return nil, errors.New("the inventory gives a name twice")
 	}
 	key := "sessions"
@@ -154,11 +178,6 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 			if err = json.Unmarshal(v, into); err != nil {
 				return nil, err
 			}
-		}
-	}
-	for _, row := range append(append([]map[string]json.RawMessage(nil), rows...), found...) {
-		if twice(row) {
-			return nil, errors.New("a row of the inventory gives a name twice")
 		}
 	}
 	used := map[string]bool{}

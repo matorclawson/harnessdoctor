@@ -32,10 +32,11 @@ pub fn add_rows(source: &[u8], found: &Found) -> Result<Option<Vec<u8>>, Refused
     if !looking {
         return Ok(None);
     }
-    let Ok(Read::Object(mut top)) = decode(source) else {
+    let file = decode(source).map_err(|_| Refused)?;
+    once(&file, true)?;
+    let Read::Object(mut top) = file else {
         return Err(Refused);
     };
-    once(&top)?;
     let key = top
         .iter()
         .map(|(k, _)| k)
@@ -51,9 +52,6 @@ pub fn add_rows(source: &[u8], found: &Found) -> Result<Option<Vec<u8>>, Refused
     ];
     let mut used: BTreeSet<String> = BTreeSet::new();
     for row in lists.iter().flatten() {
-        if let Read::Object(row) = row {
-            once(row)?;
-        }
         used.insert(row_of(row)?.row.pane);
     }
     let mut added = false;
@@ -131,26 +129,30 @@ fn same(key: &str, name: &str) -> bool {
         .eq_ignore_ascii_case(name)
 }
 
-/// No name is given twice, as the loader takes names: in any case. The two keys
-/// of the registered list count as one name. The rewrite sorts names, so the
-/// loader could otherwise take the other of two.
-fn once(members: &Members) -> Result<(), Refused> {
-    let mut names = BTreeSet::new();
-    let fold = |name: &str| {
-        let name = name
-            .replace('\u{17f}', "s")
-            .replace('\u{212a}', "k")
-            .to_ascii_lowercase();
-        if name == "seats" {
-            "sessions".to_owned()
-        } else {
-            name
+/// No object gives a name twice, as the loader takes names: in any case. At the
+/// top the two keys of the registered list count as one name. A rewrite sorts
+/// names, and Go's keeps one of two, so the loader could otherwise take another
+/// value.
+fn once(value: &Read, top: bool) -> Result<(), Refused> {
+    match value {
+        Read::List(items) => items.iter().try_for_each(|item| once(item, false)),
+        Read::Object(members) => {
+            let mut names = BTreeSet::new();
+            members.iter().try_for_each(|(name, value)| {
+                let mut name = name
+                    .replace('\u{17f}', "s")
+                    .replace('\u{212a}', "k")
+                    .to_ascii_lowercase();
+                if top && name == "seats" {
+                    name = "sessions".to_owned();
+                }
+                if !names.insert(name) {
+                    return Err(Refused);
+                }
+                once(value, false)
+            })
         }
-    };
-    if members.iter().all(|(name, _)| names.insert(fold(name))) {
-        Ok(())
-    } else {
-        Err(Refused)
+        _ => Ok(()),
     }
 }
 
