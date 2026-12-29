@@ -1,0 +1,351 @@
+[
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.first-row",
+  "refused": false,
+  "stale": [],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%1\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.absent-list-is-written-empty",
+  "refused": false,
+  "stale": [],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%1\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":null}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.null-list-stays-null",
+  "refused": false,
+  "stale": [],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%1\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": null,\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"seats\":[{\"id\":\"old\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"session\":\"old\",\"tmux\":\"before\"}]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.seats-key-is-kept",
+  "refused": false,
+  "stale": [],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%2\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"seats\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"old\",\n      \"pane\": \"%1\",\n      \"session\": \"old\",\n      \"tmux\": \"before\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[{\"id\":\"old\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"session\":\"old\",\"tmux\":\"before\"}]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "old",
+    "pane": "%2",
+    "session": "old",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.same-id-is-not-added",
+  "refused": false,
+  "stale": [],
+  "want": null
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[{\"id\":\"old\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"session\":\"old\",\"tmux\":\"before\"}]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "new",
+    "pane": "%1",
+    "session": "new",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.taken-pane-is-not-added",
+  "refused": false,
+  "stale": [],
+  "want": null
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[{\"id\":\"old\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"session\":\"old\",\"tmux\":\"before\"}]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "new",
+    "pane": "%1",
+    "session": "new",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.stale-row-gives-up-its-number",
+  "refused": false,
+  "stale": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "old",
+    "pane": "%1",
+    "session": "old",
+    "tmux": "before"
+   }
+  ],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"new\",\n      \"pane\": \"%1\",\n      \"session\": \"new\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"old\",\n      \"pane\": \"%900000000\",\n      \"session\": \"old\",\n      \"tmux\": \"before\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[{\"id\":\"old\",\"cli\":\"none\",\"host\":\"h\",\"pane\":\"%1\",\"session\":\"old\",\"tmux\":\"before\"}]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "new",
+    "pane": "%1",
+    "session": "new",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.edited-stale-row-keeps-its-number",
+  "refused": false,
+  "stale": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "old",
+    "pane": "%1",
+    "session": "old",
+    "tmux": "before"
+   }
+  ],
+  "want": null
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[{\"id\":\"old\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"session\":\"old\",\"tmux\":\"before\"},{\"id\":\"gone\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%900000000\"}]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "new",
+    "pane": "%1",
+    "session": "new",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.retired-number-already-used",
+  "refused": false,
+  "stale": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "old",
+    "pane": "%1",
+    "session": "old",
+    "tmux": "before"
+   }
+  ],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"new\",\n      \"pane\": \"%1\",\n      \"session\": \"new\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"old\",\n      \"pane\": \"%900000001\",\n      \"session\": \"old\",\n      \"tmux\": \"before\"\n    },\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"gone\",\n      \"pane\": \"%900000000\"\n    }\n  ],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[],\"discovered\":[{\"ID\":\"old\",\"cli\":\"Codex\",\"host\":\"h\",\"PANE\":\"%1\"}]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "new",
+    "pane": "%1",
+    "session": "new",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.stale-found-row-without-a-session",
+  "refused": false,
+  "stale": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "old",
+    "pane": "%1",
+    "session": "",
+    "tmux": ""
+   }
+  ],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"ID\": \"old\",\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"pane\": \"%900000000\",\n      \"session\": \"old\"\n    },\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"new\",\n      \"pane\": \"%1\",\n      \"session\": \"new\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"zeta\":{\"b\":1.50,\"a\":[],\"c\":{}},\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"discover\":true,\"note\":\"a<b & é\",\"sessions\":[{\"window\":200000,\"log\":\"/x\",\"id\":\"old\",\"cli\":\"Codex\",\"host\":\"h\",\"pane\":\"%1\",\"extra\":{\"z\":1,\"a\":true}}]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.other-settings-are-kept",
+  "refused": false,
+  "stale": [],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%2\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"note\": \"a\\u003cb \\u0026 é\",\n  \"sessions\": [\n    {\n      \"cli\": \"Codex\",\n      \"extra\": {\n        \"z\": 1,\n        \"a\": true\n      },\n      \"host\": \"h\",\n      \"id\": \"old\",\n      \"log\": \"/x\",\n      \"pane\": \"%1\",\n      \"window\": 200000\n    }\n  ],\n  \"staleSeconds\": 300,\n  \"zeta\": {\n    \"b\": 1.50,\n    \"a\": [],\n    \"c\": {}\n  }\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": ""
+   }
+  ],
+  "name": "add-rows.no-server-is-left-out",
+  "refused": false,
+  "stale": [],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%1\",\n      \"session\": \"alpha\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": "now"
+   },
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "beta",
+    "pane": "%2",
+    "session": "beta",
+    "tmux": "now"
+   },
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%3",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.two-new-rows",
+  "refused": false,
+  "stale": [],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%1\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    },\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"beta\",\n      \"pane\": \"%2\",\n      \"session\": \"beta\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
+ },
+ {
+  "inventory": "{\"discover\":false,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.discovery-off",
+  "refused": false,
+  "stale": [],
+  "want": null
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"follow\":true,\"sessions\":[]}",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.following",
+  "refused": false,
+  "stale": [],
+  "want": null
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[]}",
+  "keep": [],
+  "name": "add-rows.nothing-found",
+  "refused": false,
+  "stale": [],
+  "want": null
+ },
+ {
+  "inventory": "{\"discover\":true",
+  "keep": [
+   {
+    "cli": "Codex",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.broken-inventory",
+  "refused": true,
+  "stale": [],
+  "want": null
+ },
+ {
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[]}",
+  "keep": [
+   {
+    "cli": "",
+    "host": "h",
+    "id": "alpha",
+    "pane": "%1",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "name": "add-rows.a-row-the-sweep-will-not-use-is-still-recorded",
+  "refused": false,
+  "stale": [],
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%1\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
+ }
+]

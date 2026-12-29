@@ -31,14 +31,16 @@ fn write_value(out: &mut String, value: &Value, depth: usize) {
             let _ = write!(out, "{n}");
         }
         Value::Text(s) => write_text(out, s),
-        Value::List(items) => write_group(out, ['[', ']'], items.len(), depth, |out, i| {
+        Value::List(items) => write_group(out, ['[', ']'], items.len(), depth, 1, |out, i| {
             write_value(out, &items[i], depth + 1)
         }),
-        Value::Object(members) => write_group(out, ['{', '}'], members.len(), depth, |out, i| {
-            write_text(out, members[i].0.as_bytes());
-            out.push_str(": ");
-            write_value(out, &members[i].1, depth + 1);
-        }),
+        Value::Object(members) => {
+            write_group(out, ['{', '}'], members.len(), depth, 1, |out, i| {
+                write_text(out, members[i].0.as_bytes());
+                out.push_str(": ");
+                write_value(out, &members[i].1, depth + 1);
+            })
+        }
     }
 }
 
@@ -47,6 +49,7 @@ fn write_group(
     ends: [char; 2],
     count: usize,
     depth: usize,
+    step: usize,
     mut item: impl FnMut(&mut String, usize),
 ) {
     out.push(ends[0]);
@@ -55,12 +58,12 @@ fn write_group(
             out.push(',');
         }
         out.push('\n');
-        out.extend(std::iter::repeat_n(' ', depth + 1));
+        out.extend(std::iter::repeat_n(' ', (depth + 1) * step));
         item(out, i);
     }
     if count > 0 {
         out.push('\n');
-        out.extend(std::iter::repeat_n(' ', depth));
+        out.extend(std::iter::repeat_n(' ', depth * step));
     }
     out.push(ends[1]);
 }
@@ -87,6 +90,35 @@ fn write_text(out: &mut String, s: &[u8]) {
         out.extend(std::iter::repeat_n('\u{fffd}', chunk.invalid().len()));
     }
     out.push('"');
+}
+
+/// A value as read, written again with an indent of two spaces, as an
+/// inventory is: its order and its numbers as they were, its strings as Go
+/// writes them.
+#[allow(dead_code)]
+pub fn rewrite(value: &Read) -> Vec<u8> {
+    let mut out = String::new();
+    write_read(&mut out, value, 0);
+    out.push('\n');
+    out.into_bytes()
+}
+
+#[allow(dead_code)]
+fn write_read(out: &mut String, value: &Read, depth: usize) {
+    match value {
+        Read::Null => out.push_str("null"),
+        Read::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Read::Number(n) => out.push_str(n),
+        Read::Text(s) => write_text(out, s.as_bytes()),
+        Read::List(items) => write_group(out, ['[', ']'], items.len(), depth, 2, |out, i| {
+            write_read(out, &items[i], depth + 1)
+        }),
+        Read::Object(members) => write_group(out, ['{', '}'], members.len(), depth, 2, |out, i| {
+            write_text(out, members[i].0.as_bytes());
+            out.push_str(": ");
+            write_read(out, &members[i].1, depth + 1);
+        }),
+    }
 }
 
 /// A value read from outside.
