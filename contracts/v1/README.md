@@ -48,6 +48,10 @@ Input: inventory `rows`, tmux `panes`, whether tmux runs at all (`noTmux`), the 
 
 Input: a `command`. Expected: the `seat` it listens for, or none.
 
+## `collector/mail-counter.json`: asking for mail counts
+
+Input: `steps` at `after` seconds from 2026-01-01T00:00:00Z, each with the mailbox `seat` asking and what a fake client prints (`stdout`, followed by `pad` spaces, and `stderr`) and its `exit` status; `client` names another program, and `absent` is one that is not there. Expected, by step: `want`, whether the client was `asked`, the counts by mailbox in `seats` or null, and the `error`, empty where there is none.
+
 ## `collector/mail.json`: mail counts
 
 Input: an `answer` of the mail-counts command, the time `at` and the `stale` limit in seconds. An answer needs its own time, a time for pending mail and none without it, and each mailbox once. Expected: `rejected`, or the counts by mailbox in `seats`, and in `want` the state of an idle row of each name. A mailbox that is not listed is unknown, not empty.

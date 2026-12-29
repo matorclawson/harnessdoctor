@@ -1,14 +1,19 @@
-//! One answer of the mail-counts command: the port of `parseCounts` in
-//! `mailcounts.go`. The cases are `contracts/v1/collector/mail.json`.
+//! The mail-counts command: the port of `mailcounts.go`. [`parse`] reads one
+//! answer (`contracts/v1/collector/mail.json`); [`Counter`] asks for them and
+//! keeps the last one (`contracts/v1/collector/mail-counter.json`).
 //!
 //! Stricter than Go: a time is RFC 3339 with an upper-case `T` and `Z`, with a
 //! point or, as Go also allows, a comma before the fraction, where Go's parser
 //! also takes such as a one-digit hour; and a name twice in one object is
-//! refused.
+//! refused. A refusal is looked for in all the client said on standard error,
+//! where Go keeps only the first and last 32 KiB of it.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::ffi::{OsStr, OsString};
+use std::process::Command;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use crate::command::{output, Failure};
 use crate::json::{decode, fields, Read};
 
 /// The mail waiting for one mailbox.
@@ -26,6 +31,137 @@ pub struct Counts {
     /// is decides whether it says anything.
     pub at: SystemTime,
     pub mailboxes: BTreeMap<String, Mail>,
+}
+
+/// The service is asked no more often than this.
+const EVERY: Duration = Duration::from_secs(60);
+/// An answer older than this says nothing.
+const KEPT: Duration = Duration::from_secs(180);
+/// How long the client has to answer.
+const PATIENCE: Duration = Duration::from_secs(3);
+/// The client where the inventory names none.
+const CLIENT: &str = "openagentinbox-client";
+
+/// Why the last question gave no counts, in the words Go uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    NotAMailbox,
+    Refused,
+    NoAnswer,
+    TooLarge,
+    NotUnderstood,
+    NotCurrent,
+}
+
+impl std::fmt::Display for Trouble {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Trouble::NotAMailbox => "mailSeat is not a mailbox name",
+            Trouble::Refused => "the mail service refused this mailbox the counts",
+            Trouble::NoAnswer => "the mail client could not give counts",
+            Trouble::TooLarge => "the mail counts were too large",
+            Trouble::NotUnderstood => "the mail counts were not understood",
+            Trouble::NotCurrent => "the mail counts are not current",
+        })
+    }
+}
+
+/// What a look at the counter gives.
+#[derive(Debug)]
+pub struct Reading<'a> {
+    /// The counts by mailbox, where an answer still says something.
+    pub counts: Option<&'a BTreeMap<String, Mail>>,
+    /// Whether this look asked.
+    pub asked: bool,
+    /// Why that question failed. A look that did not ask has none.
+    pub trouble: Option<Trouble>,
+}
+
+/// The last answer for one mailbox: `mailCounter`.
+#[derive(Debug, Default)]
+pub struct Counter {
+    seat: String,
+    client: OsString,
+    asked: Option<SystemTime>,
+    /// When the counts kept were taken.
+    answered: Option<SystemTime>,
+    counts: Option<BTreeMap<String, Mail>>,
+}
+
+impl Counter {
+    /// The latest counts as `seat`, the inventory's `mailSeat`, asking `client`
+    /// again when they are due. With no seat nothing is asked.
+    pub fn read(&mut self, seat: &str, client: &OsStr, at: SystemTime) -> Reading<'_> {
+        if self.seat != seat || self.client != client {
+            *self = Counter {
+                seat: seat.to_owned(),
+                client: client.to_owned(),
+                ..Counter::default()
+            };
+        }
+        // A time before `from` is no time since it.
+        let since = |from: SystemTime| at.duration_since(from).unwrap_or_default();
+        let asked = !seat.is_empty() && self.asked.is_none_or(|then| since(then) >= EVERY);
+        let mut trouble = None;
+        if asked {
+            self.asked = Some(at);
+            let current = ask(client, seat).and_then(|counts| {
+                let ahead = counts.at.duration_since(at).unwrap_or_default();
+                if since(counts.at) > KEPT || ahead > EVERY {
+                    return Err(Trouble::NotCurrent);
+                }
+                Ok(counts)
+            });
+            match current {
+                Ok(counts) => {
+                    self.answered = Some(counts.at.min(at));
+                    self.counts = Some(counts.mailboxes);
+                }
+                Err(why) => {
+                    if why == Trouble::Refused {
+                        self.counts = None;
+                    }
+                    trouble = Some(why);
+                }
+            }
+        }
+        let old = self.answered.is_none_or(|taken| since(taken) > KEPT);
+        Reading {
+            counts: self.counts.as_ref().filter(|_| !old),
+            asked,
+            trouble,
+        }
+    }
+}
+
+/// Asks the client, which holds the credential, for one answer.
+fn ask(client: &OsStr, seat: &str) -> Result<Counts, Trouble> {
+    if !crate::valid_id(seat.as_bytes()) {
+        return Err(Trouble::NotAMailbox);
+    }
+    let client = if client.is_empty() {
+        OsStr::new(CLIENT)
+    } else {
+        client
+    };
+    let mut command = Command::new(client);
+    command.args(["--seat", seat, "mail-counts"]);
+    let out = output(&mut command, Instant::now() + PATIENCE).map_err(|e| match e {
+        // What the client said is only searched for a refusal: it is not ours
+        // to log.
+        Failure::Exited(_, said, _) if refusal(&said) => Trouble::Refused,
+        _ => Trouble::NoAnswer,
+    })?;
+    if out.len() > 1 << 20 {
+        return Err(Trouble::TooLarge);
+    }
+    parse(&out).ok_or(Trouble::NotUnderstood)
+}
+
+/// Whether `401` or `403` stands in `said` as a word of its own.
+fn refusal(said: &[u8]) -> bool {
+    said.split(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
+        .any(|word| word == b"401" || word == b"403")
 }
 
 /// The counts by mailbox, or nothing: one thing wrong rejects the whole answer.

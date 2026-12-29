@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- The Rust census crate can ask for mail counts and keep the answer, as the Go collector does. Nothing runs it yet.
 - [DEPLOYMENT.md](DEPLOYMENT.md#move-the-server-to-a-new-name) says how to move a server to a new name without pairing machines again.
 - The Rust port reads the rows a sweep takes from an inventory as Go does, checking only the settings the sweep uses. Nothing runs it yet.
 - The Rust port finds the sessions and seats an inventory lacks, as discovery does. It records nothing, and nothing runs it yet.
