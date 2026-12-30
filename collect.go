@@ -43,6 +43,7 @@ type usageLine struct {
 		}
 	}
 	IsSidechain bool
+	IsMeta      bool // of a Claude Code record the harness wrote itself
 	Message     struct {
 		Model   string
 		Usage   *counts
@@ -50,14 +51,54 @@ type usageLine struct {
 	}
 }
 
+// noTurn is the TurnStart of a transcript read from its beginning that records no
+// turn. Any other value, zero included, does not say that.
+const noTurn = -1
+
+// mayHaveTurned gives up saying that a transcript records no turn.
+func (u *Usage) mayHaveTurned() {
+	if u.TurnStart == noTurn {
+		u.TurnStart = 0
+	}
+}
+
+// recordsTurn reports whether a line shows that a turn has started. A command the
+// harness runs itself, such as /clear, starts none.
+func recordsTurn(v *usageLine, cli string) bool {
+	switch cli {
+	case "Codex":
+		if v.Type == "event_msg" {
+			switch v.Payload.Type {
+			case "task_started", "task_complete", "turn_aborted", "token_count":
+				return true
+			}
+		}
+		return v.Type == "turn_context"
+	case "Claude Code":
+		if v.IsSidechain || v.IsMeta {
+			return false
+		}
+		var text string
+		if v.Type == "user" && json.Unmarshal(v.Message.Content, &text) == nil {
+			return !strings.HasPrefix(text, "<command-name>") && !strings.HasPrefix(text, "<local-command-")
+		}
+		return v.Type == "user" || v.Type == "assistant"
+	}
+	return false
+}
+
 func parseUsage(line []byte, cli string, u *Usage, window *int) {
 	var v usageLine
 	if json.Unmarshal(line, &v) != nil {
+		u.mayHaveTurned()
 		return
 	}
 	t, e := time.Parse(time.RFC3339Nano, v.Timestamp)
 	if e != nil {
 		return
+	}
+	if recordsTurn(&v, cli) {
+		u.mayHaveTurned()
 	}
 	switch {
 	case cli == "Codex" && v.Type == "session_meta":
@@ -80,7 +121,9 @@ func parseUsage(line []byte, cli string, u *Usage, window *int) {
 		u.ran(model, u.Effort, t.Unix())
 		return
 	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_started", cli == "Claude Code" && v.Type == "user":
-		u.TurnStart = t.UnixMilli()
+		if u.TurnStart != noTurn {
+			u.TurnStart = t.UnixMilli()
+		}
 		return
 	case cli == "Codex" && v.Type == "event_msg" && v.Payload.Type == "task_complete":
 		if u.TurnStart > 0 && t.UnixMilli() >= u.TurnStart {
@@ -165,11 +208,15 @@ func tailOf(f *os.File, cli string, u Usage, window *int) (Usage, error) {
 	ino := st.Sys().(*syscall.Stat_t).Ino
 	if u.File != ino || u.Offset > st.Size() {
 		u = Usage{File: ino}
+		if st.Size() <= tailWindow {
+			u.TurnStart = noTurn
+		}
 	}
 	// Only the latest numbers matter, so a long transcript seen for the first
 	// time is read from near its end, from the first whole line there.
 	if u.Offset == 0 && st.Size() > tailWindow {
 		u.Offset, u.ModelOpen = st.Size()-tailWindow, true
+		u.mayHaveTurned()
 	}
 	if cli == "Codex" && u.Version == "" && u.Offset > 0 {
 		u.Version = startedVersion(f)
@@ -203,6 +250,7 @@ func tailOf(f *os.File, cli string, u Usage, window *int) (Usage, error) {
 			}
 			if errors.Is(err, bufio.ErrBufferFull) {
 				if length >= tailWindow {
+					u.mayHaveTurned()
 					u.Offset += length
 					return u, nil
 				}
@@ -218,6 +266,8 @@ func tailOf(f *os.File, cli string, u Usage, window *int) (Usage, error) {
 		}
 		if length <= 1<<20 && !skip {
 			parseUsage(line, cli, &u, window)
+		} else {
+			u.mayHaveTurned() // a line passed over unread
 		}
 		skip = false
 		u.Offset += length

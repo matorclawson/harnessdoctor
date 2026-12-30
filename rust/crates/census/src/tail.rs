@@ -9,7 +9,7 @@ use std::path::Path;
 
 use crate::facts::version_name;
 use crate::parse;
-use crate::usage::{parse_usage, sound, Usage};
+use crate::usage::{parse_usage, sound, Usage, NO_TURN};
 
 /// Bytes of a transcript read in one sweep.
 pub const WINDOW: i64 = 4 << 20;
@@ -125,10 +125,14 @@ pub fn tail_of(mut f: File, cli: &str, mut u: Usage, window: &mut i64) -> (Usage
             file: ino,
             ..Usage::default()
         };
+        if size <= WINDOW {
+            u.turn_start = NO_TURN;
+        }
     }
     if u.offset == 0 && size > WINDOW {
         u.offset = size - WINDOW;
         u.model_open = true;
+        u.may_have_turned();
     }
     if cli == "Codex" && u.version.is_empty() && u.offset > 0 {
         u.version = started_version(&f);
@@ -166,6 +170,7 @@ pub fn tail_of(mut f: File, cli: &str, mut u: Usage, window: &mut i64) -> (Usage
             match end {
                 End::Full => {
                     if length >= WINDOW {
+                        u.may_have_turned();
                         u.offset += length;
                         return (u, Ok(()));
                     }
@@ -176,6 +181,8 @@ pub fn tail_of(mut f: File, cli: &str, mut u: Usage, window: &mut i64) -> (Usage
         }
         if length <= LONGEST && !skip {
             parse_usage(&line, cli, &mut u, window);
+        } else {
+            u.may_have_turned(); // a line passed over unread
         }
         skip = false;
         u.offset += length;

@@ -336,5 +336,89 @@
     ],
     "tokens": 0,
     "window": 0
+  },
+  {
+    "name": "usage.claude-a-cleared-session-records-no-turn",
+    "cli": "Claude Code",
+    "fresh": true,
+    "lines": [
+      "{\"type\":\"user\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"content\":\"<local-command-caveat>note</local-command-caveat>\"},\"isMeta\":true}",
+      "{\"type\":\"user\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"content\":\"<command-name>/clear</command-name>\"}}",
+      "{\"type\":\"user\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"content\":\"<local-command-stdout></local-command-stdout>\"}}",
+      "{\"type\":\"system\",\"timestamp\":\"2026-01-01T00:00:00Z\"}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "noTurn": true
+  },
+  {
+    "name": "usage.claude-a-prompt-with-no-reply-records-a-turn",
+    "cli": "Claude Code",
+    "fresh": true,
+    "lines": [
+      "{\"type\":\"user\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"content\":\"<command-name>/clear</command-name>\"}}",
+      "{\"type\":\"user\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"content\":\"look at the tests\"}}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "noTurn": false
+  },
+  {
+    "name": "usage.claude-a-prompt-in-parts-records-a-turn",
+    "cli": "Claude Code",
+    "fresh": true,
+    "lines": [
+      "{\"type\":\"user\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"look\"}]}}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "noTurn": false
+  },
+  {
+    "name": "usage.codex-settings-alone-record-no-turn",
+    "cli": "Codex",
+    "fresh": true,
+    "lines": [
+      "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"cli_version\":\"0.167.1\"}}",
+      "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"type\":\"thread_settings_applied\"}}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "noTurn": true
+  },
+  {
+    "name": "usage.codex-a-turn-interrupted-before-any-token-count-is-a-turn",
+    "cli": "Codex",
+    "fresh": true,
+    "lines": [
+      "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"type\":\"task_started\"}}",
+      "{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{}}",
+      "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"type\":\"turn_aborted\"}}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "noTurn": false
+  },
+  {
+    "name": "usage.codex-a-turn-context-alone-is-a-turn",
+    "cli": "Codex",
+    "fresh": true,
+    "lines": [
+      "{\"type\":\"turn_context\",\"timestamp\":\"2026-01-01T00:00:00Z\",\"payload\":{\"model\":\"example-model-1\"}}"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "noTurn": false
+  },
+  {
+    "name": "usage.a-line-that-cannot-be-read-may-have-been-a-turn",
+    "cli": "Codex",
+    "fresh": true,
+    "lines": [
+      "{"
+    ],
+    "tokens": 0,
+    "window": 0,
+    "noTurn": false
   }
 ]

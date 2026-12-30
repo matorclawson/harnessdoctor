@@ -18,10 +18,15 @@ func TestContractUsage(t *testing.T) {
 		HexLines       []string // lines that are bytes, not text
 		Tokens, Window int
 		Model          *string
+		Fresh          bool  // read from the start of its file
+		NoTurn         *bool // the lines record no turn
 	}
 	contractCases(t, "collector/usage.json", &cases)
 	for _, c := range cases {
 		var u Usage
+		if c.Fresh {
+			u.TurnStart = noTurn
+		}
 		window := 0
 		for _, line := range c.Lines {
 			parseUsage([]byte(line), c.CLI, &u, &window)
@@ -35,6 +40,9 @@ func TestContractUsage(t *testing.T) {
 		}
 		if c.Model != nil && u.Model != *c.Model {
 			t.Errorf("%s: model %q, want %q", c.Name, u.Model, *c.Model)
+		}
+		if c.NoTurn != nil && (u.TurnStart == noTurn) != *c.NoTurn {
+			t.Errorf("%s: turn start %d, want no turn %v", c.Name, u.TurnStart, *c.NoTurn)
 		}
 		if u.Tokens != c.Tokens || window != c.Window {
 			t.Errorf("%s: %d of %d, want %d of %d", c.Name, u.Tokens, window, c.Tokens, c.Window)

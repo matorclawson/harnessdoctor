@@ -246,9 +246,9 @@ func derive(prev Seat, s Seat, c Config) Seat {
 			s.Rule = "mail.unavailable"
 		}
 	}
-	// An idle session whose transcript was read and holds no turn was cleared or
+	// An idle session whose transcript was read whole and records no turn was cleared or
 	// has just started: nothing is held in its context.
-	if s.State == "idle-ok" && s.Usage.File != 0 && s.Usage.At == 0 && s.Usage.Tokens == 0 && !s.Usage.ModelOpen {
+	if s.State == "idle-ok" && s.Usage.File != 0 && s.Usage.TurnStart == noTurn {
 		s.Rule = "context.empty"
 	}
 	s.Since = prev.Since

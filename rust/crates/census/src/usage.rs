@@ -24,7 +24,18 @@ pub struct Usage {
     pub file: u64,
 }
 
+/// The `turn_start` of a transcript read from its beginning that records no
+/// turn. Any other value, zero included, does not say that.
+pub const NO_TURN: i64 = -1;
+
 impl Usage {
+    /// Gives up saying that a transcript records no turn.
+    pub(crate) fn may_have_turned(&mut self) {
+        if self.turn_start == NO_TURN {
+            self.turn_start = 0;
+        }
+    }
+
     /// Records that a record at a time names the model and reasoning level of a
     /// turn: `model_since` is when the unbroken run of that pair began, as far as
     /// this reading saw, and `model_open` says it may have begun before.
@@ -98,6 +109,7 @@ pub(crate) fn sound(v: &Val) -> bool {
             ("version", Kind::Text),
             ("effort", Kind::Text),
             ("isSidechain", Kind::Flag),
+            ("isMeta", Kind::Flag),
             ("payload", Kind::Object),
             ("message", Kind::Object),
         ],
@@ -129,12 +141,42 @@ fn tokens(c: &View, name: &str) -> i64 {
     c.int(name)
 }
 
+/// Whether a line shows that a turn has started. A command the harness runs
+/// itself, such as `/clear`, starts none.
+fn records_turn(root: &View, cli: &str) -> bool {
+    let typ = root.text("type");
+    match cli {
+        "Codex" => {
+            typ == "turn_context"
+                || typ == "event_msg"
+                    && matches!(
+                        root.obj("payload").text("type"),
+                        "task_started" | "task_complete" | "turn_aborted" | "token_count"
+                    )
+        }
+        "Claude Code" => {
+            if root.flag("isSidechain") || root.flag("isMeta") {
+                return false;
+            }
+            match root.obj("message").raw("content") {
+                Val::Str(text) if typ == "user" => {
+                    !text.starts_with("<command-name>") && !text.starts_with("<local-command-")
+                }
+                _ => typ == "user" || typ == "assistant",
+            }
+        }
+        _ => false,
+    }
+}
+
 /// Takes one transcript line into `u`, and the context window into `window`.
 pub fn parse_usage(line: &[u8], cli: &str, u: &mut Usage, window: &mut i64) {
     let Some(v) = parse::parse(line) else {
+        u.may_have_turned();
         return;
     };
     if !matches!(v, Val::Obj(_)) || !sound(&v) {
+        u.may_have_turned();
         return;
     }
     let root = v.view();
@@ -145,6 +187,9 @@ pub fn parse_usage(line: &[u8], cli: &str, u: &mut Usage, window: &mut i64) {
     let typ = root.text("type");
     let payload = root.obj("payload");
     let ptype = payload.text("type");
+    if records_turn(&root, cli) {
+        u.may_have_turned();
+    }
     match (cli, typ, ptype) {
         ("Codex", "session_meta", _) => {
             u.version = version_name(payload.text("cli_version")).to_string();
@@ -166,7 +211,9 @@ pub fn parse_usage(line: &[u8], cli: &str, u: &mut Usage, window: &mut i64) {
             return;
         }
         ("Codex", "event_msg", "task_started") | ("Claude Code", "user", _) => {
-            u.turn_start = ms;
+            if u.turn_start != NO_TURN {
+                u.turn_start = ms;
+            }
             return;
         }
         ("Codex", "event_msg", "task_complete") => {
