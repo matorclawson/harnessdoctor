@@ -74,7 +74,7 @@ Input: the state's `rule`. Expected: the `source` shown, and as `time` the readi
 
 ## `collector/usage.json`: context from transcript lines
 
-Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window. Where a case gives `model`, the model named by the latest reply or turn, `""` for text that is no identifier.
+Input: the harness `cli` and transcript `lines`. Expected: the context `tokens` and `window`; zero is no known window. Where a case gives `model`, the model named by the latest reply or turn, `""` for text that is no identifier. `fresh` means the lines are read from the start of their file; where a case gives `noTurn`, whether they then record no turn.
 
 ## `collector/hosts.json`: which machine a session is on
 

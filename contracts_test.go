@@ -60,8 +60,12 @@ func TestContractTimes(t *testing.T) {
 			State, Rule, Hash string
 			Restart, Lost     bool
 			UsageAt           int64
+			TurnStart         int64
 			File              uint64
-			Want              struct{ Since, Activity int64 }
+			Want              struct {
+				Since, Activity int64
+				Rule            string
+			}
 		}
 	}
 	contractCases(t, "collector/times.json", &cases)
@@ -73,11 +77,14 @@ func TestContractTimes(t *testing.T) {
 			if step.Restart {
 				h = &holds{path: path}
 			}
-			s := Seat{ID: "one", At: step.At, State: step.State, Rule: step.Rule, Hash: step.Hash, Activity: step.Activity, Usage: Usage{At: step.UsageAt, File: step.File}}
+			s := Seat{ID: "one", At: step.At, State: step.State, Rule: step.Rule, Hash: step.Hash, Activity: step.Activity, Usage: Usage{At: step.UsageAt, TurnStart: step.TurnStart, File: step.File}}
 			s = derive(prev, s, Config{LoopSamples: 8, ContextFraction: .85})
 			h.settle(prev, &s)
 			if s.Since != step.Want.Since || s.Activity != step.Want.Activity {
 				t.Errorf("%s step %d: since %d activity %d, want %d and %d", c.Name, i, s.Since, s.Activity, step.Want.Since, step.Want.Activity)
+			}
+			if step.Want.Rule != "" && s.Rule != step.Want.Rule {
+				t.Errorf("%s step %d: rule %q, want %q", c.Name, i, s.Rule, step.Want.Rule)
 			}
 			if !step.Lost {
 				h.committed(s)

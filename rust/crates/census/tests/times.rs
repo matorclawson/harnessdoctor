@@ -46,6 +46,7 @@ fn times() {
                 activity: number("activity"),
                 usage_at: number("usageAt"),
                 file: number("file").unsigned_abs(),
+                turn_start: number("turnStart"),
                 ..Reading::default()
             };
             let mut now = derive(&prev, now, &CONFIG);
@@ -56,6 +57,9 @@ fn times() {
                 (want["since"].number(), want["activity"].number()),
                 "{name} step {i}"
             );
+            if let Some(rule) = want.object().get("rule") {
+                assert_eq!(now.rule, rule.text(), "{name} step {i}");
+            }
             if !flag("lost") {
                 holds.committed("one", &now);
                 prev = now;

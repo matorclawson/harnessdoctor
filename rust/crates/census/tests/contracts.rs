@@ -5,7 +5,7 @@ mod json;
 
 use std::collections::BTreeMap;
 
-use harnessdoctor_census::usage::{parse_usage, Usage};
+use harnessdoctor_census::usage::{parse_usage, Usage, NO_TURN};
 use harnessdoctor_census::{
     activity::{activity_line, entry_activity},
     census_panes,
@@ -220,6 +220,9 @@ fn usage() {
     for c in cases("usage.json") {
         let name = c["name"].text();
         let (mut u, mut window) = (Usage::default(), 0);
+        if c["fresh"].flag() {
+            u.turn_start = NO_TURN;
+        }
         for l in c["lines"].list() {
             parse_usage(&l.bytes(), c["cli"].text(), &mut u, &mut window);
         }
@@ -228,6 +231,10 @@ fn usage() {
         }
         if !matches!(c["model"], Json::Null) {
             assert_eq!(u.model, c["model"].text(), "{name}: model");
+        }
+        if !matches!(c["noTurn"], Json::Null) {
+            let none = u.turn_start == NO_TURN;
+            assert_eq!(none, c["noTurn"].flag(), "{name}: no turn");
         }
         assert_eq!(u.tokens, c["tokens"].number(), "{name}: tokens");
         assert_eq!(window, c["window"].number(), "{name}: window");
