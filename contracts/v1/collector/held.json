@@ -1,0 +1,16 @@
+[
+ {"name": "held.no-file-holds-nothing", "file": null, "want": "{}"},
+ {"name": "held.what-is-held-is-written-back", "file": "{\"a\":{\"State\":\"working\",\"Hash\":\"aa\",\"Since\":5}}", "want": "{\"a\":{\"State\":\"working\",\"Hash\":\"aa\",\"Since\":5}}"},
+ {"name": "held.sessions-are-written-in-name-order", "file": "{\"b\":{\"State\":\"idle-ok\",\"Hash\":\"bb\",\"Since\":2}, \"a\":{\"State\":\"working\",\"Hash\":\"aa\",\"Since\":5}}", "want": "{\"a\":{\"State\":\"working\",\"Hash\":\"aa\",\"Since\":5},\"b\":{\"State\":\"idle-ok\",\"Hash\":\"bb\",\"Since\":2}}"},
+ {"name": "held.field-names-match-in-any-case-and-others-are-passed-over", "file": "{\"a\":{\"state\":\"working\",\"HASH\":\"aa\",\"since\":5,\"more\":[1]}}", "want": "{\"a\":{\"State\":\"working\",\"Hash\":\"aa\",\"Since\":5}}"},
+ {"name": "held.a-null-session-or-field-is-empty", "file": "{\"a\":null,\"b\":{\"State\":null,\"Since\":null}}", "want": "{\"a\":{\"State\":\"\",\"Hash\":\"\",\"Since\":0},\"b\":{\"State\":\"\",\"Hash\":\"\",\"Since\":0}}"},
+ {"name": "held.a-session-given-twice-is-the-last", "file": "{\"a\":{\"State\":\"idle-ok\",\"Hash\":\"zz\",\"Since\":9},\"a\":{\"State\":\"working\"}}", "want": "{\"a\":{\"State\":\"working\",\"Hash\":\"\",\"Since\":0}}"},
+ {"name": "held.text-is-escaped-as-go-writes-it", "file": "{\"<a&>\":{\"State\":\"x\\u2028y\",\"Hash\":\"\\\"\\n\",\"Since\":-1}}", "want": "{\"\\u003ca\\u0026\\u003e\":{\"State\":\"x\\u2028y\",\"Hash\":\"\\\"\\n\",\"Since\":-1}}"},
+ {"name": "held.a-null-file-holds-nothing", "file": "null", "want": "{}"},
+ {"name": "held.a-damaged-file-holds-nothing", "file": "{\"a\":", "want": "{}"},
+ {"name": "held.text-after-the-value-holds-nothing", "file": "{\"a\":{\"State\":\"working\",\"Hash\":\"aa\",\"Since\":5}}x", "want": "{}"},
+ {"name": "held.a-list-holds-nothing", "file": "[]", "want": "{}"},
+ {"name": "held.one-wrong-type-loses-them-all", "file": "{\"a\":{\"State\":\"working\",\"Since\":5},\"b\":{\"Since\":\"5\"}}", "want": "{}"},
+ {"name": "held.a-time-that-is-no-whole-number-loses-them-all", "file": "{\"a\":{\"Since\":1.5}}", "want": "{}"},
+ {"name": "held.a-session-that-is-no-object-loses-them-all", "file": "{\"a\":7}", "want": "{}"}
+]

@@ -68,7 +68,7 @@ fn write_group(
     out.push(ends[1]);
 }
 
-fn write_text(out: &mut String, s: &[u8]) {
+pub(crate) fn write_text(out: &mut String, s: &[u8]) {
     out.push('"');
     for chunk in s.utf8_chunks() {
         for c in chunk.valid().chars() {

@@ -10,6 +10,10 @@ Input: inventory `rows` (as stored), the tmux `server` identity and its `panes`.
 
 Input: successive observations of one session. `activity` is tmux's time of the last output, 0 if unknown. `restart` means the collector is restarted before that step. `lost` means the observation of that step was not stored. Expected after each step: `since` and `activity`.
 
+## `collector/held.json`: the held-times file
+
+Input: the text of the `file`, null where there is none. Expected: in `want` the file written back from what was read, byte for byte; a new one is readable by its owner alone.
+
 ## `collector/follow.json`: hand-registered rows while following
 
 Input: an `inventory`, the tmux `server` identity and its `panes`; `active` marks the pane its session shows. Expected: the `sessions` rows in order, and the IDs of rows `parked` after a tmux restart until their session is back. A hand-registered row is never removed while the same tmux server runs.
