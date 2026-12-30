@@ -1,0 +1,82 @@
+[
+ {
+  "fails": false,
+  "inventory": null,
+  "mode": 0,
+  "name": "edit-inventory.absent-is-started",
+  "next": null,
+  "path": "sessions.json",
+  "want": "{\"sessions\":[],\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}\n",
+  "wantMode": 384
+ },
+ {
+  "fails": false,
+  "inventory": null,
+  "mode": 0,
+  "name": "edit-inventory.absent-takes-the-edit",
+  "next": "new\n",
+  "path": "sessions.json",
+  "want": "new\n",
+  "wantMode": 384
+ },
+ {
+  "fails": false,
+  "inventory": null,
+  "mode": 0,
+  "name": "edit-inventory.absent-in-a-new-directory",
+  "next": null,
+  "path": "deeper/still/sessions.json",
+  "want": "{\"sessions\":[],\"staleSeconds\":300,\"contextFraction\":0.85,\"loopSamples\":6,\"alertSeconds\":120}\n",
+  "wantMode": 384
+ },
+ {
+  "fails": false,
+  "inventory": "old\n",
+  "mode": 416,
+  "name": "edit-inventory.no-change-leaves-it",
+  "next": null,
+  "path": "sessions.json",
+  "want": "old\n",
+  "wantMode": 416
+ },
+ {
+  "fails": false,
+  "inventory": "old\n",
+  "mode": 416,
+  "name": "edit-inventory.replaced-keeps-who-may-read-it",
+  "next": "new\n",
+  "path": "sessions.json",
+  "want": "new\n",
+  "wantMode": 416
+ },
+ {
+  "fails": false,
+  "inventory": "old\n",
+  "mode": 384,
+  "name": "edit-inventory.replaced-can-be-emptied",
+  "next": "",
+  "path": "sessions.json",
+  "want": "",
+  "wantMode": 384
+ },
+ {
+  "fails": true,
+  "inventory": "old\n",
+  "mode": 420,
+  "name": "edit-inventory.a-failed-edit-leaves-it",
+  "next": null,
+  "path": "sessions.json",
+  "want": "old\n",
+  "wantMode": 420
+ },
+ {
+  "fails": true,
+  "inventory": null,
+  "mode": 0,
+  "name": "edit-inventory.a-failed-edit-starts-nothing",
+  "next": null,
+  "path": "sessions.json",
+  "want": null,
+  "wantMode": 0
+ }
+]
