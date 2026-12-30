@@ -2,11 +2,19 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
+## 0.6.8 · 30 December 2026
+
+### Changed
+
+- An idle session that was cleared or has just started shows **Parked**, apart from idle sessions that still hold context. It is told from its transcript, for Claude Code and Codex.
+
+### Fixed
 
 - Registering a session, following tmux and remembering where a session is now leave alone an inventory that gives a name twice in one object. A rewrite could drop rows, and following such a file could crash the collector.
+
+### Rust port (nothing that ships uses it yet)
+
 - The Rust census crate can lock an inventory and replace it, keeping who may read it. Nothing runs it yet.
-- An idle session that was cleared or has just started shows **Parked**, apart from idle sessions that still hold context. It is told from its transcript, for Claude Code and Codex.
 
 ## 0.6.7 · 30 December 2026
 
