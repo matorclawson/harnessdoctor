@@ -27,6 +27,8 @@ pub struct Reading {
     pub usage_at: i64,
     pub tokens: i64,
     pub window: i64,
+    /// Which transcript that was read from, zero where none was.
+    pub file: u64,
     pub mail: Option<Mail>,
     pub since: i64,
     /// Readings in a row that showed work and nothing new.
@@ -106,6 +108,21 @@ pub fn derive(prev: &Reading, now: Reading, config: &Config) -> Reading {
                 _ => 0,
             };
         }
+    }
+    // A session can stay "idle" from one look to the next and yet have been at
+    // work between them: its transcript records a later turn, or it is another
+    // transcript, as after /clear or /new.
+    if s.state == "idle-ok" && prev.state == "idle-ok" {
+        if s.usage_at > prev.usage_at && s.usage_at > s.since {
+            s.since = s.usage_at.min(s.at);
+        } else if s.file != 0 && prev.file != 0 && s.file != prev.file {
+            s.since = s.at;
+        }
+    }
+    // Keep which transcript was last read through a look that found none, so
+    // that the next one is compared with it. None of its figures are kept.
+    if s.file == 0 {
+        s.file = prev.file;
     }
     // Keep the last fingerprint through a reading of no screen, so that the next
     // one is compared with it and not counted as activity.

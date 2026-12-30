@@ -44,6 +44,8 @@ fn times() {
                 rule: text("rule"),
                 hash: text("hash"),
                 activity: number("activity"),
+                usage_at: number("usageAt"),
+                file: number("file").unsigned_abs(),
                 ..Reading::default()
             };
             let mut now = derive(&prev, now, &CONFIG);

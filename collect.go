@@ -402,7 +402,7 @@ func readFound(ctx context.Context, t Target, prev Seat, s *Seat) {
 	}
 	usage, window := Usage{}, t.Window
 	if info, err := os.Lstat(log.path); err == nil {
-		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Ino == prev.Usage.File {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Ino == prev.Usage.File && prev.Usage.Offset > 0 {
 			usage = prev.Usage
 			if prev.Window > 0 {
 				window = prev.Window

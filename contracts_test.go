@@ -59,6 +59,8 @@ func TestContractTimes(t *testing.T) {
 			At, Activity      int64
 			State, Rule, Hash string
 			Restart, Lost     bool
+			UsageAt           int64
+			File              uint64
 			Want              struct{ Since, Activity int64 }
 		}
 	}
@@ -71,7 +73,7 @@ func TestContractTimes(t *testing.T) {
 			if step.Restart {
 				h = &holds{path: path}
 			}
-			s := Seat{ID: "one", At: step.At, State: step.State, Rule: step.Rule, Hash: step.Hash, Activity: step.Activity}
+			s := Seat{ID: "one", At: step.At, State: step.State, Rule: step.Rule, Hash: step.Hash, Activity: step.Activity, Usage: Usage{At: step.UsageAt, File: step.File}}
 			s = derive(prev, s, Config{LoopSamples: 8, ContextFraction: .85})
 			h.settle(prev, &s)
 			if s.Since != step.Want.Since || s.Activity != step.Want.Activity {
