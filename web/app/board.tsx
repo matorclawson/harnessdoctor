@@ -120,7 +120,8 @@ async function get(path: string, signal?: AbortSignal) {
 }
 // An idle session with an empty context is parked: it was cleared or has just
 // started, and holds nothing from earlier work.
-const stateName = (s: string, rule?: string) => s === 'idle-ok' && rule === 'context.empty' ? 'Parked' : names[s] || s;
+const isParked = (s: string, rule?: string) => s === 'idle-ok' && rule === 'context.empty';
+const stateName = (s: string, rule?: string) => isParked(s, rule) ? 'Parked' : names[s] || s;
 function Badge({ s, rule }: {
   s: string;
   rule?: string;
@@ -132,7 +133,7 @@ function Meter({ s }: {
   s: Session;
 }) {
   return <span className="meter">
-    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : '—'}</span>
+    <span title={isParked(s.State,s.Rule)?'Empty: no turn yet':!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At || isParked(s.State,s.Rule) ? tokens(s.Usage.Tokens) : '—'}</span>
     <b>
       <i style={{ width: (s.Window ? Math.min(100, 100 * s.Usage.Tokens / s.Window) : 0) + '%', background: s.State === 'context-heavy' ? 'var(--orange)' : undefined }} />
     </b>
@@ -445,10 +446,10 @@ function SessionView({ d, doing, t, checkout }: {
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
       <Badge s={s.State} rule={s.Rule} />{s.CLI} · {s.Host}</div>
-    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : s.Rule==='quota.agy' && s.Resets ? 'Quota used up; it returns '+new Date(s.Resets*1000).toLocaleString()+'.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><details><summary>Evidence</summary><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></details></div><Fingerprint size={32} aria-hidden="true"/></section>
+    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : s.Rule==='quota.agy' && s.Resets ? 'Quota used up; it returns '+new Date(s.Resets*1000).toLocaleString()+'.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{isParked(s.State,s.Rule)?' · context empty':s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><details><summary>Evidence</summary><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></details></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
     <section className="panel setting"><h2>What it runs</h2>{runs(s,t).filter(([,v])=>v!=='unknown').map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}{runs(s,t).some(([,v])=>v==='unknown')&&<p><small>Unknown: {runs(s,t).filter(([,v])=>v==='unknown').map(([k])=>k.toLowerCase()).join(', ')}.</small></p>}</section>
-    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].filter(([k])=>k!=='Context'||!(s.Window>0&&s.Usage.At>0)/* the chart below says it */).map(([k, v]) => <section key={k}>
+    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At || isParked(s.State,s.Rule) ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].filter(([k])=>k!=='Context'||!(s.Window>0&&s.Usage.At>0)/* the chart below says it */).map(([k, v]) => <section key={k}>
       <small>{k}</small>
       <strong>{v}</strong>
     </section>)}</div>
