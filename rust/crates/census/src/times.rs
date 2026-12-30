@@ -119,6 +119,11 @@ pub fn derive(prev: &Reading, now: Reading, config: &Config) -> Reading {
             s.since = s.at;
         }
     }
+    // Keep which transcript was last read through a look that found none, so
+    // that the next one is compared with it. None of its figures are kept.
+    if s.file == 0 {
+        s.file = prev.file;
+    }
     // Keep the last fingerprint through a reading of no screen, so that the next
     // one is compared with it and not counted as activity.
     if s.hash.is_empty() {

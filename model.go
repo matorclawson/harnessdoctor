@@ -271,6 +271,11 @@ func derive(prev Seat, s Seat, c Config) Seat {
 			s.Since = s.At
 		}
 	}
+	// Keep which transcript was last read through a look that found none, so
+	// that the next one is compared with it. None of its figures are kept.
+	if s.Usage.File == 0 {
+		s.Usage.File = prev.Usage.File
+	}
 	// Keep the last fingerprint through a sweep that read no screen, so that the
 	// next read is compared with it and not counted as activity.
 	if s.Hash == "" {
