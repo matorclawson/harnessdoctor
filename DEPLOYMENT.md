@@ -201,7 +201,7 @@ Server, with SHA256SUMS beside the zip. It backs up, checks health and rolls bac
 sudo harnessdoctor-upgrade harnessdoctor-VERSION.zip
 ```
 
-The command installs only a release that the release key signed. Put the public key at `/etc/harnessdoctor/release-trust.pub`, owned by root (see [Sign a release](#sign-a-release)), and keep the release's `MANIFEST.json` and `MANIFEST.json.sig` beside the zip. The `openssl` on the command's `PATH` must be an OpenSSL 3 that only root can change; the one macOS ships cannot check the signature. An unpacked release folder carries no signature, so with the key installed give the command the zip.
+The command installs only a release that the release key signed. Put the public key at `/etc/ac.zeo/trust/release-trust.pub`, where ZEO products share it, or at `/etc/harnessdoctor/release-trust.pub`, which is read only where the shared one is absent; either is owned by root (see [Sign a release](#sign-a-release)), and keep the release's `MANIFEST.json` and `MANIFEST.json.sig` beside the zip. The `openssl` on the command's `PATH` must be an OpenSSL 3 that only root can change; the one macOS ships cannot check the signature. An unpacked release folder carries no signature, so with the key installed give the command the zip.
 
 Where the key is not there, the command changes nothing. For the one step onto signed releases, `--allow-unsigned-bootstrap`, given before the archive, installs a release on its checksums alone and says so:
 
@@ -249,7 +249,8 @@ The button appears only after an administrator installs the job, once. **Run as:
 
 ```sh
 sudo install -o root -m 0755 /opt/harnessdoctor/current/upgrade-apply.sh /usr/local/bin/harnessdoctor-upgrade-apply
-# The release public key, from whoever holds the release key.
+# The release public key, from whoever holds the release key. Skip this where
+# /etc/ac.zeo/trust/release-trust.pub is already installed.
 sudo install -o root -m 0644 release-public.pem /etc/harnessdoctor/release-trust.pub
 ```
 

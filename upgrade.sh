@@ -232,7 +232,10 @@ stage=$(mktemp -d "$base/.stage.XXXXXX")
 
 # 1. Verify the release before anything runs from it. Where the release key is
 # installed, only what it signed is installed, whatever was asked.
-trust=$(dirname "$settings")/release-trust.pub
+# The release key the machine's ZEO products share, else harnessdoctor's own.
+# A shared one that is there is the one used, fit or not.
+trust=$prefix/etc/ac.zeo/trust/release-trust.pub
+[ -e "$trust" ] || [ -L "$trust" ] || trust=$(dirname "$settings")/release-trust.pub
 keyed=
 if [ -e "$trust" ] || [ -L "$trust" ]; then trusted_file "$trust"; keyed=1; fi
 if [ -z "$keyed" ]; then

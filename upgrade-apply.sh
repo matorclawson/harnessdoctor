@@ -208,7 +208,10 @@ newer=$(awk -v a="$to" -v b="$from" 'BEGIN{split(a,x,".");split(b,y,".");for(i=1
 [ "$from" != unknown ] && [ "$newer" = yes ] || refuse "version $to is not newer than the one running ($from)"
 
 # Without the release key nothing is installed.
-trust=$(dirname "$settings")/release-trust.pub
+# The release key the machine's ZEO products share, else harnessdoctor's own.
+# A shared one that is there is the one used, fit or not.
+trust=$prefix/etc/ac.zeo/trust/release-trust.pub
+[ -e "$trust" ] || [ -L "$trust" ] || trust=$(dirname "$settings")/release-trust.pub
 [ -e "$trust" ] || [ -L "$trust" ] || refuse "no release key at $trust: see DEPLOYMENT.md"
 safe "$trust" || refuse "$trust must be a regular file owned by the trusted account, not writable by others"
 trusted_dir "$(dirname "$trust")"
