@@ -2,25 +2,14 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
-## Unreleased
-
-- "In state" starts again for an idle session that worked, or was cleared into a new session, between two looks. It could keep the earlier time, showing a session idle for an hour that had just been used.
-- Discovery no longer drops found rows from an inventory that spells their list other than `discovered`: it adds to that list and writes it as `discovered`. An inventory that gives a name twice in one object, or has both `seats` and `sessions`, is left unchanged.
-- The Rust census crate can write discovered rows into an inventory's text, as discovery does. Nothing writes the file yet. It keeps only the ends of a long standard error from a program it runs, as Go does.
-- The Rust census crate can ask for mail counts and keep the answer, as the Go collector does. Nothing runs it yet.
-- [DEPLOYMENT.md](DEPLOYMENT.md#move-the-server-to-a-new-name) says how to move a server to a new name without pairing machines again.
-- The Rust port reads the rows a sweep takes from an inventory as Go does, checking only the settings the sweep uses. Nothing runs it yet.
-- The Rust port finds the sessions and seats an inventory lacks, as discovery does. It records nothing, and nothing runs it yet.
-- The Rust port looks at tmux and the processes for discovery as the collector does. Nothing runs it yet.
-- The Rust census command takes `--compare`, with `--expect` and `--show-logs`: it sweeps an inventory, sets it against the census and, where `findLogs` is on, says what each row's transcript holds. The Go command is what ships.
-
-## 0.6.7 · 28 December 2026
+## 0.6.7 · 30 December 2026
 
 ### Changed
 
 - **Licence: AGPL-3.0-only.** Harnessdoctor moves from the MIT license to the GNU Affero General Public License v3.0 only. This applies from here on. Releases up to 0.6.6, and their source tags, stay under the MIT license they were published with. Third-party components keep their own terms.
 - **Each Settings section has its own address** (`/settings/general`, `/settings/about`, `/settings/updates`, `/settings/security`), and About is a section of its own. Old `/settings?tab=` links redirect to them. [ROUTES.md](ROUTES.md) lists every route.
 - Settings, Updates says which upgrade jobs check a release's signature, in place of saying releases are not signed. A job installed from 0.6.6 or earlier checks checksums only: install it again.
+- [DEPLOYMENT.md](DEPLOYMENT.md#move-the-server-to-a-new-name) says how to move a server to a new name without pairing machines again.
 
 ### Security
 
@@ -30,10 +19,18 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 - **The Settings upgrade never saw its request.** The job and the path that starts it now look in `live/` under the data directory. A server that already has the job installs it again and changes the watched path ([DEPLOYMENT.md](DEPLOYMENT.md#upgrade-from-settings)).
 - **A full install from a release failed** with `missing built page attention`, from 0.6.4 on.
+- "In state" starts again for an idle session that worked, or was cleared into a new session, between two looks. It could keep the earlier time, showing a session idle for an hour that had just been used.
+- Discovery no longer drops found rows from an inventory that spells their list other than `discovered`: it adds to that list and writes it as `discovered`. An inventory that gives a name twice in one object, or has both `seats` and `sessions`, is left unchanged.
 
 ### Rust port (nothing that ships uses it yet)
 
 - Reads a census's processes and what they run, judges the collector's reading against it, reads the tmux pane listing, runs the sweep's tmux calls and reads the screens, and puts these together as one look of the collector.
+- The Rust census crate can write discovered rows into an inventory's text, as discovery does. Nothing writes the file yet. It keeps only the ends of a long standard error from a program it runs, as Go does.
+- The Rust census crate can ask for mail counts and keep the answer, as the Go collector does. Nothing runs it yet.
+- The Rust port reads the rows a sweep takes from an inventory as Go does, checking only the settings the sweep uses. Nothing runs it yet.
+- The Rust port finds the sessions and seats an inventory lacks, as discovery does. It records nothing, and nothing runs it yet.
+- The Rust port looks at tmux and the processes for discovery as the collector does. Nothing runs it yet.
+- The Rust census command takes `--compare`, with `--expect` and `--show-logs`: it sweeps an inventory, sets it against the census and, where `findLogs` is on, says what each row's transcript holds. The Go command is what ships.
 
 ## 0.6.6 · 27 December 2026
 
