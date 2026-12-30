@@ -7,7 +7,7 @@
 //! escaped. A row that is stale is known by its ID, harness, host, pane,
 //! session and server.
 //!
-//! Locking and replacing the file are the collector's and are not ported.
+//! [`crate::store`] locks the file and replaces it.
 
 use std::collections::BTreeSet;
 
