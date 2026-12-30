@@ -551,5 +551,22 @@
   "stale": [],
   "refused": true,
   "want": null
+ },
+ {
+  "name": "add-rows.letters-the-loader-keeps-apart-are-two-names",
+  "inventory": "{\"discover\":true,\"staleSeconds\":300,\"contextFraction\":0.8,\"loopSamples\":5,\"alertSeconds\":60,\"sessions\":[],\"note\":{\"é\":1,\"É\":2}}",
+  "keep": [
+   {
+    "id": "alpha",
+    "cli": "Codex",
+    "host": "h",
+    "pane": "%2",
+    "session": "alpha",
+    "tmux": "now"
+   }
+  ],
+  "stale": [],
+  "refused": false,
+  "want": "{\n  \"alertSeconds\": 60,\n  \"contextFraction\": 0.8,\n  \"discover\": true,\n  \"discovered\": [\n    {\n      \"cli\": \"Codex\",\n      \"host\": \"h\",\n      \"id\": \"alpha\",\n      \"pane\": \"%2\",\n      \"session\": \"alpha\",\n      \"tmux\": \"now\"\n    }\n  ],\n  \"loopSamples\": 5,\n  \"note\": {\n    \"é\": 1,\n    \"É\": 2\n  },\n  \"sessions\": [],\n  \"staleSeconds\": 300\n}\n"
  }
 ]

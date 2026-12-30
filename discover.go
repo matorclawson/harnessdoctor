@@ -102,6 +102,21 @@ func retiredPane(used map[string]bool) string {
 	}
 }
 
+// foldName takes a letter of a name as the loader does for the names it reads,
+// which are all ASCII: any case, with the long s and the Kelvin sign. Other
+// letters are left, as the Rust port leaves them.
+func foldName(r rune) rune {
+	switch {
+	case r == '\u017f':
+		return 's'
+	case r == '\u212a':
+		return 'k'
+	case 'A' <= r && r <= 'Z':
+		return r - 'A' + 'a'
+	}
+	return r
+}
+
 // namedTwice reports whether an object anywhere in b gives a name twice, in any
 // case, as the loader takes names. At the top the two keys of the registered
 // list count as one name. It reads the text itself: a map would already have
@@ -123,7 +138,7 @@ func namedTwice(b []byte) bool {
 				if err != nil || !ok {
 					return false
 				}
-				name = strings.ToLower(strings.ToUpper(name))
+				name = strings.Map(foldName, name)
 				if top && name == "seats" {
 					name = "sessions"
 				}
