@@ -157,6 +157,22 @@ func namedTwice(b []byte) bool {
 	return value(true)
 }
 
+// A rewrite sorts names and keeps one of those given twice, so the loader could
+// then take another value: every writer leaves such a file as it is.
+var errNamedTwice = errors.New("the inventory gives a name twice")
+
+// listedTwice reports whether the registered list is there under more than one
+// name. A writer could then read other rows than the loader did.
+func listedTwice(raw map[string]json.RawMessage) bool {
+	n := 0
+	for k := range raw {
+		if strings.EqualFold(k, "sessions") || strings.EqualFold(k, "seats") {
+			n++
+		}
+	}
+	return n > 1
+}
+
 // addRows records discovered rows in an inventory that still asks for them.
 func addRows(b []byte, d discovered) ([]byte, error) {
 	c, err := parseInventory(b)
@@ -167,10 +183,8 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
-	// A rewrite sorts names and keeps one of those given twice, so the loader
-	// could then take another value: such a file is left as it is.
 	if namedTwice(b) {
-		return nil, errors.New("the inventory gives a name twice")
+		return nil, errNamedTwice
 	}
 	key := "sessions"
 	for k := range raw {
@@ -246,7 +260,7 @@ next:
 	if raw[foundKey], err = json.Marshal(found); err != nil {
 		return nil, err
 	}
-	return writeRows(raw, key, rows)
+	return writeRows(b, raw, key, rows)
 }
 
 // noServer reports that tmux answered that nothing runs, or is not installed:

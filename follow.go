@@ -221,6 +221,9 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
+	if listedTwice(raw) {
+		return nil, errNamedTwice
+	}
 	key := "sessions"
 	for k := range raw {
 		if strings.EqualFold(k, "sessions") || strings.EqualFold(k, "seats") {
@@ -257,7 +260,7 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			}
 		}
 		setField(raw, "tmuxServer", "")
-		return writeRows(raw, key, kept)
+		return writeRows(b, raw, key, kept)
 	}
 	byPane := map[string][]livePane{} // grouped sessions list a pane once each
 	shown := map[string]livePane{}    // each session's current pane
@@ -423,7 +426,7 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 			return nil, err
 		}
 	}
-	return writeRows(raw, key, next)
+	return writeRows(b, raw, key, next)
 }
 
 // sessionName is the tmux session a hand-registered row belongs to: the one it
@@ -451,8 +454,12 @@ func paneTaken(rows []Target, pane string) bool {
 	return slices.ContainsFunc(rows, func(t Target) bool { return t.Pane == pane })
 }
 
-// writeRows renders an inventory, and refuses to produce one that would not load.
-func writeRows(raw map[string]json.RawMessage, key string, rows []map[string]json.RawMessage) ([]byte, error) {
+// writeRows renders the inventory read from source, and refuses to rewrite one
+// that gives a name twice or to produce one that would not load.
+func writeRows(source []byte, raw map[string]json.RawMessage, key string, rows []map[string]json.RawMessage) ([]byte, error) {
+	if namedTwice(source) {
+		return nil, errNamedTwice
+	}
 	var err error
 	if raw[key], err = json.Marshal(rows); err != nil {
 		return nil, err

@@ -408,6 +408,9 @@ func rememberPlaces(path string, targets []Target, places map[string]placement) 
 		if err = json.Unmarshal(b, &raw); err != nil {
 			return nil, err
 		}
+		if listedTwice(raw) {
+			return nil, errNamedTwice
+		}
 		key := "sessions"
 		for k := range raw {
 			if strings.EqualFold(k, "sessions") || strings.EqualFold(k, "seats") {
@@ -484,7 +487,7 @@ func rememberPlaces(path string, targets []Target, places map[string]placement) 
 				return nil, err
 			}
 		}
-		return writeRows(raw, key, rows[:registered])
+		return writeRows(b, raw, key, rows[:registered])
 	})
 }
 

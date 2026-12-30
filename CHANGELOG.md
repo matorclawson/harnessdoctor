@@ -4,6 +4,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 ## Unreleased
 
+- Registering a session, following tmux and remembering where a session is now leave alone an inventory that gives a name twice in one object. A rewrite could drop rows, and following such a file could crash the collector.
 - "In state" starts again for an idle session that worked, or was cleared into a new session, between two looks. It could keep the earlier time, showing a session idle for an hour that had just been used.
 - Discovery no longer drops found rows from an inventory that spells their list other than `discovered`: it adds to that list and writes it as `discovered`. An inventory that gives a name twice in one object, or has both `seats` and `sessions`, is left unchanged.
 - The Rust census crate can write discovered rows into an inventory's text, as discovery does. Nothing writes the file yet. It keeps only the ends of a long standard error from a program it runs, as Go does.
