@@ -47,6 +47,8 @@ pub struct Found {
     pub keep: Vec<Entry>,
     /// Rows that last only as long as a listener does.
     pub passing: Vec<Entry>,
+    /// Rows whose recorded pane number a kept row now has.
+    pub stale: Vec<Entry>,
 }
 
 fn session_name(row: &Row) -> &str {
@@ -133,6 +135,8 @@ pub fn unregistered(
             row.row.pane.clone_from(id);
             server.clone_into(&mut row.row.server);
             found.keep.push(row);
+            let held = rows.iter().filter(|e| e.row.pane == *id && e.host == host);
+            found.stale.extend(held.cloned());
             named.extend(own);
             taken.insert(id);
         }

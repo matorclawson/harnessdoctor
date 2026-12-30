@@ -8,6 +8,7 @@ package main
 // owner switches it on, and following, which keeps its own list, takes its place.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,6 +102,61 @@ func retiredPane(used map[string]bool) string {
 	}
 }
 
+// foldName takes a letter of a name as the loader does for the names it reads,
+// which are all ASCII: any case, with the long s and the Kelvin sign. Other
+// letters are left, as the Rust port leaves them.
+func foldName(r rune) rune {
+	switch {
+	case r == '\u017f':
+		return 's'
+	case r == '\u212a':
+		return 'k'
+	case 'A' <= r && r <= 'Z':
+		return r - 'A' + 'a'
+	}
+	return r
+}
+
+// namedTwice reports whether an object anywhere in b gives a name twice, in any
+// case, as the loader takes names. At the top the two keys of the registered
+// list count as one name. It reads the text itself: a map would already have
+// dropped a repeated name.
+func namedTwice(b []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var value func(top bool) bool
+	value = func(top bool) bool {
+		open, err := dec.Token()
+		if err != nil || open != json.Delim('{') && open != json.Delim('[') {
+			return false
+		}
+		seen := map[string]bool{}
+		for dec.More() {
+			if open == json.Delim('{') {
+				token, err := dec.Token()
+				name, ok := token.(string)
+				if err != nil || !ok {
+					return false
+				}
+				name = strings.Map(foldName, name)
+				if top && name == "seats" {
+					name = "sessions"
+				}
+				if seen[name] {
+					return true
+				}
+				seen[name] = true
+			}
+			if value(false) {
+				return true
+			}
+		}
+		_, _ = dec.Token()
+		return false
+	}
+	return value(true)
+}
+
 // addRows records discovered rows in an inventory that still asks for them.
 func addRows(b []byte, d discovered) ([]byte, error) {
 	c, err := parseInventory(b)
@@ -111,11 +167,24 @@ func addRows(b []byte, d discovered) ([]byte, error) {
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
+	// A rewrite sorts names and keeps one of those given twice, so the loader
+	// could then take another value: such a file is left as it is.
+	if namedTwice(b) {
+		return nil, errors.New("the inventory gives a name twice")
+	}
 	key := "sessions"
 	for k := range raw {
 		if strings.EqualFold(k, "sessions") || strings.EqualFold(k, "seats") {
 			key = k
 			break
+		}
+	}
+	// The loader takes the list of found rows under any spelling; write it under
+	// one, so that none of its rows are left under another.
+	for k := range raw {
+		if k != foundKey && strings.EqualFold(k, foundKey) {
+			raw[foundKey] = raw[k]
+			delete(raw, k)
 		}
 	}
 	rows, found := []map[string]json.RawMessage{}, []map[string]json.RawMessage{}

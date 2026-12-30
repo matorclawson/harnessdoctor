@@ -22,6 +22,7 @@ pub mod observe;
 mod parse;
 pub mod places;
 pub mod processes;
+pub mod record;
 pub mod records;
 mod regex;
 pub mod running;
