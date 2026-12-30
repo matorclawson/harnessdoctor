@@ -185,6 +185,9 @@ func registerTarget(path string, t Target) (string, error) {
 				return nil, errors.New("session ID or pane is already registered with different settings")
 			}
 		}
+		if namedTwice(b) {
+			return nil, errNamedTwice
+		}
 		var raw map[string]json.RawMessage
 		if err = json.Unmarshal(b, &raw); err != nil {
 			return nil, err
