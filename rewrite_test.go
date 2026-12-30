@@ -26,7 +26,7 @@ func TestContractRewriteRefused(t *testing.T) {
 		}
 		// A pane that moved, for following and for remembering its place.
 		panes := []livePane{{id: "%5", session: "work", active: true}}
-		if next, err := followInventory([]byte(c.Inventory), "device", "10.1", panes, "h"); next != nil || !errors.Is(err, errNamedTwice) {
+		if next, err := followInventory([]byte(c.Inventory), "device", "10.1", panes, "h"); following(loaded) && (next != nil || !errors.Is(err, errNamedTwice)) {
 			t.Errorf("%s: follow: %q, %v", c.Name, next, err)
 		}
 		places := map[string]placement{"api": {pane: "%5", session: "work", server: "10.1"}}

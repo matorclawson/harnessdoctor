@@ -221,7 +221,7 @@ func followInventory(b []byte, device, server string, panes []livePane, host str
 	if err = json.Unmarshal(b, &raw); err != nil {
 		return nil, err
 	}
-	if listedTwice(raw) {
+	if namedTwiceAtTop(b) {
 		return nil, errNamedTwice
 	}
 	key := "sessions"

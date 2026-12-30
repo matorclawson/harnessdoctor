@@ -408,7 +408,7 @@ func rememberPlaces(path string, targets []Target, places map[string]placement) 
 		if err = json.Unmarshal(b, &raw); err != nil {
 			return nil, err
 		}
-		if listedTwice(raw) {
+		if namedTwiceAtTop(b) {
 			return nil, errNamedTwice
 		}
 		key := "sessions"

@@ -121,7 +121,13 @@ func foldName(r rune) rune {
 // case, as the loader takes names. At the top the two keys of the registered
 // list count as one name. It reads the text itself: a map would already have
 // dropped a repeated name.
-func namedTwice(b []byte) bool {
+func namedTwice(b []byte) bool { return repeated(b, true) }
+
+// namedTwiceAtTop is namedTwice for the outermost object alone. A list given
+// twice there can leave a writer with other rows than the loader read.
+func namedTwiceAtTop(b []byte) bool { return repeated(b, false) }
+
+func repeated(b []byte, deep bool) bool {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
 	var value func(top bool) bool
@@ -142,7 +148,7 @@ func namedTwice(b []byte) bool {
 				if top && name == "seats" {
 					name = "sessions"
 				}
-				if seen[name] {
+				if seen[name] && (top || deep) {
 					return true
 				}
 				seen[name] = true
@@ -160,18 +166,6 @@ func namedTwice(b []byte) bool {
 // A rewrite sorts names and keeps one of those given twice, so the loader could
 // then take another value: every writer leaves such a file as it is.
 var errNamedTwice = errors.New("the inventory gives a name twice")
-
-// listedTwice reports whether the registered list is there under more than one
-// name. A writer could then read other rows than the loader did.
-func listedTwice(raw map[string]json.RawMessage) bool {
-	n := 0
-	for k := range raw {
-		if strings.EqualFold(k, "sessions") || strings.EqualFold(k, "seats") {
-			n++
-		}
-	}
-	return n > 1
-}
 
 // addRows records discovered rows in an inventory that still asks for them.
 func addRows(b []byte, d discovered) ([]byte, error) {
