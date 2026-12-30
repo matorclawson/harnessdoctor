@@ -31,6 +31,7 @@ pub mod screen;
 #[path = "../../hd-watch/src/sha256.rs"]
 mod sha256;
 pub mod status;
+pub mod store;
 pub mod sweep;
 pub mod tail;
 pub mod times;

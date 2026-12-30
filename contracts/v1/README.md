@@ -225,6 +225,10 @@ Each inventory loads but gives a name twice, in any case. Registering a session,
 
 Input: the text of an `inventory`, the rows discovery would `keep` and the `stale` ones whose pane number a kept row now has. Expected: `refused` where it does not load, else in `want` the new text of the inventory, byte for byte, or null where it gains nothing.
 
+## `collector/edit-inventory.json`: replacing an inventory
+
+Input: the file's `path` below an empty directory, its text in `inventory` (null where there is none) and its `mode`, and what the edit returns: `next`, null for no change, or a failure where `fails` is set. Expected: in `want` the file afterwards, byte for byte, or null where none is written, and its permissions in `wantMode`. No temporary file is left.
+
 ## `collector/compare-run.json`: the sweep of a comparison
 
 Input: per case the text of an `inventory`, what a fake tmux answers (`listing`, `stderr`, `exit`, `screens` by pane), the `processes`, which cannot be read where `noProcesses` is set, and the census's `seats`; the shipped rules. Expected: `failed` where there is no conclusion, else the compared rows in `want`; and in `calls` what tmux was asked.
