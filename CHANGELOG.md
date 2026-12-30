@@ -2,6 +2,10 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- An idle session that was cleared or has just started shows **Parked**, apart from idle sessions that still hold context. It is told from its transcript, for Claude Code and Codex.
+
 ## 0.6.7 · 30 December 2026
 
 ### Changed

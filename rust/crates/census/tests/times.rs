@@ -56,6 +56,9 @@ fn times() {
                 (want["since"].number(), want["activity"].number()),
                 "{name} step {i}"
             );
+            if let Some(rule) = want.object().get("rule") {
+                assert_eq!(now.rule, rule.text(), "{name} step {i}");
+            }
             if !flag("lost") {
                 holds.committed("one", &now);
                 prev = now;

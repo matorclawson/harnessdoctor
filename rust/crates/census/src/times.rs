@@ -29,6 +29,8 @@ pub struct Reading {
     pub window: i64,
     /// Which transcript that was read from, zero where none was.
     pub file: u64,
+    /// Whether that reading began part way into the transcript.
+    pub model_open: bool,
     pub mail: Option<Mail>,
     pub since: i64,
     /// Readings in a row that showed work and nothing new.
@@ -92,6 +94,11 @@ pub fn derive(prev: &Reading, now: Reading, config: &Config) -> Reading {
         if let Some((state, rule)) = found {
             (s.state, s.rule) = (state.to_owned(), rule.to_owned());
         }
+    }
+    // An idle session whose transcript was read and holds no turn was cleared or
+    // has just started: nothing is held in its context.
+    if s.state == "idle-ok" && s.file != 0 && s.usage_at == 0 && s.tokens == 0 && !s.model_open {
+        "context.empty".clone_into(&mut s.rule);
     }
     s.since = prev.since;
     if s.state != prev.state || s.since == 0 {
