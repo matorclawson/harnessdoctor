@@ -217,6 +217,10 @@ Input: the text of an `inventory`. Expected: `refused` where it does not load, e
 
 Input: per case the inventory `rows`, what a fake tmux answers (`listing`, `stderr`, `exit`) and the `processes`, which cannot be read where `noProcesses` is set. Expected: `failed` where nothing is learned, else the rows to `keep` and the `passing` ones; and in `calls` what tmux was asked.
 
+## `collector/rewrite-refused.json`: inventories no writer touches
+
+Each inventory loads but gives a name twice, in any case. Registering a session, following tmux and remembering where a session is now all refuse it and leave the text as it is, as recording discovered rows does.
+
 ## `collector/add-rows.json`: recording discovered rows
 
 Input: the text of an `inventory`, the rows discovery would `keep` and the `stale` ones whose pane number a kept row now has. Expected: `refused` where it does not load, else in `want` the new text of the inventory, byte for byte, or null where it gains nothing.
