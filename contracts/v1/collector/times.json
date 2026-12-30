@@ -62,6 +62,14 @@
    {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"usageAt":390,"file":7,"want":{"since":400,"activity":400}},
    {"at":2000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"want":{"since":400,"activity":400}},
    {"at":2100,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":400,"file":8,"want":{"since":2100,"activity":400}}]},
+ {"name":"times.a-transcript-with-no-turn-is-an-empty-context",
+  "steps":[
+   {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":900,"file":8,"turnStart":-1,"want":{"since":900,"activity":900,"rule":"context.empty"}},
+   {"at":1100,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":900,"want":{"since":900,"activity":900,"rule":"prompt.ready"}},
+   {"at":1200,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":1190,"usageAt":1190,"file":8,"want":{"since":1190,"activity":1190,"rule":"prompt.ready"}}]},
+ {"name":"times.a-turn-with-no-tokens-counted-is-not-an-empty-context",
+  "steps":[
+   {"at":1000,"state":"idle-ok","rule":"prompt.ready","hash":"aa","activity":900,"file":8,"want":{"since":900,"activity":900,"rule":"prompt.ready"}}]},
  {"name":"times.a-turn-while-working-does-not-start-working-again",
   "steps":[
    {"at":1000,"state":"working","rule":"turn.progress","hash":"aa","activity":990,"usageAt":990,"file":7,"want":{"since":1000,"activity":990}},

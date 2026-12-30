@@ -7,6 +7,7 @@
 //! The times are held here in memory. Keeping them across a restart of the
 //! process is the caller's, with [`Holds::held`] and [`Holds::new`].
 
+use crate::usage::NO_TURN;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::flags::{flag, Limits, Session, State};
@@ -29,6 +30,8 @@ pub struct Reading {
     pub window: i64,
     /// Which transcript that was read from, zero where none was.
     pub file: u64,
+    /// When the turn in progress started, or `NO_TURN`.
+    pub turn_start: i64,
     pub mail: Option<Mail>,
     pub since: i64,
     /// Readings in a row that showed work and nothing new.
@@ -92,6 +95,11 @@ pub fn derive(prev: &Reading, now: Reading, config: &Config) -> Reading {
         if let Some((state, rule)) = found {
             (s.state, s.rule) = (state.to_owned(), rule.to_owned());
         }
+    }
+    // An idle session whose transcript was read whole and records no turn was cleared or
+    // has just started: nothing is held in its context.
+    if s.state == "idle-ok" && s.file != 0 && s.turn_start == NO_TURN {
+        "context.empty".clone_into(&mut s.rule);
     }
     s.since = prev.since;
     if s.state != prev.state || s.since == 0 {

@@ -61,6 +61,7 @@ const reasons: Record<string, string> = {
   "question.dialog": "The harness asked a question and waits for an answer.",
   "auth.prompt": "The harness is asking someone to sign in.",
   "quota.banner": "The harness reported that its usage limit was reached.",
+  "context.empty": "This session was cleared or has just started: its transcript holds no turn yet.",
   "quota.agy": "Google agy reported in its log that its quota is used up.",
   "mail.unanswered": "This session is idle with messages waiting beyond the configured time limit.",
   "progress.unchanged": "The progress screen repeated without a new usage observation.",
@@ -117,17 +118,22 @@ async function get(path: string, signal?: AbortSignal) {
   const res = await fetch(path, { signal, cache: 'no-store' }); if (!res.ok)
     throw Error(String(res.status)); return res.json();
 }
-function Badge({ s }: {
+// An idle session with an empty context is parked: it was cleared or has just
+// started, and holds nothing from earlier work.
+const isParked = (s: string, rule?: string) => s === 'idle-ok' && rule === 'context.empty';
+const stateName = (s: string, rule?: string) => isParked(s, rule) ? 'Parked' : names[s] || s;
+function Badge({ s, rule }: {
   s: string;
+  rule?: string;
 }) {
   return <span className={'badge ' + band(s)}>
-    <i />{names[s] || s}</span>;
+    <i />{stateName(s, rule)}</span>;
 }
 function Meter({ s }: {
   s: Session;
 }) {
   return <span className="meter">
-    <span title={!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At ? tokens(s.Usage.Tokens) : '—'}</span>
+    <span title={isParked(s.State,s.Rule)?'Empty: no turn yet':!s.Usage.At?noContext:s.Window?tokens(s.Usage.Tokens)+" of "+tokens(s.Window)+" tokens":"Context tokens"}>{s.Usage.At || isParked(s.State,s.Rule) ? tokens(s.Usage.Tokens) : '—'}</span>
     <b>
       <i style={{ width: (s.Window ? Math.min(100, 100 * s.Usage.Tokens / s.Window) : 0) + '%', background: s.State === 'context-heavy' ? 'var(--orange)' : undefined }} />
     </b>
@@ -291,7 +297,7 @@ export default function Board({initial}:{initial:PageData}) {
   const link = (key:string,label:string,icon:React.ReactNode,count?:number,dot?:string) => <a href={'/'+(key||'sessions')} className={'navlink '+((route===key||(key==='repositories'&&isRepo)||(key===''&&!!selected))?'chosen':'')}>{icon}<span>{label}</span>{count!==undefined&&<b>{count}</b>}{dot&&<i className={'dot '+dot} title={'Device status: '+dot}/>}</a>;
   const places=[{title:'Sessions',detail:'Page',href:'/sessions'},{title:'Needs attention',detail:'Page',href:'/attention'},{title:'Repositories',detail:'Page',href:'/repositories'},
     ...(health.split?[{title:'Devices',detail:'Page',href:'/devices'}]:[]),{title:'Settings',detail:'Page · updates, version and releases',href:'/settings/updates'},{title:'Get started',detail:'Page · help and commands',href:'/start'},
-    ...sessions.map(s=>({title:label(s),detail:['Session',names[s.State]||s.State,s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})).map((item,i)=>{const at=checkoutBySession.get(sessions[i].ID);return at?{...item,detail:[item.detail,at.repo,at.branch].filter(Boolean).join(' · ')}:item}),
+    ...sessions.map(s=>({title:label(s),detail:['Session',stateName(s.State,s.Rule),s.CLI,s.Host,s.Usage.Model,s.Name&&s.ID,s.Doing].filter(Boolean).join(' · '),href:sessionURL(s.ID)})).map((item,i)=>{const at=checkoutBySession.get(sessions[i].ID);return at?{...item,detail:[item.detail,at.repo,at.branch].filter(Boolean).join(' · ')}:item}),
     ...(repoBoard?.Repos||[]).map(r=>({title:r.Name,detail:['Repository',r.Slug,...(r.Hosts||[])].join(' · '),href:repositoryURL(r.ID)}))];
   const choose=(v:string)=>{setTheme(v);localStorage.setItem('hd-theme',v)};
   const dark=theme==='Dark'||(theme==='System'&&window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -363,7 +369,7 @@ export default function Board({initial}:{initial:PageData}) {
               const crowded=tools.some(t=>t.group.length>60);
               return tools.map(({tool,group})=><div className="instrument" key={tool}><span>{tool}</span>{crowded
                 ?<div className="shares">{['attention','working','idle-ok','unknown','offline'].map(v=>{const n=group.filter(s=>tabOf(s.State)===v).length,text=tool+': '+n+' '+({attention:'need attention',working:'working','idle-ok':'idle',unknown:'unknown',offline:'offline'} as Record<string,string>)[v];return n?<a key={v} className={v} style={{flexGrow:n}} href={'/sessions?status='+v+'&harness='+harnessKey(tool)} title={text} aria-label={text}/>:null})}</div>
-                :<div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={tabOf(s.State)} title={label(s)+' · '+names[s.State]} aria-label={label(s)+' · '+names[s.State]}/>)}</div>}<small>{group.length}</small></div>);
+                :<div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={tabOf(s.State)} title={label(s)+' · '+stateName(s.State,s.Rule)} aria-label={label(s)+' · '+stateName(s.State,s.Rule)}/>)}</div>}<small>{group.length}</small></div>);
             })()}</div>
             <div className="legend">{[['attention','Needs attention'],['working','Working'],['idle-ok','Idle'],...[['unknown','Unknown'],['offline','Offline']].filter(([v])=>sessions.some(s=>tabOf(s.State)===v))].map(([v,l])=><span key={v}><i className={String(v)}/>{l}</span>)}</div>
           </section>
@@ -400,7 +406,7 @@ export default function Board({initial}:{initial:PageData}) {
                 {checkoutBySession.has(s.ID)&&<a className="rowbranch" title={checkoutBySession.get(s.ID)?.repo+' · '+checkoutBySession.get(s.ID)?.branch} href={repositoryURL(checkoutBySession.get(s.ID)!.id)}>{checkoutBySession.get(s.ID)?.branch}</a>}
               </td>
               <td>
-                <Badge s={s.State} />{why(s)&&<small className="why" title={why(s)![1]}>{why(s)![0]}</small>}<small className="read">{read(s,t)}</small>
+                <Badge s={s.State} rule={s.Rule} />{why(s)&&<small className="why" title={why(s)![1]}>{why(s)![0]}</small>}<small className="read">{read(s,t)}</small>
               </td>
               <td title={runs(s,t).map(([k,v,from])=>k+': '+v+(from?' ('+from+')':'')).join('\n')}>
                 {s.Usage.Model||'—'}{(s.Usage.Model||s.Usage.Effort)&&<small className="read">{s.Usage.Effort?'reasoning '+s.Usage.Effort:'reasoning unknown'}{s.Usage.ModelAt?' · '+age(s.Usage.ModelAt,t)+' old':''}</small>}
@@ -433,17 +439,17 @@ function SessionView({ d, doing, t, checkout }: {
     seen.set(id, n);
     return <div className="transition" key={id + ' ' + n}>
       <time>{clock(h.At)}</time>
-      <Badge s={h.State} />
-      <span>{reasons[h.Rule]||names[h.State]}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
+      <Badge s={h.State} rule={h.Rule} />
+      <span>{reasons[h.Rule]||stateName(h.State,h.Rule)}</span><details><summary>Evidence</summary><code>{h.Rule} · {h.Hash||'—'}</code></details>
     </div>;
   }).reverse();
   const s = d.Session, points = d.Points || []; const max = Math.max(1, s.Window, ...points.map(p => p.Tokens)), first = points[0]?.At || 0, last = points.at(-1)?.At || first; return <>
     <div className="detailmeta">
-      <Badge s={s.State} />{s.CLI} · {s.Host}</div>
-    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : s.Rule==='quota.agy' && s.Resets ? 'Quota used up; it returns '+new Date(s.Resets*1000).toLocaleString()+'.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><details><summary>Evidence</summary><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></details></div><Fingerprint size={32} aria-hidden="true"/></section>
+      <Badge s={s.State} rule={s.Rule} />{s.CLI} · {s.Host}</div>
+    <section className={"diagnosis "+band(s.State)}><div><h2>{s.Rule==='context.threshold' && s.Window>0 ? Math.round(100*s.Usage.Tokens/s.Window)+'% of the context window is in use.' : s.Rule==='quota.agy' && s.Resets ? 'Quota used up; it returns '+new Date(s.Resets*1000).toLocaleString()+'.' : why(s)?.[0] || reasons[s.Rule] || names[s.State]}</h2>{advice[s.State] && <p>{advice[s.State]}</p>}{why(s) && <p>{why(s)![1]}</p>}<p><small>Read from: {read(s,t)}{isParked(s.State,s.Rule)?' · context empty':s.Usage.At?' · context from the transcript, '+age(s.Usage.At,t)+' old':' · context unknown'}{s.Mail?'':' · messages not checked'}</small></p><details><summary>Evidence</summary><p><small>Rule <code>{s.Rule||'none'}</code> · last screen fingerprint <code>{s.Hash||'none'}</code></small></p></details></div><Fingerprint size={32} aria-hidden="true"/></section>
     {doing && <section className="panel setting"><h2>What it is doing</h2><p>{doing}</p></section>}
     <section className="panel setting"><h2>What it runs</h2>{runs(s,t).filter(([,v])=>v!=='unknown').map(([k,v,from])=><p key={k}>{k} · <strong>{v}</strong>{from&&<small> · {from}</small>}</p>)}{runs(s,t).some(([,v])=>v==='unknown')&&<p><small>Unknown: {runs(s,t).filter(([,v])=>v==='unknown').map(([k])=>k.toLowerCase()).join(', ')}.</small></p>}</section>
-    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].filter(([k])=>k!=='Context'||!(s.Window>0&&s.Usage.At>0)/* the chart below says it */).map(([k, v]) => <section key={k}>
+    {checkout}<div className="stats">{[['Time in state', age(s.Since, t)], ['Context', s.Usage.At || isParked(s.State,s.Rule) ? tokens(s.Usage.Tokens) : 'unknown'], ['Unread messages', s.Mail?.Unread ?? 'unknown'], ['Pending messages', s.Mail?.Pending ?? 'unknown']].filter(([k])=>k!=='Context'||!(s.Window>0&&s.Usage.At>0)/* the chart below says it */).map(([k, v]) => <section key={k}>
       <small>{k}</small>
       <strong>{v}</strong>
     </section>)}</div>

@@ -246,6 +246,11 @@ func derive(prev Seat, s Seat, c Config) Seat {
 			s.Rule = "mail.unavailable"
 		}
 	}
+	// An idle session whose transcript was read whole and records no turn was cleared or
+	// has just started: nothing is held in its context.
+	if s.State == "idle-ok" && s.Usage.File != 0 && s.Usage.TurnStart == noTurn {
+		s.Rule = "context.empty"
+	}
 	s.Since = prev.Since
 	if s.State != prev.State || s.Since == 0 {
 		s.Since = s.At

@@ -6,6 +6,7 @@ Dates are UTC. Each version below corresponds to its source tag. The collector, 
 
 - Registering a session, following tmux and remembering where a session is now leave alone an inventory that gives a name twice in one object. A rewrite could drop rows, and following such a file could crash the collector.
 - The Rust census crate can lock an inventory and replace it, keeping who may read it. Nothing runs it yet.
+- An idle session that was cleared or has just started shows **Parked**, apart from idle sessions that still hold context. It is told from its transcript, for Claude Code and Codex.
 - The upgrade command and the Settings job check a release against `/etc/ac.zeo/trust/release-trust.pub`, the key ZEO products share, and read `/etc/harnessdoctor/release-trust.pub` only where that one is absent. Install the job again to get this.
 
 ## 0.6.7 · 30 December 2026
