@@ -110,6 +110,7 @@ The list of sessions is fixed at registration. A collector can instead [follow i
 - [Using Harnessdoctor](docs/using.md): registration, repositories, page addresses, API and building
 - [Run a server](DEPLOYMENT.md): first claim, credentials and upgrades
 - [Agent onboarding](AGENTS.md)
+- [Maintaining](docs/maintaining.md): the rules a change has to meet
 - [What has been verified, and what is still open](ACCEPTANCE.md)
 - [Changelog](CHANGELOG.md)
 
