@@ -2,6 +2,10 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+- Registering a session, following tmux and remembering where a session is now leave alone an inventory that gives a name twice in one object. A rewrite could drop rows, and following such a file could crash the collector.
+
 ## 0.6.7 · 30 December 2026
 
 ### Changed
