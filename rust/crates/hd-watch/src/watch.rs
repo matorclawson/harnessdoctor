@@ -643,6 +643,7 @@ mod tests {
             }
         }
         let per_round = t.elapsed() / 3;
+        eprintln!("100-screen average per round {per_round:?}");
         // The rule is 5 ms a round in a release build; a debug build is held to a
         // looser bound, so that this fails on a slow loop and not on a slow compiler.
         let limit = if cfg!(debug_assertions) {

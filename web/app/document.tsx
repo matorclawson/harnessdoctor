@@ -1,4 +1,5 @@
 'use client';
+import {SignIn} from './owner';
 import {useEffect,useState} from 'react';
 import Board, {type PageData} from './board';
 import {sessionURL,repositoryURL} from './urls';
@@ -20,6 +21,6 @@ export default function Document(){
  useEffect(()=>{if(migrateBookmark())return;
  const el=document.getElementById('hd-data');if(el)setData(JSON.parse(el.textContent||'null'));
  },[]);
- if(data)return <Board initial={data}/>;
+ if(data&&['login','setup','login/reset'].includes(data.route))return <SignIn setup={data.route==='setup'} reset={data.route==='login/reset'} oidc={!!(data as PageData & {oidc?:boolean}).oidc}/>;if(data)return <Board initial={data}/>;
  return <div suppressHydrationWarning dangerouslySetInnerHTML={{__html:'<!--HD_DOCUMENT-->'}}/>;
 }

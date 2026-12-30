@@ -101,13 +101,36 @@ fn read(pane: &mut Swept, rules: &[Rule], screen: &[u8]) {
 /// Reads the screens of one sequence, and each by itself where that failed: one
 /// pane that has gone ends the whole sequence.
 fn capture(
+    pipe: &mut Pipe<'_>,
     tmux: &Tmux,
     rules: &[Rule],
     taken: &mut Taken,
     ids: &[String],
     marker: &str,
+    refine: &dyn Fn(&mut Swept, &[u8]),
     until: Instant,
 ) {
+    if let Some(screens) = pipe(ids, until).filter(|s| s.len() == ids.len()) {
+        // Reuse only pure screen facts inside this batch. Process evidence is per pane.
+        let mut facts = std::collections::HashMap::new();
+        for (id, bytes) in ids.iter().zip(&screens) {
+            if let Some(p) = taken.panes.get_mut(id) {
+                let entry = facts.entry(bytes.as_slice()).or_insert_with(|| {
+                    read(p, rules, bytes);
+                    (
+                        p.pane.state.clone(),
+                        p.pane.rule.clone(),
+                        p.pane.hash.clone(),
+                        p.agy.clone(),
+                        p.codex.clone(),
+                    )
+                });
+                (p.pane.state, p.pane.rule, p.pane.hash, p.agy, p.codex) = entry.clone();
+                refine(p, bytes);
+            }
+        }
+        return;
+    }
     let labels: Vec<String> = (0..ids.len()).map(|n| format!("{marker}{n}")).collect();
     let mut args: Vec<&str> = Vec::new();
     for (label, id) in labels.iter().zip(ids) {
@@ -127,7 +150,10 @@ fn capture(
                 continue;
             };
             match result {
-                Ok(screen) => read(pane, rules, &screen),
+                Ok(screen) => {
+                    read(pane, rules, &screen);
+                    refine(pane, &screen)
+                }
                 Err(failure) => {
                     let in_time = Instant::now() < until;
                     if in_time && matches!(failure, Failure::TimedOut) {
@@ -160,6 +186,7 @@ fn capture(
             .and_then(|id| taken.panes.get_mut(id));
         if let Some(pane) = pane {
             read(pane, rules, &segment[end + 1..]);
+            refine(pane, &segment[end + 1..]);
         }
     }
 }
@@ -181,7 +208,31 @@ pub fn take(
     wanted: impl FnOnce(&str, &BTreeMap<String, Swept>) -> Vec<String>,
     until: Instant,
 ) -> Result<Taken, Refused> {
-    let (server, panes) = list(tmux, until)?;
+    take_with(tmux, rules, wanted, until, &|_, _| {})
+}
+pub fn take_with(
+    tmux: &Tmux,
+    rules: &[Rule],
+    wanted: impl FnOnce(&str, &BTreeMap<String, Swept>) -> Vec<String>,
+    until: Instant,
+    refine: &dyn Fn(&mut Swept, &[u8]),
+) -> Result<Taken, Refused> {
+    take_via(tmux, rules, wanted, until, refine, &mut |_, _| None)
+}
+pub type Pipe<'a> = dyn FnMut(&[String], Instant) -> Option<Vec<Vec<u8>>> + 'a;
+pub fn take_via(
+    tmux: &Tmux,
+    rules: &[Rule],
+    wanted: impl FnOnce(&str, &BTreeMap<String, Swept>) -> Vec<String>,
+    until: Instant,
+    refine: &dyn Fn(&mut Swept, &[u8]),
+    pipe: &mut Pipe<'_>,
+) -> Result<Taken, Refused> {
+    let (server, panes) =
+        match pipe(&[], until).and_then(|data| data.first().map(|d| sweep::parse(d))) {
+            Some(pair) if !pair.1.is_empty() => pair,
+            _ => list(tmux, until)?,
+        };
     let ids = wanted(&server, &panes);
     let mut taken = Taken {
         server,
@@ -203,13 +254,17 @@ pub fn take(
         args += if sequence.is_empty() { 8 } else { 9 };
         sequence.push(id);
         if args >= SEQUENCE {
-            capture(tmux, rules, &mut taken, &sequence, &marker, until);
+            capture(
+                pipe, tmux, rules, &mut taken, &sequence, &marker, refine, until,
+            );
             sequence.clear();
             args = 0;
         }
     }
     if !sequence.is_empty() {
-        capture(tmux, rules, &mut taken, &sequence, &marker, until);
+        capture(
+            pipe, tmux, rules, &mut taken, &sequence, &marker, refine, until,
+        );
     }
     Ok(taken)
 }

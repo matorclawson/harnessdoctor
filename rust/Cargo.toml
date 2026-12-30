@@ -1,9 +1,6 @@
-# The Rust port of Harnessdoctor, row by row. Each row passes the cases in
-# contracts/v1 byte for byte; the Go program ships until a whole process type
-# has passed all of its rows. See README.md.
 [workspace]
 resolver = "2"
-members = ["crates/census", "crates/github", "crates/hd-watch", "crates/passkey", "crates/release", "crates/state"]
+members = ["crates/hd-darwin", "crates/hd-journal", "crates/engine", "crates/census", "crates/github", "crates/hd-watch", "crates/passkey", "crates/release", "crates/state"]
 
 [workspace.package]
 version = "0.0.0"

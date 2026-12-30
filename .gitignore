@@ -10,3 +10,4 @@
 /config/*.json.lock
 /dist/
 /rust/target/
+*.key

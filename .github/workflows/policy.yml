@@ -1,0 +1,13 @@
+name: Harnessdoctor source policy
+on: [pull_request, push]
+permissions:
+  contents: read
+jobs:
+  policy:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, ac-zeo-runner, isolated-pr, ephemeral]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: make verify

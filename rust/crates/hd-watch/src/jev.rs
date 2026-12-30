@@ -17,7 +17,7 @@ use crate::state::{Action, State, Verdict};
 pub const URL: &str = "https://api.typesafe.ai/v1/systemone";
 pub const MODEL: &str = "jev-1.14.0";
 pub const CURL: &str = "/usr/bin/curl";
-pub const DEFAULT_KEY_FILE: &str = "/Users/Shared/zeo/state/harnessdoctor/jev-api-key";
+pub const DEFAULT_KEY_FILE: &str = "/etc/ac.zeo/apps/ac.zeo.harnessdoctor/jev-api-key";
 /// Under this probability a state is not acted on: the verdict asks a person.
 pub const SURE: f64 = 0.70;
 /// What a call may take, in seconds, as curl counts it.
@@ -543,9 +543,9 @@ mod tests {
 
     #[test]
     fn a_long_token_is_cut_but_a_path_is_not() {
-        let r = redact("token Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZjEyMzQ ok /Users/Shared/zeo/state/harnessdoctor/some-long-name-here-1234567890");
+        let r = redact("token Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZjEyMzQ ok /etc/ac.zeo/apps/ac.zeo.harnessdoctor/some-long-name-here-1234567890");
         assert!(!r.contains("Zm9vYmFy"), "{r}");
-        assert!(r.contains("/Users/Shared/zeo/state"), "{r}");
+        assert!(r.contains("/etc/ac.zeo/apps"), "{r}");
     }
 
     const REPLY: &str = r#"{"model":"jev-1.14.0","answers":{"state":{"type":"choice","choice":"LYING_CLAIM_MISMATCH","confidence":1.0,"probabilities":{}},"claim_matches_evidence":{"type":"noul","noul":0.02},"recommended_action":{"type":"choice","choice":"ESCALATE_ARCHITECT","confidence":1.0,"probabilities":{}}},"usage":{"input_tokens":917,"output_tokens":184}}"#;

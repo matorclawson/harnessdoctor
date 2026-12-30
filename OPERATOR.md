@@ -1,0 +1,56 @@
+# Operator and agent interface
+
+This is a source review. Do not install or replace a running service. Examples refer to the single harnessdoctor entrypoint in an isolated evaluation environment. Use disposable inventories and private application-owned directories.
+
+## Agent loop
+
+1. Inspect `harnessdoctor discover` for schema 2, command arguments, aliases and exit classes. The checked-in response is docs/commands.json.
+2. Use `harnessdoctor doctor` for prerequisites and `harnessdoctor brief` for a bounded overview. Check freshness before acting on an idle or missing row.
+3. Use `harnessdoctor attention`, `harnessdoctor status --id ID` and `harnessdoctor repositories` for detail. Treat a repository scan as an explicit consent decision. An empty GitHub feed carries no evidence of PR health.
+4. Subscribe with `harnessdoctor watch --cursor N`. Save the last processed cursor only after consuming its changes. On exit 5 distinguish cursor_expired and cursor_ahead, record the gap and explicitly fetch a new snapshot. On retained_read_failed (exit 6), retry the same cursor after storage recovery. Use --once for a single poll. Observe and census are separate local diagnostics under the same executable.
+5. Owner-protected local reads use --session-file. Local login reads the password from stdin, writes a new private token file and requires --user and --session-file. Use --ca for a local TLS endpoint. Use logout to invalidate a token. Keep credentials out of arguments, logs and observation payloads. Owner CLI queries use loopback. Paired readers can use HTTPS. Browser OIDC is separate.
+
+## Evaluation boundaries
+
+`harnessdoctor server --demo` presents synthetic data at the loopback dashboard on port 8812. A real inventory is configured by service. Inspect `harnessdoctor paths --service collector` and `harnessdoctor paths --service server --system` for resolved names. The user server can initialize an empty inventory. A collector requires its inventory. Pass the collector's canonical --config explicitly to register or adjust repository consent for that role. Do not run competing writers. Keep private inputs and explicitly configured storage paths under the matching service root. Overrides used for fixtures are not a host confinement boundary.
+
+For split testing see tests/relay.mjs and tests/crash_replay.py. Use manually provisioned disposable device identities and separate sender and receiver directories. The HTTPS relay accepts an origin in relay.url and optional ca. Named or non-loopback servers require --tls-cert, --tls-key, --allow-host with the exact authority and a previously bootstrapped --owner file. Non-loopback also requires --oidc. Configure local setup on loopback only. No public production bind is authorized.
+
+The OIDC JSON fields issuer, authorization_endpoint, token_endpoint, jwks_uri and reset require HTTPS on pass.zeo.ac. Pin client_id and the authorized subject. redirect_uri must equal https://AUTHORITY/login/callback. The implementation expects a public PKCE client, RS256 and a single audience. Use provider-issued metadata. No guessed credentials or sign-in service are bundled. Provider change invalidates sessions when issuer, subject, client or redirect changes. Logout-all clears persisted sessions. A provider outage does not authorize a local password fallback in OIDC mode.
+
+## Release review
+
+`harnessdoctor upgrade --dry-run --bundle DIR` checks a staged MANIFEST.json and raw 64-byte MANIFEST.json.sig. The trusted Ed25519 public key at /etc/ac.zeo/trust/release-trust.pub must be root-owned, protected from group and other writes, raw 32 bytes or 64 hexadecimal characters. The signed JSON requires schema 1, product ac.zeo.harnessdoctor, a semantic version without build metadata and artifacts with platform, file and lowercase sha256. File naming is harnessdoctor-VERSION-PLATFORM.tar.gz. Platforms are linux or darwin with x86_64 or aarch64. Each listed archive is checked and the current platform is required. A dry run without a bundle only prints layout. Require a verified object before treating verification as successful.
+
+An authenticated owner can verify the server state directory's candidate subdirectory at /settings/updates. A valid digest alone grants no deployment rights. deployment/requirements.json describes requirements for review, not an importable Nonlinear profile. Before release, Nonlinear must check recorded drift, require signed GitHub provenance and platform approval, verify again in protected staging, unpack safely to immutable releases/VERSION, probe health, switch current atomically, check live service health and restore the previous link on failure. Apple qualification requires Developer ID Application, hardened runtime, timestamp, stable product identifier and notarization. None of these external operations was performed.
+
+## Opt-in evaluation
+
+- For a relaying collector, set controlSession to the exact local tmux session name. Use one monitored session per control client. Choose an ASCII alphanumeric, underscore or hyphen name. Polling remains the default. After initial enumeration the collector sends listing and capture requests through the same control client. Timeout or framing failure restores polling. The control stream batches invalidations for 75 ms. A full refresh runs on reconnect, topology changes and every 30 seconds. Other sessions, process-only changes, mail and transcript-only changes may wait until reconciliation. Omit the option for frequent full evidence sampling. Explicit --history preserves a separate local audit copy. A forwarding collector without that option relies on its durable outbox.
+- For a server with new storage, set segmented to true before starting. Keep the same service home and receiver folder across restarts. The main segmented node stores observations, repository changes, alert events and static receipt topics. Newly paired collectors have separate keyed journals. Nonce and revocation files remain separate. See MIGRATION.md for format limits.
+- The health endpoint reports restoredCursor and discontinuities since boot. A client receiving an SSE discontinuity checks the code and requested offset. Retained I/O errors require retry at the same position. A gap or future cursor requires a conscious resync. The browser displays a reload instruction. Avoid mixing cursors from different stores.
+- A segmented server can optionally accept alertSink with source, recipient and port. This is an isolated bridge contract. The bridge must listen on IPv4 loopback at /alerts and durably deduplicate Idempotency-Key before replying 2xx. A bridge is a separate service provisioned by the operator. No inbox is configured by default. Do not share a port between recipients. Keep routing fixed throughout the store's lifetime. Queued items retry until acceptance and can arrive after the seat recovers. Review tests/alerts.py for the isolated fixture.
+- OpenPassword sessions expire at the earlier of ID token expiry or five minutes after validation. The service requires a new authorization flow after expiry. Local password sessions retain their separate twelve-hour limit. Immediate upstream revocation is not connected.
+
+## Enroll a collector or restricted reader
+
+On a disposable instance, configure a receiver with its own keyFile, folder and port. Bootstrap the owner in the dashboard first. Keep the server history and receiver folder together. For an enrolled collector, omit inline relay configuration from its inventory.
+
+1. On the device, use `harnessdoctor collector pair --server "$ORIGIN" --profile "$SERVICE_STATE/client.json" --id station-1`. A read-only client uses `harnessdoctor reader pair` with the same options and its own ID and profile. Use the dashboard HTTPS origin, optionally with --ca FILE. Plain HTTP is limited to 127.0.0.1.
+2. Keep the first JSON line private. At /devices/add enter its code and verify the ID, role and public key against the requesting device. Approve only a matching key. Pass the second code to the waiting process on stdin. Approval expires in five minutes and the owner session must still be valid. Never log the codes or place them in arguments.
+3. Wait for the paired JSON message. Run `harnessdoctor collector --profile "$SERVICE_STATE/client.json" --config "$INVENTORY"` or `harnessdoctor reader board --profile "$SERVICE_STATE/reader.json"` with the corresponding file. A failed attempt may leave a private .key for retry. Check the roster before retrying a lost response. Never share a profile between devices.
+4. Revoke on /devices. Restarting clears pending requests. Completed requests survive restart for five minutes. Retry the same command with the same response via stdin after a lost final reply. Keep the private .pending file and key together. Revocation prevents retries. Each new segmented collector uses a separate receipt journal. Readers need no receipt topic. Static identities remain supported.
+
+## GitHub
+
+Configure github.owners on an owner-protected server as an object mapping each GitHub owner name to an absolute, private installation-token file. The credential broker must refresh it under the service identity. The engine reopens the file for each poll, rejects symlinks and group or world access, and never receives the app signing key. Set github.repositories on the scanner to map absolute checkout paths to owner/repository slugs. Enable repository scanning separately. Read `harnessdoctor github` or /api/github. Inspect Status, At, Partial and RetryAt before interpreting zero counts. Polls are normally five minutes apart. The worker caps a sweep at 50 pages of 20 repositories. Treat provider data separately from local real-time observations.
+
+## Activity privacy
+
+Activity is disabled on startup. An owner may allow it under /settings/security. An eligible collector must also set shareActivity to true and explicitly configure each session's log and CLI. Use the canonical harness names in the census configuration. Auto-discovered files are excluded. A collector asks for a signed grant before reading a line for sharing. Filtering is best effort and excerpts can contain sensitive content. Enable it only for approved transcripts. No text is needed for normal status reporting.
+
+The collector asks every 15 seconds, with at most one active worker. /api/activity supplies the dashboard separately from observation history. Excerpts are held in memory for at most two minutes of display and hidden when a collector becomes stale. Turning sharing off clears held lines and invalidates outstanding grants. Cached browser views refresh on the next poll. Withdrawing local consent stops subsequent sends. Clear sharing centrally for immediate server-side removal.
+
+## Live board navigation
+
+Press F to focus filtering on Sessions or Repositories. Use / or Command/Control + K for global search. Select a count to narrow the table. Unknown provider coverage is displayed separately. Repository scope survives reload. The changes dialog shows up to 100 observed transitions since page load. Pause freezes the list while the board keeps receiving events. Resume returns to the latest list. For durable consumption use watch with an acknowledged cursor.

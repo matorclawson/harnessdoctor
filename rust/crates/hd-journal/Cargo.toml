@@ -1,0 +1,12 @@
+[package]
+name="hd-journal"
+version.workspace=true
+edition.workspace=true
+license.workspace=true
+[dependencies]
+dostoevsky-core={path="../../../vendor/dostoevsky/dostoevsky-core"}
+rustix={version="1",features=["fs"]}
+serde_json="1"
+time={version="0.3",features=["formatting","parsing"]}
+[lints]
+workspace=true

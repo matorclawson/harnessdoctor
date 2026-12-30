@@ -1,6 +1,13 @@
 # Harnessdoctor changelog
 
-Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
+Dates are UTC. Historical entries describe their respective source versions.
+
+## 0.7.0-alpha.7 · d719 · Source candidate
+
+- Consolidated the collector, monitor, agent CLI and repository telemetry in Rust under one harnessdoctor executable with native Dostoevsky storage.
+- Preserved the TypeScript dashboard and added live transitions, session filtering and repository scopes.
+- Added migration checks, signed bundle verification and a managed qualification gate. Production activation stays blocked.
+- See [the runner handoff](docs/Harnessdoctor-Runner-Handoff-d719.md) for prior iterations, compatibility gaps and platform tests. The original Unreleased notes below refer to the previous source tree.
 
 ## Unreleased
 

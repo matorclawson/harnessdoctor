@@ -8,8 +8,8 @@ dependency, and it takes no outside crates, so it can be folded into another
 program as a library (`hd_watch`) without a rewrite.
 
 ```
-hd-watch watch [--interval 300s] [--classifier ollama|jev] [--jev-seat NAME]... [--ollama-url URL --model NAME] [--out FILE] [--once]
-hd-watch fleet-status --json [--classifier ollama|jev] [--jev-seat NAME]... [--ollama-url URL --model NAME]
+harnessdoctor observe [--interval 300s] [--classifier ollama|jev] [--jev-seat NAME]... [--ollama-url URL --model NAME] [--out FILE] [--once]
+harnessdoctor fleet --json [--classifier ollama|jev] [--jev-seat NAME]... [--ollama-url URL --model NAME]
 ```
 
 Three tiers, cheapest first:
@@ -67,7 +67,7 @@ like a secret cut out. The seat's name and the last commit's subject, which a se
 can write, are **not** sent. The secret filter is a best-effort pattern match: it will miss a
 secret it does not recognise, so name only seats whose last screenful you would send to that
 service. The key is read from the file named by `JEV_API_KEY_FILE` (default
-`/Users/Shared/zeo/state/harnessdoctor/jev-api-key`, mode 0600) and handed to curl on its standard
+`/etc/ac.zeo/apps/ac.zeo.harnessdoctor/jev-api-key`, mode 0600) and handed to curl on its standard
 input, never on a command line or in the environment. Each request has one deadline of at most
 10 seconds, and an answer is used only for the snapshot it was asked about.
 

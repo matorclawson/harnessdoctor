@@ -641,3 +641,53 @@ mod tests {
         assert!(matches!(got, Err(Failure::TimedOut)));
     }
 }
+
+/// Same process ownership and sampling as the comparison command.
+pub fn table(until: Instant) -> Option<Vec<Process>> {
+    let uid = own_account(until)?;
+    Some(join_processes(
+        &process_rows("comm", until).ok()?,
+        &process_rows("args", until).ok()?,
+        uid.to_string().as_bytes(),
+    ))
+}
+
+pub fn bounded(command: &mut Command, until: Instant) -> Option<Vec<u8>> {
+    output(command, until).ok()
+}
+
+pub fn transcripts_for(
+    rows: &[crate::follow::Entry],
+    seen: &crate::observe::Observed,
+    settings: &crate::inventory::Logs,
+    table: &[Process],
+    until: Instant,
+) -> BTreeMap<String, crate::logs::Figure> {
+    let Some(own) = own_account(until) else {
+        return BTreeMap::new();
+    };
+    let home = std::env::var_os("HOME").unwrap_or_else(|| "/dev/null".into());
+    figures(
+        rows,
+        seen,
+        settings,
+        table,
+        &Account {
+            home: Path::new(&home),
+            id: own,
+        },
+        |pids| {
+            let pids: Vec<String> = pids.iter().map(i64::to_string).collect();
+            process_starts(&pids.join(","), until)
+        },
+        |pids| {
+            open_files(pids, until)
+                .into_iter()
+                .map(|(pid, files)| {
+                    let paths = files.iter().map(|f| PathBuf::from(OsStr::from_bytes(f)));
+                    (pid, paths.collect())
+                })
+                .collect()
+        },
+    )
+}

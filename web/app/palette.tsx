@@ -3,7 +3,7 @@ import {Search} from 'lucide-react';
 import {useEffect, useRef, useState} from 'react';
 import {rank, type Item} from './fuzzy';
 
-const keys: [string, string][] = [['⌘K, Ctrl+K or /', 'Search and jump'], ['↑ and ↓', 'Choose a result'], ['Enter', 'Open it'], ['Esc', 'Close'], ['?', 'Show these shortcuts']];
+const keys: [string, string][] = [['⌘K, Ctrl+K or /', 'Search and jump'], ['↑ and ↓', 'Choose a result'], ['Enter', 'Open it'], ['Esc', 'Close'], ['F','Filter sessions or repositories'],['?', 'Show these shortcuts']];
 
 /** The search dialog and its trigger. A native modal dialog keeps focus inside and gives it back on closing. */
 export default function Palette({items}: {items: Item[]}) {

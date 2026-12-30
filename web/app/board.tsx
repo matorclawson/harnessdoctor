@@ -1,11 +1,13 @@
 'use client';
 import {band,inTab,tabOf} from './tabs';
+import {Management} from './owner';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
+import {TransitionLog,type Transition} from './telemetry';
 import Palette from './palette';
 import { Repositories, SessionRepo, useRepositories, Worktree, type RepositoryBoard } from './repositories';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderGit2, Asterisk, Terminal, Fingerprint, Activity, ArrowDownUp, ArrowUpRight, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
+import { FolderGit2, Asterisk, Terminal, Fingerprint, Activity, ArrowDownUp, ArrowUpRight, Search, Check, ChevronRight, Layers3, Menu, Monitor, Moon, Radio, Settings2, SlidersHorizontal, Sun } from 'lucide-react';
 // The name people know a session by. Its ID, and so its address, stays with its pane.
 const label = (s: {ID: string; Name?: string}) => s.Name || s.ID;
 type Session = {
@@ -140,7 +142,7 @@ function Meter({ s }: {
   </span>;
 }
 const focusOpener = () => document.querySelector<HTMLButtonElement>('.mobilehead button')?.focus();
-export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;preAgyCollector?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;github?:string;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
+export type PageData={route:string;tree:string;repo:string;title:string;sessions:Session[];health:{activityAvailable?:boolean;collectors?:number;devices?:string;release?:string;upgraded?:string;collectorVersion?:string;preAgyCollector?:boolean;recovery?:string;conflicts?:string[]|null;stale?:string[]|null;split?:boolean;github?:string;demo:boolean;version:string};detail:Detail|null;repos:RepositoryBoard;cursor:number};
 export default function Board({initial}:{initial:PageData}) {
   const route=initial.route;
   const sortLabels:Record<string,string>={priority:'Priority',age:'Oldest state',context:'Context',name:'Session name',active:'Last active'};
@@ -149,7 +151,26 @@ export default function Board({initial}:{initial:PageData}) {
   const columns:Record<string,string>={'Session / harness':'Session name',State:'Priority','In state':'Oldest state',Context:'Context','Last active':'Last active'};
   const harnessKey=(s:string)=>s.toLowerCase().replaceAll(' ','-');
   const params=new URLSearchParams(window.location.search);
-  const [sessions,setSessions]=useState(initial.sessions), [health,setHealth]=useState(initial.health),[status,setStatus]=useState('Connected'),[detail,setDetail]=useState(initial.detail),[detailError,setDetailError]=useState(false);
+  const [changes,setChanges]=useState<Transition[]>([]);
+  const [position,setPosition]=useState(initial.cursor);
+  const quickSearch=useRef<HTMLInputElement>(null);
+  const [observations,setSessions]=useState(initial.sessions), [health,setHealth]=useState(initial.health),[status,setStatus]=useState('Connected'),[detail,setDetail]=useState(initial.detail),[detailError,setDetailError]=useState(false);
+  const [lines,setLines]=useState<Record<string,string>>({});
+  useEffect(()=>{
+    if(!health.activityAvailable)return;
+    let active=true,timer:number;
+    async function refresh(){
+      try{
+        const r=await fetch('/api/activity',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+        const data=r.ok?await r.json():null;
+        if(active)setLines(data?.on?data.lines:{});
+      }catch{if(active)setLines({})}
+      if(active)timer=window.setTimeout(refresh,5000);
+    }
+    void refresh();
+    return ()=>{active=false;clearTimeout(timer)};
+  },[health.activityAvailable]);
+  const sessions=useMemo(()=>observations.map(s=>lines[s.ID]?{...s,Doing:lines[s.ID]}:s),[observations,lines]);
   // When the monitor last answered. While it is away, what is on screen is this old.
   const [heard,setHeard]=useState(0);
   // Unknown for a reason of its own. A tmux that cannot be read is said per host.
@@ -194,6 +215,9 @@ export default function Board({initial}:{initial:PageData}) {
   const isRepo=route==="repositories"||route.startsWith("repository/")||route==="worktree";
   useEffect(() => {
     document.title=initial.title+" · Harnessdoctor"; const saved = localStorage.getItem('hd-theme') || 'Light'; setTheme(saved); setTime(Math.floor(Date.now() / 1000)); const tick = setInterval(() => setTime(Math.floor(Date.now() / 1000)), 1000); function key(ev: KeyboardEvent) {
+      if(ev.key==='f'&&!ev.metaKey&&!ev.ctrlKey&&!ev.altKey&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,textarea,select,[contenteditable]')&&(quickSearch.current||document.querySelector('.quick-find input'))){
+       ev.preventDefault();const input=quickSearch.current??document.querySelector<HTMLInputElement>('.quick-find input');input?.focus();input?.select();
+      }
       if (ev.key === 'Escape') {
         // Focus that was in the drawer or on its scrim goes back to the button that opened it.
         if (document.activeElement?.closest('aside.open, .scrim')) focusOpener();
@@ -205,48 +229,59 @@ export default function Board({initial}:{initial:PageData}) {
    const apply=()=>{document.documentElement.dataset.zeoTheme=theme==='Dark'||(theme==='System'&&system.matches)?'dark':'light'};
    apply();system.addEventListener('change',apply);return()=>system.removeEventListener('change',apply);
   },[theme]);
-  useEffect(() => {
-    const c = new AbortController(); async function run() {
-      let refreshed=0; let cursor: number | undefined=initial.cursor; setHeard(Date.now()); while (!c.signal.aborted) {
-        try {
-          if (cursor === undefined || (initial.health.split && Date.now()-refreshed>=10000)) {
-            setHealth(await get('/api/health', within(c.signal, 15000))); refreshed=Date.now();
-            const b = await get('/api/sessions', within(c.signal, 15000));
-            setSessions(b.sessions);
-            cursor = b.cursor;
-            setHeard(Date.now());
-          }
-          // The server holds a watch for 20 seconds at most. One that says nothing for longer is lost,
-          // and only one that answers clears the warning: the snapshot alone does not show the feed works.
-          const v = await get('/api/watch?cursor=' + cursor, within(c.signal, 35000));
-          setStatus('Connected');
-          setHeard(Date.now());
-          cursor = v.cursor;
-          if (v.changes?.length)
-            setSessions(prev => {
-              const byId = new Map(prev.map(s => [s.ID, s])); for (const s of v.changes) {
-                if (s.State === "retired")
-                  byId.delete(s.ID);
-                else
-                  byId.set(s.ID, s);
-              } return [...byId.values()];
-            });
+  useEffect(()=>{
+    const controller=new AbortController(),signal=controller.signal;
+    let cursor=initial.cursor,es:EventSource|undefined;
+    const rows=new Map(initial.sessions.map(s=>[s.ID,s]));
+    const accept=(v:{cursor:number,changes?:Session[]})=>{
+      if(signal.aborted)return;
+      cursor=v.cursor;setStatus('Connected');setHeard(Date.now());
+      if(!v.changes?.length)return;
+      const delta:Transition[]=[];
+      v.changes.forEach((s,index)=>{
+        const previous=rows.get(s.ID);
+        if(!previous||previous.State!==s.State||previous.Rule!==s.Rule){
+          delta.push({id:s.ID,name:label(s.Name?s:previous??s),previous:previous?stateName(previous.State,previous.Rule):'New',next:s.State==='retired'?'Retired':stateName(s.State,s.Rule),at:s.At,source:s.FlagSource||'',position:v.cursor-v.changes!.length+index+1});
         }
-        catch (e) {
-          if (c.signal.aborted)
-            return;
-          // The session ended: sign in again and come back to this page.
-          if (e instanceof Error && e.message === '401') {
-            location.assign('/login?next=' + encodeURIComponent(location.pathname + location.search));
-            return;
-          }
-          setStatus('Reconnecting');
-          cursor = undefined;
-          await new Promise(r => setTimeout(r, 1200));
+        if(s.State==='retired')rows.delete(s.ID);else rows.set(s.ID,s);
+      });
+      setPosition(cursor);
+      if(delta.length){delta.reverse();setChanges(old=>delta.concat(old).slice(0,100))}
+      setSessions([...rows.values()]);
+    };
+    const recover=async()=>{
+      es?.close();
+      while(!signal.aborted){
+        try{
+          const v=await get('/api/watch?cursor='+cursor,within(signal,35000));
+          accept(v);if('EventSource' in window){open();return}
+        }catch(e){
+          if(signal.aborted)return;
+          if(e instanceof Error&&e.message==='401'){location.assign('/login?next='+encodeURIComponent(location.pathname+location.search));return}
+          if(e instanceof Error&&['410','409','503'].includes(e.message)){
+            setStatus(e.message==='503'?'History unavailable · retrying':'History gap · reload to resync');
+            if(e.message!=='503')return;
+          }else setStatus('Reconnecting');await new Promise(r=>setTimeout(r,1200));
         }
       }
-    } void run(); return () => c.abort();
-  }, []);
+    };
+    function open(){
+      if(signal.aborted)return;
+      es=new EventSource('/api/stream?cursor='+cursor);
+      es.onmessage=e=>accept(JSON.parse(e.data));
+      es.addEventListener('discontinuity',e=>{
+        es?.close();
+        const failure=JSON.parse(e.data);
+        if(failure.code==='retained_read_failed'){setStatus('History unavailable · retrying');void recover()}
+        else setStatus('History gap · reload to resync');
+      });
+      es.onerror=()=>{setStatus('Reconnecting');void recover()};
+    }
+    setHeard(Date.now());
+    if('EventSource' in window)open();else void recover();
+    const timer=setInterval(async()=>{try{const h=await get('/api/health',within(signal,8000));if(!signal.aborted){setHealth(h);if(es?.readyState===1 && h.cursor===cursor){setStatus("Connected");setHeard(Date.now())}}}catch{if(!signal.aborted)setStatus('Reconnecting')}},10000);
+    return()=>{clearInterval(timer);controller.abort();es?.close()};
+  },[]);
   const selected = route.startsWith('session/') ? route.slice(8) : route.startsWith('seat/') ? route.slice(5) : '';
   const current = sessions.find(s => s.ID === selected);
   // The repository inventory has a feed of its own, which can fail alone.
@@ -284,7 +319,7 @@ export default function Board({initial}:{initial:PageData}) {
   const reasonPills=([...new Set([...harnessAttention.map(s=>s.State),...(filter in advice?[filter]:[])])].map(v=>[v,names[v],harnessAttention.filter(s=>s.State===v).length] as [string,string,number]).sort((a,b)=>b[2]-a[2]||a[1].localeCompare(b[1])))
     .concat(!focus&&(harnessStuck.length>0||filter==='stuck')?[['stuck','Screen not recognized',harnessStuck.length]]:[]);
   function reset() { setQuery(''); setFilter('all'); setCli('All harnesses'); }
-  const where = route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs attention' : 'Sessions';
+  const where = route==='devices'?'Devices':route==='start'?'Get started':isRepo ? 'Repositories' : route === 'settings' ? 'Settings' : selected ? 'Session details' : focus ? 'Needs attention' : 'Sessions';
   // The trail follows the address: each parent is a link, and the last names what is open.
   const openRepo = repoBoard?.Repos?.find(r => r.ID === (route==='worktree' ? initial.repo : route.slice(11)));
   const trail: [string, string?][] = selected ? [['Sessions','/sessions'],[current ? label(current) : selected]]
@@ -335,15 +370,7 @@ export default function Board({initial}:{initial:PageData}) {
         </div>
       </header>
       {lost && <p className="lostnote" role="alert"><strong>{status==='Connected'?'Repository inventory is not updating.':'Connection lost.'}</strong> What is shown may be out of date{status!=='Connected'&&heard>0&&<>: the monitor last answered at {new Date(heard).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</>}. Trying again.</p>}
-      <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route === 'settings' ? <>
-        <h1>Settings</h1>
-        <section className="panel setting">
-          <h2>About</h2>
-          <p>Version {health.version || '—'}{health.collectorVersion && <> · Newest collector {health.collectorVersion}</>} · Dostoevsky · {health.demo ? 'Demo sessions' : 'Host observation'}</p>
-          <p>Release checksum <code>{health.release || 'not recorded'}</code></p>
-          <p>Last upgrade · {health.upgraded || 'none recorded'}</p>
-        </section>
-      </> : selected ? <>
+      <div className="content">{route==="start"?<Start demo={health.demo} split={health.split}/>:route==="worktree"?<Worktree board={repoBoard} id={initial.repo} treeID={initial.tree} demo={health.demo} shown={shown}/>:isRepo?<Repositories board={repoBoard} id={route.startsWith('repository/')?route.slice(11):''} demo={health.demo} offline={repoOffline} shown={shown} seats={sessions} github={health.github}/>:route==='settings'||route==='devices'?<Management devices={route==='devices'} health={health}/> : selected ? <>
         <h1 title={current?label(current):selected}>{current?label(current):selected}</h1>{detailError ? <p>Session details unavailable.</p> : detail?.Session.ID === selected ? <SessionView d={detail} doing={status==='Connected'?current?.Doing:undefined} t={t} checkout={<SessionRepo board={repoBoard} session={selected} demo={health.demo} shown={shown}/>} /> : <p>Loading session evidence…</p>}</> : <>
         <div className="title">
           <div>
@@ -361,8 +388,14 @@ export default function Board({initial}:{initial:PageData}) {
         {!focus && unrecognized.length*2>sessions.length && <section className="panel setting" role="alert"><h2>{unrecognized.length} of {sessions.length} sessions have an unknown state</h2><p>{[...new Set(unrecognized.map(s=>why(s)?.[0]||'No reason recorded'))].join(', ')}. If screens are not recognized, the state rules may be out of date for these harness versions; upgrade the collector. Open a session to see the rule and screen fingerprint.</p></section>}
         {!focus && <div className="overview-panels">
           <section className="monitor-card" aria-label="Sessions grouped by harness">
-            <div className="card-head"><h2>Harness activity</h2><Radio size={17}/></div>
-            <div className="total"><strong>{liveSessions.length}</strong><span>monitored session{liveSessions.length===1?'':'s'}</span>{stoppedCount>0&&<small><a href="/sessions?status=stopped">{stoppedCount} stopped</a></small>}</div>
+            <div className="card-head"><h2>Harness activity</h2><TransitionLog changes={changes} cursor={position} status={status}/></div>
+            <div className="readouts" role="group" aria-label="Fleet state">
+             {([['all','Monitored'],['attention','Needs attention'],['working','Working'],['idle-ok','Idle'],['unknown','Unknown'],['offline','Offline'],['stopped','Stopped']] as const).map(([key,title])=>{
+              const count=key==='all'?liveSessions.length:sessions.filter(s=>tabOf(s.State)===key).length;
+              if(!count&&['unknown','offline','stopped'].includes(key))return null;
+              return <button type="button" data-kind={key} key={key} aria-pressed={filter===key&&!query&&cli==='All harnesses'} onClick={()=>{reset();setFilter(key)}}><strong>{count}</strong><span><i/>{title}</span></button>
+             })}
+            </div>
             <div className="harness-grid">{(()=>{
               const tools=[...new Set(liveSessions.map(s=>s.CLI))].sort().map(tool=>({tool,group:liveSessions.filter(s=>s.CLI===tool).sort((a,b)=>label(a).localeCompare(label(b)))}));
               // One mark per session reads as a barcode in a large fleet: then each harness is one bar of proportions.
@@ -371,13 +404,14 @@ export default function Board({initial}:{initial:PageData}) {
                 ?<div className="shares">{['attention','working','idle-ok','unknown','offline'].map(v=>{const n=group.filter(s=>tabOf(s.State)===v).length,text=tool+': '+n+' '+({attention:'need attention',working:'working','idle-ok':'idle',unknown:'unknown',offline:'offline'} as Record<string,string>)[v];return n?<a key={v} className={v} style={{flexGrow:n}} href={'/sessions?status='+v+'&harness='+harnessKey(tool)} title={text} aria-label={text}/>:null})}</div>
                 :<div className="cells">{group.map(s=><a href={sessionURL(s.ID)} key={s.ID} className={tabOf(s.State)} title={label(s)+' · '+stateName(s.State,s.Rule)} aria-label={label(s)+' · '+stateName(s.State,s.Rule)}/>)}</div>}<small>{group.length}</small></div>);
             })()}</div>
-            <div className="legend">{[['attention','Needs attention'],['working','Working'],['idle-ok','Idle'],...[['unknown','Unknown'],['offline','Offline']].filter(([v])=>sessions.some(s=>tabOf(s.State)===v))].map(([v,l])=><span key={v}><i className={String(v)}/>{l}</span>)}</div>
           </section>
         </div>}
         <div className="tabletitle">
           <h2>{focus ? 'Sessions to review' : 'Sessions'}</h2>
         </div>
-        <div className="controls">
+        <div className="controls fleet-controls">
+          <label className="quick-find"><Search size={15}/><input ref={quickSearch} type="search" value={query} aria-label="Filter sessions" placeholder="Find session, host, repo or branch" onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Escape')setQuery('')}}/><kbd>F</kbd></label>
+          {(query||filter!=='all'||cli!=='All harnesses')&&<button className="reset-all" onClick={reset}>Reset filters</button>}
           <label>
             <SlidersHorizontal size={14} />
             <select aria-label="Harness" value={cli} onChange={e => setCli(e.target.value)}>{['All harnesses', ...new Set(sessions.map(s=>s.CLI))].map(v => <option key={v}>{v}</option>)}</select>

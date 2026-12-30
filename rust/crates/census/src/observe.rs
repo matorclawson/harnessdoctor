@@ -19,6 +19,7 @@ use crate::Process;
 
 #[derive(Debug, Default)]
 pub struct Observed {
+    pub paths: BTreeMap<String, String>,
     /// Every row by its ID.
     pub rows: BTreeMap<String, Judged>,
     /// The panes tmux listed, empty where it listed none.
@@ -49,12 +50,44 @@ pub fn observe(
     at: i64,
     until: Instant,
 ) -> Observed {
+    observe_with(rows, tmux, rules, processes, at, until, &|_, _| {})
+}
+pub fn observe_with(
+    rows: &[Entry],
+    tmux: &Tmux,
+    rules: &[Rule],
+    processes: impl FnOnce() -> Option<Vec<Process>>,
+    at: i64,
+    until: Instant,
+    refine: &dyn Fn(&mut Swept, &[u8]),
+) -> Observed {
+    observe_via(
+        rows,
+        tmux,
+        rules,
+        processes,
+        at,
+        until,
+        refine,
+        &mut |_, _| None,
+    )
+}
+pub fn observe_via(
+    rows: &[Entry],
+    tmux: &Tmux,
+    rules: &[Rule],
+    processes: impl FnOnce() -> Option<Vec<Process>>,
+    at: i64,
+    until: Instant,
+    refine: &dyn Fn(&mut Swept, &[u8]),
+    pipe: &mut capture::Pipe<'_>,
+) -> Observed {
     if rows.is_empty() {
         return Observed::default();
     }
     let mut read = Some(processes);
     let mut table = None;
-    let taken = capture::take(
+    let taken = capture::take_via(
         tmux,
         rules,
         |server, panes| {
@@ -76,6 +109,8 @@ pub fn observe(
                 .collect()
         },
         until,
+        refine,
+        pipe,
     );
     let (sweep, detail, capture_detail) = match &taken {
         Ok(taken) => (
@@ -109,6 +144,15 @@ pub fn observe(
         }
     };
     Observed {
+        paths: taken
+            .as_ref()
+            .map(|t| {
+                t.panes
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.path.clone()))
+                    .collect()
+            })
+            .unwrap_or_default(),
         rows: judge(rows, &sweep, at),
         panes: sweep.panes,
         problem: taken.as_ref().err().map_or("", |refused| refused.problem),
