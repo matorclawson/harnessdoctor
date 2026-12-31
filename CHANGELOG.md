@@ -28,11 +28,25 @@ Dates are UTC. Historical entries describe their respective source versions.
 - Added migration checks, signed bundle verification and a managed qualification gate. Production activation stays blocked.
 - See [the runner handoff](docs/Harnessdoctor-Runner-Handoff-d719.md) for prior iterations, compatibility gaps and platform tests. The original Unreleased notes below refer to the previous source tree.
 
-## Unreleased
+## 0.6.9 · 31 December 2026
+
+### Changed
+
+- The upgrade command and the Settings upgrade job read the release key from `/etc/ac.zeo/trust/release-trust.pub` first, and from `/etc/harnessdoctor/release-trust.pub` where nothing is at the first path. An installed job does not change with an upgrade: install it again ([DEPLOYMENT.md](DEPLOYMENT.md#upgrade-from-settings)).
+
+## 0.6.8 · 30 December 2026
+
+### Changed
+
+- An idle session that was cleared or has just started shows **Parked**, apart from idle sessions that still hold context. It is told from its transcript, for Claude Code and Codex.
+
+### Fixed
 
 - Registering a session, following tmux and remembering where a session is now leave alone an inventory that gives a name twice in one object. A rewrite could drop rows, and following such a file could crash the collector.
+
+### Rust port (nothing that ships uses it yet)
+
 - The Rust census crate can lock an inventory and replace it, keeping who may read it. Nothing runs it yet.
-- An idle session that was cleared or has just started shows **Parked**, apart from idle sessions that still hold context. It is told from its transcript, for Claude Code and Codex.
 
 ## 0.6.7 · 30 December 2026
 
