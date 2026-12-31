@@ -255,6 +255,7 @@ fn run() -> ResultHD<()> {
             "--bind",
             "--allow-host",
             "--oidc",
+            "--outbox-bytes",
         ][..],
         "register" => &["--config", "--pane", "--harness", "--id", "--host", "--log"],
         "status" | "repositories" => &["--port", "--id", "--config"],
@@ -279,7 +280,7 @@ fn run() -> ResultHD<()> {
         if arg == "--json" && matches!(cmd, "status" | "repositories") {
             continue;
         }
-        if !allowed.contains(&arg.as_str()) {
+        if !allowed.contains(&arg.as_str()) || arg == "--outbox-bytes" && cmd != "collector" {
             return Err(format!("unsupported option {arg}").into());
         }
         let value = rest
@@ -291,6 +292,14 @@ fn run() -> ResultHD<()> {
         }
     }
     let get = |key: &str| flags.get(key).cloned();
+    let outbox_bytes = match get("--outbox-bytes") {
+        Some(v) => v
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or("invalid outbox bytes")?,
+        None => 64 << 20,
+    };
     let layout = install::Layout::new(
         if cmd == "collector" {
             "collector"
@@ -365,7 +374,7 @@ fn run() -> ResultHD<()> {
         cfg["relay"].clone()
     };
     let mut sender = if cmd == "collector" && !profile.is_null() {
-        Some(relay::Sender::start(&profile)?)
+        Some(relay::Sender::start(&profile, outbox_bytes)?)
     } else {
         None
     };

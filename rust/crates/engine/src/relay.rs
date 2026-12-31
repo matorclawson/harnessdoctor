@@ -98,6 +98,8 @@ mod activity;
 pub struct Sender {
     worker: activity::Worker,
     activity_endpoint: (reqwest::blocking::Client, String),
+    /// Most bytes of observations the outbox keeps.
+    limit: u64,
     log: Log,
     queue: Arc<(Mutex<Queue>, Condvar)>,
     sent: BTreeMap<String, Value>,
@@ -105,7 +107,7 @@ pub struct Sender {
     last: i64,
 }
 impl Sender {
-    pub fn start(c: &Value) -> ResultHD<Self> {
+    pub fn start(c: &Value, limit: u64) -> ResultHD<Self> {
         let sk = key(c)?;
         let server =
             VerifyingKey::from_bytes(&decode(c["serverKey"].as_str().ok_or("serverKey")?)?)
@@ -276,6 +278,7 @@ impl Sender {
             worker: Default::default(),
             activity_endpoint,
             log,
+            limit,
             queue,
             sent,
             repos,
@@ -336,8 +339,8 @@ impl Sender {
             return Err("single outbox item exceeds wire budget".into());
         }
         let first = self.queue.0.lock().unwrap().first;
-        self.log.trim(64 << 20, 86400, first)?;
-        if !self.log.enqueue(&events)? {
+        self.log.trim(self.limit, 86400, first)?;
+        if !self.log.enqueue(&events, self.limit)? {
             eprintln!(
                 "Outbox budget exhausted. Refused {} new events, retaining backlog.",
                 events.len()

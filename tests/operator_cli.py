@@ -16,6 +16,9 @@ with tempfile.TemporaryDirectory() as tmp:
  assert call('install',code=2)['code']=='invalid_request'
  assert call('upgrade','--bundle',tmp,code=1)['code']=='runtime'
  assert call('server','--bind','0.0.0.0','--demo',code=2)['code']=='invalid_request'
+ assert 'unsupported option' in call('server','--outbox-bytes','1',code=2)['error']
+ assert call('collector','--outbox-bytes','0',code=2)['error']=='invalid outbox bytes'
+ assert 'option' not in call('collector','--outbox-bytes','1073741824','--config',str(Path(tmp)/'absent'),code=1)['error']
  assert call('paths','--system')['binary']=='/opt/ac.zeo/bin/harnessdoctor'
  prefix='/etc/ac.zeo/apps/ac.zeo.harnessdoctor' if os.uname().sysname=='Linux' else '/Library/Application Support/ac.zeo/harnessdoctor'
  assert call('paths','--system')['config']==prefix+'/ac.zeo.harnessdoctor.server/sessions.json'

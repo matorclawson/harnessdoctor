@@ -294,11 +294,11 @@ impl Log {
     pub fn append(&mut self, rows: &[Value]) -> io::Result<()> {
         self.append_checked(rows, None).map(|_| ())
     }
-    pub fn enqueue(&mut self, rows: &[Value]) -> io::Result<bool> {
+    pub fn enqueue(&mut self, rows: &[Value], limit: u64) -> io::Result<bool> {
         let disk = rustix::fs::fstatvfs(&self.dir)?;
         self.append_checked(
             rows,
-            Some((64 << 20, disk.f_bavail.saturating_mul(disk.f_frsize))),
+            Some((limit, disk.f_bavail.saturating_mul(disk.f_frsize))),
         )
     }
     fn append_checked(&mut self, rows: &[Value], budget: Option<(u64, u64)>) -> io::Result<bool> {

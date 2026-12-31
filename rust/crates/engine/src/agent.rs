@@ -21,7 +21,7 @@ const COMMANDS:&[(&str,&str,&str)]=&[
  ("fleet","Two-sample local fleet report","[--json]"),
  ("server","Start the dashboard","[--demo] [--port N] [--config FILE] [--history DIR] [--interval-ms N] [--owner FILE] [--legacy-owner DIR] [--tls-cert FILE --tls-key FILE] [--bind IP --allow-host AUTHORITY] [--oidc FILE]"),
  ("reader","Pair or read a signed board","pair --profile FILE --server ORIGIN --id ID [--ca FILE] | board --profile FILE"),
- ("collector","Enroll or start a collector","pair --profile FILE --server ORIGIN --id ID [--ca FILE] | [--profile FILE] [--config FILE] [--history DIR] [--interval-ms N]"),
+ ("collector","Enroll or start a collector","pair --profile FILE --server ORIGIN --id ID [--ca FILE] | [--profile FILE] [--config FILE] [--history DIR] [--interval-ms N] [--outbox-bytes N]"),
  ("keygen","Generate a private device key","--key FILE"),
  ("storage","Inspect a stopped store or migrate an alpha.2 file","inspect --history DIR | import-go --from FILE --history NEW_DIR | migrate --from FILE --history NEW_DIR [--topic seat-observations|received|outbox]"),
  ("import-journal","Extract transitions from a Go journal","--from FILE --history NEW_FILE"),
