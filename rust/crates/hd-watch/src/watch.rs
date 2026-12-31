@@ -104,9 +104,10 @@ impl Seat {
             let lines: Vec<&str> = look.screen.lines().collect();
             lines[lines.len().saturating_sub(60)..].join("\n")
         };
-        let evidence =
-            sha256::hex(format!("{tail}\n{}\n{}", look.truth.head, look.truth.diff).as_bytes());
-        let screen_hash = sha256::hex(tail.as_bytes());
+        let (screen_hash, evidence) = sha256::hex_and_with(
+            tail.as_bytes(),
+            format!("\n{}\n{}", look.truth.head, look.truth.diff).as_bytes(),
+        );
         let changed = screen_hash != self.last_hash;
         let active = changed || busy(look.screen);
         self.active_ticks = if active { self.active_ticks + 1 } else { 0 };

@@ -13,12 +13,8 @@ const TAIL: usize = 40;
 /// An empty queue counts only if it is the last thing the screen says.
 const LAST: usize = 2;
 
-fn last_lines(screen: &str, n: usize) -> Vec<String> {
-    let lines: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
-    lines[lines.len().saturating_sub(n)..]
-        .iter()
-        .map(|l| l.to_lowercase())
-        .collect()
+fn last<T>(lines: &[T], n: usize) -> &[T] {
+    &lines[lines.len().saturating_sub(n)..]
 }
 
 /// `needle` (lower case) anywhere in a line, with no digit before it.
@@ -112,15 +108,11 @@ fn chrome(line: &str) -> bool {
 
 /// The last line of the seat's own output that is not furniture, if it is at the
 /// bottom of the screen and ends in a question mark, on a seat that is not at work.
-fn stalled_question(screen: &str) -> Option<String> {
-    let lines: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
-    let bottom = &lines[lines.len().saturating_sub(12)..];
-    let at_work = bottom[bottom.len().saturating_sub(BOTTOM)..]
+fn stalled_question(lines: &[&str], lowered: &[String]) -> Option<String> {
+    let bottom = last(lines, 12);
+    let at_work = last(lowered, BOTTOM)
         .iter()
-        .any(|l| {
-            let l = l.to_lowercase();
-            l.contains("esc to interrupt") || l.contains("working (")
-        });
+        .any(|l| l.contains("esc to interrupt") || l.contains("working ("));
     if at_work {
         return None;
     }
@@ -146,7 +138,13 @@ pub fn reflex(screen: &str, pane_dead: bool, at_harness: bool) -> Option<Verdict
             "the pane is dead",
         ));
     }
-    let bottom = last_lines(screen, BOTTOM);
+    // The lines that say something, split and lowered once for every reflex.
+    let lines: Vec<&str> = screen.lines().filter(|l| !l.trim().is_empty()).collect();
+    let tail: Vec<String> = last(&lines, TAIL)
+        .iter()
+        .map(|l| l.to_lowercase())
+        .collect();
+    let bottom = last(&tail, BOTTOM);
     if let Some(p) = PROMPTS
         .iter()
         .find(|p| bottom.iter().any(|l| l.contains(*p)))
@@ -168,7 +166,10 @@ pub fn reflex(screen: &str, pane_dead: bool, at_harness: bool) -> Option<Verdict
             "the context is used up",
         ));
     }
-    if let Some(q) = at_harness.then(|| stalled_question(screen)).flatten() {
+    if let Some(q) = at_harness
+        .then(|| stalled_question(&lines, &tail))
+        .flatten()
+    {
         return Some(Verdict::new(
             State::PromptStuck,
             Action::EscalateArchitect,
@@ -177,7 +178,6 @@ pub fn reflex(screen: &str, pane_dead: bool, at_harness: bool) -> Option<Verdict
             ),
         ));
     }
-    let tail = last_lines(screen, TAIL);
     for l in &tail {
         let refused =
             l.contains("seat-offline") && (l.contains("refused") || l.contains("status 3"));
@@ -194,11 +194,11 @@ pub fn reflex(screen: &str, pane_dead: bool, at_harness: bool) -> Option<Verdict
         }
     }
     // An empty queue is the last thing said, and nothing is at work after it.
-    let last = last_lines(screen, LAST);
-    let working = last
+    let end = last(&tail, LAST);
+    let working = end
         .iter()
         .any(|l| l.contains("esc to interrupt") || l.contains("working ("));
-    if !working && last.iter().any(|l| l.contains("queue empty")) {
+    if !working && end.iter().any(|l| l.contains("queue empty")) {
         return Some(Verdict::new(
             State::IdleClean,
             Action::None,

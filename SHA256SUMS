@@ -262,13 +262,13 @@ cd7417609d30034f737fcfcc8ebcdefc1f4cd6e01603b3f0b4f7eab2d467b124  rust/crates/hd
 49adbb8047128e0c8aa54d3704d91bf6bf687e24fd4d0f013bf0c32cfee3fe05  rust/crates/hd-watch/src/lib.rs
 5d6746107daa349c44b6e207832ef3b5c40dbea9e0677e048dff2418220d1f6a  rust/crates/hd-watch/src/ollama.rs
 9eef81e309f2bd61aa5b5b989b958c9b239dbd615b774724e39fb18f2299611d  rust/crates/hd-watch/src/prompt.rs
-3c92e13aeaa6cf9c747d006dc32768112ea4d53970a4e394b2b248950dc7372e  rust/crates/hd-watch/src/sha256.rs
+ea60ca1f2f39e40883851f3f579f12604be4bf5d33e01627646cba343ae86dae  rust/crates/hd-watch/src/sha256.rs
 b50696f62fe179d67ed344002292ef4d1e654a58b8ca0161b0cbb2ecc1e9b9d5  rust/crates/hd-watch/src/slow.rs
 0c0ce956af2f9672db847c23745b2e8709962c6051d0a005ee02fba9c5d70c06  rust/crates/hd-watch/src/source.rs
 6d45069cb49cee0c4b0a4c3d93c2c2ff89bd4b11d89d4e2a4f3910873f1f2631  rust/crates/hd-watch/src/state.rs
-19535a7288871f9f958c9897009cf452497585e06b6a5502ee54a93905afd92e  rust/crates/hd-watch/src/tier1.rs
+860310979ae29bf52fe9e0ecd1fbd430454da4a3ba317ea76f291e09bcfa1eae  rust/crates/hd-watch/src/tier1.rs
 aa656a349edca8549330f3e34e6b87e90f0006b4d40772a3dd6c8b0335bfdc22  rust/crates/hd-watch/src/tier2.rs
-610a84343a0cc45db4bfae2f49c595ba6c6f540b475352e023ad675a99bff353  rust/crates/hd-watch/src/watch.rs
+99f19a3114ddd69da0ddd232eb08ac45d9453fc266d2efb6ec06d80b5d805dd5  rust/crates/hd-watch/src/watch.rs
 6fa5be3cbaf5aa7281b44315e160021551f951862510f0c6782c2086c630c151  rust/crates/hd-watch/tests/live.rs
 341ef36aa91252cc4aaab85d64d52b0236e3fd623648cd796fd2c0e59918340b  rust/crates/passkey/Cargo.toml
 a715784191fd59edbf5a55753f6b2b32e6dd4b5b801ca669a1b0b49a766123ff  rust/crates/passkey/src/lib.rs
