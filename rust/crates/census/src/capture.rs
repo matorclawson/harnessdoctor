@@ -178,12 +178,15 @@ fn capture(
         tmux.run(&args, until)
     };
     let out = match result {
+        // A small sequence that ran is read for what it holds: a pane it has no
+        // screen for stays unread. Only a wide one is asked again in parts.
         Ok(out)
-            if out
-                .windows(marker.len())
-                .filter(|w| *w == marker.as_bytes())
-                .count()
-                == ids.len() =>
+            if ids.len() <= 8
+                || out
+                    .windows(marker.len())
+                    .filter(|w| *w == marker.as_bytes())
+                    .count()
+                    == ids.len() =>
         {
             out
         }
