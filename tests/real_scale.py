@@ -1,5 +1,5 @@
 """Direct versus shell-wrapped one-shot capture on the same private tmux server."""
-import collections, json, os, shutil, subprocess as sp, tempfile, time
+import collections, json, os, resource, shutil, subprocess as sp, sys, tempfile, time
 from pathlib import Path
 
 exe=Path(os.environ['HD']).resolve()
@@ -7,6 +7,15 @@ real=shutil.which('tmux')
 if not real:raise SystemExit('tmux required')
 env=dict(os.environ)
 env.pop('TMUX',None)
+# The private tmux server holds a terminal and a file for every pane, and takes
+# its open-file limit from the client that starts it.
+_,hard=resource.getrlimit(resource.RLIMIT_NOFILE)
+wanted=8192 if hard==resource.RLIM_INFINITY else min(hard,8192)
+resource.setrlimit(resource.RLIMIT_NOFILE,(wanted,hard))
+def terminals_allow(panes):
+    """macOS has one fixed number of pseudo-terminals for the whole host."""
+    if sys.platform!='darwin':return True
+    return int(sp.check_output(['/usr/sbin/sysctl','-n','kern.tty.ptmx_max']))>=panes+64
 with tempfile.TemporaryDirectory() as tmp:
     root=Path(tmp)
     sock=str(root/'t')
@@ -22,7 +31,9 @@ with tempfile.TemporaryDirectory() as tmp:
         tm('new-session','-d','-s','lab','-x','120','-y','40',command)
         existing=1
         sizes=[74,114,150,190,260]
-        if env.get("HD_SCALE_1040")=="1":sizes.append(1040)
+        if env.get("HD_SCALE_1040")=="1":
+            if terminals_allow(1040):sizes.append(1040)
+            else:print('BLOCKED 1040 real panes: this host has too few pseudo-terminals',flush=True)
         for size in sizes:
             for _ in range(existing,size):tm('new-window','-d','-t','lab:',command)
             existing=size
