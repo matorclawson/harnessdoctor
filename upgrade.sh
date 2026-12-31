@@ -22,6 +22,7 @@ if [ -n "$prefix" ]; then
  [ "$(id -u)" != 0 ] || die 'A test run must not be root.'
  trusted=$(id -u)
  settings=$prefix/etc/upgrade.env
+ shared_trust=$prefix/etc/ac.zeo/trust/release-trust.pub
  helper=$prefix/bin/harnessdoctor-upgrade
  fault=${HARNESSDOCTOR_TEST_FAIL:-}
  openssl=${HARNESSDOCTOR_TEST_OPENSSL:-openssl}
@@ -30,6 +31,7 @@ else
   sudo $0 ${1:-RELEASE.zip}"
  trusted=0
  settings=/etc/harnessdoctor/upgrade.env
+ shared_trust=/etc/ac.zeo/trust/release-trust.pub
  helper=/usr/local/bin/harnessdoctor-upgrade
  openssl=openssl
 fi
@@ -232,7 +234,10 @@ stage=$(mktemp -d "$base/.stage.XXXXXX")
 
 # 1. Verify the release before anything runs from it. Where the release key is
 # installed, only what it signed is installed, whatever was asked.
-trust=$(dirname "$settings")/release-trust.pub
+# The key shared by the host's products is read first. Where anything is there, it
+# is the key: a file that cannot be trusted is refused, never passed over.
+trust=$shared_trust
+if [ ! -e "$trust" ] && [ ! -L "$trust" ]; then trust=$(dirname "$settings")/release-trust.pub; fi
 keyed=
 if [ -e "$trust" ] || [ -L "$trust" ]; then trusted_file "$trust"; keyed=1; fi
 if [ -z "$keyed" ]; then

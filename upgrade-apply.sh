@@ -8,7 +8,8 @@
 # request as a small, strictly shaped text, fetches the release itself from the
 # fixed origin into a root-owned directory, and installs it only if the release's
 # MANIFEST.json is signed by the release key an administrator put in
-# release-trust.pub beside upgrade.env, and names that very file. Then it hands it
+# release-trust.pub (the shared one, else the one beside upgrade.env), and names
+# that very file. Then it hands it
 # to harnessdoctor-upgrade, which keeps its own checks, its lock, its health check
 # and its rollback. It writes its progress to
 # BASE/state/upgrade-status.json, which only root can write and the service reads.
@@ -208,7 +209,10 @@ newer=$(awk -v a="$to" -v b="$from" 'BEGIN{split(a,x,".");split(b,y,".");for(i=1
 [ "$from" != unknown ] && [ "$newer" = yes ] || refuse "version $to is not newer than the one running ($from)"
 
 # Without the release key nothing is installed.
-trust=$(dirname "$settings")/release-trust.pub
+# The key shared by the host's products is read first. Where anything is there, it
+# is the key: a file that cannot be trusted is refused, never passed over.
+trust=$prefix/etc/ac.zeo/trust/release-trust.pub
+if [ ! -e "$trust" ] && [ ! -L "$trust" ]; then trust=$(dirname "$settings")/release-trust.pub; fi
 [ -e "$trust" ] || [ -L "$trust" ] || refuse "no release key at $trust: see DEPLOYMENT.md"
 safe "$trust" || refuse "$trust must be a regular file owned by the trusted account, not writable by others"
 trusted_dir "$(dirname "$trust")"

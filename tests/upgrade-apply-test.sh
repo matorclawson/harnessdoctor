@@ -82,6 +82,15 @@ check "bad checksum: state" "$(state)" refused; check "bad checksum: helper" "$(
 refused() { check "$1: state" "$(state)" refused; check "$1: helper" "$(called)" no; check "$1: unchanged" "$(version)" 0.6.2; check "$1: request" "$(taken)" taken; }
 fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/etc/release-trust.pub"; apply; refused "no release key"
 fresh; release 0.6.3; request "$(good 0.6.3)"; chmod 666 "$P/etc/release-trust.pub"; apply; refused "writable release key"
+# The host's shared key is read first, and one that cannot be trusted is not
+# passed over for the key beside upgrade.env.
+shared() { mkdir -p "$P/etc/ac.zeo/trust"; chmod 755 "$P/etc/ac.zeo" "$P/etc/ac.zeo/trust"; echo 'test key' > "$P/etc/ac.zeo/trust/release-trust.pub"; chmod 644 "$P/etc/ac.zeo/trust/release-trust.pub"; }
+fresh; release 0.6.3; request "$(good 0.6.3)"; shared; rm "$P/etc/release-trust.pub"; apply
+check "shared key alone: state" "$(state)" succeeded; check "shared key alone: running" "$(version)" 0.6.3
+fresh; release 0.6.3; request "$(good 0.6.3)"; shared; chmod 666 "$P/etc/ac.zeo/trust/release-trust.pub"; apply; refused "writable shared key"
+fresh; release 0.6.3; request "$(good 0.6.3)"; shared; chmod 777 "$P/etc/ac.zeo/trust"; apply
+check "writable shared key folder: helper" "$(called)" no; check "writable shared key folder: unchanged" "$(version)" 0.6.2
+fresh; release 0.6.3; request "$(good 0.6.3)"; shared; rm "$P/etc/ac.zeo/trust/release-trust.pub"; ln -s "$P/etc/release-trust.pub" "$P/etc/ac.zeo/trust/release-trust.pub"; apply; refused "linked shared key"
 fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/fix/MANIFEST.json"; apply; refused "no manifest"
 fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/fix/MANIFEST.json.sig"; apply; refused "no signature"
 fresh; release 0.6.3; request "$(good 0.6.3)"; echo >> "$P/fix/MANIFEST.json"; apply; refused "altered manifest"

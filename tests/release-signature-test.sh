@@ -78,6 +78,22 @@ cp "$P/fix/MANIFEST.json" "$P/kept"; echo >> "$P/fix/MANIFEST.json"; apply
 cp "$P/kept" "$P/fix/MANIFEST.json"; "$openssl" pkey -in "$P/other" -pubout -out "$P/etc/release-trust.pub"; apply
 [ ! -f "$P/calls" ] || fail 'a release signed by another key was installed'
 
+# The host's shared key, where there is one, decides for both ways of upgrading.
+shared=$P/etc/ac.zeo/trust/release-trust.pub
+mkdir -p "$P/etc/ac.zeo/trust"; chmod 755 "$P/etc/ac.zeo" "$P/etc/ac.zeo/trust"
+"$openssl" pkey -in "$P/key" -pubout -out "$shared"; chmod 644 "$shared"
+"$openssl" pkey -in "$P/other" -pubout -out "$P/etc/release-trust.pub"
+apply
+[ -f "$P/calls" ] || fail "the shared key was not read first: $(cat "$P/base/state/upgrade-status.json")"
+by_hand
+! grep -q 'MANIFEST\|signed manifest' "$P/out" || fail "by hand, the shared key was not read first: $(cat "$P/out")"
+"$openssl" pkey -in "$P/other" -pubout -out "$shared"
+"$openssl" pkey -in "$P/key" -pubout -out "$P/etc/release-trust.pub"
+apply
+[ ! -f "$P/calls" ] || fail 'the key beside upgrade.env overrode the shared key'
+refused_by_hand 'not signed by the release key' 'a release the shared key did not sign'
+rm "$shared"
+
 # The upgrade run by hand, on the same install. A signed archive gets as far as
 # being unpacked, which this stand-in for one cannot be.
 "$openssl" pkey -in "$P/key" -pubout -out "$P/etc/release-trust.pub"
