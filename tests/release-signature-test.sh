@@ -92,6 +92,11 @@ by_hand
 apply
 [ ! -f "$P/calls" ] || fail 'the key beside upgrade.env overrode the shared key'
 refused_by_hand 'not signed by the release key' 'a release the shared key did not sign'
+# The key is judged only under folders already trusted: the folder is what refuses.
+"$openssl" pkey -in "$P/key" -pubout -out "$shared"
+chmod 777 "$P/etc/ac.zeo/trust"; chmod 666 "$shared"
+refused_by_hand 'ac.zeo/trust: it must be a directory' 'the key was judged before its folder'
+chmod 755 "$P/etc/ac.zeo/trust"; chmod 644 "$shared"
 # openssl is given the path that was checked, not one that runs through a link.
 "$openssl" pkey -in "$P/key" -pubout -out "$shared"
 mv "$P/etc/ac.zeo" "$P/etc/real"; ln -s "$P/etc/real" "$P/etc/ac.zeo"

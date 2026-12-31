@@ -247,8 +247,8 @@ if [ -e "$trust" ] || [ -L "$trust" ]; then
  [ -d "$folder" ] && [ ! -L "$folder" ] || die "Refusing $folder: not a directory, or a link."
  folder=$(cd "$folder" && pwd -P)
  trust=$folder/release-trust.pub
- safe "$trust" || die "Refusing $trust: it must be a regular file owned by $(who), not writable by group or others."
  chain "$folder"
+ safe "$trust" || die "Refusing $trust: it must be a regular file owned by $(who), not writable by group or others."
  keyed=1
 fi
 if [ -z "$keyed" ]; then
