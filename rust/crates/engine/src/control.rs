@@ -331,7 +331,9 @@ impl Control {
         if let Some(sock) = cfg["socket"].as_str() {
             cmd.args(["-S", sock]);
         }
-        cmd.args(["-C", "attach-session", "-r", "-E", "-f", "ignore-size"]);
+        // -N: never start a server. A collector stopped mid-attach would otherwise
+        // leave that server and this client behind.
+        cmd.args(["-C", "-N", "attach-session", "-r", "-E", "-f", "ignore-size"]);
         if let Some(n) = name {
             cmd.args(["-t", &format!("={n}")]);
         }

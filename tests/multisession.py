@@ -37,7 +37,7 @@ elif sys.argv[1]=='source-file':
   if line.startswith('display-message'): print(line.split()[-1].strip("'"))
   else:print(screen(0))
 elif sys.argv[1]=='-C':
- assert '-r' in sys.argv and '-E' in sys.argv and 'ignore-size' in sys.argv
+ assert '-N' in sys.argv and '-r' in sys.argv and '-E' in sys.argv and 'ignore-size' in sys.argv
  with open('clients','a') as log:print('named' if '-t' in sys.argv else 'auto',file=log)
  if '-t' in sys.argv:
   assert sys.argv[-1]=='=missing'
