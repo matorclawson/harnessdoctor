@@ -4,6 +4,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::MetadataExt;
 const TRUST: &str = "/etc/ac.zeo/trust/release-trust.pub";
+const UNAVAILABLE: &str = "release trust root unavailable. Have Nonlinear validate the approved fingerprint and provision /etc/ac.zeo/trust/release-trust.pub";
 fn file(path: &Path, max: u64) -> ResultHD<fs::File> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.is_file() || metadata.len() > max {
@@ -19,9 +20,28 @@ fn bytes(path: &Path, max: u64) -> ResultHD<Vec<u8>> {
     }
     Ok(b)
 }
+/// The key's path through folders only root can change. Its folder must not be a
+/// link; it is resolved once, every folder of that path is judged from the top
+/// down, and the key is then read by that same path.
+fn trusted(key: &Path) -> ResultHD<std::path::PathBuf> {
+    let named = key.parent().ok_or("invalid trust path")?;
+    let m = fs::symlink_metadata(named).map_err(|_| UNAVAILABLE)?;
+    if !m.is_dir() {
+        return Err("invalid trust folder".into());
+    }
+    let folder = named.canonicalize()?;
+    let chain: Vec<&Path> = folder.ancestors().collect();
+    for dir in chain.into_iter().rev() {
+        let m = fs::symlink_metadata(dir)?;
+        if !m.is_dir() || m.uid() != 0 || m.mode() & 0o022 != 0 {
+            return Err("invalid trust folder".into());
+        }
+    }
+    Ok(folder.join(key.file_name().ok_or("invalid trust path")?))
+}
 pub fn verify(dir: &Path) -> ResultHD<Value> {
-    let p = Path::new(TRUST);
-    let m = fs::symlink_metadata(p).map_err(|_| "release trust root unavailable. Have Nonlinear validate the approved fingerprint and provision /etc/ac.zeo/trust/release-trust.pub")?;
+    let p = &trusted(Path::new(TRUST))?;
+    let m = fs::symlink_metadata(p).map_err(|_| UNAVAILABLE)?;
     if m.uid() != 0 || m.mode() & 0o022 != 0 {
         return Err("invalid trust ownership".into());
     }
@@ -125,5 +145,17 @@ fn tamper_rejected() {
     fs::write(root.join(&name), data).unwrap();
     fs::write(&sig, [0; 64]).unwrap();
     assert!(check(&root, &sk.verifying_key()).is_err());
+    fs::remove_dir_all(root).unwrap()
+}
+#[test]
+fn trust_folders() {
+    // Root owns these; the tests do not run as root.
+    assert!(trusted(Path::new("/usr/share/key")).is_ok());
+    let root = env::temp_dir().join(format!("ac.zeo.harnessdoctor.trust-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    assert!(trusted(&root.join("key")).is_err(), "a folder of our own");
+    std::os::unix::fs::symlink("/usr/share", root.join("link")).unwrap();
+    assert!(trusted(&root.join("link/key")).is_err(), "a linked folder");
+    assert!(trusted(&root.join("absent/key")).is_err());
     fs::remove_dir_all(root).unwrap()
 }
