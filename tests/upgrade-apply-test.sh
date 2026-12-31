@@ -46,7 +46,7 @@ S
 digest() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 case "$1" in
  base64) cat;;
- pkeyutl) shift; while [ $# -gt 0 ]; do case "$1" in -in) in=$2; shift;; -sigfile) sig=$2; shift;; esac; shift; done
+ pkeyutl) shift; while [ $# -gt 0 ]; do case "$1" in -in) in=$2; shift;; -sigfile) sig=$2; shift;; -inkey) echo "$2" > "$(dirname "$0")/inkey"; shift;; esac; shift; done
   [ "$(cat "$sig")" = "signed $(digest "$in")" ];;
  *) exit 2;;
 esac
@@ -89,7 +89,12 @@ fresh; release 0.6.3; request "$(good 0.6.3)"; shared; rm "$P/etc/release-trust.
 check "shared key alone: state" "$(state)" succeeded; check "shared key alone: running" "$(version)" 0.6.3
 fresh; release 0.6.3; request "$(good 0.6.3)"; shared; chmod 666 "$P/etc/ac.zeo/trust/release-trust.pub"; apply; refused "writable shared key"
 fresh; release 0.6.3; request "$(good 0.6.3)"; shared; chmod 777 "$P/etc/ac.zeo/trust"; apply
-check "writable shared key folder: helper" "$(called)" no; check "writable shared key folder: unchanged" "$(version)" 0.6.2
+refused "writable shared key folder"
+check "writable shared key folder: says why" "$(grep -c 'Refused: Refusing .*/etc/ac.zeo/trust' "$P/base/state/upgrade-status.json")" 1
+fresh; release 0.6.3; request "$(good 0.6.3)"; shared; mv "$P/etc/ac.zeo/trust" "$P/etc/kept"; ln -s "$P/etc/kept" "$P/etc/ac.zeo/trust"; apply; refused "linked shared key folder"
+# openssl is given the path that was checked, not one that runs through a link.
+fresh; release 0.6.3; request "$(good 0.6.3)"; shared; mv "$P/etc/ac.zeo" "$P/etc/real"; ln -s "$P/etc/real" "$P/etc/ac.zeo"; apply
+check "key through a link: state" "$(state)" succeeded; check "key through a link: path given" "$(cat "$P/inkey")" "$P/etc/real/trust/release-trust.pub"
 fresh; release 0.6.3; request "$(good 0.6.3)"; shared; rm "$P/etc/ac.zeo/trust/release-trust.pub"; ln -s "$P/etc/release-trust.pub" "$P/etc/ac.zeo/trust/release-trust.pub"; apply; refused "linked shared key"
 fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/fix/MANIFEST.json"; apply; refused "no manifest"
 fresh; release 0.6.3; request "$(good 0.6.3)"; rm "$P/fix/MANIFEST.json.sig"; apply; refused "no signature"

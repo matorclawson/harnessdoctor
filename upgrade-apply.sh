@@ -214,8 +214,14 @@ newer=$(awk -v a="$to" -v b="$from" 'BEGIN{split(a,x,".");split(b,y,".");for(i=1
 trust=$prefix/etc/ac.zeo/trust/release-trust.pub
 if [ ! -e "$trust" ] && [ ! -L "$trust" ]; then trust=$(dirname "$settings")/release-trust.pub; fi
 [ -e "$trust" ] || [ -L "$trust" ] || refuse "no release key at $trust: see DEPLOYMENT.md"
+# Its folder is resolved once, so that the folders checked are those of the path
+# openssl is then given. A refusal here is written down like any other.
+folder=$(dirname "$trust")
+[ -d "$folder" ] && [ ! -L "$folder" ] || refuse "Refusing $folder: not a directory, or a link."
+folder=$(cd "$folder" && pwd -P) || refuse "the folder of $trust cannot be entered"
+why=$( (queue=; trusted_dir "$folder") 2>&1) || refuse "$why"
+trust=$folder/release-trust.pub
 safe "$trust" || refuse "$trust must be a regular file owned by the trusted account, not writable by others"
-trusted_dir "$(dirname "$trust")"
 command -v "$openssl" >/dev/null 2>&1 || refuse 'openssl is needed to check the signature'
 
 # Fetch into a directory only root can write, so that nothing can be swapped between

@@ -92,7 +92,17 @@ by_hand
 apply
 [ ! -f "$P/calls" ] || fail 'the key beside upgrade.env overrode the shared key'
 refused_by_hand 'not signed by the release key' 'a release the shared key did not sign'
-rm "$shared"
+# openssl is given the path that was checked, not one that runs through a link.
+"$openssl" pkey -in "$P/key" -pubout -out "$shared"
+mv "$P/etc/ac.zeo" "$P/etc/real"; ln -s "$P/etc/real" "$P/etc/ac.zeo"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" >> "%s/args"\nexec "%s" "$@"\n' "$P" "$(command -v "$openssl")" > "$P/logged"; chmod 700 "$P/logged"
+real_openssl=$openssl; openssl=$P/logged
+for way in apply by_hand; do
+ rm -f "$P/args"; "$way"
+ grep -qx "$(cd "$P" && pwd -P)/etc/real/trust/release-trust.pub" "$P/args" || fail "$way: openssl was not given the checked path: $(cat "$P/args")"
+done
+openssl=$real_openssl
+rm "$P/etc/ac.zeo"; rm -r "$P/etc/real"
 
 # The upgrade run by hand, on the same install. A signed archive gets as far as
 # being unpacked, which this stand-in for one cannot be.

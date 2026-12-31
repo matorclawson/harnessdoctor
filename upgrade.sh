@@ -239,7 +239,16 @@ stage=$(mktemp -d "$base/.stage.XXXXXX")
 trust=$shared_trust
 if [ ! -e "$trust" ] && [ ! -L "$trust" ]; then trust=$(dirname "$settings")/release-trust.pub; fi
 keyed=
-if [ -e "$trust" ] || [ -L "$trust" ]; then trusted_file "$trust"; keyed=1; fi
+if [ -e "$trust" ] || [ -L "$trust" ]; then
+ # Its folder is resolved once, so that the folders checked are those of the path
+ # openssl is then given.
+ folder=$(dirname "$trust")
+ [ -d "$folder" ] && [ ! -L "$folder" ] || die "Refusing $folder: not a directory, or a link."
+ folder=$(cd "$folder" && pwd -P)
+ trust=$folder/release-trust.pub
+ trusted_file "$trust"
+ keyed=1
+fi
 if [ -z "$keyed" ]; then
  [ -n "$unsigned" ] || die "No release key at $trust, so no signature can be checked. Nothing changed.
 Install the release's public key there (DEPLOYMENT.md, Sign a release). To install
