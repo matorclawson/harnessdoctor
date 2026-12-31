@@ -1,0 +1,13 @@
+{
+"schema": "zeo.release-manifest/v1",
+"product": "harnessdoctor",
+"version": "1.0.0",
+"commit": "0123456789abcdef0123456789abcdef01234567",
+"released_at": "2026-12-31T00:00:00Z",
+"artifacts": {
+"server": {"file": "harnessdoctor-1.0.0.zip", "sha256": "2b96d452d421e4b2503bfaa56f2da628d6e424b522f78d51e19ab25ea0fd1b4f", "sig_file": "harnessdoctor-1.0.0.zip.sig"},
+"collector-linux-amd64": {"file": "harnessdoctor-1.0.0-collector-linux-amd64", "sha256": "882897f015513da9bc95d2929557403d1a015af98363728b519a2318638a3b86", "sig_file": "harnessdoctor-1.0.0-collector-linux-amd64.sig"},
+"collector-linux-arm64": {"file": "harnessdoctor-1.0.0-collector-linux-arm64", "sha256": "921202c9ca662911dfc4ccc40fd27210df3acdddac8d55627537538a8fcc93d1", "sig_file": "harnessdoctor-1.0.0-collector-linux-arm64.sig"},
+"collector-darwin-arm64": {"file": "harnessdoctor-1.0.0-collector-darwin-arm64", "sha256": "bf08a7b9fcc1a6c62f0d192baa87a28e2637e04c165f225dd50b4ac4217f4329", "sig_file": "harnessdoctor-1.0.0-collector-darwin-arm64.sig"}
+}
+}

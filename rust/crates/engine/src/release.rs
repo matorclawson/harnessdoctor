@@ -1,9 +1,17 @@
 //! Verify signed bytes before interpreting a release. Host mutation is outside this crate.
+//! The formats are those of the releases already published: a PEM public key, a
+//! base64 `MANIFEST.json.sig` and `zeo.release-manifest/v1`, as
+//! `scripts/write-manifest.sh` and `scripts/sign-release.sh` write them.
 use super::*;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 use std::os::unix::fs::MetadataExt;
 const TRUST: &str = "/etc/ac.zeo/trust/release-trust.pub";
+/// The DER of an Ed25519 public key, before its 32 bytes.
+const SPKI: [u8; 12] = [
+    0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+];
 const UNAVAILABLE: &str = "release trust root unavailable. Have Nonlinear validate the approved fingerprint and provision /etc/ac.zeo/trust/release-trust.pub";
 fn file(path: &Path, max: u64) -> ResultHD<fs::File> {
     let metadata = fs::symlink_metadata(path)?;
@@ -39,112 +47,83 @@ fn trusted(key: &Path) -> ResultHD<std::path::PathBuf> {
     }
     Ok(folder.join(key.file_name().ok_or("invalid trust path")?))
 }
+/// The key in a file `openssl pkey -pubout` wrote.
+fn public_key(source: &[u8]) -> Option<VerifyingKey> {
+    let body = std::str::from_utf8(source)
+        .ok()?
+        .trim()
+        .strip_prefix("-----BEGIN PUBLIC KEY-----")?
+        .strip_suffix("-----END PUBLIC KEY-----")?;
+    let body: String = body.split_ascii_whitespace().collect();
+    let der = STANDARD.decode(body).ok()?;
+    VerifyingKey::from_bytes(der.strip_prefix(&SPKI)?.try_into().ok()?).ok()
+}
 pub fn verify(dir: &Path) -> ResultHD<Value> {
     let p = &trusted(Path::new(TRUST))?;
     let m = fs::symlink_metadata(p).map_err(|_| UNAVAILABLE)?;
-    if m.uid() != 0 || m.mode() & 0o022 != 0 {
+    if !m.is_file() || m.uid() != 0 || m.mode() & 0o022 != 0 {
         return Err("invalid trust ownership".into());
     }
-    let source = bytes(p, 128)?;
-    let key: [u8; 32] = if source.len() == 32 {
-        source.try_into().unwrap()
-    } else {
-        let hex = std::str::from_utf8(&source)?.trim();
-        if hex.len() != 64 || !hex.is_ascii() {
-            return Err("invalid trust key".into());
-        }
-        let mut b = [0; 32];
-        for (i, n) in b.iter_mut().enumerate() {
-            *n = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16)?;
-        }
-        b
-    };
     check(
         dir,
-        &VerifyingKey::from_bytes(&key).map_err(|_| "invalid trust key")?,
+        &public_key(&bytes(p, 1024)?).ok_or("invalid trust key")?,
     )
 }
 fn check(dir: &Path, key: &VerifyingKey) -> ResultHD<Value> {
     let manifest = bytes(&dir.join("MANIFEST.json"), 65536)?;
-    let sig = Signature::from_slice(&bytes(&dir.join("MANIFEST.json.sig"), 64)?)
-        .map_err(|_| "invalid signature size")?;
+    let text = bytes(&dir.join("MANIFEST.json.sig"), 256)?;
+    let sig = STANDARD
+        .decode(text.trim_ascii())
+        .ok()
+        .and_then(|raw| Signature::from_slice(&raw).ok())
+        .ok_or("invalid signature encoding")?;
     key.verify_strict(&manifest, &sig)
         .map_err(|_| "invalid release signature")?;
-    let v: Value = serde_json::from_slice(&manifest)?;
-    if v["product"] != install::PRODUCT || v["schema"] != 1 {
-        return Err("invalid release identity".into());
-    }
-    let version = semver::Version::parse(v["version"].as_str().unwrap_or(""))?;
-    if !version.build.is_empty() {
-        return Err("invalid release version".into());
-    }
-    let artifacts = v["artifacts"].as_array().ok_or("invalid artifact list")?;
-    let mut seen = std::collections::BTreeSet::new();
-    for a in artifacts {
-        let platform = a["platform"].as_str().ok_or("invalid platform")?;
-        if !matches!(
-            platform,
-            "linux-x86_64" | "linux-aarch64" | "darwin-x86_64" | "darwin-aarch64"
-        ) || !seen.insert(platform)
-        {
-            return Err("invalid platform".into());
-        }
-        let name = format!("harnessdoctor-{version}-{platform}.tar.gz");
-        if a["file"] != name {
-            return Err("invalid release path".into());
-        }
+    let v = harnessdoctor_release::read(&manifest).ok_or("invalid release identity")?;
+    for a in &v.artifacts {
         let mut digest = Sha256::new();
-        io::copy(&mut file(&dir.join(name), 512 << 20)?, &mut digest)?;
-        if a["sha256"] != format!("{:x}", digest.finalize()) {
+        io::copy(&mut file(&dir.join(&a.file), 512 << 20)?, &mut digest)?;
+        if a.sha256 != format!("{:x}", digest.finalize()) {
             return Err("release digest mismatch".into());
         }
     }
-    let host = format!(
-        "{}-{}",
-        if cfg!(target_os = "macos") {
-            "darwin"
-        } else {
-            "linux"
-        },
-        env::consts::ARCH
-    );
-    if !seen.contains(host.as_str()) {
-        return Err("missing platform".into());
-    }
+    let platforms: Vec<&str> = v.artifacts.iter().map(|a| a.platform).collect();
     Ok(
-        json!({"product":install::PRODUCT,"version":version.to_string(),"artifacts":seen,"manifestSha256":format!("{:x}",Sha256::digest(&manifest)),"activation":"blocked"}),
+        json!({"product":install::PRODUCT,"version":v.version,"artifacts":platforms,"manifestSha256":format!("{:x}",Sha256::digest(&manifest)),"activation":"blocked"}),
     )
 }
+/// The fixture is the output of `scripts/write-manifest.sh` and
+/// `scripts/sign-release.sh` with a key that was then destroyed.
 #[test]
-fn tamper_rejected() {
-    use ed25519_dalek::{Signer, SigningKey};
+fn published_formats() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/signed-release");
+    let pem = fs::read(fixture.join("release-trust.pub")).unwrap();
+    let key = public_key(&pem).unwrap();
+    assert_eq!(check(&fixture, &key).unwrap()["version"], "1.0.0");
+    assert!(public_key(key.as_bytes()).is_none(), "a bare key");
+    assert!(public_key(&pem[..pem.len() - 8]).is_none(), "a cut file");
+
     let root = env::temp_dir().join(format!("ac.zeo.harnessdoctor.sign-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
-    let mut seed = [0; 32];
-    getrandom::fill(&mut seed).unwrap();
-    let sk = SigningKey::from_bytes(&seed);
-    let platform = format!(
-        "{}-{}",
-        if cfg!(target_os = "macos") {
-            "darwin"
-        } else {
-            "linux"
-        },
-        env::consts::ARCH
-    );
-    let name = format!("harnessdoctor-1.0.0-{platform}.tar.gz");
-    let data = b"test-only";
-    let payload=json!({"schema":1,"product":install::PRODUCT,"version":"1.0.0","artifacts":[{"platform":platform,"file":name,"sha256":format!("{:x}",Sha256::digest(data))}]}).to_string();
-    fs::write(root.join(&name), data).unwrap();
-    fs::write(root.join("MANIFEST.json"), &payload).unwrap();
-    let sig = root.join("MANIFEST.json.sig");
-    fs::write(&sig, sk.sign(payload.as_bytes()).to_bytes()).unwrap();
-    assert!(check(&root, &sk.verifying_key()).is_ok());
-    fs::write(root.join(&name), b"tamper").unwrap();
-    assert!(check(&root, &sk.verifying_key()).is_err());
-    fs::write(root.join(&name), data).unwrap();
-    fs::write(&sig, [0; 64]).unwrap();
-    assert!(check(&root, &sk.verifying_key()).is_err());
+    for entry in fs::read_dir(&fixture).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), root.join(entry.file_name())).unwrap();
+    }
+    for name in [
+        "harnessdoctor-1.0.0-collector-linux-arm64",
+        "MANIFEST.json",
+        "MANIFEST.json.sig",
+    ] {
+        let good = fs::read(root.join(name)).unwrap();
+        let mut bad = good.clone();
+        bad[0] ^= 1;
+        fs::write(root.join(name), bad).unwrap();
+        assert!(check(&root, &key).is_err(), "{name}");
+        fs::write(root.join(name), good).unwrap();
+    }
+    assert!(check(&root, &key).is_ok());
+    fs::remove_file(root.join("harnessdoctor-1.0.0.zip")).unwrap();
+    assert!(check(&root, &key).is_err(), "a file not there");
     fs::remove_dir_all(root).unwrap()
 }
 #[test]
