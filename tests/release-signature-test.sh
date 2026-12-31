@@ -78,6 +78,37 @@ cp "$P/fix/MANIFEST.json" "$P/kept"; echo >> "$P/fix/MANIFEST.json"; apply
 cp "$P/kept" "$P/fix/MANIFEST.json"; "$openssl" pkey -in "$P/other" -pubout -out "$P/etc/release-trust.pub"; apply
 [ ! -f "$P/calls" ] || fail 'a release signed by another key was installed'
 
+# The host's shared key, where there is one, decides for both ways of upgrading.
+shared=$P/etc/ac.zeo/trust/release-trust.pub
+mkdir -p "$P/etc/ac.zeo/trust"; chmod 755 "$P/etc/ac.zeo" "$P/etc/ac.zeo/trust"
+"$openssl" pkey -in "$P/key" -pubout -out "$shared"; chmod 644 "$shared"
+"$openssl" pkey -in "$P/other" -pubout -out "$P/etc/release-trust.pub"
+apply
+[ -f "$P/calls" ] || fail "the shared key was not read first: $(cat "$P/base/state/upgrade-status.json")"
+by_hand
+! grep -q 'MANIFEST\|signed manifest' "$P/out" || fail "by hand, the shared key was not read first: $(cat "$P/out")"
+"$openssl" pkey -in "$P/other" -pubout -out "$shared"
+"$openssl" pkey -in "$P/key" -pubout -out "$P/etc/release-trust.pub"
+apply
+[ ! -f "$P/calls" ] || fail 'the key beside upgrade.env overrode the shared key'
+refused_by_hand 'not signed by the release key' 'a release the shared key did not sign'
+# The key is judged only under folders already trusted: the folder is what refuses.
+"$openssl" pkey -in "$P/key" -pubout -out "$shared"
+chmod 777 "$P/etc/ac.zeo/trust"; chmod 666 "$shared"
+refused_by_hand 'ac.zeo/trust: it must be a directory' 'the key was judged before its folder'
+chmod 755 "$P/etc/ac.zeo/trust"; chmod 644 "$shared"
+# openssl is given the path that was checked, not one that runs through a link.
+"$openssl" pkey -in "$P/key" -pubout -out "$shared"
+mv "$P/etc/ac.zeo" "$P/etc/real"; ln -s "$P/etc/real" "$P/etc/ac.zeo"
+printf '#!/bin/sh\nprintf "%%s\\n" "$@" >> "%s/args"\nexec "%s" "$@"\n' "$P" "$(command -v "$openssl")" > "$P/logged"; chmod 700 "$P/logged"
+real_openssl=$openssl; openssl=$P/logged
+for way in apply by_hand; do
+ rm -f "$P/args"; "$way"
+ grep -qx "$(cd "$P" && pwd -P)/etc/real/trust/release-trust.pub" "$P/args" || fail "$way: openssl was not given the checked path: $(cat "$P/args")"
+done
+openssl=$real_openssl
+rm "$P/etc/ac.zeo"; rm -r "$P/etc/real"
+
 # The upgrade run by hand, on the same install. A signed archive gets as far as
 # being unpacked, which this stand-in for one cannot be.
 "$openssl" pkey -in "$P/key" -pubout -out "$P/etc/release-trust.pub"

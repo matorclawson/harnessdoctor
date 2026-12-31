@@ -8,8 +8,9 @@
 # request as a small, strictly shaped text, fetches the release itself from the
 # fixed origin into a root-owned directory, and installs it only if the release's
 # MANIFEST.json is signed by the release key an administrator put in
-# release-trust.pub beside upgrade.env, and names that very file. Then it hands it
-# to harnessdoctor-upgrade, which keeps its own checks, its lock, its health check
+# release-trust.pub (the shared one, else the one beside upgrade.env), and names
+# that very file. Then it hands it to
+# harnessdoctor-upgrade, which keeps its own checks, its lock, its health check
 # and its rollback. It writes its progress to
 # BASE/state/upgrade-status.json, which only root can write and the service reads.
 #
@@ -50,14 +51,15 @@ stat_of() { if [ "$(uname -s)" = Darwin ]; then stat -f "$1" "$2"; else stat -c 
 kept() { set -- $(stat_of '%u %Lp' "$1" '%u %a'); [ "$1" = "$trusted" ] || return 1; case "$2" in *[2367]?|*[2367]) return 1;; esac; }
 safe() { [ -f "$1" ] && [ ! -L "$1" ] && kept "$1"; }
 safe_dir() { [ -d "$1" ] && [ ! -L "$1" ] && kept "$1"; }
+# chain DIR: the folders of DIR exactly as it is written, a resolved path, checked
+# from the top down. Nothing is resolved again: a link put in one since is refused.
+chain() {
+ [ "$1" = / ] || [ "$1" = "$prefix" ] || chain "$(dirname "$1")"
+ safe_dir "$1" || die "Refusing $1: it must be a directory, not a link, owned by the trusted account and not writable by group or others."
+}
 trusted_dir() {
  [ -d "$1" ] && [ ! -L "$1" ] || die "Refusing $1: not a directory, or a link."
- walk=$(cd "$1" && pwd -P)
- while :; do
-  safe_dir "$walk" || die "Refusing $1: $walk must be owned by the trusted account and not writable by group or others."
-  [ "$walk" != / ] && [ "$walk" != "$prefix" ] || break
-  walk=$(dirname "$walk")
- done
+ chain "$(cd "$1" && pwd -P)"
 }
 [ -z "$prefix" ] || prefix=$(cd "$prefix" && pwd -P)
 unset HARNESSDOCTOR_BASE HARNESSDOCTOR_DATA
@@ -208,10 +210,19 @@ newer=$(awk -v a="$to" -v b="$from" 'BEGIN{split(a,x,".");split(b,y,".");for(i=1
 [ "$from" != unknown ] && [ "$newer" = yes ] || refuse "version $to is not newer than the one running ($from)"
 
 # Without the release key nothing is installed.
-trust=$(dirname "$settings")/release-trust.pub
+# The key shared by the host's products is read first. Where anything is there, it
+# is the key: a file that cannot be trusted is refused, never passed over.
+trust=$prefix/etc/ac.zeo/trust/release-trust.pub
+if [ ! -e "$trust" ] && [ ! -L "$trust" ]; then trust=$(dirname "$settings")/release-trust.pub; fi
 [ -e "$trust" ] || [ -L "$trust" ] || refuse "no release key at $trust: see DEPLOYMENT.md"
+# Its folder is resolved once, so that the folders checked are those of the path
+# openssl is then given. A refusal here is written down like any other.
+folder=$(dirname "$trust")
+[ -d "$folder" ] && [ ! -L "$folder" ] || refuse "Refusing $folder: not a directory, or a link."
+folder=$(cd "$folder" && pwd -P) || refuse "the folder of $trust cannot be entered"
+why=$( (queue=; chain "$folder") 2>&1) || refuse "$why"
+trust=$folder/release-trust.pub
 safe "$trust" || refuse "$trust must be a regular file owned by the trusted account, not writable by others"
-trusted_dir "$(dirname "$trust")"
 command -v "$openssl" >/dev/null 2>&1 || refuse 'openssl is needed to check the signature'
 
 # Fetch into a directory only root can write, so that nothing can be swapped between

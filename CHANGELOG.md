@@ -2,6 +2,12 @@
 
 Dates are UTC. Each version below corresponds to its source tag. The collector, state engine, CLI, HTTP service and repository monitor are implemented in Go. The web UI is TypeScript.
 
+## Unreleased
+
+### Changed
+
+- The upgrade command and the Settings upgrade job read the release key from `/etc/ac.zeo/trust/release-trust.pub` first, and from `/etc/harnessdoctor/release-trust.pub` where nothing is at the first path. An installed job does not change with an upgrade: install it again ([DEPLOYMENT.md](DEPLOYMENT.md#upgrade-from-settings)).
+
 ## 0.6.8 · 30 December 2026
 
 ### Changed

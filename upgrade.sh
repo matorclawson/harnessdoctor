@@ -22,6 +22,7 @@ if [ -n "$prefix" ]; then
  [ "$(id -u)" != 0 ] || die 'A test run must not be root.'
  trusted=$(id -u)
  settings=$prefix/etc/upgrade.env
+ shared_trust=$prefix/etc/ac.zeo/trust/release-trust.pub
  helper=$prefix/bin/harnessdoctor-upgrade
  fault=${HARNESSDOCTOR_TEST_FAIL:-}
  openssl=${HARNESSDOCTOR_TEST_OPENSSL:-openssl}
@@ -30,6 +31,7 @@ else
   sudo $0 ${1:-RELEASE.zip}"
  trusted=0
  settings=/etc/harnessdoctor/upgrade.env
+ shared_trust=/etc/ac.zeo/trust/release-trust.pub
  helper=/usr/local/bin/harnessdoctor-upgrade
  openssl=openssl
 fi
@@ -43,17 +45,18 @@ kept() {
 safe() { [ -f "$1" ] && [ ! -L "$1" ] && kept "$1"; }
 safe_dir() { [ -d "$1" ] && [ ! -L "$1" ] && kept "$1"; }
 who() { if [ "$trusted" = 0 ]; then echo root; else echo you; fi; }
+# chain DIR: the folders of DIR exactly as it is written, a resolved path, checked
+# from the top down. Nothing is resolved again: a link put in one since is refused.
+chain() {
+ [ "$1" = / ] || [ "$1" = "$prefix" ] || chain "$(dirname "$1")"
+ safe_dir "$1" || die "Refusing $1: it must be a directory, not a link, owned by $(who) and not writable by group or others."
+}
 # trusted_dir DIR: DIR itself is not a link, and DIR and every directory above it
 # are owned by the trusted account and not writable by others. A test run stops
 # at its prefix.
 trusted_dir() {
  [ -d "$1" ] && [ ! -L "$1" ] || die "Refusing $1: not a directory, or a link."
- walk=$(cd "$1" && pwd -P)
- while :; do
-  safe_dir "$walk" || die "Refusing $1: $walk must be owned by $(who) and not writable by group or others."
-  [ "$walk" != / ] && [ "$walk" != "$prefix" ] || break
-  walk=$(dirname "$walk")
- done
+ chain "$(cd "$1" && pwd -P)"
 }
 trusted_file() {
  safe "$1" || die "Refusing $1: it must be a regular file owned by $(who), not writable by group or others."
@@ -232,9 +235,22 @@ stage=$(mktemp -d "$base/.stage.XXXXXX")
 
 # 1. Verify the release before anything runs from it. Where the release key is
 # installed, only what it signed is installed, whatever was asked.
-trust=$(dirname "$settings")/release-trust.pub
+# The key shared by the host's products is read first. Where anything is there, it
+# is the key: a file that cannot be trusted is refused, never passed over.
+trust=$shared_trust
+if [ ! -e "$trust" ] && [ ! -L "$trust" ]; then trust=$(dirname "$settings")/release-trust.pub; fi
 keyed=
-if [ -e "$trust" ] || [ -L "$trust" ]; then trusted_file "$trust"; keyed=1; fi
+if [ -e "$trust" ] || [ -L "$trust" ]; then
+ # Its folder is resolved once, so that the folders checked are those of the path
+ # openssl is then given.
+ folder=$(dirname "$trust")
+ [ -d "$folder" ] && [ ! -L "$folder" ] || die "Refusing $folder: not a directory, or a link."
+ folder=$(cd "$folder" && pwd -P)
+ trust=$folder/release-trust.pub
+ chain "$folder"
+ safe "$trust" || die "Refusing $trust: it must be a regular file owned by $(who), not writable by group or others."
+ keyed=1
+fi
 if [ -z "$keyed" ]; then
  [ -n "$unsigned" ] || die "No release key at $trust, so no signature can be checked. Nothing changed.
 Install the release's public key there (DEPLOYMENT.md, Sign a release). To install
