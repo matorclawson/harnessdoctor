@@ -17,7 +17,8 @@ with tempfile.TemporaryDirectory() as tmp:
  assert call('upgrade','--bundle',tmp,code=1)['code']=='runtime'
  assert call('server','--bind','0.0.0.0','--demo',code=2)['code']=='invalid_request'
  assert call('paths','--system')['binary']=='/opt/ac.zeo/bin/harnessdoctor'
- assert call('paths','--system')['config'].startswith('/etc/ac.zeo/apps/ac.zeo.harnessdoctor/')
+ prefix='/etc/ac.zeo/apps/ac.zeo.harnessdoctor' if os.uname().sysname=='Linux' else '/Library/Application Support/ac.zeo/harnessdoctor'
+ assert call('paths','--system')['config']==prefix+'/ac.zeo.harnessdoctor.server/sessions.json'
  assert first['service']=='ac.zeo.harnessdoctor.server'
  assert call('paths','--service','collector')['binary']==first['binary']
  assert not Path(first['binary']).exists()
