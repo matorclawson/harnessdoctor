@@ -7,6 +7,8 @@ Dates are UTC. Historical entries describe their respective source versions.
 - Resume control writes under backpressure, share a bounded frame-count deadline and report the failure stage.
 - Reuse pane placement for indexed updates. Poll metadata every 250 ms and defer ambiguous split-pane redraws until the timestamp bucket closes.
 - Isolate disappearing Linux threads, skip empty fallback graphs and limit repeated macOS topology scans.
+- Do not rescan every pane when tmux renames a window.
+- Verify published releases: a PEM key, base64 signatures and `zeo.release-manifest/v1`, with the scripts that write and sign them.
 - Separate outbox-only and audit-history qualification. Test sparse capture, delayed replies, grouped sessions and stalled writes.
 
 ## 0.7.0-alpha.9 · 31 December 2026 · Source candidate a916

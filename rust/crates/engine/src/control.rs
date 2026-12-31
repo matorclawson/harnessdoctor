@@ -86,6 +86,9 @@ impl Signals {
             }
             b"%exit" | b"%error" => self.closed = true,
             b"%begin" | b"%client-session-changed" => (),
+            // No collected field holds a window name, and tmux renames windows
+            // by itself as their commands change.
+            b"%window-renamed" | b"%unlinked-window-renamed" => (),
             _ => self.all = true,
         }
     }
@@ -333,7 +336,15 @@ impl Control {
         }
         // -N: never start a server. A collector stopped mid-attach would otherwise
         // leave that server and this client behind.
-        cmd.args(["-C", "-N", "attach-session", "-r", "-E", "-f", "ignore-size"]);
+        cmd.args([
+            "-C",
+            "-N",
+            "attach-session",
+            "-r",
+            "-E",
+            "-f",
+            "ignore-size",
+        ]);
         if let Some(n) = name {
             cmd.args(["-t", &format!("={n}")]);
         }
@@ -528,6 +539,9 @@ fn coalesces() {
     }
     s.notify(b"%extended-output %20 0 : hidden");
     assert_eq!(s.dirty, Dirty::from(["%19".into(), "%20".into()]));
+    s.notify(b"%window-renamed @1 cat");
+    s.notify(b"%unlinked-window-renamed @2 cat");
+    assert!(!s.all);
     s.notify(b"%layout-change @1");
     assert!(s.all);
     s.notify(b"%exit");
