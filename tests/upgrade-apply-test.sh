@@ -92,6 +92,20 @@ fresh; release 0.6.3; request "$(good 0.6.3)"; shared; chmod 777 "$P/etc/ac.zeo/
 refused "writable shared key folder"
 check "writable shared key folder: says why" "$(grep -c 'Refused: Refusing .*/etc/ac.zeo/trust' "$P/base/state/upgrade-status.json")" 1
 fresh; release 0.6.3; request "$(good 0.6.3)"; shared; mv "$P/etc/ac.zeo/trust" "$P/etc/kept"; ln -s "$P/etc/kept" "$P/etc/ac.zeo/trust"; apply; refused "linked shared key folder"
+# The chain is checked as written: a link in it is refused, not followed, so what
+# is checked is the path openssl is given.
+for script in upgrade.sh upgrade-apply.sh; do
+ fresh; shared; mv "$P/etc/ac.zeo" "$P/etc/real"; ln -s "$P/etc/real" "$P/etc/ac.zeo"
+ (
+  prefix=$P; trusted=$(id -u)
+  eval "$(grep -E '^(stat_of|kept|safe_dir|who)\(\).*[}]$' "$script"; sed -n '/^kept() {$/,/^}/p; /^chain() {$/,/^}/p' "$script")"
+  die() { exit 1; }
+  chain "$P/etc/real/trust" || exit 2
+  ( chain "$P/etc/ac.zeo/trust" ) && exit 3
+  exit 0
+ ) && rc=0 || rc=$?
+ check "$script: chain as written" "$rc" 0
+done
 # openssl is given the path that was checked, not one that runs through a link.
 fresh; release 0.6.3; request "$(good 0.6.3)"; shared; mv "$P/etc/ac.zeo" "$P/etc/real"; ln -s "$P/etc/real" "$P/etc/ac.zeo"; apply
 check "key through a link: state" "$(state)" succeeded; check "key through a link: path given" "$(cat "$P/inkey")" "$P/etc/real/trust/release-trust.pub"

@@ -45,17 +45,18 @@ kept() {
 safe() { [ -f "$1" ] && [ ! -L "$1" ] && kept "$1"; }
 safe_dir() { [ -d "$1" ] && [ ! -L "$1" ] && kept "$1"; }
 who() { if [ "$trusted" = 0 ]; then echo root; else echo you; fi; }
+# chain DIR: the folders of DIR exactly as it is written, a resolved path, checked
+# from the top down. Nothing is resolved again: a link put in one since is refused.
+chain() {
+ [ "$1" = / ] || [ "$1" = "$prefix" ] || chain "$(dirname "$1")"
+ safe_dir "$1" || die "Refusing $1: it must be a directory, not a link, owned by $(who) and not writable by group or others."
+}
 # trusted_dir DIR: DIR itself is not a link, and DIR and every directory above it
 # are owned by the trusted account and not writable by others. A test run stops
 # at its prefix.
 trusted_dir() {
  [ -d "$1" ] && [ ! -L "$1" ] || die "Refusing $1: not a directory, or a link."
- walk=$(cd "$1" && pwd -P)
- while :; do
-  safe_dir "$walk" || die "Refusing $1: $walk must be owned by $(who) and not writable by group or others."
-  [ "$walk" != / ] && [ "$walk" != "$prefix" ] || break
-  walk=$(dirname "$walk")
- done
+ chain "$(cd "$1" && pwd -P)"
 }
 trusted_file() {
  safe "$1" || die "Refusing $1: it must be a regular file owned by $(who), not writable by group or others."
@@ -246,7 +247,8 @@ if [ -e "$trust" ] || [ -L "$trust" ]; then
  [ -d "$folder" ] && [ ! -L "$folder" ] || die "Refusing $folder: not a directory, or a link."
  folder=$(cd "$folder" && pwd -P)
  trust=$folder/release-trust.pub
- trusted_file "$trust"
+ safe "$trust" || die "Refusing $trust: it must be a regular file owned by $(who), not writable by group or others."
+ chain "$folder"
  keyed=1
 fi
 if [ -z "$keyed" ]; then

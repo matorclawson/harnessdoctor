@@ -51,14 +51,15 @@ stat_of() { if [ "$(uname -s)" = Darwin ]; then stat -f "$1" "$2"; else stat -c 
 kept() { set -- $(stat_of '%u %Lp' "$1" '%u %a'); [ "$1" = "$trusted" ] || return 1; case "$2" in *[2367]?|*[2367]) return 1;; esac; }
 safe() { [ -f "$1" ] && [ ! -L "$1" ] && kept "$1"; }
 safe_dir() { [ -d "$1" ] && [ ! -L "$1" ] && kept "$1"; }
+# chain DIR: the folders of DIR exactly as it is written, a resolved path, checked
+# from the top down. Nothing is resolved again: a link put in one since is refused.
+chain() {
+ [ "$1" = / ] || [ "$1" = "$prefix" ] || chain "$(dirname "$1")"
+ safe_dir "$1" || die "Refusing $1: it must be a directory, not a link, owned by the trusted account and not writable by group or others."
+}
 trusted_dir() {
  [ -d "$1" ] && [ ! -L "$1" ] || die "Refusing $1: not a directory, or a link."
- walk=$(cd "$1" && pwd -P)
- while :; do
-  safe_dir "$walk" || die "Refusing $1: $walk must be owned by the trusted account and not writable by group or others."
-  [ "$walk" != / ] && [ "$walk" != "$prefix" ] || break
-  walk=$(dirname "$walk")
- done
+ chain "$(cd "$1" && pwd -P)"
 }
 [ -z "$prefix" ] || prefix=$(cd "$prefix" && pwd -P)
 unset HARNESSDOCTOR_BASE HARNESSDOCTOR_DATA
@@ -219,7 +220,7 @@ if [ ! -e "$trust" ] && [ ! -L "$trust" ]; then trust=$(dirname "$settings")/rel
 folder=$(dirname "$trust")
 [ -d "$folder" ] && [ ! -L "$folder" ] || refuse "Refusing $folder: not a directory, or a link."
 folder=$(cd "$folder" && pwd -P) || refuse "the folder of $trust cannot be entered"
-why=$( (queue=; trusted_dir "$folder") 2>&1) || refuse "$why"
+why=$( (queue=; chain "$folder") 2>&1) || refuse "$why"
 trust=$folder/release-trust.pub
 safe "$trust" || refuse "$trust must be a regular file owned by the trusted account, not writable by others"
 command -v "$openssl" >/dev/null 2>&1 || refuse 'openssl is needed to check the signature'
