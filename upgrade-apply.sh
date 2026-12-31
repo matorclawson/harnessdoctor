@@ -9,8 +9,8 @@
 # fixed origin into a root-owned directory, and installs it only if the release's
 # MANIFEST.json is signed by the release key an administrator put in
 # release-trust.pub (the shared one, else the one beside upgrade.env), and names
-# that very file. Then it hands it
-# to harnessdoctor-upgrade, which keeps its own checks, its lock, its health check
+# that very file. Then it hands it to
+# harnessdoctor-upgrade, which keeps its own checks, its lock, its health check
 # and its rollback. It writes its progress to
 # BASE/state/upgrade-status.json, which only root can write and the service reads.
 #
