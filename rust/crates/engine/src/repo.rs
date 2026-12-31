@@ -175,35 +175,50 @@ pub fn scan(cfg: &Value) -> Vec<Value> {
     }
     roots(cfg).iter().map(|p| read_one(p, cfg)).collect()
 }
-pub fn link(v: &mut Value) {
-    let mut map = vec![];
-    for repo in v["repositories"].as_array().into_iter().flatten() {
-        for tree in repo["trees"].as_array().into_iter().flatten() {
-            if let Some(dir) = tree["path"].as_str() {
-                map.push((
-                    PathBuf::from(dir),
-                    repo["path"].clone(),
-                    tree["branch"].clone(),
-                    tree["head"].clone(),
-                ));
+#[derive(Default)]
+pub struct Links(std::collections::HashMap<PathBuf, (Value, Value, Value)>);
+impl Links {
+    pub fn rebuild(&mut self, v: &Value) {
+        self.0.clear();
+        for repo in v["repositories"].as_array().into_iter().flatten() {
+            for tree in repo["trees"].as_array().into_iter().flatten() {
+                if let Some(dir) = tree["path"].as_str().filter(|s| !s.is_empty()) {
+                    self.0.insert(
+                        dir.into(),
+                        (
+                            repo["path"].clone(),
+                            tree["branch"].clone(),
+                            tree["head"].clone(),
+                        ),
+                    );
+                }
             }
         }
     }
-    for s in v["sessions"].as_array_mut().into_iter().flatten() {
-        let path = Path::new(s["Checkout"].as_str().unwrap_or(""));
-        if let Some((dir, r, b, h)) = map
-            .iter()
-            .filter(|(p, ..)| path.starts_with(p))
-            .max_by_key(|(p, ..)| p.components().count())
-        {
-            s["Repository"] = r.clone();
-            s["Branch"] = b.clone();
-            s["Head"] = h.clone();
-            s["Worktree"] = json!(dir);
+    pub fn apply(&self, v: &mut Value) {
+        for row in v["sessions"].as_array_mut().into_iter().flatten() {
+            let path = Path::new(row["Checkout"].as_str().unwrap_or(""));
+            if let Some((dir, (r, b, h))) = path.ancestors().find_map(|a| self.0.get_key_value(a)) {
+                row["Repository"] = r.clone();
+                row["Branch"] = b.clone();
+                row["Head"] = h.clone();
+                row["Worktree"] = json!(dir);
+            }
         }
     }
 }
 
+#[test]
+fn nested_links() {
+    let mut v = json!({"repositories":[{"path":"r","trees":[{"path":"/a"},{"path":"/a/b"}]}],
+        "sessions":[{"Checkout":"/a/b/c"},{"Checkout":"/a/bc"},{"Checkout":"/ab"}]});
+    let mut links = Links::default();
+    links.rebuild(&v);
+    links.apply(&mut v);
+    assert_eq!(v["sessions"][0]["Worktree"], "/a/b");
+    assert_eq!(v["sessions"][1]["Worktree"], "/a");
+    assert!(v["sessions"][2]["Repository"].is_null());
+}
 fn setting(cfg: &mut Value, enabled: bool, grant: bool) {
     cfg["scanRepositories"] = json!(enabled);
     cfg["sharePaths"] = json!(enabled && grant);

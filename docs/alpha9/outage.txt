@@ -1,0 +1,73 @@
+===== outsmoke =====
+http://127.0.0.1:21007/sessions
+outage started 74
+control True list-panes total including startup 1
+viewer %CPU 0.818 metadata probes 48 captures as of last probe 222
+in-band listings 4
+thread and child CPU ticks [('(harnessdoctor)', ['16', '18', '1', '0']), ('(reqwest-interna)', ['0', '0', '1', '0']), ('(harnessdoctor)', ['3', '6', '1', '0']), ('(harnessdoctor)', ['2', '0', '1', '0']), ('(harnessdoctor)', ['3', '3', '1', '0'])]
+elapsed 22.0 collector+reaped children %CPU 1.682
+http://127.0.0.1:21007/sessions
+PASS 222 ordered state changes recovered
+
+===== long9 =====
+http://127.0.0.1:21111/sessions
+outage started 74
+control True list-panes total including startup 1
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/outage.py", line 96, in <module>
+    assert viewer==pid,'viewer restarted'
+           ^^^^^^^^^^^
+AssertionError: viewer restarted
+
+===== longfinal =====
+http://127.0.0.1:21100/sessions
+outage started 74
+Control disconnected, polling
+control True list-panes total including startup 2
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/outage.py", line 97, in <module>
+    print('viewer %CPU',round(100*(cpu(pid)-viewer_at)/elapsed,3),'metadata probes',checks-probes,'captures as of last probe',reads-captures,flush=True)
+                                   ^^^^^^^^
+  File "[workspace]/repo/tests/runner_cpu.py", line 19, in cpu
+    row=Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/pathlib.py", line 1027, in read_text
+    with self.open(mode='r', encoding=encoding, errors=errors) as f:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/pathlib.py", line 1013, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/proc/123/stat'
+
+===== return =====
+http://127.0.0.1:21009/sessions
+outage started 74
+control True list-panes total including startup 27
+viewer restarted or unavailable, counters invalid
+in-band listings 40
+thread and child CPU ticks [('(harnessdoctor)', ['707', '122', '305', '173']), ('(reqwest-interna)', ['26', '7', '305', '173']), ('(harnessdoctor)', ['33', '9', '305', '173']), ('(harnessdoctor)', ['111', '16', '305', '173']), ('(harnessdoctor)', ['10', '4', '305', '173'])]
+elapsed 300.0 collector+reaped children %CPU 5.12
+http://127.0.0.1:21009/sessions
+PASS 2220 ordered state changes recovered
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/outage.py", line 121, in <module>
+    assert control_ok,'control continuity or capture count failed'
+           ^^^^^^^^^^
+AssertionError: control continuity or capture count failed
+status 1
+
+===== shortfinal =====
+http://127.0.0.1:21007/sessions
+outage started 74
+control True list-panes total including startup 1
+viewer %CPU 2.85 metadata probes 88 captures as of last probe 370
+in-band listings 6
+thread and child CPU ticks [('(harnessdoctor)', ['43', '12', '0', '0']), ('(reqwest-interna)', ['10', '1', '0', '0']), ('(harnessdoctor)', ['14', '4', '0', '0']), ('(harnessdoctor)', ['10', '0', '0', '0']), ('(harnessdoctor)', ['13', '5', '0', '0'])]
+elapsed 40.0 collector+reaped children %CPU 2.85
+http://127.0.0.1:21007/sessions
+PASS 296 ordered state changes recovered
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/outage.py", line 122, in <module>
+    if os.getenv('HD_REQUIRE_CPU')=='1':assert measured<.70,measured
+                                               ^^^^^^^^^^^^
+AssertionError: 2.8498493476302786

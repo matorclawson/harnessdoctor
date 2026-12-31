@@ -10,7 +10,7 @@ print('contract\tsha256\tRust literal references (not proof of execution)')
 for p in files:
  raw=p.read_bytes()
  if not isinstance(json.loads(raw),(dict,list)):sys.exit('Invalid root for '+p.name)
- refs=[str(path) for path,text in sources.items() if p.name in text]
+ refs=sorted(str(path) for path,text in sources.items() if p.name in text)
  if not refs:gaps.append(p.name)
  print(p.relative_to(root),hashlib.sha256(raw).hexdigest(),','.join(refs) or 'UNMAPPED',sep='\t')
 if gaps and '--require-mapping' in sys.argv:sys.exit('Missing contract references '+', '.join(gaps))

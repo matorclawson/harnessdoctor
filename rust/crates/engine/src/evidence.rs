@@ -237,7 +237,7 @@ impl Watch {
                             hd_darwin::close_wait(ids, Instant::now() + Duration::from_millis(300))
                         {
                             observed = true;
-                            n = count
+                            n = u32::try_from(count).unwrap_or(u32::MAX)
                         }
                     }
                     #[cfg(target_os = "linux")]

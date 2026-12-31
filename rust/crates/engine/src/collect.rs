@@ -6,13 +6,16 @@ use harnessdoctor_census::{flags, mail, times};
 use std::collections::HashMap;
 
 struct Parsed {
-    cfg: Value,
+    by_pane: HashMap<String, Vec<usize>>,
+    settings: HashMap<String, Value>,
     rows: Vec<harnessdoctor_census::follow::Entry>,
     discover: bool,
     logs: inventory::Logs,
 }
 pub struct Probe {
     roots: HashMap<String, i64>,
+    #[cfg(target_os = "macos")]
+    topology: Option<Instant>,
     parsed: Option<Parsed>,
     machine: String,
     previous: HashMap<String, times::Reading>,
@@ -28,6 +31,8 @@ impl Probe {
     pub fn new() -> Result<Self, String> {
         Ok(Self {
             roots: HashMap::new(),
+            #[cfg(target_os = "macos")]
+            topology: None,
             parsed: None,
             machine: String::new(),
             previous: HashMap::new(),
@@ -40,9 +45,16 @@ impl Probe {
             logs: HashMap::new(),
         })
     }
-    pub fn committed(&mut self) {
-        for (id, s) in &self.previous {
-            self.holds.committed(id, s)
+    pub fn invalidate(&mut self) {
+        self.parsed = None;
+    }
+    pub fn committed(&mut self, board: &Value) {
+        for row in board["sessions"].as_array().into_iter().flatten() {
+            if let Some(id) = row["ID"].as_str() {
+                if let Some(s) = self.previous.get(id) {
+                    self.holds.committed(id, s)
+                }
+            }
         }
     }
     pub fn inspect(&mut self, b: &mut Value) {
@@ -54,34 +66,44 @@ impl Probe {
         dirty: Option<&control::Dirty>,
         control: &mut control::Control,
     ) -> Result<Value, String> {
-        if self.parsed.as_ref().is_none_or(|p| &p.cfg != cfg) {
+        if self.parsed.is_none() {
             let raw = serde_json::to_vec(cfg).map_err(|e| e.to_string())?;
             let (rows, discover) = inventory::load(&raw)?;
+            let settings: HashMap<String, Value> = ["sessions", "seats"]
+                .iter()
+                .flat_map(|k| cfg[*k].as_array().into_iter().flatten())
+                .filter_map(|v| Some((v["id"].as_str()?.to_owned(), v.clone())))
+                .collect();
+            let mut by_pane = HashMap::<String, Vec<usize>>::new();
+            for (i, e) in rows.iter().enumerate() {
+                if let Some(name) = settings.get(&e.row.id).and_then(|v| v["pane"].as_str()) {
+                    by_pane.entry(name.into()).or_default().push(i);
+                }
+            }
             self.parsed = Some(Parsed {
-                cfg: cfg.clone(),
+                settings,
+                by_pane,
                 rows,
                 discover,
                 logs: inventory::logs(&raw)?,
             });
         }
         let parsed = self.parsed.as_ref().unwrap();
-        let (mut rows, discover, logs) = (parsed.rows.clone(), parsed.discover, &parsed.logs);
+        let (discover, logs) = (parsed.discover, &parsed.logs);
+        let mut rows = match dirty {
+            Some(ids) => ids
+                .iter()
+                .filter_map(|id| parsed.by_pane.get(id))
+                .flatten()
+                .map(|&i| parsed.rows[i].clone())
+                .collect(),
+            None => parsed.rows.clone(),
+        };
         self.machine = facts::machine(
             rustix::system::uname().nodename().to_str().unwrap_or(""),
             &self.machine,
-            rows.first().map_or("", |e| e.host.as_str()),
+            parsed.rows.first().map_or("", |e| e.host.as_str()),
         );
-        if let Some(set) = dirty {
-            let ids: std::collections::HashSet<_> = cfg["sessions"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter(|e| set.contains(e["pane"].as_str().unwrap_or("")))
-                .map(|e| e["id"].as_str().unwrap_or(""))
-                .collect();
-            rows.retain(|r| ids.contains(r.row.id.as_str()));
-        }
-
         let tmux = Tmux {
             program: "tmux".as_ref(),
             socket: cfg["socket"].as_str().map(AsRef::as_ref),
@@ -101,7 +123,32 @@ impl Probe {
                 } else {
                     process::snapshot(until)
                 };
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(target_os = "macos")]
+                let sample = if dirty.is_some()
+                    && !discover
+                    && self
+                        .topology
+                        .is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+                {
+                    let mut ids: Vec<i32> = rows
+                        .iter()
+                        .flat_map(|e| {
+                            self.pids
+                                .get(&e.row.id)
+                                .into_iter()
+                                .flatten()
+                                .chain(self.roots.get(&e.row.id))
+                        })
+                        .filter_map(|&pid| i32::try_from(pid).ok())
+                        .collect();
+                    ids.sort_unstable();
+                    ids.dedup();
+                    process::darwin(until, Some(&ids))
+                } else {
+                    self.topology = Some(Instant::now());
+                    process::snapshot(until)
+                };
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
                 let sample = process::snapshot(until);
                 sample
             }
@@ -177,13 +224,19 @@ impl Probe {
                 p.state = state.into();
                 p.rule = rule.into();
             },
-            &mut |ids, until| control.request(ids, until),
+            &mut |ids, until| control.request(ids, until, dirty),
         );
         if !seen.problem.is_empty() {
             warnings.push(seen.problem)
         }
         if !seen.capture_detail.is_empty() {
-            warnings.push("Some panes could not be read")
+            warnings.push(if seen.capture_detail.starts_with("tmux.timeout") {
+                "tmux.timeout: batch deadline exceeded"
+            } else if seen.capture_detail.starts_with("tmux.incomplete") {
+                "tmux.incomplete: missing capture frames"
+            } else {
+                "tmux.failed: capture failed or required fallback"
+            })
         }
         let figures = if logs.find {
             command::transcripts_for(&rows, &seen, logs, ps.as_deref().unwrap_or_default(), until)
@@ -223,11 +276,7 @@ impl Probe {
             self.previous.retain(|id, _| seen.rows.contains_key(id));
             self.logs.retain(|id, _| seen.rows.contains_key(id));
         }
-        let index: HashMap<_, _> = ["sessions", "seats"]
-            .iter()
-            .flat_map(|k| cfg[*k].as_array().into_iter().flatten())
-            .filter_map(|v| Some((v["id"].as_str()?, v)))
-            .collect();
+        let index = &parsed.settings;
         for e in rows {
             let id = e.row.id;
             let j = &seen.rows[&id];

@@ -39,8 +39,18 @@ with (base/'host.lock').open('a') as lease:
  if not mac:check('cargo','test','--locked','--release','-p','harnessdoctor','--bin','harnessdoctor','diag_live_socket','--','--ignored',cwd=root/'rust')
  check(sys.executable,'scripts/contracts.py','--require-mapping')
  for name in ['live','relay','scale']:check('node','tests/'+name+'.mjs')
- for name in ['operator_cli','tls','withdraw','browser','owner','live_ui','crash_replay','oidc_flow','alerts','pairing','import_go']:check(sys.executable,'tests/'+name+'.py')
- if not mac:
-  env.update(HD_CONTROL='1',HD_SEGMENTED='1',HD_OUTAGE='300',HD_REQUIRE_CPU='1')
-  check(sys.executable,'tests/outage.py')
+ for name in ['operator_cli','tls','withdraw','browser','owner','live_ui','crash_replay','oidc_flow','alerts','pairing','import_go','cutover']:check(sys.executable,'tests/'+name+'.py')
+ check(sys.executable,'tests/multisession.py','--fixture','--rounds','6')
+ check(sys.executable,'tests/multisession.py','--fixture','--standalone','--rounds','6')
+ check(sys.executable,'tests/multisession.py','--fixture','--collector-history','--slow-batch','--rounds','3')
+ env.update(HD_CONTROL='1',HD_SEGMENTED='1',HD_OUTAGE='300',HD_REQUIRE_CPU='1',HD_COLLECTOR_HISTORY='0')
+ check(sys.executable,'tests/outage.py')
+ env['HD_COLLECTOR_HISTORY']='1'
+ check(sys.executable,'tests/outage.py')
+ if env.get('HD_NATIVE_TMUX')=='1':
+  check(sys.executable,'tests/real_scale.py')
+  check(sys.executable,'tests/multisession.py','--standalone','--rounds','30')
+  for interval in ['1000','2000','6000']:
+   check(sys.executable,'tests/multisession.py','--poll','--interval-ms',interval)
+  check(sys.executable,'tests/multisession.py')
  if failures:raise SystemExit('Qualification failed '+repr(failures))

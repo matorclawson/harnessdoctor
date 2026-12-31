@@ -15,8 +15,8 @@ use crate::screen::{self, Rule};
 use crate::status;
 use crate::sweep::{self, Swept};
 
-/// The arguments after which a sequence of captures is run, as in Go.
-const SEQUENCE: usize = 1024;
+/// Keep the original 114-pane failure boundary independent of argv layout.
+const BATCH: usize = 114;
 
 pub struct Tmux<'a> {
     /// `tmux`, or a path to it.
@@ -132,40 +132,114 @@ fn capture(
         return;
     }
     let labels: Vec<String> = (0..ids.len()).map(|n| format!("{marker}{n}")).collect();
-    let mut args: Vec<&str> = Vec::new();
-    for (label, id) in labels.iter().zip(ids) {
-        if !args.is_empty() {
-            args.push(";");
-        }
-        args.extend(["display-message", "-p", label, ";"]);
-        args.extend(["capture-pane", "-p", "-t", id]);
-    }
-    let Ok(out) = tmux.run(&args, until) else {
-        for id in ids {
-            if Instant::now() >= until {
+    let result = if ids.len() > 8 {
+        // Only exact numeric pane IDs from sweep::parse, and random hex labels.
+        // No inventory text, session names or terminal data enter the command stream.
+        let mut script = String::new();
+        for (label, id) in labels.iter().zip(ids) {
+            if !id
+                .strip_prefix('%')
+                .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+            {
+                taken.capture_detail = "tmux.invalid_id".into();
                 return;
             }
-            let result = tmux.run(&["capture-pane", "-p", "-t", id], until);
-            let Some(pane) = taken.panes.get_mut(id) else {
-                continue;
+            script.push_str(&format!(
+                "display-message -t {id} -p '{label}'\ncapture-pane -p -t {id}\n"
+            ));
+        }
+        let mut cmd = Command::new(tmux.program);
+        if let Some(socket) = tmux.socket {
+            cmd.arg("-S").arg(socket);
+        }
+        cmd.args(["source-file", "-"]).env("LC_ALL", "C.UTF-8");
+        crate::command::exchange(
+            &mut cmd,
+            until.min(Instant::now() + Duration::from_secs(1)),
+            Some(script.into_bytes()),
+        )
+    } else {
+        let mut args = Vec::new();
+        for (label, id) in labels.iter().zip(ids) {
+            if !args.is_empty() {
+                args.push(";");
+            }
+            args.extend([
+                "display-message",
+                "-p",
+                label.as_str(),
+                ";",
+                "capture-pane",
+                "-p",
+                "-t",
+                id.as_str(),
+            ]);
+        }
+        tmux.run(&args, until)
+    };
+    let out = match result {
+        Ok(out)
+            if out
+                .windows(marker.len())
+                .filter(|w| *w == marker.as_bytes())
+                .count()
+                == ids.len() =>
+        {
+            out
+        }
+        failure => {
+            let cause = match &failure {
+                Err(e) => e.rule(),
+                Ok(_) => "tmux.incomplete",
             };
-            match result {
-                Ok(screen) => {
-                    read(pane, rules, &screen);
-                    refine(pane, &screen)
-                }
-                Err(failure) => {
-                    let in_time = Instant::now() < until;
-                    if in_time && matches!(failure, Failure::TimedOut) {
+            if taken.capture_detail.is_empty() && ids.len() > 8 {
+                taken.capture_detail = format!("{cause} batch of {} panes", ids.len());
+            }
+            if ids.len() > 8 && cause == "tmux.timeout" {
+                for id in ids {
+                    if let Some(pane) = taken.panes.get_mut(id) {
                         pane.pane.rule = "tmux.timeout".into();
                     }
-                    if in_time && taken.capture_detail.is_empty() {
-                        taken.capture_detail = format!("pane {id}: {}", detail(&failure));
+                }
+                return;
+            }
+            if ids.len() > 8 {
+                // A client without source-file stdin support can still use small
+                // direct commands. Never retry a wide batch once per pane.
+                for chunk in ids.chunks(8) {
+                    if Instant::now() >= until {
+                        break;
+                    }
+                    capture(pipe, tmux, rules, taken, chunk, marker, refine, until);
+                }
+                return;
+            }
+            for id in ids {
+                if Instant::now() >= until {
+                    return;
+                }
+                let result = tmux.run(&["capture-pane", "-p", "-t", id], until);
+                let Some(pane) = taken.panes.get_mut(id) else {
+                    continue;
+                };
+                match result {
+                    Ok(screen) => {
+                        read(pane, rules, &screen);
+                        refine(pane, &screen)
+                    }
+                    Err(failure) => {
+                        let in_time = Instant::now() < until;
+                        if in_time && matches!(failure, Failure::TimedOut) {
+                            pane.pane.rule = "tmux.timeout".into();
+                        }
+                        if in_time && taken.capture_detail.is_empty() {
+                            taken.capture_detail = format!("pane {id}: {}", detail(&failure));
+                        }
                     }
                 }
             }
+            return;
         }
-        return;
     };
     let mut rest = &out[..];
     let mut segments = Vec::new();
@@ -245,20 +319,17 @@ pub fn take_via(
         no_server: false,
     })?;
     let mut listed = BTreeSet::new();
-    let (mut sequence, mut args) = (Vec::new(), 0);
+    let mut sequence = Vec::new();
     for id in ids {
         if !taken.panes.get(&id).is_some_and(|p| !p.pane.dead) || !listed.insert(id.clone()) {
             continue;
         }
-        // Eight arguments a pane, and a ";" between two.
-        args += if sequence.is_empty() { 8 } else { 9 };
         sequence.push(id);
-        if args >= SEQUENCE {
+        if sequence.len() >= BATCH {
             capture(
                 pipe, tmux, rules, &mut taken, &sequence, &marker, refine, until,
             );
             sequence.clear();
-            args = 0;
         }
     }
     if !sequence.is_empty() {

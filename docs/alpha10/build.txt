@@ -1,0 +1,119 @@
+===== web =====
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+added 29 packages in 24s
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> harnessdoctor@0.7.0-alpha.10 build
+> next build --webpack && node nav-icons.mjs
+
+▲ Next.js 16.4.6 (webpack)
+✓ Running next.config.ts took 81ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 28.8s
+  Running TypeScript ...
+  Finished TypeScript in 29.6s ...
+  Collecting page data using 8 workers ...
+  Generating static pages using 8 workers (0/9) ...
+  Generating static pages using 8 workers (2/9)
+  Generating static pages using 8 workers (4/9)
+  Generating static pages using 8 workers (6/9)
+✓ Generating static pages using 8 workers (9/9) in 1073ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /_not-found
+├ ○ /repositories
+├ ○ /repository-detail
+├ ○ /session-detail
+├ ○ /sessions
+├ ○ /settings
+├ ○ /start
+└ ○ /worktree-detail
+
+
+○  (Static)  prerendered as static content
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> harnessdoctor@0.7.0-alpha.10 typecheck
+> tsc --noEmit
+
+✔ a total over unknown figures is blank, not zero (1.813879ms)
+✔ a real zero stays a zero, and unknown rows add nothing (2.659985ms)
+✔ a filtered subset of rows is judged by its own rows (0.2668ms)
+✔ the open pull request link is built only from a plain owner/name (0.450515ms)
+✔ a title match ranks above a match in the detail (17.880571ms)
+✔ every typed word has to match (0.452658ms)
+✔ one typo and skipped letters are forgiven in longer words (0.53904ms)
+✔ an empty query lists the items in order, up to the limit (0.18124ms)
+✔ a stopped process is in its own band, not among those that need input (8.6389ms)
+✔ stopped sessions are only under Stopped, offline ones also in a search (0.389299ms)
+✔ live sessions are listed under all and under their band only (0.274123ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1416.348544
+
+===== build10 =====
+Compiling tokio-util v0.7.20
+   Compiling rustls-webpki v0.103.17
+   Compiling idna_adapter v1.2.2
+   Compiling tower v0.5.3
+   Compiling fs-err v3.3.3
+   Compiling harnessdoctor v0.7.0-alpha.10 ([workspace]/repo/rust/crates/engine)
+   Compiling argon2 v0.5.3
+   Compiling hd-darwin v0.0.0 ([workspace]/repo/rust/crates/hd-darwin)
+   Compiling pbkdf2 v0.12.2
+   Compiling notify v8.2.2
+   Compiling getrandom v0.3.4
+   Compiling idna v1.1.0
+   Compiling ed25519-dalek v2.2.0
+   Compiling hd-journal v0.0.0 ([workspace]/repo/rust/crates/hd-journal)
+   Compiling harnessdoctor-census v0.0.0 ([workspace]/repo/rust/crates/census)
+   Compiling url v2.5.9
+   Compiling hd-watch v0.0.0 ([workspace]/repo/rust/crates/hd-watch)
+   Compiling h2 v0.4.21
+   Compiling rustls v0.23.49
+   Compiling tower-http v0.6.11
+   Compiling semver v1.0.28
+   Compiling harnessdoctor-state v0.0.0 ([workspace]/repo/rust/crates/state)
+   Compiling harnessdoctor-passkey v0.0.0 ([workspace]/repo/rust/crates/passkey)
+   Compiling harnessdoctor-release v0.0.0 ([workspace]/repo/rust/crates/release)
+   Compiling harnessdoctor-github v0.0.0 ([workspace]/repo/rust/crates/github)
+   Compiling hyper v1.13.1
+   Compiling hyper-util v0.1.23
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.11
+   Compiling axum-server v0.8.0
+   Compiling reqwest v0.12.28
+   Compiling axum v0.8.9
+    Finished `release` profile [optimized] target(s) in 1m 28s
+
+===== digest =====
+f053ca12838ccd8de509259592162c7f7cf43829fe91eab930c7cc527fa52a2e  [runner]/target/release/harnessdoctor
+
+===== rebuild =====
+Compiling hd-watch v0.0.0 ([workspace]/repo/rust/crates/hd-watch)
+   Compiling harnessdoctor v0.7.0-alpha.10 ([workspace]/repo/rust/crates/engine)
+    Finished `release` profile [optimized] target(s) in 2m 18s
+
+===== newdigest =====
+25ead157431c3cb26a5affc2a6e7b1f96bb206d50a38a08c8fc89d678fe5c0f4  [runner]/target/release/harnessdoctor
+
+===== policy =====
+python3 scripts/policy.py
+Policy scan passed. One Cargo binary and no flagged install targets.
+PASS: ZEO v1.2 token lint clean (6 CSS files, 23 UI files, 1 Tailwind utility hits).
+format and syntax checks passed

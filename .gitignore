@@ -11,3 +11,6 @@
 /dist/
 /rust/target/
 *.key
+
+/web/next-env.d.ts
+__pycache__/

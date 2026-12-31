@@ -88,7 +88,12 @@ fn permitted(mut event: Value, scan: bool, paths: bool) -> Value {
     }
     event
 }
+fn charge(v: &Value) -> u64 {
+    // Match the conservative journal reservation, including encoding overhead.
+    (v.to_string().len() as u64) * 2 + 512 + v["ID"].as_str().unwrap_or("event").len() as u64 * 6
+}
 struct Queue {
+    reserved: u64,
     consent: Option<(bool, bool)>,
     first: u64,
     items: VecDeque<Value>,
@@ -96,6 +101,7 @@ struct Queue {
 #[path = "activity.rs"]
 mod activity;
 pub struct Sender {
+    limit: u64,
     worker: activity::Worker,
     activity_endpoint: (reqwest::blocking::Client, String),
     log: Log,
@@ -105,7 +111,7 @@ pub struct Sender {
     last: i64,
 }
 impl Sender {
-    pub fn start(c: &Value) -> ResultHD<Self> {
+    pub fn start(c: &Value, limit: u64) -> ResultHD<Self> {
         let sk = key(c)?;
         let server =
             VerifyingKey::from_bytes(&decode(c["serverKey"].as_str().ok_or("serverKey")?)?)
@@ -125,6 +131,7 @@ impl Sender {
             0
         };
         let mut q = Queue {
+            reserved: 0,
             consent: None,
             first: 0,
             items: VecDeque::new(),
@@ -156,6 +163,7 @@ impl Sender {
         acked.commit("wire", first)?;
         q.first = first;
         q.items.drain(..(first - legacy.max(log.base())) as usize);
+        q.reserved = q.items.iter().map(charge).sum();
         let queue = Arc::new((Mutex::new(q), Condvar::new()));
         let worker = queue.clone();
         let endpoint = if let Some(url) = c["url"].as_str() {
@@ -260,7 +268,8 @@ impl Sender {
                     acked.commit("wire", n)?;
                     let mut q = worker.0.lock().unwrap();
                     q.first = n;
-                    q.items.drain(..count);
+                    let released: u64 = q.items.drain(..count).map(|v| charge(&v)).sum();
+                    q.reserved -= released;
                     Ok(())
                 };
                 if send().is_err() {
@@ -274,6 +283,7 @@ impl Sender {
         });
         Ok(Self {
             worker: Default::default(),
+            limit,
             activity_endpoint,
             log,
             queue,
@@ -292,7 +302,7 @@ impl Sender {
         }
         Ok(())
     }
-    pub fn publish(&mut self, b: &Value) -> ResultHD<()> {
+    pub fn publish(&mut self, b: &Value, partial: bool) -> ResultHD<bool> {
         let mut events = vec![];
         let mut current = BTreeMap::new();
         for s in b["sessions"].as_array().unwrap() {
@@ -313,31 +323,42 @@ impl Sender {
             }
             current.insert(id, s.clone());
         }
-        for id in self.sent.keys().filter(|k| !current.contains_key(*k)) {
-            events.push(json!({"Session":{"ID":id,"State":"retired","At":now()}}))
-        }
-        if self.repos != b["repositories"] {
-            events.push(json!({"Inventory":b["repositories"]}));
+        if !partial {
+            for id in self.sent.keys().filter(|k| !current.contains_key(*k)) {
+                events.push(json!({"Session":{"ID":id,"State":"retired","At":now()}}))
+            }
+            if self.repos != b["repositories"] {
+                events.push(json!({"Inventory":b["repositories"]}));
+            }
         }
         if events.is_empty() && now() - self.last >= 5 {
             events.push(json!({"Heartbeat":now()}))
         }
         if events.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
-        if self.queue_events(events)? {
+        if !self.queue_events(events)? {
+            return Ok(false);
+        }
+        if partial {
+            self.sent.extend(current)
+        } else {
             self.sent = current;
             self.repos = b["repositories"].clone();
         }
-        Ok(())
+        Ok(true)
     }
     fn queue_events(&mut self, events: Vec<Value>) -> ResultHD<bool> {
         if events.iter().any(|e| e.to_string().len() > 1_980_000) {
             return Err("single outbox item exceeds wire budget".into());
         }
-        let first = self.queue.0.lock().unwrap().first;
-        self.log.trim(64 << 20, 86400, first)?;
-        if !self.log.enqueue(&events)? {
+        let extra: u64 = events.iter().map(charge).sum();
+        let (first, reserved) = {
+            let q = self.queue.0.lock().unwrap();
+            (q.first, q.reserved)
+        };
+        self.log.trim(self.limit, 86400, first)?;
+        if extra > self.limit.saturating_sub(reserved) || !self.log.enqueue(&events, self.limit)? {
             eprintln!(
                 "Outbox budget exhausted. Refused {} new events, retaining backlog.",
                 events.len()
@@ -345,7 +366,10 @@ impl Sender {
             return Ok(false);
         }
         self.last = now();
-        self.queue.0.lock().unwrap().items.extend(events);
+        let mut q = self.queue.0.lock().unwrap();
+        q.reserved += extra;
+        q.items.extend(events);
+        drop(q);
         self.queue.1.notify_one();
         Ok(true)
     }

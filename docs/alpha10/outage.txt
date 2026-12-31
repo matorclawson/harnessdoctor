@@ -1,0 +1,105 @@
+===== quick =====
+collector history False
+http://127.0.0.1:21032/sessions
+outage started 74
+control True list-panes total including startup 1
+viewer %CPU 0.6 metadata probes 79 captures as of last probe 148
+in-band listings 1
+thread and child CPU ticks [('(harnessdoctor)', ['2', '2', '1', '0']), ('(reqwest-interna)', ['0', '0', '1', '0']), ('(harnessdoctor)', ['0', '0', '1', '0']), ('(harnessdoctor)', ['0', '0', '1', '0']), ('(harnessdoctor)', ['0', '0', '1', '0'])]
+elapsed 20.0 collector+reaped children %CPU 0.3
+http://127.0.0.1:21032/sessions
+PASS 148 ordered state changes recovered
+
+===== outbox =====
+collector history False
+http://127.0.0.1:21010/sessions
+outage started 74
+control True list-panes total including startup 1
+viewer %CPU 0.927 metadata probes 1187 captures as of last probe 2886
+in-band listings 10
+thread and child CPU ticks [('(harnessdoctor)', ['85', '47', '1', '0']), ('(reqwest-interna)', ['3', '0', '1', '0']), ('(harnessdoctor)', ['4', '3', '1', '0']), ('(harnessdoctor)', ['21', '12', '1', '0']), ('(harnessdoctor)', ['13', '2', '1', '0'])]
+elapsed 300.01 collector+reaped children %CPU 0.643
+http://127.0.0.1:21010/sessions
+PASS 2220 ordered state changes recovered
+status 0
+
+===== audit =====
+collector history True
+http://127.0.0.1:21038/sessions
+outage started 74
+control True list-panes total including startup 1
+viewer %CPU 0.833 metadata probes 1186 captures as of last probe 2886
+in-band listings 11
+thread and child CPU ticks [('(harnessdoctor)', ['115', '42', '0', '1']), ('(reqwest-interna)', ['4', '2', '0', '1']), ('(harnessdoctor)', ['11', '2', '0', '1']), ('(harnessdoctor)', ['21', '17', '0', '1']), ('(harnessdoctor)', ['16', '9', '0', '1'])]
+elapsed 300.0 collector+reaped children %CPU 0.793
+http://127.0.0.1:21038/sessions
+PASS 2220 ordered state changes recovered
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/outage.py", line 129, in <module>
+    if os.getenv('HD_REQUIRE_CPU')=='1':assert measured<.70,measured
+                                               ^^^^^^^^^^^^
+AssertionError: 0.7933241371305151
+status 1
+
+===== outbox2 =====
+collector history False
+http://127.0.0.1:21088/sessions
+outage started 74
+Control RPC write TimedOut total=1
+control True list-panes total including startup 2
+viewer restarted or unavailable, counters invalid
+in-band listings 10
+thread and child CPU ticks [('(harnessdoctor)', ['157', '1621', '23', '24']), ('(reqwest-interna)', ['7', '405', '23', '24']), ('(harnessdoctor)', ['7', '776', '23', '24']), ('(harnessdoctor)', ['14', '1338', '23', '24']), ('(harnessdoctor)', ['15', '340', '23', '24'])]
+elapsed 300.0 collector+reaped children %CPU 16.007
+http://127.0.0.1:21088/sessions
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/outage.py", line 119, in <module>
+    wait(lambda:len(get('sessions')['sessions'])==74 and get('sessions')['cursor']>=before+74*transitions)
+  File "[workspace]/repo/tests/outage.py", line 79, in wait
+    raise RuntimeError('deadline')
+RuntimeError: deadline
+status 1
+
+===== audit2 =====
+collector history True
+http://127.0.0.1:21116/sessions
+outage started 74
+control True list-panes total including startup 1
+viewer %CPU 1.147 metadata probes 974 captures as of last probe 2664
+in-band listings 10
+thread and child CPU ticks [('(harnessdoctor)', ['153', '1420', '0', '0']), ('(reqwest-interna)', ['5', '362', '0', '0']), ('(harnessdoctor)', ['7', '772', '0', '0']), ('(harnessdoctor)', ['9', '1133', '0', '0']), ('(harnessdoctor)', ['16', '422', '0', '0'])]
+elapsed 300.0 collector+reaped children %CPU 14.33
+http://127.0.0.1:21116/sessions
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/outage.py", line 119, in <module>
+    wait(lambda:len(get('sessions')['sessions'])==74 and get('sessions')['cursor']>=before+74*transitions)
+  File "[workspace]/repo/tests/outage.py", line 79, in wait
+    raise RuntimeError('deadline')
+RuntimeError: deadline
+status 1
+
+===== checkWorkload =====
+collector history False
+http://127.0.0.1:21007/sessions
+outage started 74
+control True list-panes total including startup 1
+viewer %CPU 1.0 metadata probes 80 captures as of last probe 148
+in-band listings 1
+thread and child CPU ticks [('(harnessdoctor)', ['8', '1', '0', '0']), ('(reqwest-interna)', ['1', '0', '0', '0']), ('(harnessdoctor)', ['1', '0', '0', '0']), ('(harnessdoctor)', ['1', '0', '0', '0']), ('(harnessdoctor)', ['1', '0', '0', '0'])]
+elapsed 20.0 collector+reaped children %CPU 0.7
+http://127.0.0.1:21007/sessions
+PASS 148 ordered state changes recovered
+
+===== checkAudit =====
+collector history True
+http://127.0.0.1:21008/sessions
+outage started 74
+bursts 2 largest interval seconds 10.004
+control True list-panes total including startup 1
+viewer %CPU 2.099 metadata probes 79 captures as of last probe 148
+in-band listings 1
+thread and child CPU ticks [('(harnessdoctor)', ['28', '7', '1', '0']), ('(reqwest-interna)', ['2', '0', '1', '0']), ('(harnessdoctor)', ['5', '0', '1', '0']), ('(harnessdoctor)', ['2', '0', '1', '0']), ('(harnessdoctor)', ['3', '0', '1', '0'])]
+elapsed 20.01 collector+reaped children %CPU 2.449
+http://127.0.0.1:21008/sessions
+replay progress {'rows': 74, 'cursor': 296, 'minimum': 222}
+PASS 148 ordered state changes recovered

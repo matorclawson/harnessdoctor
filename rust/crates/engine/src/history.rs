@@ -298,9 +298,10 @@ impl History {
         Ok(())
     }
     pub fn update(&mut self, v: &mut Value) -> ResultHD<Vec<Value>> {
-        self.record(v, true)
+        self.record(v, true, false)
     }
-    pub fn record(&mut self, v: &mut Value, serve: bool) -> ResultHD<Vec<Value>> {
+    pub fn record(&mut self, v: &mut Value, serve: bool, partial: bool) -> ResultHD<Vec<Value>> {
+        debug_assert!(!serve || !partial);
         let mut next = vec![];
         let mut live = std::collections::HashSet::new();
         let at = v["at"].clone();
@@ -328,8 +329,10 @@ impl History {
             }
             next.push(s.clone());
         }
-        for id in b.last.keys().filter(|id| !live.contains(*id)) {
-            next.push(json!({"ID":id,"State":"retired","At":at}))
+        if !partial {
+            for id in b.last.keys().filter(|id| !live.contains(*id)) {
+                next.push(json!({"ID":id,"State":"retired","At":at}))
+            }
         }
         drop(b);
         if let Some(l) = self.log.as_mut() {
@@ -352,62 +355,65 @@ impl History {
                 b.apply(s.clone())
             }
         }
-        if let Some(d) = v.as_object_mut().unwrap().remove("details") {
-            b.details = serde_json::from_value(d)?;
-        }
-        let mut repos = v
-            .as_object_mut()
-            .unwrap()
-            .remove("repos")
-            .unwrap_or_else(|| repo::project(v));
-        if v["demo"] != true {
-            self.worked.apply(&mut repos);
-        }
-        github::enrich(&mut repos, &b.github);
-        let old = &b.repos;
-        if old["Repos"] != repos["Repos"]
-            || old["Off"] != repos["Off"]
-            || old["Unmapped"] != repos["Unmapped"]
-            || old["Version"] == 0
-        {
-            let signature = digest(&json!([repos["Repos"], repos["Off"], repos["Unmapped"]]));
-            let renewed = old["digest"] == signature;
-            repos["Version"] = json!(old["Version"].as_u64().unwrap_or(0) + u64::from(!renewed));
-            repos["digest"] = json!(signature);
-            if v["demo"] != true {
-                let mut hist = old["History"].as_array().cloned().unwrap_or_default();
-                let before = hist.len();
-                for r in repos["Repos"].as_array().into_iter().flatten() {
-                    let was = old["Repos"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .find(|a| a["ID"] == r["ID"]);
-                    if was
-                        .is_none_or(|p| p["Branches"] != r["Branches"] || p["Trees"] != r["Trees"])
-                    {
-                        hist.push(json!({"RepoID":r["ID"],"Repo":r["Name"],"At":at,"Detail":if was.is_none(){"Repository observed"}else{"Branch or worktree changed"}}));
-                    }
-                }
-                if renewed {
-                    hist.truncate(before);
-                } else {
-                    drop(b);
-                    if let Some(log) = self.repository_log.as_mut() {
-                        log.append(&[json!({"version":repos["Version"],"digest":signature,"changes":&hist[before..]})])?;
-                        log.trim(64 << 20, 30 * 86400, log.next().saturating_sub(96))?;
-                    }
-                    b = self.feed.state.lock().unwrap();
-                }
-                hist.drain(..hist.len().saturating_sub(96));
-                repos["History"] = json!(hist);
+        if !partial {
+            if let Some(d) = v.as_object_mut().unwrap().remove("details") {
+                b.details = serde_json::from_value(d)?;
             }
-            b.repos = repos;
-        }
-        if serve {
-            v["cursor"] = json!(b.cursor);
-            v["events"] = json!(b.events);
-            b.snapshot = v.clone();
+            let mut repos = v
+                .as_object_mut()
+                .unwrap()
+                .remove("repos")
+                .unwrap_or_else(|| repo::project(v));
+            if v["demo"] != true {
+                self.worked.apply(&mut repos);
+            }
+            github::enrich(&mut repos, &b.github);
+            let old = &b.repos;
+            if old["Repos"] != repos["Repos"]
+                || old["Off"] != repos["Off"]
+                || old["Unmapped"] != repos["Unmapped"]
+                || old["Version"] == 0
+            {
+                let signature = digest(&json!([repos["Repos"], repos["Off"], repos["Unmapped"]]));
+                let renewed = old["digest"] == signature;
+                repos["Version"] =
+                    json!(old["Version"].as_u64().unwrap_or(0) + u64::from(!renewed));
+                repos["digest"] = json!(signature);
+                if v["demo"] != true {
+                    let mut hist = old["History"].as_array().cloned().unwrap_or_default();
+                    let before = hist.len();
+                    for r in repos["Repos"].as_array().into_iter().flatten() {
+                        let was = old["Repos"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .find(|a| a["ID"] == r["ID"]);
+                        if was.is_none_or(|p| {
+                            p["Branches"] != r["Branches"] || p["Trees"] != r["Trees"]
+                        }) {
+                            hist.push(json!({"RepoID":r["ID"],"Repo":r["Name"],"At":at,"Detail":if was.is_none(){"Repository observed"}else{"Branch or worktree changed"}}));
+                        }
+                    }
+                    if renewed {
+                        hist.truncate(before);
+                    } else {
+                        drop(b);
+                        if let Some(log) = self.repository_log.as_mut() {
+                            log.append(&[json!({"version":repos["Version"],"digest":signature,"changes":&hist[before..]})])?;
+                            log.trim(64 << 20, 30 * 86400, log.next().saturating_sub(96))?;
+                        }
+                        b = self.feed.state.lock().unwrap();
+                    }
+                    hist.drain(..hist.len().saturating_sub(96));
+                    repos["History"] = json!(hist);
+                }
+                b.repos = repos;
+            }
+            if serve {
+                v["cursor"] = json!(b.cursor);
+                v["events"] = json!(b.events);
+                b.snapshot = v.clone();
+            }
         }
         if let Some(path) = &self.checkpoint {
             if b.cursor >= self.saved + 4096
@@ -568,4 +574,23 @@ fn distinguish_expired_and_unreadable() {
     drop(b);
     drop(log);
     fs::remove_dir_all(dir).unwrap()
+}
+
+#[test]
+fn delta_preserves_absent_sessions_until_reconciliation() {
+    let mut history = History::open(None).unwrap();
+    let mut initial = json!({"at":1,"repositories":[],"sessions":[
+        {"ID":"one","At":1,"State":"working"},{"ID":"two","At":1,"State":"working"}]});
+    history.record(&mut initial, false, false).unwrap();
+    let mut single = json!({"at":2,"sessions":[{"ID":"one","At":2,"State":"idle-ok"}]});
+    assert_eq!(history.record(&mut single, false, true).unwrap().len(), 1);
+    assert_eq!(
+        history.feed.state.lock().unwrap().last["two"]["State"],
+        "working"
+    );
+    single["repositories"] = json!([]);
+    let changes = history.record(&mut single, false, false).unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["ID"], "two");
+    assert_eq!(changes[0]["State"], "retired");
 }

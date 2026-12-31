@@ -149,7 +149,7 @@
             "output": "json"
         },
         {
-            "arguments": "pair --profile FILE --server ORIGIN --id ID [--ca FILE] | [--profile FILE] [--config FILE] [--history DIR] [--interval-ms N]",
+            "arguments": "pair --profile FILE --server ORIGIN --id ID [--ca FILE] | [--profile FILE] [--config FILE] [--history DIR] [--interval-ms N] [--outbox-bytes N]",
             "description": "Enroll or start a collector",
             "name": "collector",
             "output": "ndjson"
@@ -231,5 +231,5 @@
         "harnessdoctor watch --once"
     ],
     "stream": "/api/stream",
-    "version": "0.7.0-alpha.7"
+    "version": "0.7.0-alpha.10"
 }

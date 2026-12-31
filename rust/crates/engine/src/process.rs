@@ -11,9 +11,28 @@ pub fn snapshot(until: Instant) -> Option<(Vec<census::Process>, Stats)> {
 }
 #[cfg(target_os = "linux")]
 pub fn subtrees(until: Instant, roots: Vec<i64>) -> Option<(Vec<census::Process>, Stats)> {
-    if let Some(sample) = linux(until, Some(roots.clone())) {
-        return Some(sample);
+    static CHILDREN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *CHILDREN.get_or_init(|| fs::File::open("/proc/thread-self/children").is_ok()) {
+        // A deadline or access error is unknown evidence, not a scan request.
+        return linux(until, Some(roots));
     }
+    // Avoid reconstructing a host graph when none of the requested roots exists.
+    let mut live = Vec::new();
+    for pid in roots {
+        if Instant::now() >= until {
+            return None;
+        }
+        if present(fs::metadata(format!("/proc/{pid}")))
+            .ok()?
+            .is_some()
+        {
+            live.push(pid)
+        }
+    }
+    if live.is_empty() {
+        return Some((Vec::new(), HashMap::new()));
+    }
+    let roots = live;
     // Some procfs implementations omit task/*/children. Keep the same
     // selection contract when reconstructing the graph from parent IDs.
     let (mut rows, mut stats) = snapshot(until)?;
@@ -31,6 +50,36 @@ pub fn subtrees(until: Instant, roots: Vec<i64>) -> Option<(Vec<census::Process>
     rows.retain(|row| keep.contains(&row.pid));
     stats.retain(|pid, _| keep.contains(pid));
     Some((rows, stats))
+}
+#[cfg(target_os = "linux")]
+fn present<T>(r: io::Result<T>) -> io::Result<Option<T>> {
+    match r {
+        Err(e)
+            if e.kind() == io::ErrorKind::NotFound
+                || e.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) =>
+        {
+            Ok(None)
+        }
+        other => other.map(Some),
+    }
+}
+#[cfg(target_os = "linux")]
+#[test]
+fn disappearing_threads_are_local() {
+    for e in [rustix::io::Errno::NOENT, rustix::io::Errno::SRCH] {
+        assert!(present::<()>(Err(e.into())).unwrap().is_none());
+    }
+    assert!(present::<()>(Err(io::ErrorKind::PermissionDenied.into())).is_err());
+    assert!(subtrees(
+        Instant::now() + Duration::from_secs(1),
+        vec![i64::MAX - 1, i64::MAX]
+    )
+    .unwrap()
+    .0
+    .is_empty());
+    let own = i64::from(std::process::id());
+    let (rows, _) = subtrees(Instant::now() + Duration::from_secs(3), vec![own, i64::MAX]).unwrap();
+    assert!(rows.iter().any(|r| r.pid == own));
 }
 #[cfg(target_os = "linux")]
 fn linux(until: Instant, roots: Option<Vec<i64>>) -> Option<(Vec<census::Process>, Stats)> {
@@ -68,8 +117,17 @@ fn linux(until: Instant, roots: Option<Vec<i64>>) -> Option<(Vec<census::Process
             continue;
         }
         if subtree {
-            for t in fs::read_dir(dir.join("task")).ok()? {
-                let data = fs::read_to_string(t.ok()?.path().join("children")).ok()?;
+            let Some(tasks) = present(fs::read_dir(dir.join("task"))).ok()? else {
+                continue;
+            };
+            for task in tasks {
+                let Some(t) = present(task).ok()? else {
+                    continue;
+                };
+                let Some(data) = present(fs::read_to_string(t.path().join("children"))).ok()?
+                else {
+                    continue;
+                };
                 for child in data.split_ascii_whitespace() {
                     pending.push(child.parse().ok()?)
                 }
@@ -173,20 +231,27 @@ pub fn snapshot(until: Instant) -> Option<(Vec<census::Process>, Stats)> {
 }
 #[cfg(target_os = "macos")]
 pub fn snapshot(until: Instant) -> Option<(Vec<census::Process>, Stats)> {
+    darwin(until, None)
+}
+#[cfg(target_os = "macos")]
+pub fn darwin(until: Instant, ids: Option<&[i32]>) -> Option<(Vec<census::Process>, Stats)> {
     let mut stats = HashMap::new();
-    let rows = hd_darwin::snapshot(until)?
-        .into_iter()
-        .map(|s| {
-            stats.insert(s.pid, (s.stopped, s.cpu_ms, s.started));
-            census::Process {
-                pid: s.pid,
-                parent: s.parent,
-                name: s.name,
-                args: s.args,
-                foreign: false,
-            }
-        })
-        .collect();
+    let rows = match ids {
+        Some(ids) => hd_darwin::selected(until, ids),
+        None => hd_darwin::snapshot(until),
+    }?
+    .into_iter()
+    .map(|s| {
+        stats.insert(s.pid, (s.stopped, s.cpu_ms, s.started));
+        census::Process {
+            pid: s.pid,
+            parent: s.parent,
+            name: s.name,
+            args: s.args,
+            foreign: false,
+        }
+    })
+    .collect();
     Some((rows, stats))
 }
 pub struct Index<'a> {

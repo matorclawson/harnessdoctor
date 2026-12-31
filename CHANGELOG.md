@@ -2,6 +2,25 @@
 
 Dates are UTC. Historical entries describe their respective source versions.
 
+## 0.7.0-alpha.10 · 31 December 2026 · Source candidate e3b7
+
+- Resume control writes under backpressure, share a bounded frame-count deadline and report the failure stage.
+- Reuse pane placement for indexed updates. Poll metadata every 250 ms and defer ambiguous split-pane redraws until the timestamp bucket closes.
+- Isolate disappearing Linux threads, skip empty fallback graphs and limit repeated macOS topology scans.
+- Separate outbox-only and audit-history qualification. Test sparse capture, delayed replies, grouped sessions and stalled writes.
+
+## 0.7.0-alpha.9 · 31 December 2026 · Source candidate a916
+
+- Automatically attach to an existing tmux session on the selected server. Support standalone serving, named session failover and explicit polling.
+- Bound repeat captures, track per-pane changes and target each stdin marker. Keep batches within 114 panes.
+- Index configured panes and worktrees. Process changed rows through evidence, redaction, local history and relay without retiring omitted sessions.
+
+## 0.7.0-alpha.8 · 31 December 2026 · Source candidate
+
+- Monitor all sessions on one tmux server through one control connection. Bound large capture command lines and expose timeout reasons.
+- Apply the Apple SDK fixes, test each system path, and align engine and UI package versions.
+- Enforce the collector queue budget, support compatibility inventory reads and add real 74-session qualification with fresh cursor assertions.
+
 ## 0.7.0-alpha.7 · d719 · Source candidate
 
 - Consolidated the collector, monitor, agent CLI and repository telemetry in Rust under one harnessdoctor executable with native Dostoevsky storage.

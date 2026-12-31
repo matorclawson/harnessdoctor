@@ -57,11 +57,6 @@ fn args(pid: i32, buf: &mut [u8]) -> Option<Vec<Vec<u8>>> {
 }
 #[allow(deprecated)]
 pub fn snapshot(until: Instant) -> Option<Vec<Sample>> {
-    let mut clock = libc::mach_timebase_info { numer: 0, denom: 0 };
-    // SAFETY: clock is a writable native timebase struct.
-    if unsafe { libc::mach_timebase_info(&mut clock) } != 0 || clock.denom == 0 {
-        return None;
-    }
     let mut ids = vec![0i32; 65536];
     // SAFETY: proc_listallpids takes a byte capacity and returns an element count.
     let count =
@@ -69,9 +64,19 @@ pub fn snapshot(until: Instant) -> Option<Vec<Sample>> {
     if count <= 0 || count as usize >= ids.len() {
         return None;
     }
+    selected(until, &ids[..count as usize])
+}
+
+#[allow(deprecated)]
+pub fn selected(until: Instant, ids: &[i32]) -> Option<Vec<Sample>> {
+    let mut clock = libc::mach_timebase_info { numer: 0, denom: 0 };
+    // SAFETY: clock is a writable native timebase struct.
+    if unsafe { libc::mach_timebase_info(&mut clock) } != 0 || clock.denom == 0 {
+        return None;
+    }
     let mut result = Vec::new();
     let mut buffer = vec![0; 262144];
-    for &pid in &ids[..count as usize] {
+    for &pid in ids {
         if Instant::now() >= until {
             return None;
         }
@@ -188,4 +193,14 @@ fn current_process() {
         .unwrap()
         .iter()
         .any(|p| p.pid == pid));
+}
+
+#[test]
+fn selected_processes_stay_within_requested_set() {
+    let until = Instant::now() + std::time::Duration::from_secs(4);
+    let pid = i32::try_from(std::process::id()).unwrap();
+    assert!(selected(until, &[]).unwrap().is_empty());
+    let sample = selected(until, &[pid]).unwrap();
+    assert_eq!(sample.len(), 1);
+    assert_eq!(sample[0].pid, i64::from(pid));
 }

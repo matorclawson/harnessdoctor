@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "harnessdoctor"
-version = "0.7.0-alpha.7"
+version = "0.7.0-alpha.10"
 dependencies = [
  "argon2",
  "axum",

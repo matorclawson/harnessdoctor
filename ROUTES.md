@@ -1,4 +1,4 @@
-# Harnessdoctor 0.7.0-alpha.7 route register
+# Harnessdoctor 0.7.0-alpha.10 route register
 
 Rust functions below live in rust/crates/engine/src/server.rs. The GET fallback is read. It validates Host, handles login and dispatches page views through page. React files live under web/app, with document.tsx mounting the original board and management views. Trailing slashes normalize. Query parameters filter data or advance a cursor. Tabs use paths.
 

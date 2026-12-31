@@ -1,0 +1,65 @@
+===== web8 =====
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> harnessdoctor@0.7.0-alpha.8 build
+> next build --webpack && node nav-icons.mjs
+
+▲ Next.js 16.4.6 (webpack)
+✓ Running next.config.ts took 784ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 19.3s
+  Running TypeScript ...
+  Finished TypeScript in 19.5s ...
+  Collecting page data using 8 workers ...
+  Generating static pages using 8 workers (0/9) ...
+  Generating static pages using 8 workers (2/9)
+  Generating static pages using 8 workers (4/9)
+  Generating static pages using 8 workers (6/9)
+✓ Generating static pages using 8 workers (9/9) in 6.7s
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /_not-found
+├ ○ /repositories
+├ ○ /repository-detail
+├ ○ /session-detail
+├ ○ /sessions
+├ ○ /settings
+├ ○ /start
+└ ○ /worktree-detail
+
+
+○  (Static)  prerendered as static content
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> harnessdoctor@0.7.0-alpha.8 typecheck
+> tsc --noEmit
+
+✔ a total over unknown figures is blank, not zero (0.794368ms)
+✔ a real zero stays a zero, and unknown rows add nothing (20.145145ms)
+✔ a filtered subset of rows is judged by its own rows (0.211965ms)
+✔ the open pull request link is built only from a plain owner/name (0.359232ms)
+✔ a title match ranks above a match in the detail (30.206011ms)
+✔ every typed word has to match (0.666107ms)
+✔ one typo and skipped letters are forgiven in longer words (0.457809ms)
+✔ an empty query lists the items in order, up to the limit (0.433262ms)
+✔ a stopped process is in its own band, not among those that need input (13.32434ms)
+✔ stopped sessions are only under Stopped, offline ones also in a search (0.31692ms)
+✔ live sessions are listed under all and under their band only (0.116713ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2659.302154
+
+===== finalbuild =====
+    Blocking waiting for file lock on build directory
+   Compiling harnessdoctor-census v0.0.0 ([workspace]/repo/rust/crates/census)
+   Compiling harnessdoctor v0.7.0-alpha.8 ([workspace]/repo/rust/crates/engine)
+    Finished `release` profile [optimized] target(s) in 1m 59s

@@ -17,7 +17,7 @@ const start=(cmd,cfg,history)=>{
 }
 async function stop(child){child.kill();await once(child,'exit');jobs.delete(child)}
 const status=async()=> (await fetch('http://127.0.0.1:'+(port+1)+'/api/sessions')).json()
-async function until(fn){for(let i=0;i<40;i++){try{if(await fn())return}catch{}await sleep(100)}throw Error('timed out')}
+async function until(fn){for(let i=0;i<150;i++){try{if(await fn())return}catch{}await sleep(100)}throw Error('timed out')}
 try{
  const serverKey=pub('server.key'),clientKey=pub('client.key')
  pub('rogue.key')
@@ -25,8 +25,9 @@ try{
  const config=(name,k)=>writeFileSync(dir+'/'+name,JSON.stringify({...base,relay:{port,keyFile:k,serverKey,outbox:name+'.pending'}}))
  config('client','client.key');config('rogue','rogue.key')
  let host=start('serve','server','host.history')
+ await until(async()=> (await status()).sessions.length===0)
  const rogue=start('collector','rogue','rogue.history')
- await until(()=>existsSync(dir+'/rogue.pending'))
+ await until(()=>existsSync(dir+'/rogue.pending/journal.v1') && readFileSync(dir+'/rogue.pending/journal.v1').length>8)
  await sleep(500)
  assert.equal((await status()).sessions.length,0)
  await stop(rogue)

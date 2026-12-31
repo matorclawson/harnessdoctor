@@ -14,11 +14,11 @@ contracts/v1/collector/compare.json	4fa71a0ae505081c4da2b13d7cc94370bd4acb9e1001
 contracts/v1/collector/discovery-run.json	3bf2374004e5e0a079841454653b2b413b46bbeea3d532a4e765fe3871188c96	rust/crates/census/src/discovery.rs,rust/crates/census/tests/discovery_run.rs
 contracts/v1/collector/discovery.json	890ebe5b697191ba58a0d0f3daffb1510d6d994df01fd82ab1ac0e97d46086d2	rust/crates/census/src/discovery.rs,rust/crates/census/tests/discovery.rs
 contracts/v1/collector/edit-inventory.json	ec1f2b465d28a544e9dc9cd9bd332c832d827ff1d66bbb6d39ee158d2f13927f	rust/crates/census/src/store.rs,rust/crates/census/tests/store.rs
-contracts/v1/collector/facts.json	da53f2ddcb0a53b45dc0785831a2d56999bf25110f3fdb1e05c65ac043a35312	rust/crates/census/src/facts.rs,rust/crates/census/tests/running.rs,rust/crates/census/tests/processes.rs,rust/crates/census/tests/contracts.rs
+contracts/v1/collector/facts.json	da53f2ddcb0a53b45dc0785831a2d56999bf25110f3fdb1e05c65ac043a35312	rust/crates/census/src/facts.rs,rust/crates/census/tests/contracts.rs,rust/crates/census/tests/processes.rs,rust/crates/census/tests/running.rs
 contracts/v1/collector/flags.json	bc26168c54caf43afcc265d88dad2b84db2e35bdbec55469135afd0f416fb6a8	rust/crates/census/src/flags.rs,rust/crates/census/tests/flags.rs
 contracts/v1/collector/follow.json	738fc2ec548908cfe9e8e001ae5e349a021ada31ee2de8246026a3efb5025f4a	rust/crates/census/src/follow.rs,rust/crates/census/tests/follow.rs
 contracts/v1/collector/hosts.json	de5a900defd80c52d5f1b9cb8d86abb7b00454a9191623e9a06724edc06ac07e	rust/crates/engine/src/facts.rs
-contracts/v1/collector/inventory.json	ec37d7898e3cadf5b38dd61666323517e4446165f5a4aa333867901dae54a657	rust/crates/engine/src/install.rs,rust/crates/census/src/store.rs,rust/crates/census/src/inventory.rs,rust/crates/census/tests/store.rs,rust/crates/census/tests/inventory.rs
+contracts/v1/collector/inventory.json	ec37d7898e3cadf5b38dd61666323517e4446165f5a4aa333867901dae54a657	rust/crates/census/src/inventory.rs,rust/crates/census/src/store.rs,rust/crates/census/tests/inventory.rs,rust/crates/census/tests/store.rs,rust/crates/engine/src/install.rs
 contracts/v1/collector/listeners.json	8940b6c80ab33b9dad85992293583a95427326c742f5321fba3faf583d2b6c6b	rust/crates/census/tests/contracts.rs
 contracts/v1/collector/liveness.json	5264fb250d2a8cc39692b3056064aeddccb41e358d1eebbfb8c10e2a2769d8bb	rust/crates/census/src/liveness.rs,rust/crates/census/tests/liveness.rs
 contracts/v1/collector/lookup.json	a95e3a7c2e8736e4b3f9cdf927aaf0ecf596c1b1420c58ee627f6a1883dec6c5	rust/crates/census/src/lookup.rs,rust/crates/census/tests/lookup.rs
@@ -49,7 +49,7 @@ contracts/v1/collector/zone.json	db2d60e81cad55706fde0847e5a885b5024b7204ed98c65
 contracts/v1/server/github-app.json	2205cc9204a8eb0e3bc96df82e233a2993ae8ed1b438c5ea835e349abd57b8fe	rust/crates/github/src/lib.rs,rust/crates/github/tests/contracts.rs
 contracts/v1/server/passkey.json	04d39a51810a9a92453175745b547dad42a3e677c339b3b1e2a29d1252d140a0	rust/crates/passkey/src/lib.rs,rust/crates/passkey/tests/contracts.rs
 contracts/v1/server/pr-ages.json	6d39492f6a27e84a89f23a9979c0c71e627c93c3a1c11d700087c591210c2bc3	rust/crates/engine/src/github.rs
-contracts/v1/server/reader.json	429c90260e1aca4962e33eb831f4e09bbaac3d4f7ae54d4635a1ae6e0c2100f3	rust/crates/engine/src/pairing.rs,rust/crates/engine/src/facts.rs
+contracts/v1/server/reader.json	429c90260e1aca4962e33eb831f4e09bbaac3d4f7ae54d4635a1ae6e0c2100f3	rust/crates/engine/src/facts.rs,rust/crates/engine/src/pairing.rs
 contracts/v1/server/release-manifest-written.json	2146168feae1f8ceaf30aae0db7ec28fa29187cd845e4429909da75ebacca374	rust/crates/release/tests/contracts.rs
 contracts/v1/server/release-manifest.json	aad8fc7dd6333303857cc28bf309f8801f8df3b85700e4cfc56ede072d41614f	rust/crates/release/src/lib.rs,rust/crates/release/tests/contracts.rs
 contracts/v1/server/retention.json	c98e33facaf9690e5786b9d1b8f77e04ee00228c0ba6247ee5f0a43f90968ea3	rust/crates/hd-journal/src/lib.rs

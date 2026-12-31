@@ -18,7 +18,7 @@ fn main() {
             "offsetof(struct socket_fdinfo,psi.soi_proto.pri_tcp.tcpsi_state)",
         ),
         ("TCP", "SOCKINFO_TCP"),
-        ("WAIT", "TSI_S_CLOSE_WAIT"),
+        ("WAIT", "TSI_S__CLOSE_WAIT"),
         ("FLAVOR", "PROC_PIDFDSOCKETINFO"),
     ];
     let mut input =

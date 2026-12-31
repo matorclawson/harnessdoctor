@@ -3,6 +3,7 @@ import {spawn,spawnSync,execFileSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {resolve} from 'node:path'
 import {once} from 'node:events'
+import {createInterface} from 'node:readline'
 import {setTimeout as sleep} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 const dir=mkdtempSync(tmpdir()+'/hd-test-'), bin=resolve(process.env.HD||'bin/harnessdoctor')
@@ -13,8 +14,11 @@ const port=String(15000+process.pid%30000), base='http://127.0.0.1:'+port
 let child
 const start=async()=>{
  child=spawn(bin,['serve','--config','cfg','--history','history','--port',port,'--interval-ms','250'],{cwd:dir,env})
- const [line]=await once(child.stderr,'data')
- assert.match(String(line),/http:/)
+ const lines=createInterface({input:child.stderr,crlfDelay:Infinity})
+ try {
+  const [line]=await once(lines,'line',{signal:AbortSignal.timeout(10000)})
+  assert.ok(line.startsWith(base+'/'),line)
+ } finally { lines.close(); child.stderr.resume() }
 }
 const stop=async()=>{child.kill();await once(child,'exit');child=null}
 const snapshot=async path=>(await fetch(base+path,{signal:AbortSignal.timeout(5000)})).json()

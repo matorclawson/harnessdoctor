@@ -1,0 +1,140 @@
+===== integration =====
+tests/scale.mjs
+1040 simulated panes, one sweep 725 ms, snapshot 521100 bytes
+PASS bounded batch timeout and no per-pane retry storm
+tests/relay.mjs
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+[TypeError: fetch failed] {
+  [cause]: Error: connect ECONNREFUSED 127.0.0.1:20204
+      at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16) {
+    errno: -111,
+    code: 'ECONNREFUSED',
+    syscall: 'connect',
+    address: '127.0.0.1',
+    port: 20204
+  }
+}
+
+Node.js v24.24.0
+FAILED tests/relay.mjs
+tests/live.mjs
+Observed approval → working over SSE in 271 ms
+Live integration passed
+tests/operator_cli.py
+Canonical paths, missing trust, unsafe bind refusal and blocked activation passed
+Dual read, canonical precedence, backups and idempotent migration passed
+Brief, focus list, snapshot, cursor resume, aliases and recovery errors passed
+Dostoevsky integrity check, migration and restart passed
+tests/import_go.py
+PASS Go fixture, torn frame refusal, no overwrite, 620 ordered observations from offset 100, repository history and native reopen
+tests/tls.py
+https://127.0.0.1:31356/sessions
+Pinned TLS passed
+tests/withdraw.py
+http://127.0.0.1:31950/sessions
+Consent withdrawal passed on replay of previously shared paths
+tests/owner.py
+FAILED tests/owner.py
+tests/live_ui.py
+FAILED tests/live_ui.py
+tests/crash_replay.py
+SIGKILL after receipt, ordered recovery, nonce persistence and repeat restart passed
+tests/oidc_flow.py
+Pinned host, TLS, reset redirect, PKCE request, callback state, local-login isolation and foreign issuer rejection passed
+tests/alerts.py
+127.0.0.1 - - [31/Dec/2026 04:51:08] "POST /alerts HTTP/1.1" 204 -
+127.0.0.1 - - [31/Dec/2026 04:51:08] "POST /alerts HTTP/1.1" 204 -
+Bridge retry preserved header and payload after SIGKILL. HTTP and SSE typed errors and health counter passed.
+tests/pairing.py
+Control disconnected, polling
+Control disconnected, polling
+PASS client resume after lost enrollment response
+PASS dual consent, ephemeral owner UI activity, reader and history exclusion, withdrawal
+PASS 36 identities, repeated enrollment response before and after restart, altered proof and revoked key denied
+PASS browser-approved collector and reader, key mismatch refusal, heartbeat, restart and durable revocation
+tests/browser.py
+http://127.0.0.1:31564/sessions
+
+/sessions Sessions []
+/attention Needs attention []
+/sessions/api-refactor api-refactor []
+/repositories Repositories []
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/browser.py", line 22, in <module>
+    p.wait_for_selector('h1',timeout=4500)
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 9033, in wait_for_selector
+    self._sync(
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 115, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/playwright/_impl/_page.py", line 427, in wait_for_selector
+    return await self._main_frame.wait_for_selector(**locals_to_params(locals()))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/playwright/_impl/_frame.py", line 394, in wait_for_selector
+    await self._channel.send(
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 76, in send
+    return await self._connection.wrap_api_call(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/site-packages/playwright/_impl/_connection.py", line 632, in wrap_api_call
+    raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+playwright._impl._errors.TimeoutError: Page.wait_for_selector: Timeout 4500ms exceeded.
+Call log:
+  - waiting for locator("h1") to be visible
+    - locator resolved to visible <h1>example/storefront</h1>
+
+FAILED tests/browser.py
+tests/cutover.py
+PASS config fallback, canonical precedence, private native profile, budget rejection and preserved backlog
+http://127.0.0.1:34366/sessions
+{"standalone": false, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 6, "transitions": 444, "elapsed": 6.553610497999216, "cpu_percent": {"collector_reaped": 8.239732894789205, "receiver": 19.53121871357441}, "all_rows_p95_seconds": 1.3807424380001976, "seconds": [0.8859865869999339, 0.926914915999987, 0.7566603769992071, 0.4935113399997135, 0.9306802640003298, 1.3807424380001976]}
+PASS one changed window, one capture, zero output notifications
+http://127.0.0.1:34108/sessions
+Control disconnected, polling
+{"standalone": true, "fixture": true, "poll": false, "interval_ms": 250, "rounds": 6, "transitions": 444, "elapsed": 6.006428112999856, "cpu_percent": {"standalone": 18.97966609360846}, "all_rows_p95_seconds": 0.6717597990000286, "seconds": [0.37773226499939483, 0.36621229100001074, 0.6717597990000286, 0.5245130429993878, 0.5093690310004604, 0.12426606200006063]}
+PASS one changed window, one capture, zero output notifications
+
+===== relaycheck =====
+http://127.0.0.1:20008/sessions
+Control unavailable, polling: No such file or directory (os error 2)
+http://127.0.0.1:20008/sessions
+Signed relay, untrusted key refusal, outage and restart passed
+
+===== uirepeat =====
+http://127.0.0.1:31564/sessions
+
+/sessions Sessions []
+/attention Needs attention []
+/sessions/api-refactor api-refactor []
+/repositories Repositories []
+/repositories/example/storefront example/storefront []
+/repositories/example/storefront/worktrees/f360a42d687718e2d958 work/auth-service []
+/settings/about Settings []
+/start Get started []
+/settings/general Settings []
+/settings/security Settings []
+/settings/updates Settings []
+/devices Devices []
+Browser smoke passed
+browser 0
+
+===== browserretry =====
+owner
+CLI sign-in, private session, authenticated read and sign-out passed
+CLI sign-in, private session, authenticated read and sign-out passed
+Owner setup, restricted API, PBKDF2 upgrade, sign-out passed
+live_ui
+b'http://127.0.0.1:31583/sessions\n'
+Live table updated without reload or session refetch in 400 ms
+PASS live transition history and pause/resume
+
+===== multiretry =====
+http://127.0.0.1:34120/sessions
+{"standalone": false, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 30, "transitions": 2220, "elapsed": 30.003557012000783, "cpu_percent": {"collector_reaped": 10.26544952242851, "receiver": 25.596965042938624}, "all_rows_p95_seconds": 1.862854418999632, "seconds": [0.7339633679994222, 0.5238070619998325, 0.2626268190006158, 0.8113907020006081, 0.5885697500007154, 0.6514903389997926, 0.3600469049997628, 0.31808966100015823, 0.780261695000263, 0.830314111000007, 0.7091329410004619, 0.44448854099937307, 0.900976248999541, 1.7189014799996585, 1.0979393000006894, 0.5014011070006745, 0.8474061379993145, 2.4136416669998653, 1.4700981630003298, 0.8520034279999891, 0.8056201709996458, 0.45292090800012375, 1.862854418999632, 0.6991740839994236, 0.8145916359999319, 0.5267602450003324, 0.4044344519998049, 1.0017927700000655, 0.3138888229996155, 0.4501997239995035]}
+PASS one changed window, one capture, zero output notifications
+http://127.0.0.1:34119/sessions
+Control disconnected, polling
+{"standalone": true, "fixture": true, "poll": false, "interval_ms": 250, "rounds": 30, "transitions": 2220, "elapsed": 30.0021260959993, "cpu_percent": {"standalone": 28.49798035193285}, "all_rows_p95_seconds": 1.7483028240003478, "seconds": [0.5816076269993573, 1.4788337760001014, 0.6160487439992721, 0.4337826219998533, 0.38450019199990493, 0.6503907500000423, 0.2828784240000459, 0.20611751500018727, 0.5131565970004885, 0.47466792599971086, 0.35218741000062437, 0.5032603449999442, 0.38089303000015207, 1.9851847979998638, 0.4854549949995999, 0.5458817039998394, 0.5376829869992434, 0.2413248980001299, 0.6044581440000911, 1.1872498399998221, 0.5140914569992674, 0.2011777029993027, 0.6013418979991911, 0.9590245720000894, 0.22767695600032312, 0.45258869400004187, 1.1083457199993063, 1.7483028240003478, 0.05917347800004791, 0.5184087770003316]}
+PASS one changed window, one capture, zero output notifications

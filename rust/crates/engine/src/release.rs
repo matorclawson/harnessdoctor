@@ -21,7 +21,7 @@ fn bytes(path: &Path, max: u64) -> ResultHD<Vec<u8>> {
 }
 pub fn verify(dir: &Path) -> ResultHD<Value> {
     let p = Path::new(TRUST);
-    let m = fs::symlink_metadata(p).map_err(|_| "release trust root unavailable")?;
+    let m = fs::symlink_metadata(p).map_err(|_| "release trust root unavailable. Have Nonlinear validate the approved fingerprint and provision /etc/ac.zeo/trust/release-trust.pub")?;
     if m.uid() != 0 || m.mode() & 0o022 != 0 {
         return Err("invalid trust ownership".into());
     }
