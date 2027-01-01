@@ -21,6 +21,8 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as td:
    assert s.stderr.readline().startswith('http:')
    p=b.new_page()
    p.set_default_timeout(5000)
+   seen=[]
+   p.on('response',lambda r:'/api/owner' in r.url and seen.append((r.status,r.url.rsplit('/',1)[-1])))
    assert p.request.get(base+'/api/sessions').status==401
    p.goto(base+'/sessions')
    if not legacy:p.locator('[name="code"]').fill(code)
@@ -46,7 +48,11 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as td:
    p.get_by_text('No trusted signed candidate',exact=False).wait_for()
    p.goto(base+'/settings/security')
    p.get_by_text('Sign out everywhere',exact=True).click()
-   p.wait_for_url('**/login')
+   try:p.wait_for_url('**/login')
+   except Exception:
+    # Seen once on ARM64: say what the page was doing.
+    print('sign-out stuck at',p.url,'responses',seen,'alerts',p.get_by_role('alert').all_inner_texts(),flush=True)
+    raise
    assert p.request.get(base+'/api/sessions').status==401
    p.goto(base+'/login/reset')
    p.get_by_text('Account recovery',exact=True).first.wait_for()
