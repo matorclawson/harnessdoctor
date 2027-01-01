@@ -47,7 +47,17 @@ with sync_playwright() as pw,tempfile.TemporaryDirectory() as td:
    p.get_by_text('Verify staged release').click()
    p.get_by_text('No trusted signed candidate',exact=False).wait_for()
    p.goto(base+'/settings/security')
-   p.get_by_text('Sign out everywhere',exact=True).click()
+   # Hold /login until the ended stream has been answered, so a second redirect would overtake it.
+   held=[]
+   p.route('**/login',lambda r:held.append(r))
+   late=[]
+   p.on('request',lambda r:'/login?next=' in r.url and late.append(r.url))
+   with p.expect_response(lambda r:'/api/watch' in r.url and r.status==401,timeout=20000):
+    p.get_by_text('Sign out everywhere',exact=True).click()
+   p.wait_for_timeout(500)
+   assert held and not late,(len(held),late)
+   held[0].continue_()
+   p.unroute('**/login')
    try:p.wait_for_url('**/login')
    except Exception:
     # Seen once on ARM64: say what the page was doing.

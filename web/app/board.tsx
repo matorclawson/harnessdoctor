@@ -1,6 +1,6 @@
 'use client';
 import {band,inTab,tabOf} from './tabs';
-import {Management} from './owner';
+import {Management,signingOut} from './owner';
 import Start from './start-guide';
 import {sessionURL,repositoryURL} from './urls';
 import {TransitionLog,type Transition} from './telemetry';
@@ -257,7 +257,7 @@ export default function Board({initial}:{initial:PageData}) {
           accept(v);if('EventSource' in window){open();return}
         }catch(e){
           if(signal.aborted)return;
-          if(e instanceof Error&&e.message==='401'){location.assign('/login?next='+encodeURIComponent(location.pathname+location.search));return}
+          if(e instanceof Error&&e.message==='401'&&!signingOut){location.assign('/login?next='+encodeURIComponent(location.pathname+location.search));return}
           if(e instanceof Error&&['410','409','503'].includes(e.message)){
             setStatus(e.message==='503'?'History unavailable · retrying':'History gap · reload to resync');
             if(e.message!=='503')return;
