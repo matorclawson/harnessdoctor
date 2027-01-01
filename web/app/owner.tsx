@@ -4,6 +4,8 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {Activity,ShieldCheck,Monitor,KeyRound} from 'lucide-react';
 
 type Access={pairing:boolean,oidc:boolean,owner:boolean,user:string,devices:{id:string,at:number,revoked:boolean,reader:boolean,next:number}[],sessions:number,scanning:boolean,version:string};
+// Once sign-out starts, its own redirect wins over the live feed's sign-in redirect.
+export let signingOut=false;
 async function change(action:string,data:object){
  const r=await fetch('/api/owner/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-HD-Action':'1'},body:JSON.stringify(data)});
  if(!r.ok)throw Error(r.status===429?'Too many attempts. Try again later.':await r.text()||'Request failed');return r;
@@ -57,7 +59,7 @@ export function Management({devices,health}:{devices:boolean,health:PageData['he
  const [v,set]=useState<Access>(),[error,fail]=useState('');
  const refresh=()=>fetch('/api/owner',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Sign in to continue');return r.json()}).then(set).catch(e=>fail(e.message));
  useEffect(()=>{void refresh();const t=setInterval(refresh,10000);return()=>clearInterval(t)},[]);
- const perform=async(action:string,id='')=>{try{await change(action,{id});if(action==='logout'||action==='logout-all')location.replace('/login');else void refresh()}catch(e){fail((e as Error).message)}};
+ const perform=async(action:string,id='')=>{const leaving=action==='logout'||action==='logout-all';if(leaving)signingOut=true;try{await change(action,{id});if(leaving)location.replace('/login');else void refresh()}catch(e){signingOut=false;fail((e as Error).message)}};
  if(!v)return <p role="status">{error||'Reading monitor settings…'}</p>;
  const tab=location.pathname.split('/')[2]||'about';
  return <div className="management"><h1>{devices?'Devices':'Settings'}</h1>
