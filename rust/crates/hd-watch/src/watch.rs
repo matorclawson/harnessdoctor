@@ -635,6 +635,12 @@ mod tests {
             })
             .collect();
         let mut seats: Vec<Seat> = (0..100).map(|_| Seat::default()).collect();
+        // Wake the core before timing. After tests that mostly sleep, macOS can
+        // leave this thread running several times slower than the same loop alone.
+        let warm = std::time::Instant::now();
+        while warm.elapsed() < Duration::from_millis(200) {
+            std::hint::spin_loop();
+        }
         let t = std::time::Instant::now();
         for round in 0..3 {
             for (i, seat) in seats.iter_mut().enumerate() {
