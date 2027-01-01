@@ -100,8 +100,10 @@ esac
  assert.ok(history.some(e=>e.State==='waiting-for-approval'))
  assert.ok(history.some(e=>e.State==='working'))
  writeFileSync(dir+'/cfg','{')
- await sleep(500)
- assert.ok((await snapshot('/api/sessions')).warnings.some(w=>w.includes('invalid')))
+ // The next sweep reads the broken file. A loaded host can take more than one interval.
+ let warned=false
+ for(let i=0;i<100&&!warned;i++){await sleep(50);warned=(await snapshot('/api/sessions')).warnings.some(w=>w.includes('invalid'))}
+ assert.ok(warned,'No warning for an invalid config')
  await stop()
  writeFileSync(dir+'/cfg',JSON.stringify(cfg))
  writeFileSync(dir+'/history/journal.v1','{}')
