@@ -1,5 +1,5 @@
 """Direct tmux test. Use --fixture to exercise metadata alone without native sockets."""
-import argparse, json, math, os, shutil, subprocess as sp, tempfile, time
+import argparse, json, math, os, shutil, socket, subprocess as sp, tempfile, time
 from pathlib import Path
 from urllib.request import urlopen
 from contextlib import ExitStack
@@ -62,6 +62,15 @@ elif sys.argv[1]=='-C':
   print('%end 1',n,1,flush=True)
 else:sys.exit(1)
 '''
+def free_ports():
+    # Receiver and HTTP ports, both below Linux's ephemeral range and free right now.
+    for port in range(28000+os.getpid()%1000*2,31000,2):
+        with socket.socket() as a_, socket.socket() as b_:
+            try:
+                a_.bind(('127.0.0.1',port));b_.bind(('127.0.0.1',port+1))
+            except OSError:continue
+        return port
+    raise SystemExit('no free port pair')
 def stop(p):
     if p.poll() is None:
         p.terminate()
@@ -106,7 +115,7 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
     write_round(0)
     def key(name):return sp.check_output([exe,'keygen','--key',name],text=True).strip()
     pk,sk=key('client.key'),key('server.key')
-    port=34000+os.getpid()%1000
+    port=free_ports()
     cfg=dict(staleSeconds=300,loopSamples=900,alertSeconds=120,contextFraction=.85)
     Path('server').write_text(json.dumps(dict(cfg,sessions=[],segmented=True,receiver=dict(port=port,folder='inbox',keyFile='server.key',collectors={'lab':pk}))))
     rows=[dict(id=f's{i}',cli='none',host='lab',pane=row[0]) for i,row in enumerate(panes)]
