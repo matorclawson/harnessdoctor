@@ -49,8 +49,11 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 @media(max-width:580px){.palettetrigger span,.themetoggle span{display:none}.palettetrigger,.themetoggle{width:36px;justify-content:center;padding:0}.top{gap:8px;padding:6px 15px}.tabs{flex-wrap:nowrap;overflow-x:auto;gap:2px;padding:2px}.tabs button,.tabs a{white-space:nowrap;padding:5px 7px}}
 
 /* Board instruments reuse the state colours of the harness strips. */
-.readouts{display:flex;flex-wrap:wrap;border:1.5px solid var(--edge);margin:16px 0 20px;background:var(--edge);gap:1px}
-.readouts button{flex:1 1 125px;border:0;background:var(--surface);display:flex;flex-direction:column;align-items:flex-start;padding:12px 16px;gap:5px;position:relative}
+.readouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));border:1.5px solid var(--edge);margin:16px 0 20px;background:var(--edge);gap:1px}
+.readouts button{border:0;background:var(--surface);display:flex;flex-direction:column;align-items:flex-start;padding:12px 16px;gap:5px;position:relative}
+/* The session tiles can number five to seven, so the last row fills. The repository filter keeps its grid. */
+.readouts:not(.repo-scopes){display:flex;flex-wrap:wrap}
+.readouts:not(.repo-scopes) button{flex:1 1 125px}
 .readouts strong{font:700 34px/1 var(--font-display);font-variant-numeric:tabular-nums;letter-spacing:-.045em}
 .readouts span{font:500 12px var(--body);display:flex;gap:7px;align-items:center}
 .readouts i{width:9px;height:9px;background:var(--zeo-ink-3)}
@@ -78,7 +81,7 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .quick-find input[type=search]{min-width:0;flex:1;border:0;box-shadow:none;background:transparent;color:var(--ink);font:14px var(--body);padding:4px 0}
 .quick-find kbd{font:12px var(--font-mono);color:var(--muted)}
 .quick-find:focus-within{outline:2px solid var(--accent);outline-offset:2px}
-@media(max-width:650px){.readouts button{flex-basis:40%;padding:9px 10px}.readouts strong{font-size:27px}.event-button{padding:5px;font-size:12px}.quick-find kbd{display:none}.fleet-controls .quick-find{flex-basis:100%;min-width:0}.event-log{padding:14px}}
+@media(max-width:650px){.readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.readouts button{padding:9px 10px}.readouts:not(.repo-scopes) button{flex-basis:40%}.readouts strong{font-size:27px}.event-button{padding:5px;font-size:12px}.quick-find kbd{display:none}.fleet-controls .quick-find{flex-basis:100%;min-width:0}.event-log{padding:14px}}
 .repo-scopes{box-shadow:var(--lift);grid-template-columns:repeat(4,minmax(0,1fr))}
 .repo-scopes small{font:12px var(--font-mono);color:inherit}
 .repo-scopes button:disabled{cursor:default;background:var(--sheet);color:var(--muted)}
