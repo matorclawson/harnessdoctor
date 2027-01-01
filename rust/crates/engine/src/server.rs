@@ -206,7 +206,7 @@ fn page(app: &App, path: &str, public: bool, q: &HashMap<String, String>) -> Res
     let mut data = if public {
         json!({"route":&path[1..],"oidc":app.oidc.is_some()})
     } else {
-        json!({"sessions":b.snapshot["sessions"],"cursor":b.cursor,"health":health(app,&b,access),"detail":null,"repos":b.repos,"tree":"","repo":""})
+        json!({"sessions":b.snapshot["sessions"],"cursor":b.rows_cursor(),"health":health(app,&b,access),"detail":null,"repos":b.repos,"tree":"","repo":""})
     };
     let (route, title) = match path {
         "/sessions" => ("".into(), "Sessions".into()),
@@ -592,9 +592,9 @@ async fn read(
     let v = match path {
         "/api/snapshot" => b.snapshot.clone(),
         "/api/sessions" => {
-            json!({"sessions":b.snapshot["sessions"],"cursor":b.cursor,"warnings":b.snapshot["warnings"]})
+            json!({"sessions":b.snapshot["sessions"],"cursor":b.rows_cursor(),"warnings":b.snapshot["warnings"]})
         }
-        "/api/seats" => json!({"seats":b.snapshot["sessions"],"cursor":b.cursor}),
+        "/api/seats" => json!({"seats":b.snapshot["sessions"],"cursor":b.rows_cursor()}),
         "/api/repositories" => b.repos.clone(),
         "/api/github" => json!(b.github.values().collect::<Vec<_>>()),
         "/api/version" => json!({"version":VERSION}),

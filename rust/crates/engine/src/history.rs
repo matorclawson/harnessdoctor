@@ -49,6 +49,16 @@ fn digest(v: &Value) -> String {
     format!("{:x}", Sha256::digest(v.to_string()))
 }
 impl Board {
+    /// The cursor that matches `snapshot`'s rows. `cursor` runs ahead of them
+    /// between applying changes and publishing the next sample, and a client
+    /// that watched from there would never be sent those changes.
+    pub fn rows_cursor(&self) -> u64 {
+        match self.snapshot["cursor"].as_u64() {
+            // The placeholder before the first sample carries no time.
+            Some(n) if !self.snapshot["at"].is_null() => n,
+            _ => self.cursor,
+        }
+    }
     fn apply(&mut self, mut v: Value) {
         facts::annotate(&mut v);
         if let Some(src) = v.as_object_mut().and_then(|obj| obj.remove("_source")) {
@@ -492,6 +502,20 @@ fn replay() {
     assert_eq!(b.page(0).unwrap()["cursor"], 128);
     assert_eq!(b.page(128).unwrap()["changes"].as_array().unwrap().len(), 2);
     assert!(b.page(131).unwrap_err()["code"] == "cursor_ahead");
+}
+
+#[test]
+fn rows_and_their_cursor_stay_together() {
+    let mut h = History::open(None).unwrap();
+    let row = |state: &str| json!({"ID":"a","At":1,"State":state,"Usage":{"At":1}});
+    h.update(&mut json!({"sessions":[row("working")],"repositories":[],"at":1}))
+        .unwrap();
+    h.remote(&[row("idle-ok")]).unwrap();
+    let b = h.feed.state.lock().unwrap();
+    assert_eq!(b.snapshot["sessions"][0]["State"], "working");
+    assert_eq!(b.rows_cursor(), 1);
+    let missed = b.page(b.rows_cursor()).unwrap();
+    assert_eq!(missed["changes"][0]["State"], "idle-ok");
 }
 
 #[test]
