@@ -64,7 +64,7 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .readouts button[aria-pressed=true] i{box-shadow:0 0 0 1px currentColor}
 .event-button,.event-log button,.reset-all{display:inline-flex;align-items:center;gap:7px;background:var(--surface);border:1.5px solid var(--edge);box-shadow:var(--lift);padding:6px 10px;font:500 12px var(--font-mono);border-radius:3px}
 .event-button b{font-weight:500;background:var(--ink);color:var(--surface);padding:1px 5px}
-.event-log{width:min(560px,94vw);max-height:80dvh;padding:20px;color:var(--ink);background:var(--surface);border:2px solid var(--edge);box-shadow:var(--lift)}
+.event-log{margin:auto;width:min(560px,94vw);max-height:80dvh;padding:20px;color:var(--ink);background:var(--surface);border:2px solid var(--edge);box-shadow:var(--lift)}
 .event-log::backdrop{background:var(--zeo-scrim)}
 .event-log header,.event-info{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .event-info{margin-top:12px;font:12px var(--font-mono)}
@@ -78,8 +78,8 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .quick-find input[type=search]{min-width:0;flex:1;border:0;box-shadow:none;background:transparent;color:var(--ink);font:14px var(--body);padding:4px 0}
 .quick-find kbd{font:12px var(--font-mono);color:var(--muted)}
 .quick-find:focus-within{outline:2px solid var(--accent);outline-offset:2px}
-@media(max-width:650px){.readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.readouts button{padding:9px 10px}.readouts strong{font-size:27px}.event-button{padding:5px;font-size:11px}.quick-find kbd{display:none}.fleet-controls .quick-find{flex-basis:100%;min-width:0}.event-log{padding:14px}}
+@media(max-width:650px){.readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.readouts button{padding:9px 10px}.readouts strong{font-size:27px}.event-button{padding:5px;font-size:12px}.quick-find kbd{display:none}.fleet-controls .quick-find{flex-basis:100%;min-width:0}.event-log{padding:14px}}
 .repo-scopes{box-shadow:var(--lift);grid-template-columns:repeat(4,minmax(0,1fr))}
-.repo-scopes small{font:11px var(--font-mono);color:inherit}
+.repo-scopes small{font:12px var(--font-mono);color:inherit}
 .repo-scopes button:disabled{cursor:default;background:var(--sheet);color:var(--muted)}
 @media(max-width:800px){.repo-scopes{grid-template-columns:repeat(2,minmax(0,1fr))}}
