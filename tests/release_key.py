@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """scripts/move-release-key.sh: only the approved key, only through safe folders."""
-import base64, hashlib, os, pathlib, subprocess, tempfile
+import base64, hashlib, os, pathlib, subprocess, sys, tempfile
 
 SCRIPT = pathlib.Path(__file__).resolve().parent.parent / 'scripts/move-release-key.sh'
 SPKI = bytes.fromhex('302a300506032b6570032100')
@@ -19,8 +19,15 @@ def run(*args, says):
     assert (done.returncode == 0) == says.startswith(('Copied', 'The approved')), said
 
 
-# Under the home folder: a shared temporary folder is writable by all.
-with tempfile.TemporaryDirectory(prefix='.hd-release-key-', dir=pathlib.Path.home()) as made:
+def private_parent():
+    # Every folder above the fixture must be closed to others. A macOS runner's home
+    # is under /Users/Shared, so use the account's own temporary folder there.
+    if sys.platform == 'darwin':
+        return subprocess.check_output(['getconf', 'DARWIN_USER_TEMP_DIR'], text=True).strip()
+    return pathlib.Path.home()
+
+
+with tempfile.TemporaryDirectory(prefix='.hd-release-key-', dir=private_parent()) as made:
     root = pathlib.Path(made).resolve()
     good, approved = key(1)
     other, _ = key(2)
