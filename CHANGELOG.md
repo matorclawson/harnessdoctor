@@ -2,6 +2,10 @@
 
 Dates are UTC. Historical entries describe their respective source versions.
 
+## Unreleased
+
+- Build the same web assets every time: a fixed Next.js build ID and a sorted list of embedded files. Two builds of one commit at one path now give the same binary on Apple Silicon. Builds at different paths still differ.
+
 ## 0.7.0-alpha.10 · 31 December 2026 · Source candidate e3b7
 
 - Resume control writes under backpressure, share a bounded frame-count deadline and report the failure stage.
