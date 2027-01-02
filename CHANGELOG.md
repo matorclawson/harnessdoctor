@@ -10,6 +10,8 @@ Dates are UTC. Historical entries describe their respective source versions.
 - Do not rescan every pane when tmux renames a window.
 - Verify published releases: a PEM key, base64 signatures and `zeo.release-manifest/v1`, with the scripts that write and sign them.
 - Separate outbox-only and audit-history qualification. Test sparse capture, delayed replies, grouped sessions and stalled writes.
+- Read the release public key only from `/etc/ac.zeo/trust`. `scripts/move-release-key.sh` copies a key from the retired path after checking its fingerprint and leaves the old file.
+- Stop the live feed from returning the browser to Settings at the next sign-in after signing out everywhere.
 
 ## 0.7.0-alpha.9 · 31 December 2026 · Source candidate a916
 
