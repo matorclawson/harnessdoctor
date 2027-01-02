@@ -1,7 +1,12 @@
 use std::{fs, path::Path};
 fn add(root: &Path, dir: &Path, code: &mut String) {
-    for entry in fs::read_dir(dir).expect("build the Next export with make web first") {
-        let path = entry.unwrap().path();
+    let mut paths: Vec<_> = fs::read_dir(dir)
+        .expect("build the Next export with make web first")
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    // Directory order differs between file systems.
+    paths.sort();
+    for path in paths {
         if path.is_dir() {
             add(root, &path, code);
             continue;
