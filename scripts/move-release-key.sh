@@ -26,7 +26,8 @@ safe_folders() {
   d=$(dirname "$d")
  done
 }
-# The fingerprint of an Ed25519 public key in the PEM form the verifier reads.
+# The fingerprint of an Ed25519 public key, accepted only exactly as
+# `openssl pkey -pubout` writes it, so the verifier can always read it.
 fingerprint() {
  [ -f "$1" ] && [ ! -L "$1" ] || fail "$1 is not a regular file"
  [ "$(wc -c < "$1")" -le 1024 ] || fail "$1 is too large for a public key"
@@ -35,6 +36,8 @@ fingerprint() {
  [ "$(wc -c < "$work/der" | tr -d ' ')" = 44 ] &&
   [ "$(od -An -tx1 -N12 "$work/der" | tr -d ' \n')" = 302a300506032b6570032100 ] ||
   fail "$1 is not an Ed25519 public key"
+ printf '%s\n' '-----BEGIN PUBLIC KEY-----' "$(openssl base64 -A -in "$work/der")" '-----END PUBLIC KEY-----' |
+  cmp -s - "$1" || fail "$1 is not written as openssl pkey -pubout writes it"
  openssl dgst -sha256 -r "$work/der" | cut -c1-64
 }
 matches() {

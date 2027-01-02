@@ -54,12 +54,18 @@ with tempfile.TemporaryDirectory(prefix='.hd-release-key-', dir=private_parent()
     bad = root / 'bad.pub'
     bad.write_text('-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n')
     run(approved, bad, trust, says='is not an Ed25519 public key')
+    cut = root / 'cut.pub'
+    cut.write_text(good.replace('-----END PUBLIC KEY-----\n', ''))
+    cut.chmod(0o644)
+    run(approved, cut, trust, says='is not written as openssl')
     assert not new.exists()
 
     run(approved, old, trust, says='Copied the approved key')
     assert new.read_text() == good and old.read_text() == good
     assert new.stat().st_mode & 0o777 == 0o644 and list(trust.iterdir()) == [new]
     run(approved, old, trust, says='The approved key is already')
+    new.write_text(cut.read_text())
+    run(approved, old, trust, says='is not written as openssl')
     new.write_text(other)
     run(approved, old, trust, says='is not the approved one')
     assert new.read_text() == other, 'a different key is never replaced'
