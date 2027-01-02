@@ -1,15 +1,15 @@
 #!/bin/sh
 # Copy the approved release public key to the only path the verifier reads.
-#   sudo sh scripts/move-release-key.sh FINGERPRINT [OLD_KEY [TRUST_DIR]]
+#   sudo sh scripts/move-release-key.sh FINGERPRINT OLD_KEY [TRUST_DIR]
 # FINGERPRINT is the SHA-256 of the key's DER bytes, from the approved profile:
 # never take it from the file being copied. The old file is left in place, and a
 # different key already at the new path is never replaced.
 set -eu
 umask 022
 fail() { echo "move-release-key: $*" >&2; exit 1; }
-[ $# -ge 1 ] && [ $# -le 3 ] || { echo 'usage: move-release-key.sh FINGERPRINT [OLD_KEY [TRUST_DIR]]' >&2; exit 2; }
+[ $# -ge 2 ] && [ $# -le 3 ] || { echo 'usage: move-release-key.sh FINGERPRINT OLD_KEY [TRUST_DIR]' >&2; exit 2; }
 want=$1
-old=${2:-/etc/harnessdoctor/release-trust.pub}
+old=$2
 trust=${3:-/etc/ac.zeo/trust}
 me=$(id -u)
 
