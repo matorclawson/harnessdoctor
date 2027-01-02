@@ -1,0 +1,14 @@
+http://127.0.0.1:21118/sessions
+outage started 74
+control True list-panes total including startup 1
+in-band listings 36
+thread and child CPU ticks [('(harnessdoctor)', ['129', '17', '0', '0']), ('(reqwest-interna)', ['19', '2', '0', '0']), ('(harnessdoctor)', ['26', '0', '0', '0']), ('(harnessdoctor)', ['27', '0', '0', '0']), ('(harnessdoctor)', ['2', '1', '0', '0'])]
+elapsed 300.0 collector+reaped children %CPU 0.757
+http://127.0.0.1:21118/sessions
+PASS 2220 ordered state changes recovered
+Traceback (most recent call last):
+  File "[workspace]/Harnessdoctor-Rust/tests/outage.py", line 95, in <module>
+    if os.getenv('HD_REQUIRE_CPU')=='1':assert measured<.70,measured
+                                               ^^^^^^^^^^^^
+AssertionError: 0.7566588301705917
+

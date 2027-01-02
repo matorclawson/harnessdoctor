@@ -130,6 +130,7 @@ pub fn post(url: &str, path: &str, body: &str, timeout: Duration) -> Result<(u16
         }
         s.set_read_timeout(Some(left)).map_err(|e| e.to_string())?;
         match s.read(&mut buf) {
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Ok(0) => break,
             Ok(n) => {
                 raw.extend_from_slice(&buf[..n]);

@@ -1,0 +1,67 @@
+operator_cli
+Canonical paths, missing trust, unsafe bind refusal and blocked activation passed
+Dual read, canonical precedence, backups and idempotent migration passed
+Brief, focus list, snapshot, cursor resume, aliases and recovery errors passed
+Dostoevsky integrity check, migration and restart passed
+tls
+https://127.0.0.1:31356/sessions
+Pinned TLS passed
+withdraw
+http://127.0.0.1:31950/sessions
+Consent withdrawal passed on replay of previously shared paths
+browser
+http://127.0.0.1:31564/sessions
+
+/sessions Sessions []
+/attention Needs attention []
+/sessions/api-refactor api-refactor []
+/repositories Repositories []
+/repositories/example/storefront example/storefront []
+/repositories/example/storefront/worktrees/f360a42d687718e2d958 work/auth-service []
+/settings/about Settings []
+/start Get started []
+/settings/general Settings []
+/settings/security Settings []
+/settings/updates Settings []
+/devices Devices []
+Browser smoke passed
+owner
+CLI sign-in, private session, authenticated read and sign-out passed
+CLI sign-in, private session, authenticated read and sign-out passed
+Owner setup, restricted API, PBKDF2 upgrade, sign-out passed
+live_ui
+b'http://127.0.0.1:31583/sessions\n'
+Live table updated without reload or session refetch in 307 ms
+PASS live transition history and pause/resume
+crash_replay
+SIGKILL after receipt, ordered recovery, nonce persistence and repeat restart passed
+oidc_flow
+Pinned host, TLS, reset redirect, PKCE request, callback state, local-login isolation and foreign issuer rejection passed
+alerts
+127.0.0.1 - - [30/Dec/2026 18:31:14] "POST /alerts HTTP/1.1" 204 -
+127.0.0.1 - - [30/Dec/2026 18:31:14] "POST /alerts HTTP/1.1" 204 -
+Bridge retry preserved header and payload after SIGKILL. HTTP and SSE typed errors and health counter passed.
+pairing
+PASS client resume after lost enrollment response
+PASS dual consent, ephemeral owner UI activity, reader and history exclusion, withdrawal
+PASS 36 identities, repeated enrollment response before and after restart, altered proof and revoked key denied
+PASS browser-approved collector and reader, key mismatch refusal, heartbeat, restart and durable revocation
+import_go
+PASS Go fixture, torn frame refusal, no overwrite, 620 ordered observations from offset 100, repository history and native reopen
+Observed approval → working over SSE in 234 ms
+Live integration passed
+http://127.0.0.1:20910/sessions
+http://127.0.0.1:20910/sessions
+Signed relay, untrusted key refusal, outage and restart passed
+1040 simulated panes, one sweep 120 ms, snapshot 521100 bytes
+PASS: ZEO v1.2 token lint clean (6 CSS files, 23 UI files, 1 Tailwind utility hits).
+http://127.0.0.1:22018/sessions
+outage started 74
+control True list-panes total including startup 1
+in-band listings 6
+thread and child CPU ticks [('(harnessdoctor)', ['20', '4', '0', '0']), ('(reqwest-interna)', ['3', '0', '0', '0']), ('(harnessdoctor)', ['5', '0', '0', '0']), ('(harnessdoctor)', ['5', '0', '0', '0']), ('(harnessdoctor)', ['0', '0', '0', '0'])]
+elapsed 40.0 collector+reaped children %CPU 0.9
+http://127.0.0.1:22018/sessions
+PASS 296 ordered state changes recovered
+Integration suite complete
+

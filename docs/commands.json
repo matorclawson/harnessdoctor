@@ -1,0 +1,235 @@
+{
+    "actions": [
+        "discover",
+        "brief",
+        "login",
+        "logout",
+        "doctor",
+        "sessions",
+        "attention",
+        "watch",
+        "repositories",
+        "github",
+        "health",
+        "register",
+        "census",
+        "once",
+        "observe",
+        "fleet",
+        "server",
+        "reader",
+        "collector",
+        "keygen",
+        "storage",
+        "import-journal",
+        "paths",
+        "status",
+        "install",
+        "upgrade",
+        "migrate-paths"
+    ],
+    "aliases": {
+        "fleet-status": "fleet",
+        "serve": "server",
+        "status": "sessions"
+    },
+    "binary": "harnessdoctor",
+    "clientOptions": [
+        "--port",
+        "--ca",
+        "--session-file"
+    ],
+    "commands": [
+        {
+            "arguments": "",
+            "description": "Print machine-readable command catalog",
+            "name": "discover",
+            "output": "json"
+        },
+        {
+            "arguments": "[--limit N]",
+            "description": "Summarize harnesses and repositories with next commands",
+            "name": "brief",
+            "output": "json"
+        },
+        {
+            "arguments": "--user NAME --session-file NEW_FILE [--port N] [--ca CERT]",
+            "description": "Read owner password from a pipe and create a private session file",
+            "name": "login",
+            "output": "json"
+        },
+        {
+            "arguments": "--session-file FILE [--port N] [--ca CERT]",
+            "description": "Revoke this session and remove its token file",
+            "name": "logout",
+            "output": "json"
+        },
+        {
+            "arguments": "[--port N]",
+            "description": "Check installation, tools and monitor availability",
+            "name": "doctor",
+            "output": "json"
+        },
+        {
+            "arguments": "[--id ID] [--state STATE] [--host HOST] [--limit N]",
+            "description": "List current rows or select one with history",
+            "name": "sessions",
+            "output": "json"
+        },
+        {
+            "arguments": "[--host HOST] [--limit N]",
+            "description": "List sessions needing attention",
+            "name": "attention",
+            "output": "json"
+        },
+        {
+            "arguments": "[--cursor N] [--once] [--id ID]",
+            "description": "Follow session changes as NDJSON",
+            "name": "watch",
+            "output": "ndjson"
+        },
+        {
+            "arguments": "[on|off|share-paths|check] [--config FILE]",
+            "description": "Read repositories or change local scan consent",
+            "name": "repositories",
+            "output": "json"
+        },
+        {
+            "arguments": "[--port N]",
+            "description": "List owner repositories, PR age, CI and freshness",
+            "name": "github",
+            "output": "json"
+        },
+        {
+            "arguments": "[--port N]",
+            "description": "Read freshness, version and storage",
+            "name": "health",
+            "output": "json"
+        },
+        {
+            "arguments": "--harness NAME [--pane %N] [--id ID] [--config FILE] [--host HOST] [--log FILE]",
+            "description": "Register a pane idempotently",
+            "name": "register",
+            "output": "json"
+        },
+        {
+            "arguments": "[--socket PATH] [--compare FILE] [--expect NAME=RUNNER] [--tmux-socket PATH] [--show-logs] [--emails]",
+            "description": "Inspect local harnesses or compare inventory",
+            "name": "census",
+            "output": "native"
+        },
+        {
+            "arguments": "[--config FILE]",
+            "description": "Read a single local snapshot",
+            "name": "once",
+            "output": "json"
+        },
+        {
+            "arguments": "[--once] [--out FILE] [--interval 300s]",
+            "description": "Observe local pane evidence as NDJSON",
+            "name": "observe",
+            "output": "ndjson"
+        },
+        {
+            "arguments": "[--json]",
+            "description": "Two-sample local fleet report",
+            "name": "fleet",
+            "output": "json"
+        },
+        {
+            "arguments": "[--demo] [--port N] [--config FILE] [--history DIR] [--interval-ms N] [--owner FILE] [--legacy-owner DIR] [--tls-cert FILE --tls-key FILE] [--bind IP --allow-host AUTHORITY] [--oidc FILE]",
+            "description": "Start the dashboard",
+            "name": "server",
+            "output": "service"
+        },
+        {
+            "arguments": "pair --profile FILE --server ORIGIN --id ID [--ca FILE] | board --profile FILE",
+            "description": "Pair or read a signed board",
+            "name": "reader",
+            "output": "json"
+        },
+        {
+            "arguments": "pair --profile FILE --server ORIGIN --id ID [--ca FILE] | [--profile FILE] [--config FILE] [--history DIR] [--interval-ms N] [--outbox-bytes N]",
+            "description": "Enroll or start a collector",
+            "name": "collector",
+            "output": "ndjson"
+        },
+        {
+            "arguments": "--key FILE",
+            "description": "Generate a private device key",
+            "name": "keygen",
+            "output": "hex"
+        },
+        {
+            "arguments": "inspect --history DIR | import-go --from FILE --history NEW_DIR | migrate --from FILE --history NEW_DIR [--topic seat-observations|received|outbox]",
+            "description": "Inspect a stopped store or migrate an alpha.2 file",
+            "name": "storage",
+            "output": "json"
+        },
+        {
+            "arguments": "--from FILE --history NEW_FILE",
+            "description": "Extract transitions from a Go journal",
+            "name": "import-journal",
+            "output": "json"
+        },
+        {
+            "arguments": "[--service server|collector]",
+            "description": "Show install paths without writing",
+            "name": "paths",
+            "output": "json"
+        },
+        {
+            "arguments": "[--id ID]",
+            "description": "Read session status",
+            "name": "status",
+            "output": "json"
+        },
+        {
+            "arguments": "--dry-run [--system] [--bundle DIR]",
+            "description": "Inspect a signed release and request a deployment plan",
+            "name": "install",
+            "output": "json"
+        },
+        {
+            "arguments": "--dry-run --bundle DIR [--system]",
+            "description": "Verify signed artifacts. Activation requires Nonlinear",
+            "name": "upgrade",
+            "output": "json"
+        },
+        {
+            "arguments": "[--service server|collector] [--dry-run]",
+            "description": "Copy legacy user data after stopping writers",
+            "name": "migrate-paths",
+            "output": "json"
+        }
+    ],
+    "database": "dostoevsky-core",
+    "exit": {
+        "0": "success",
+        "1": "runtime error",
+        "2": "invalid request",
+        "3": "authentication required",
+        "4": "resource missing",
+        "5": "cursor expired",
+        "6": "monitor unavailable"
+    },
+    "harnesses": [
+        "codex",
+        "claude-code",
+        "agy",
+        "none",
+        "custom"
+    ],
+    "schema": 2,
+    "services": [
+        "ac.zeo.harnessdoctor.server",
+        "ac.zeo.harnessdoctor.collector"
+    ],
+    "start": [
+        "harnessdoctor doctor",
+        "harnessdoctor attention",
+        "harnessdoctor watch --once"
+    ],
+    "stream": "/api/stream",
+    "version": "0.7.0-alpha.10"
+}

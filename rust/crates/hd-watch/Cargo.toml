@@ -8,6 +8,7 @@ publish.workspace = true
 description = "A read-only observer of coding-agent seats: regex reflexes, host ground truth, an optional local model. Stands alone; no dependency on any other product."
 
 [dependencies]
+sha2 = "0.10"
 
 [lints]
 workspace = true

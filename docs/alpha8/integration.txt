@@ -1,0 +1,116 @@
+===== last8 =====
+tests/scale.mjs
+1040 simulated panes, one sweep 783 ms, snapshot 521100 bytes
+PASS bounded batch timeout and no per-pane retry storm
+tests/relay.mjs
+http://127.0.0.1:20128/sessions
+http://127.0.0.1:20128/sessions
+Signed relay, untrusted key refusal, outage and restart passed
+tests/live.mjs
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: The input did not match the regular expression /http:/. Input:
+
+'http'
+
+    at start (file://[workspace]/repo/tests/live.mjs:17:9)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async file://[workspace]/repo/tests/live.mjs:55:2 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 'http',
+  expected: /http:/,
+  operator: 'match',
+  diff: 'simple'
+}
+
+Node.js v24.24.0
+FAILED tests/live.mjs
+tests/operator_cli.py
+Canonical paths, missing trust, unsafe bind refusal and blocked activation passed
+Dual read, canonical precedence, backups and idempotent migration passed
+Brief, focus list, snapshot, cursor resume, aliases and recovery errors passed
+Dostoevsky integrity check, migration and restart passed
+tests/import_go.py
+PASS Go fixture, torn frame refusal, no overwrite, 620 ordered observations from offset 100, repository history and native reopen
+tests/tls.py
+https://127.0.0.1:31356/sessions
+Pinned TLS passed
+tests/withdraw.py
+http://127.0.0.1:31950/sessions
+Consent withdrawal passed on replay of previously shared paths
+tests/owner.py
+CLI sign-in, private session, authenticated read and sign-out passed
+CLI sign-in, private session, authenticated read and sign-out passed
+Owner setup, restricted API, PBKDF2 upgrade, sign-out passed
+tests/live_ui.py
+b'http://127.0.0.1:31583/sessions\n'
+Live table updated without reload or session refetch in 1034 ms
+PASS live transition history and pause/resume
+tests/crash_replay.py
+SIGKILL after receipt, ordered recovery, nonce persistence and repeat restart passed
+tests/oidc_flow.py
+Pinned host, TLS, reset redirect, PKCE request, callback state, local-login isolation and foreign issuer rejection passed
+tests/alerts.py
+127.0.0.1 - - [31/Dec/2026 00:36:45] "POST /alerts HTTP/1.1" 204 -
+127.0.0.1 - - [31/Dec/2026 00:36:45] "POST /alerts HTTP/1.1" 204 -
+Bridge retry preserved header and payload after SIGKILL. HTTP and SSE typed errors and health counter passed.
+tests/pairing.py
+PASS client resume after lost enrollment response
+PASS dual consent, ephemeral owner UI activity, reader and history exclusion, withdrawal
+PASS 36 identities, repeated enrollment response before and after restart, altered proof and revoked key denied
+PASS browser-approved collector and reader, key mismatch refusal, heartbeat, restart and durable revocation
+tests/browser.py
+http://127.0.0.1:31564/sessions
+
+/sessions Sessions []
+/attention Needs attention []
+/sessions/api-refactor api-refactor []
+/repositories Repositories []
+/repositories/example/storefront example/storefront []
+/repositories/example/storefront/worktrees/f360a42d687718e2d958 work/auth-service []
+/settings/about Settings []
+/start Get started []
+/settings/general Settings []
+/settings/security Settings []
+/settings/updates Settings []
+/devices Devices []
+Browser smoke passed
+http://127.0.0.1:22179/sessions
+outage started 74
+control True list-panes total including startup 1
+in-band listings 6
+thread and child CPU ticks [('(harnessdoctor)', ['64', '22', '0', '1']), ('(reqwest-interna)', ['8', '1', '0', '1']), ('(harnessdoctor)', ['3', '0', '0', '1']), ('(harnessdoctor)', ['16', '2', '0', '1']), ('(harnessdoctor)', ['5', '1', '0', '1'])]
+elapsed 40.0 collector+reaped children %CPU 3.025
+http://127.0.0.1:22179/sessions
+PASS 296 ordered state changes recovered
+
+===== live8 =====
+Observed approval → working over SSE in 122 ms
+Live integration passed
+
+===== extra8 =====
+PASS config fallback, canonical precedence, private native profile, budget rejection and preserved backlog
+http://127.0.0.1:34019/sessions
+{"fixture": true, "poll": false, "interval_ms": 1000, "rounds": 6, "transitions": 444, "elapsed": 6.008878846000016, "cpu_percent": {"collector_reaped": 2.496305947320802, "receiver": 7.821758634938514}, "all_rows_p95_seconds": 0.8381076820000999, "seconds": [0.5901887980000993, 0.584876063000138, 0.3938494950000404, 0.3831197380000049, 0.8381076820000999, 0.812329605000059]}
+PASS one changed window, one capture, zero output notifications
+
+===== recheck8 =====
+http://127.0.0.1:34171/sessions
+{"fixture": true, "poll": false, "interval_ms": 1000, "rounds": 6, "transitions": 444, "elapsed": 6.000369734999822, "cpu_percent": {"collector_reaped": 6.499599478431334, "receiver": 14.999075719456922}, "all_rows_p95_seconds": 0.8036222810001163, "seconds": [0.8036222810001163, 0.3335171190001347, 0.5982691439999144, 0.5821476759997495, 0.3289260399997147, 0.3210593339999832]}
+PASS one changed window, one capture, zero output notifications
+http://127.0.0.1:21194/sessions
+outage started 74
+control True list-panes total including startup 1
+in-band listings 3
+thread and child CPU ticks [('(harnessdoctor)', ['8', '5', '0', '0']), ('(reqwest-interna)', ['2', '0', '0', '0']), ('(harnessdoctor)', ['2', '0', '0', '0']), ('(harnessdoctor)', ['1', '0', '0', '0']), ('(harnessdoctor)', ['0', '0', '0', '0'])]
+elapsed 20.01 collector+reaped children %CPU 0.9
+http://127.0.0.1:21194/sessions
+PASS 148 ordered state changes recovered
+PASS config fallback, canonical precedence, private native profile, budget rejection and preserved backlog
+1040 simulated panes, one sweep 230 ms, snapshot 521100 bytes
+PASS bounded batch timeout and no per-pane retry storm
+Observed approval → working over SSE in 212 ms
+Live integration passed

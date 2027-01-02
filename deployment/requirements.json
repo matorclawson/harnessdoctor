@@ -1,0 +1,17 @@
+{
+  "product": "ac.zeo.harnessdoctor",
+  "entrypoints": ["harnessdoctor"],
+  "services": ["ac.zeo.harnessdoctor.collector", "ac.zeo.harnessdoctor.server"],
+  "activation": "blocked",
+  "hostManager": "nonlinear",
+  "identity": "openpassword",
+  "linux": {"account":"ac-zeo-harnessdoctor","shell":"/usr/sbin/nologin","gate":"ac-zeo-runner","writable":["/var/lib/ac.zeo/ac.zeo.harnessdoctor","/var/log/ac.zeo/harnessdoctor"]},
+  "macOS": {"account":"_zs-harnessdoctor","gate":"ac-zeo-gate","signer":"ac-zeo-signer","identifier":"ac.zeo.harnessdoctor","hardenedRuntime":true,"timestamp":true,"notarization":true},
+  "configMode":"0640",
+  "stateMode":"0700",
+  "logsMode":"0750",
+  "releaseTrust":"/etc/ac.zeo/trust/release-trust.pub",
+  "releaseSource":"signed-github-releases",
+  "productionDrift":"deny",
+  "testDrift":"warn-and-reconcile"
+}

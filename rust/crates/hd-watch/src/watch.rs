@@ -104,9 +104,10 @@ impl Seat {
             let lines: Vec<&str> = look.screen.lines().collect();
             lines[lines.len().saturating_sub(60)..].join("\n")
         };
-        let evidence =
-            sha256::hex(format!("{tail}\n{}\n{}", look.truth.head, look.truth.diff).as_bytes());
-        let screen_hash = sha256::hex(tail.as_bytes());
+        let (screen_hash, evidence) = sha256::hex_and_with(
+            tail.as_bytes(),
+            format!("\n{}\n{}", look.truth.head, look.truth.diff).as_bytes(),
+        );
         let changed = screen_hash != self.last_hash;
         let active = changed || busy(look.screen);
         self.active_ticks = if active { self.active_ticks + 1 } else { 0 };
@@ -634,6 +635,12 @@ mod tests {
             })
             .collect();
         let mut seats: Vec<Seat> = (0..100).map(|_| Seat::default()).collect();
+        // Wake the core before timing. After tests that mostly sleep, macOS can
+        // leave this thread running several times slower than the same loop alone.
+        let warm = std::time::Instant::now();
+        while warm.elapsed() < Duration::from_millis(200) {
+            std::hint::spin_loop();
+        }
         let t = std::time::Instant::now();
         for round in 0..3 {
             for (i, seat) in seats.iter_mut().enumerate() {
@@ -643,6 +650,7 @@ mod tests {
             }
         }
         let per_round = t.elapsed() / 3;
+        eprintln!("100-screen average per round {per_round:?}");
         // The rule is 5 ms a round in a release build; a debug build is held to a
         // looser bound, so that this fails on a slow loop and not on a slow compiler.
         let limit = if cfg!(debug_assertions) {

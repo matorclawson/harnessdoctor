@@ -1,0 +1,117 @@
+===== integration =====
+tests/scale.mjs
+1040 simulated panes, one sweep 677 ms, snapshot 521100 bytes
+PASS bounded batch timeout and no per-pane retry storm
+tests/relay.mjs
+http://127.0.0.1:20169/sessions
+Control unavailable, polling: No such file or directory (os error 2)
+Control unavailable, polling: No such file or directory (os error 2)
+http://127.0.0.1:20169/sessions
+Signed relay, untrusted key refusal, outage and restart passed
+tests/live.mjs
+Observed approval → working over SSE in 235 ms
+Live integration passed
+tests/operator_cli.py
+Canonical paths, missing trust, unsafe bind refusal and blocked activation passed
+Dual read, canonical precedence, backups and idempotent migration passed
+Brief, focus list, snapshot, cursor resume, aliases and recovery errors passed
+Dostoevsky integrity check, migration and restart passed
+tests/import_go.py
+PASS Go fixture, torn frame refusal, no overwrite, 620 ordered observations from offset 100, repository history and native reopen
+tests/tls.py
+https://127.0.0.1:31356/sessions
+Pinned TLS passed
+tests/withdraw.py
+http://127.0.0.1:31950/sessions
+Consent withdrawal passed on replay of previously shared paths
+tests/owner.py
+CLI sign-in, private session, authenticated read and sign-out passed
+CLI sign-in, private session, authenticated read and sign-out passed
+Owner setup, restricted API, PBKDF2 upgrade, sign-out passed
+tests/live_ui.py
+b'http://127.0.0.1:31583/sessions\n'
+Live table updated without reload or session refetch in 908 ms
+PASS live transition history and pause/resume
+tests/crash_replay.py
+SIGKILL after receipt, ordered recovery, nonce persistence and repeat restart passed
+tests/oidc_flow.py
+Pinned host, TLS, reset redirect, PKCE request, callback state, local-login isolation and foreign issuer rejection passed
+tests/alerts.py
+127.0.0.1 - - [31/Dec/2026 17:06:40] "POST /alerts HTTP/1.1" 204 -
+127.0.0.1 - - [31/Dec/2026 17:06:40] "POST /alerts HTTP/1.1" 204 -
+Bridge retry preserved header and payload after SIGKILL. HTTP and SSE typed errors and health counter passed.
+tests/pairing.py
+Control disconnected, polling
+Control disconnected, polling
+PASS client resume after lost enrollment response
+PASS dual consent, ephemeral owner UI activity, reader and history exclusion, withdrawal
+PASS 36 identities, repeated enrollment response before and after restart, altered proof and revoked key denied
+PASS browser-approved collector and reader, key mismatch refusal, heartbeat, restart and durable revocation
+tests/browser.py
+http://127.0.0.1:31564/sessions
+
+/sessions Sessions []
+/attention Needs attention []
+/sessions/api-refactor api-refactor []
+/repositories Repositories []
+/repositories/example/storefront example/storefront []
+/repositories/example/storefront/worktrees/f360a42d687718e2d958 work/auth-service []
+/settings/about Settings []
+/start Get started []
+/settings/general Settings []
+/settings/security Settings []
+/settings/updates Settings []
+/devices Devices []
+Browser smoke passed
+tests/cutover.py
+PASS config fallback, canonical precedence, private native profile, budget rejection and preserved backlog
+
+===== smoke =====
+http://127.0.0.1:34063/sessions
+{"standalone": false, "audit": false, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 6, "transitions": 444, "elapsed": 6.017257625000639, "cpu_percent": {"collector_reaped": 1.329509304498019, "receiver": 3.323773261245047}, "all_rows_p95_seconds": 0.43141792899950815, "seconds": [0.2822250300014275, 0.2793722580008762, 0.31256364900036715, 0.3753711850004038, 0.43141792899950815, 0.42553912099901936]}
+placement RPCs 1
+PASS one changed window, one capture, zero output notifications
+http://127.0.0.1:34224/sessions
+Control disconnected, polling
+{"standalone": true, "audit": false, "fixture": true, "poll": false, "interval_ms": 250, "rounds": 6, "transitions": 444, "elapsed": 6.003999640999609, "cpu_percent": {"standalone": 3.3311127907846085}, "all_rows_p95_seconds": 0.39939780100030475, "seconds": [0.39939780100030475, 0.07450630599851138, 0.3452965420001419, 0.17011155000000144, 0.3141753299987613, 0.22602311900118366]}
+placement RPCs 1
+PASS one changed window, one capture, zero output notifications
+http://127.0.0.1:34590/sessions
+{"standalone": false, "audit": true, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 6, "transitions": 444, "elapsed": 6.000212084998566, "cpu_percent": {"collector_reaped": 1.666607756249401, "receiver": 3.6665370637486823}, "all_rows_p95_seconds": 0.650471443999777, "seconds": [0.3873954370010324, 0.42385393299991847, 0.4632766699996864, 0.4516984609999781, 0.650471443999777, 0.38249733399970864]}
+placement RPCs 1
+PASS one changed window, one capture, zero output notifications
+
+===== slow =====
+http://127.0.0.1:34009/sessions
+{"standalone": false, "audit": true, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 3, "transitions": 222, "elapsed": 3.007681262000915, "cpu_percent": {"collector_reaped": 2.3273742761369345, "receiver": 2.992338355033201}, "all_rows_p95_seconds": 0.9849377139998978, "seconds": [0.9849377139998978, 0.5433332800002972, 0.5316623709986743]}
+placement RPCs 1
+PASS delayed 74-frame batch without reconnect
+PASS one changed window, one capture, zero output notifications
+
+===== multi =====
+http://127.0.0.1:34015/sessions
+{"standalone": false, "audit": false, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 30, "transitions": 2220, "elapsed": 30.022503844000312, "cpu_percent": {"collector_reaped": 1.6321090424239264, "receiver": 5.2294106053174785}, "all_rows_p95_seconds": 0.7408126030004496, "seconds": [0.2824623540000175, 0.263202412001192, 0.3267056839995348, 0.3660148629987816, 0.5382112190000043, 0.28887330100042163, 0.39189605899991875, 0.3081147279990546, 0.3377447219991154, 0.44294081699990784, 0.4704312209996715, 0.44114844300020195, 0.5651332850011386, 0.7991011689991865, 0.5834916540006816, 0.4312170140001399, 0.23464036800032773, 0.4209047259992076, 0.4181771959993057, 0.20919453799979237, 0.2679002290005883, 0.2157476800002769, 0.2430824669991125, 0.5924175649997778, 0.32508219800001825, 0.7408126030004496, 0.4426559700004873, 0.7084210479988542, 0.4165697740008909, 0.4356365439998626]}
+placement RPCs 2
+PASS one changed window, one capture, zero output notifications
+http://127.0.0.1:34038/sessions
+Control disconnected, polling
+{"standalone": true, "audit": false, "fixture": true, "poll": false, "interval_ms": 250, "rounds": 30, "transitions": 2220, "elapsed": 30.015617466999174, "cpu_percent": {"standalone": 4.1311827130104}, "all_rows_p95_seconds": 0.34595039499981795, "seconds": [0.3131663740005024, 0.45619409600112704, 0.339998724999532, 0.14605863600081648, 0.18055815200023062, 0.22527950100084126, 0.31768742199892586, 0.3422415099994396, 0.2401733390015579, 0.2688611400008085, 0.3262850319988502, 0.07842276299925288, 0.14488182999957644, 0.12650513999869872, 0.17210313100076746, 0.13579587700041884, 0.20165946899942355, 0.21586460099933902, 0.22503398100161576, 0.21671664399946167, 0.2753908050017344, 0.26474301499911235, 0.2612473429999227, 0.3022327039998345, 0.34595039499981795, 0.33137861600152974, 0.0798129679988051, 0.27848216100028367, 0.13988877100018726, 0.10950027499893622]}
+placement RPCs 2
+PASS one changed window, one capture, zero output notifications
+http://127.0.0.1:34065/sessions
+{"standalone": false, "audit": true, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 30, "transitions": 2220, "elapsed": 30.005648250999002, "cpu_percent": {"collector_reaped": 2.7994729291410434, "receiver": 7.498588203056366}, "all_rows_p95_seconds": 0.79930621099993, "seconds": [0.5198775869994279, 0.5792201299991575, 0.6076603929996054, 0.8880069059996458, 0.43511752099948353, 0.4347180019994994, 0.44356327000059537, 0.42156737100049213, 0.3954087479996815, 0.7275933759992768, 0.29978748699977587, 0.27747676899889484, 0.24877939200086985, 0.38841447999948286, 0.21647853200011014, 0.20708380700125417, 0.4979653779992077, 0.31755703700036975, 0.3241431639999064, 0.6590392830003111, 0.44434214099965175, 0.79930621099993, 0.5990856440002972, 0.34412777699981234, 0.653522841999802, 0.6198924639993493, 0.4388332279995666, 0.40191030599999067, 0.5034788390003087, 0.4120950560009078]}
+placement RPCs 2
+PASS one changed window, one capture, zero output notifications
+
+===== multi2 =====
+http://127.0.0.1:34063/sessions
+{"standalone": false, "audit": false, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 30, "transitions": 2220, "elapsed": 30.000123533998703, "cpu_percent": {"collector_reaped": 1.766659391916699, "receiver": 5.7333097247107965}, "all_rows_p95_seconds": 0.7884109419992456, "seconds": [0.5341961069989338, 0.5071168550002767, 0.5080251769995812, 0.5288236090000282, 0.15600593099952675, 0.1476358899999468, 0.2739499489998707, 0.5100735420001001, 0.7884109419992456, 0.566801861001295, 0.3069603059993824, 0.1452736890005326, 0.19856281700049294, 0.4588825569990149, 0.2293482259992743, 0.26987857000131044, 0.3192781929992634, 0.34759063000092283, 0.34262405400113494, 0.3694994390007196, 0.40649038199990173, 0.4758265920008853, 0.6837290290004603, 0.5736849879995134, 1.1115493749985035, 0.37502164999932575, 0.2205926320002618, 0.3225925250008004, 0.2676880280014302, 0.19642934600051376]}
+placement RPCs 2
+PASS one changed window, one capture, zero output notifications
+
+===== slow2 =====
+http://127.0.0.1:34040/sessions
+{"standalone": false, "audit": true, "fixture": true, "poll": false, "interval_ms": 1000, "rounds": 3, "transitions": 222, "elapsed": 3.005027049999626, "cpu_percent": {"collector_reaped": 1.6638785331401997, "receiver": 6.6555141325608}, "all_rows_p95_seconds": 1.2592865890001121, "seconds": [1.2592865890001121, 0.5099105110002711, 0.3782833949990163]}
+placement RPCs 1
+PASS delayed 74-frame batch without reconnect
+PASS one changed window, one capture, zero output notifications

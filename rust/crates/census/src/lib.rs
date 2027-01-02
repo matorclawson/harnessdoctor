@@ -189,7 +189,7 @@ fn is_version(name: &[u8]) -> bool {
 }
 
 /// The harness a process is, if it is one.
-fn cli(p: &Process) -> Option<&'static str> {
+pub fn cli(p: &Process) -> Option<&'static str> {
     match p.name.as_slice() {
         b"codex" => Some("Codex"),
         b"claude" => Some("Claude Code"),

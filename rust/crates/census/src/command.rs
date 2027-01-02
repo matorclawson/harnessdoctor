@@ -166,11 +166,23 @@ fn collect_ends(mut from: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>>
 /// reading of everything it printed, including what a child of its own still
 /// holds open.
 pub(crate) fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, Failure> {
+    exchange(command, until, None)
+}
+
+pub(crate) fn exchange(
+    command: &mut Command,
+    until: Instant,
+    input: Option<Vec<u8>>,
+) -> Result<Vec<u8>, Failure> {
     if Instant::now() >= until {
         return Err(Failure::TimedOut);
     }
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -178,6 +190,15 @@ pub(crate) fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, F
             std::io::ErrorKind::NotFound => Failure::Missing,
             _ => Failure::Other(e.to_string()),
         })?;
+    // Never block the deadline loop on a full stdin pipe.
+    let written = input.map(|bytes| {
+        let mut stdin = child.stdin.take().expect("piped input");
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(stdin.write_all(&bytes));
+        });
+        rx
+    });
     let out = child.stdout.take().map(collect);
     let err = child.stderr.take().map(collect_ends);
     let status = loop {
@@ -200,6 +221,11 @@ pub(crate) fn output(command: &mut Command, until: Instant) -> Result<Vec<u8>, F
         return Err(Failure::TimedOut);
     };
     if status.success() {
+        if let Some(rx) = written {
+            rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+                .map_err(|_| Failure::TimedOut)?
+                .map_err(|e| Failure::Other(e.to_string()))?;
+        }
         Ok(out)
     } else {
         Err(Failure::Exited(status, err, out))
@@ -607,6 +633,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn drain_output_before_child_starts_reading_large_input() {
+        let mut shell = Command::new("sh");
+        shell.args(["-c", "head -c 2097152 /dev/zero; cat"]);
+        let until = Instant::now() + Duration::from_secs(10);
+        let Ok(out) = exchange(&mut shell, until, Some(vec![42; 2 << 20])) else {
+            panic!("full duplex exchange failed");
+        };
+        assert_eq!(out.len(), 4 << 20);
+        assert!(out[..2 << 20].iter().all(|b| *b == 0));
+        assert!(out[2 << 20..].iter().all(|b| *b == 42));
+    }
+
+    #[test]
     fn only_the_ends_of_a_long_standard_error_are_kept() {
         let mut shell = Command::new("sh");
         shell.args([
@@ -640,4 +679,54 @@ mod tests {
         let got = output(&mut Command::new("/no/such/program"), until);
         assert!(matches!(got, Err(Failure::TimedOut)));
     }
+}
+
+/// Same process ownership and sampling as the comparison command.
+pub fn table(until: Instant) -> Option<Vec<Process>> {
+    let uid = own_account(until)?;
+    Some(join_processes(
+        &process_rows("comm", until).ok()?,
+        &process_rows("args", until).ok()?,
+        uid.to_string().as_bytes(),
+    ))
+}
+
+pub fn bounded(command: &mut Command, until: Instant) -> Option<Vec<u8>> {
+    output(command, until).ok()
+}
+
+pub fn transcripts_for(
+    rows: &[crate::follow::Entry],
+    seen: &crate::observe::Observed,
+    settings: &crate::inventory::Logs,
+    table: &[Process],
+    until: Instant,
+) -> BTreeMap<String, crate::logs::Figure> {
+    let Some(own) = own_account(until) else {
+        return BTreeMap::new();
+    };
+    let home = std::env::var_os("HOME").unwrap_or_else(|| "/dev/null".into());
+    figures(
+        rows,
+        seen,
+        settings,
+        table,
+        &Account {
+            home: Path::new(&home),
+            id: own,
+        },
+        |pids| {
+            let pids: Vec<String> = pids.iter().map(i64::to_string).collect();
+            process_starts(&pids.join(","), until)
+        },
+        |pids| {
+            open_files(pids, until)
+                .into_iter()
+                .map(|(pid, files)| {
+                    let paths = files.iter().map(|f| PathBuf::from(OsStr::from_bytes(f)));
+                    (pid, paths.collect())
+                })
+                .collect()
+        },
+    )
 }

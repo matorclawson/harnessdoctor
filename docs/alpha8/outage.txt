@@ -1,0 +1,14 @@
+===== long8 =====
+http://127.0.0.1:21014/sessions
+outage started 74
+control True list-panes total including startup 1
+in-band listings 39
+thread and child CPU ticks [('(harnessdoctor)', ['551', '103', '2', '2']), ('(reqwest-interna)', ['38', '7', '2', '2']), ('(harnessdoctor)', ['47', '4', '2', '2']), ('(harnessdoctor)', ['92', '15', '2', '2']), ('(harnessdoctor)', ['49', '10', '2', '2'])]
+elapsed 300.02 collector+reaped children %CPU 3.006
+http://127.0.0.1:21014/sessions
+PASS 2220 ordered state changes recovered
+Traceback (most recent call last):
+  File "[workspace]/repo/tests/outage.py", line 103, in <module>
+    for p in [sender,host]:
+
+AssertionError: 3.0064989629218517

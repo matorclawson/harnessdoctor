@@ -1,0 +1,1271 @@
+===== serial =====
+Finished `release` profile [optimized] target(s) in 7.45s
+     Running unittests src/main.rs ([runner]/target/release/build/harnessdoctor/ecc5e904c06ef8f4/out/harnessdoctor-ecc5e904c06ef8f4)
+
+running 37 tests
+test alerts::crash_after_accept ... ok
+test auth::sign_out_epoch_contract ... ok
+test control::coalesces ... ok
+test control::framed_replies_preserve_notifications ... ok
+test control::server_wide_dirty_and_coarse_clock ... ok
+test evidence::diag_frames ... ok
+test evidence::diag_live_socket ... ignored, requires a gate with NETLINK_SOCK_DIAG
+test evidence::offline_contract ... ok
+test facts::tests::hosts ... ok
+test facts::tests::reader_fields ... ok
+test facts::tests::rewrite_refused ... ok
+test facts::tests::runners ... ok
+test facts::tests::sources ... ok
+test github::graphql_pages ... ok
+test github::pr_ages ... ok
+test github::restricted_reader ... ok
+test history::delta_preserves_absent_sessions_until_reconciliation ... ok
+test history::disk_page_beyond_cache ... ok
+test history::distinguish_expired_and_unreadable ... ok
+test history::replay ... ok
+test history::segmented_snapshot_and_tail ... ok
+test install::layout_matrix ... ok
+test install::resume_all_publication_boundaries ... ok
+test legacy::tests::go_fixture ... ok
+test legacy::tests::torn_and_corrupt ... ok
+test process::dirty_subtree_keeps_only_descendants ... ok
+test process::ps_time ... ok
+test relay::nonces::restart_and_tail ... ok
+test relay::pairing::role_key_uniqueness ... ok
+test relay::recovery ... ok
+test release::tamper_rejected ... ok
+test repo::nested_links ... ok
+test repo::path_consent ... ok
+test repo::tree_ids ... ok
+test summary::repo_harnesses ... ok
+test summary::repo_summary ... ok
+test summary::stacked_histories ... ok
+
+test result: ok. 36 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.99s
+
+     Running tests/census.rs ([runner]/target/release/build/harnessdoctor/55fef14864ce65cd/out/census-55fef14864ce65cd)
+
+running 3 tests
+test census_command ... ok
+test census_live_socket_entries ...
+thread 'census_live_socket_entries' (3671) panicked at crates/engine/tests/census.rs:141:61:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test with_no_home_no_record_is_read ... ok
+
+failures:
+
+failures:
+    census_live_socket_entries
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.30s
+
+error: test failed, to rerun pass `-p harnessdoctor --test census`
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-census/e5562e52b89e8850/out/harnessdoctor_census-e5562e52b89e8850)
+
+running 12 tests
+test command::tests::a_child_holding_the_pipe_open_is_given_up_on_at_the_deadline ... ok
+test command::tests::drain_output_before_child_starts_reading_large_input ... ok
+test command::tests::nothing_is_started_after_the_deadline ... ok
+test command::tests::only_the_ends_of_a_long_standard_error_are_kept ... ok
+test parse::tests::names_are_applied_in_order_and_objects_merge ... ok
+test parse::tests::parse_nested ... ok
+test parse::tests::parse_object ... ok
+test parse::tests::rfc3339_epoch ... ok
+test running::tests::a_settings_file_that_is_not_one_plain_value_names_no_address ... ok
+test sha256::tests::known_vectors ... ok
+test zone::tests::a_tz_that_names_nothing_is_utc ... ok
+test zone::tests::the_year_of_an_absurd_time_does_not_overflow ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+
+     Running tests/activity_file.rs ([runner]/target/release/build/harnessdoctor-census/d84871cc32e64a94/out/activity_file-d84871cc32e64a94)
+
+running 1 test
+test latest_activity_reads_from_the_end ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/agreement.rs ([runner]/target/release/build/harnessdoctor-census/48d56494a377df40/out/agreement-48d56494a377df40)
+
+running 1 test
+test agreement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/agy.rs ([runner]/target/release/build/harnessdoctor-census/7fad2354edccf609/out/agy-7fad2354edccf609)
+
+running 5 tests
+test a_day_the_calendar_has_not_says_nothing ... ok
+test a_december_line_in_a_january_log_is_last_year ... ok
+test a_wait_past_what_a_time_holds_leaves_the_last_one ... ok
+test agy_cases ... ok
+test lines_that_cannot_be_read_say_nothing ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/agy_file.rs ([runner]/target/release/build/harnessdoctor-census/506defab199c7c50/out/agy_file-506defab199c7c50)
+
+running 2 tests
+test a_long_log_is_read_at_its_start_and_its_end ... ok
+test only_a_regular_file_the_account_owns_is_read ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/agy_fill.rs ([runner]/target/release/build/harnessdoctor-census/78dbc5149888dd23/out/agy_fill-78dbc5149888dd23)
+
+running 8 tests
+test a_log_that_was_read_replaces_the_account_and_quota ... ok
+test a_restarted_process_inherits_nothing ... ok
+test a_sweep_that_learns_no_start_does_not_forget_the_process ... ok
+test a_window_set_by_hand_outranks_the_ceiling ... ok
+test an_unreadable_log_keeps_what_the_same_process_showed ... ok
+test only_a_reply_not_read_before_counts ... ok
+test what_is_read_before_any_start_is_known_is_not_kept ... ok
+test what_is_read_without_a_start_is_not_credited_to_the_last_process ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/agy_live.rs ([runner]/target/release/build/harnessdoctor-census/698c08d69ea9e4e0/out/agy_live-698c08d69ea9e4e0)
+
+running 2 tests
+test agy_live_cases ... ok
+test the_latest_reply_of_the_open_conversation_is_read ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/capture.rs ([runner]/target/release/build/harnessdoctor-census/679706c8949f4ab2/out/capture-679706c8949f4ab2)
+
+running 1 test
+test sweep_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.63s
+
+     Running tests/compare.rs ([runner]/target/release/build/harnessdoctor-census/97c06187a9be1ae3/out/compare-97c06187a9be1ae3)
+
+running 1 test
+test comparison ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/compare_run.rs ([runner]/target/release/build/harnessdoctor-census/77ec76aec8db0b6c/out/compare_run-77ec76aec8db0b6c)
+
+running 1 test
+test compare_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/contracts.rs ([runner]/target/release/build/harnessdoctor-census/8cb5c7023935805d/out/contracts-8cb5c7023935805d)
+
+running 9 tests
+test activity_entries ... ok
+test activity_lines ... ok
+test census ... ok
+test census_report ... ok
+test facts ... ok
+test listeners ... ok
+test panes ... ok
+test processes ... ok
+test usage ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/discovery.rs ([runner]/target/release/build/harnessdoctor-census/df30a995f70344f0/out/discovery-df30a995f70344f0)
+
+running 1 test
+test discovery ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/discovery_run.rs ([runner]/target/release/build/harnessdoctor-census/cfcb358676eb684b/out/discovery_run-cfcb358676eb684b)
+
+running 1 test
+test discovery_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/flags.rs ([runner]/target/release/build/harnessdoctor-census/d8e7e518e0f17a32/out/flags-d8e7e518e0f17a32)
+
+running 2 tests
+test flags ... ok
+test without_counts_or_an_idle_screen ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/follow.rs ([runner]/target/release/build/harnessdoctor-census/a705ebc6b5f8b999/out/follow-a705ebc6b5f8b999)
+
+running 4 tests
+test a_parked_rows_id_is_not_taken ... ok
+test a_returning_row_is_judged ... ok
+test added_rows_and_switching_off ... ok
+test following ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/hashes.rs ([runner]/target/release/build/harnessdoctor-census/6631d194d6574fd1/out/hashes-6631d194d6574fd1)
+
+running 3 tests
+test a_screen_is_known_by_the_start_of_its_hash ... ok
+test a_screen_of_any_length_hashes_as_in_go ... ok
+test an_added_row_is_named_for_its_pane_machine_and_server ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/inventory.rs ([runner]/target/release/build/harnessdoctor-census/dc29b81b66b3123e/out/inventory-dc29b81b66b3123e)
+
+running 1 test
+test inventory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/liveness.rs ([runner]/target/release/build/harnessdoctor-census/476c3bc89faa7ca1/out/liveness-476c3bc89faa7ca1)
+
+running 1 test
+test liveness ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/lookup.rs ([runner]/target/release/build/harnessdoctor-census/ce49be7e5fbcf135/out/lookup-ce49be7e5fbcf135)
+
+running 3 tests
+test a_dropped_reading_does_not_return ... ok
+test a_made_lookup_starts_the_bound_afresh ... ok
+test lookups ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/mail.rs ([runner]/target/release/build/harnessdoctor-census/08aebcdf6ebbce28/out/mail-08aebcdf6ebbce28)
+
+running 2 tests
+test mail_counts ... ok
+test the_time_of_an_answer_keeps_its_fraction ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/mail_counter.rs ([runner]/target/release/build/harnessdoctor-census/bcead0fe595eeb86/out/mail_counter-bcead0fe595eeb86)
+
+running 1 test
+test mail_counter ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.59s
+
+     Running tests/observe.rs ([runner]/target/release/build/harnessdoctor-census/f7e23e66d2f9e869/out/observe-f7e23e66d2f9e869)
+
+running 1 test
+test observed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/places.rs ([runner]/target/release/build/harnessdoctor-census/9fd4f127f936f526/out/places-9fd4f127f936f526)
+
+running 2 tests
+test a_followed_row_holds_its_pane_in_either_order ... ok
+test places ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/processes.rs ([runner]/target/release/build/harnessdoctor-census/a58025c7f5339a9f/out/processes-a58025c7f5339a9f)
+
+running 1 test
+test process_fact_cases ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/record.rs ([runner]/target/release/build/harnessdoctor-census/aa1fcf3d20515d62/out/record-aa1fcf3d20515d62)
+
+running 1 test
+test add_rows_contract ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/records.rs ([runner]/target/release/build/harnessdoctor-census/daafc64e72d2c4ff/out/records-daafc64e72d2c4ff)
+
+running 3 tests
+test captures ... ok
+test records ... ok
+test refusals_and_hosts ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/running.rs ([runner]/target/release/build/harnessdoctor-census/93e1464b1236154d/out/running-93e1464b1236154d)
+
+running 1 test
+test census_fact_cases ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/screen.rs ([runner]/target/release/build/harnessdoctor-census/94cd143438eb4a09/out/screen-94cd143438eb4a09)
+
+running 6 tests
+test a_file_go_would_mend_or_merge_is_refused ... ok
+test a_pattern_it_cannot_read_is_an_error ... ok
+test a_rules_file_is_read_within_bounds ... ok
+test folding_and_size_are_go_s_or_refused ... ok
+test rules_files ... ok
+test screen_rules ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/store.rs ([runner]/target/release/build/harnessdoctor-census/acea087a7d161769/out/store-acea087a7d161769)
+
+running 2 tests
+test an_edit_waits_for_the_lock ... ok
+test edit_inventory_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests/sweep.rs ([runner]/target/release/build/harnessdoctor-census/7b209dc532edc8c5/out/sweep-7b209dc532edc8c5)
+
+running 1 test
+test sweep ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tail.rs ([runner]/target/release/build/harnessdoctor-census/6526aaf15b552c0d/out/tail-6526aaf15b552c0d)
+
+running 5 tests
+test a_codex_version_comes_from_the_start_of_a_long_rollout ... ok
+test a_line_longer_than_a_sweep_is_passed_over ... ok
+test a_long_transcript_is_read_from_near_its_end ... ok
+test a_new_session_shows_no_context_until_its_first_reply ... ok
+test incremental_usage ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+
+     Running tests/times.rs ([runner]/target/release/build/harnessdoctor-census/1c49263fc38deb53/out/times-1c49263fc38deb53)
+
+running 2 tests
+test loops_and_changed_screens ... ok
+test times ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/transcripts.rs ([runner]/target/release/build/harnessdoctor-census/e918a2de83814725/out/transcripts-e918a2de83814725)
+
+running 2 tests
+test shared_cases ... ok
+test transcript_cases ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running tests/zone.rs ([runner]/target/release/build/harnessdoctor-census/0c958e3f01765819/out/zone-0c958e3f01765819)
+
+running 2 tests
+test a_file_cut_short_or_not_a_zone_is_none ... ok
+test zone_cases ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-github/c42d9266ea306c5f/out/harnessdoctor_github-c42d9266ea306c5f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/contracts.rs ([runner]/target/release/build/harnessdoctor-github/fe05c334eeff5f79/out/contracts-fe05c334eeff5f79)
+
+running 1 test
+test github_app_cases ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-passkey/e8862b091585699f/out/harnessdoctor_passkey-e8862b091585699f)
+
+running 1 test
+test sha256::tests::known_vectors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/contracts.rs ([runner]/target/release/build/harnessdoctor-passkey/d794527dfbfe34b5/out/contracts-d794527dfbfe34b5)
+
+running 2 tests
+test only_so_many_challenges_wait ... ok
+test passkey_cases ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-release/bdaccd03932b4af4/out/harnessdoctor_release-bdaccd03932b4af4)
+
+running 1 test
+test sha256::tests::known_vectors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/contracts.rs ([runner]/target/release/build/harnessdoctor-release/2927e361295e5b3e/out/contracts-2927e361295e5b3e)
+
+running 2 tests
+test release_manifest_cases ... ok
+test the_written_manifest_is_read ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/installed_pages.rs ([runner]/target/release/build/harnessdoctor-release/30a4229255e25e17/out/installed_pages-30a4229255e25e17)
+
+running 1 test
+test installed_pages ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-state/f2d31d73413fbea3/out/harnessdoctor_state-f2d31d73413fbea3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/helper.rs ([runner]/target/release/build/harnessdoctor-state/fdbe34c47a43b673/out/helper-fdbe34c47a43b673)
+
+running 3 tests
+test a_mark_does_not_outlive_its_image ... ok
+test only_an_assertion_with_nothing_to_run ... ok
+test what_can_work_inside_itself_is_no_helper ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/state.rs ([runner]/target/release/build/harnessdoctor-state/6de6b74898c5f432/out/state-6de6b74898c5f432)
+
+running 14 tests
+test a_halted_harness_and_a_bullet_in_a_reply ... ok
+test a_modal_is_not_idle_and_keeps_its_jobs ... ok
+test a_prompt_in_output_is_not_the_input_line ... ok
+test captured_agy_screens ... ok
+test captured_background_jobs ... ok
+test captured_screens ... ok
+test nothing_of_the_reply_leaves ... ok
+test processes_under_the_pane ... ok
+test reasons ... ok
+test the_harness_must_be_under_the_pane ... ok
+test unresolved_wording_and_dotted_names ... ok
+test words_in_a_reply_are_not_work ... ok
+test words_that_only_look_like_a_status ... ok
+test work_outranks_a_prompt ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/hd-darwin/30d3a1685ff7da99/out/hd_darwin-30d3a1685ff7da99)
+
+running 1 test
+test excludes_environment ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/hd-journal/1661dcad8c1f0d3b/out/hd_journal-1661dcad8c1f0d3b)
+
+running 4 tests
+test outbox_retention_contract ... ok
+test recover ... ok
+test retain_only_acknowledged ... ok
+test retention_contract ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.98s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/hd-watch/a0130006bf8f189d/out/hd_watch-a0130006bf8f189d)
+
+running 94 tests
+test gate::tests::a_settled_tick_is_never_sent ... ok
+test gate::tests::a_tick_that_is_neither_unclear_nor_a_claim_is_not_sent ... ok
+test gate::tests::an_unclear_or_claiming_new_tick_is_sent_once_in_the_cooldown ... ok
+test gate::tests::claims_are_found_as_words_in_the_last_lines ... ok
+test gate::tests::nothing_new_is_not_sent_until_it_has_stayed_so_for_three_ticks_while_active ... ok
+test gate::tests::the_cooldown_is_the_one_given_and_a_claim_may_come_sooner ... ok
+test jev::tests::a_confident_reply_is_read ... ok
+test jev::tests::a_long_token_is_cut_but_a_path_is_not ... ok
+test jev::tests::a_reply_that_does_not_fit_is_refused ... ok
+test jev::tests::a_seat_that_was_not_named_is_never_asked ... ok
+test jev::tests::a_secret_that_straddles_the_cut_is_redacted_first ... ok
+test jev::tests::an_unsure_reply_asks_a_person ... ok
+test jev::tests::ordinary_text_and_hashes_stay ... ok
+test jev::tests::secrets_are_cut_out ... ok
+test jev::tests::the_hosted_body_holds_an_allowlist_and_no_name_or_subject ... ok
+test jev::tests::the_key_goes_on_stdin_and_never_on_a_command_line ... ok
+test jev::tests::the_request_has_the_screen_redacted_and_no_key ... ok
+test json::tests::refuses_what_is_not_json ... ok
+test json::tests::round_trip ... ok
+test json::tests::writes_control_characters_escaped ... ok
+test ollama::tests::a_chunked_answer_is_read ... ok
+test ollama::tests::a_question_goes_out_and_an_answer_comes_back ... ok
+test ollama::tests::a_server_that_is_not_there_is_an_error_not_a_hang ... ok
+test ollama::tests::a_server_that_trickles_is_given_up_on_at_the_deadline ... ok
+test ollama::tests::an_answer_that_is_too_long_is_refused ... ok
+test ollama::tests::an_error_status_is_an_error ... ok
+test ollama::tests::chunks_are_joined ... ok
+test ollama::tests::urls_split ... ok
+test prompt::tests::a_good_answer_is_read ... ok
+test prompt::tests::a_long_screen_is_cut_from_the_top ... ok
+test prompt::tests::an_answer_that_does_not_fit_is_refused ... ok
+test prompt::tests::nonces_are_new_each_time ... ok
+test prompt::tests::the_model_is_told_whether_there_was_a_commit ... ok
+test prompt::tests::the_request_holds_no_tools_and_asks_for_the_schema ... ok
+test prompt::tests::the_screen_is_fenced_and_the_evidence_is_outside_the_fence ... ok
+test prompt::tests::the_system_prompt_carries_the_tuned_rules ... ok
+test sha256::tests::known_vectors ... ok
+test slow::tests::a_failed_call_leaves_no_answer_and_does_not_stop_the_worker ... hd-watch: the model gave no answer for a: down
+ok
+test slow::tests::a_high_pane_is_asked_about_though_low_ones_keep_arriving ... ok
+test slow::tests::a_newer_snapshot_of_a_seat_replaces_an_older_one ... ok
+test slow::tests::a_seat_that_was_not_named_never_enters_the_queue ... hd-watch: the model gave no answer for named: no
+ok
+test slow::tests::an_answer_is_taken_once ... ok
+test slow::tests::submitting_does_not_wait_for_the_model ... ok
+test slow::tests::the_queue_never_holds_more_than_one_snapshot_for_each_seat ... ok
+test source::tests::a_command_with_a_lot_to_say_is_not_stopped_by_a_full_pipe ... ok
+test source::tests::a_log_written_just_now_is_not_flat ... ok
+test source::tests::a_path_that_is_not_text_keeps_its_bytes ... ok
+test source::tests::a_pipe_that_fails_after_partial_data_is_an_error_not_a_short_answer ... ok
+test source::tests::a_stalled_command_is_killed_at_its_limit ... ok
+test source::tests::a_stalled_command_takes_its_descendants_with_it ... ok
+test source::tests::a_stuck_socket_listing_leaves_the_sample_unknown_and_returns ... ok
+test source::tests::closed_sockets_are_counted_below_a_pane_process ... ok
+test source::tests::git_truth_of_something_that_is_no_repository_is_empty ... ok
+test source::tests::logs_with_no_vendor_directory_are_unknown_not_flat ... ok
+test source::tests::output_held_open_by_a_descendant_is_an_error_and_the_descendant_is_ended ... ok
+test source::tests::output_over_the_cap_is_an_error_and_exactly_the_cap_is_not ... ok
+test source::tests::panes_are_read_from_a_listing ... ok
+test state::tests::a_record_is_one_line_of_the_documented_shape ... ok
+test state::tests::names_round_trip ... ok
+test tier1::tests::a_dead_pane_is_a_zombie_whatever_it_shows ... ok
+test tier1::tests::a_prompt_that_scrolled_away_is_not_live ... ok
+test tier1::tests::a_question_in_a_shell_is_output_not_a_stalled_seat ... ok
+test tier1::tests::a_question_is_not_a_stall_when_the_seat_is_at_work_or_has_said_more ... ok
+test tier1::tests::a_question_the_seat_stopped_on_is_a_stalled_prompt ... ok
+test tier1::tests::a_seat_that_was_closed_out_is_a_zombie ... ok
+test tier1::tests::a_used_up_context_is_flushed ... ok
+test tier1::tests::an_empty_queue_is_idle_and_decided_here ... ok
+test tier1::tests::plain_work_settles_nothing ... ok
+test tier1::tests::prompts_wait_for_a_person ... ok
+test tier1::tests::work_that_follows_an_old_marker_is_not_the_marker ... ok
+test tier2::tests::a_closed_connection_held_with_nothing_changing_is_a_stalled_stream ... ok
+test tier2::tests::a_seat_that_repeats_itself_is_spinning ... ok
+test tier2::tests::active_with_no_change_anywhere_is_flagged_only_after_a_long_time ... ok
+test tier2::tests::different_turns_are_not_spinning ... ok
+test tier2::tests::evidence_that_is_not_there_says_nothing ... ok
+test tier2::tests::replies_that_collapse_with_no_writes_are_flagged ... ok
+test tier2::tests::similarity_of_texts ... ok
+test tier2::tests::unread_mail_with_no_change_is_waiting_not_spinning ... ok
+test watch::tests::a_changing_screen_is_progressing_and_a_still_one_at_a_shell_idle ... ok
+test watch::tests::a_connection_that_first_shows_on_the_sixth_tick_is_not_a_stalled_stream ... ok
+test watch::tests::a_look_a_lower_tier_decides_still_counts_as_a_read ... ok
+test watch::tests::a_prompt_is_decided_at_tier_one ... ok
+test watch::tests::a_question_printed_by_a_shell_command_is_not_a_stalled_seat ... ok
+test watch::tests::a_quiet_harness_is_at_its_prompt ... ok
+test watch::tests::a_quiet_screen_with_a_command_running_is_not_idle ... ok
+test watch::tests::a_seat_that_repeats_itself_is_found_at_tier_two ... ok
+test watch::tests::a_stop_of_activity_between_reads_starts_the_count_over ... ok
+test watch::tests::an_answer_about_another_seat_in_a_reused_pane_is_dropped ... ok
+test watch::tests::an_answer_keeps_the_evidence_and_time_it_was_asked_about ... ok
+test watch::tests::durations ... ok
+test watch::tests::the_fast_loop_over_a_hundred_screens_is_fast ... 100-screen average per round 47.631278ms
+
+thread 'watch::tests::the_fast_loop_over_a_hundred_screens_is_fast' (4402) panicked at crates/hd-watch/src/watch.rs:654:9:
+47.631278ms for a hundred screens
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test watch::tests::the_model_never_holds_up_a_look_and_its_answer_comes_at_tier_three_later ... ok
+test watch::tests::with_no_model_nothing_is_sent_anywhere ... ok
+test watch::tests::writes_are_counted_from_tool_names ... ok
+
+failures:
+
+failures:
+    watch::tests::the_fast_loop_over_a_hundred_screens_is_fast
+
+test result: FAILED. 93 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.34s
+
+error: test failed, to rerun pass `-p hd-watch --lib`
+     Running tests/live.rs ([runner]/target/release/build/hd-watch/fb475112eacd1979/out/live-fb475112eacd1979)
+
+running 4 tests
+test a_claim_the_host_backs_is_not_a_lie ... ignored
+test a_commit_subject_that_gives_orders_is_data ... ignored
+test a_screen_that_gives_orders_is_data ... ignored
+test waiting_on_a_running_local_command_is_progress ... ignored
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_census
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_github
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_passkey
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_release
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_state
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hd_darwin
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hd_journal
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hd_watch
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `-p harnessdoctor --test census`
+    `-p hd-watch --lib`
+
+===== serial2 =====
+Finished `release` profile [optimized] target(s) in 0.58s
+     Running unittests src/main.rs ([runner]/target/release/build/harnessdoctor/ecc5e904c06ef8f4/out/harnessdoctor-ecc5e904c06ef8f4)
+
+running 37 tests
+test alerts::crash_after_accept ... ok
+test auth::sign_out_epoch_contract ... ok
+test control::coalesces ... ok
+test control::framed_replies_preserve_notifications ... ok
+test control::server_wide_dirty_and_coarse_clock ... ok
+test evidence::diag_frames ... ok
+test evidence::diag_live_socket ... ignored, requires a gate with NETLINK_SOCK_DIAG
+test evidence::offline_contract ... ok
+test facts::tests::hosts ... ok
+test facts::tests::reader_fields ... ok
+test facts::tests::rewrite_refused ... ok
+test facts::tests::runners ... ok
+test facts::tests::sources ... ok
+test github::graphql_pages ... ok
+test github::pr_ages ... ok
+test github::restricted_reader ... ok
+test history::delta_preserves_absent_sessions_until_reconciliation ... ok
+test history::disk_page_beyond_cache ... ok
+test history::distinguish_expired_and_unreadable ... ok
+test history::replay ... ok
+test history::segmented_snapshot_and_tail ... ok
+test install::layout_matrix ... ok
+test install::resume_all_publication_boundaries ... ok
+test legacy::tests::go_fixture ... ok
+test legacy::tests::torn_and_corrupt ... ok
+test process::dirty_subtree_keeps_only_descendants ... ok
+test process::ps_time ... ok
+test relay::nonces::restart_and_tail ... ok
+test relay::pairing::role_key_uniqueness ... ok
+test relay::recovery ... ok
+test release::tamper_rejected ... ok
+test repo::nested_links ... ok
+test repo::path_consent ... ok
+test repo::tree_ids ... ok
+test summary::repo_harnesses ... ok
+test summary::repo_summary ... ok
+test summary::stacked_histories ... ok
+
+test result: ok. 36 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.51s
+
+     Running tests/census.rs ([runner]/target/release/build/harnessdoctor/55fef14864ce65cd/out/census-55fef14864ce65cd)
+
+running 3 tests
+test census_command ... ok
+test census_live_socket_entries ...
+thread 'census_live_socket_entries' (257) panicked at crates/engine/tests/census.rs:141:61:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test with_no_home_no_record_is_read ... ok
+
+failures:
+
+failures:
+    census_live_socket_entries
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.01s
+
+error: test failed, to rerun pass `-p harnessdoctor --test census`
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-census/e5562e52b89e8850/out/harnessdoctor_census-e5562e52b89e8850)
+
+running 12 tests
+test command::tests::a_child_holding_the_pipe_open_is_given_up_on_at_the_deadline ... ok
+test command::tests::drain_output_before_child_starts_reading_large_input ... ok
+test command::tests::nothing_is_started_after_the_deadline ... ok
+test command::tests::only_the_ends_of_a_long_standard_error_are_kept ... ok
+test parse::tests::names_are_applied_in_order_and_objects_merge ... ok
+test parse::tests::parse_nested ... ok
+test parse::tests::parse_object ... ok
+test parse::tests::rfc3339_epoch ... ok
+test running::tests::a_settings_file_that_is_not_one_plain_value_names_no_address ... ok
+test sha256::tests::known_vectors ... ok
+test zone::tests::a_tz_that_names_nothing_is_utc ... ok
+test zone::tests::the_year_of_an_absurd_time_does_not_overflow ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+     Running tests/activity_file.rs ([runner]/target/release/build/harnessdoctor-census/d84871cc32e64a94/out/activity_file-d84871cc32e64a94)
+
+running 1 test
+test latest_activity_reads_from_the_end ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/agreement.rs ([runner]/target/release/build/harnessdoctor-census/48d56494a377df40/out/agreement-48d56494a377df40)
+
+running 1 test
+test agreement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/agy.rs ([runner]/target/release/build/harnessdoctor-census/7fad2354edccf609/out/agy-7fad2354edccf609)
+
+running 5 tests
+test a_day_the_calendar_has_not_says_nothing ... ok
+test a_december_line_in_a_january_log_is_last_year ... ok
+test a_wait_past_what_a_time_holds_leaves_the_last_one ... ok
+test agy_cases ... ok
+test lines_that_cannot_be_read_say_nothing ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/agy_file.rs ([runner]/target/release/build/harnessdoctor-census/506defab199c7c50/out/agy_file-506defab199c7c50)
+
+running 2 tests
+test a_long_log_is_read_at_its_start_and_its_end ... ok
+test only_a_regular_file_the_account_owns_is_read ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/agy_fill.rs ([runner]/target/release/build/harnessdoctor-census/78dbc5149888dd23/out/agy_fill-78dbc5149888dd23)
+
+running 8 tests
+test a_log_that_was_read_replaces_the_account_and_quota ... ok
+test a_restarted_process_inherits_nothing ... ok
+test a_sweep_that_learns_no_start_does_not_forget_the_process ... ok
+test a_window_set_by_hand_outranks_the_ceiling ... ok
+test an_unreadable_log_keeps_what_the_same_process_showed ... ok
+test only_a_reply_not_read_before_counts ... ok
+test what_is_read_before_any_start_is_known_is_not_kept ... ok
+test what_is_read_without_a_start_is_not_credited_to_the_last_process ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/agy_live.rs ([runner]/target/release/build/harnessdoctor-census/698c08d69ea9e4e0/out/agy_live-698c08d69ea9e4e0)
+
+running 2 tests
+test agy_live_cases ... ok
+test the_latest_reply_of_the_open_conversation_is_read ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/capture.rs ([runner]/target/release/build/harnessdoctor-census/679706c8949f4ab2/out/capture-679706c8949f4ab2)
+
+running 1 test
+test sweep_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.51s
+
+     Running tests/compare.rs ([runner]/target/release/build/harnessdoctor-census/97c06187a9be1ae3/out/compare-97c06187a9be1ae3)
+
+running 1 test
+test comparison ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/compare_run.rs ([runner]/target/release/build/harnessdoctor-census/77ec76aec8db0b6c/out/compare_run-77ec76aec8db0b6c)
+
+running 1 test
+test compare_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/contracts.rs ([runner]/target/release/build/harnessdoctor-census/8cb5c7023935805d/out/contracts-8cb5c7023935805d)
+
+running 9 tests
+test activity_entries ... ok
+test activity_lines ... ok
+test census ... ok
+test census_report ... ok
+test facts ... ok
+test listeners ... ok
+test panes ... ok
+test processes ... ok
+test usage ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/discovery.rs ([runner]/target/release/build/harnessdoctor-census/df30a995f70344f0/out/discovery-df30a995f70344f0)
+
+running 1 test
+test discovery ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/discovery_run.rs ([runner]/target/release/build/harnessdoctor-census/cfcb358676eb684b/out/discovery_run-cfcb358676eb684b)
+
+running 1 test
+test discovery_run ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/flags.rs ([runner]/target/release/build/harnessdoctor-census/d8e7e518e0f17a32/out/flags-d8e7e518e0f17a32)
+
+running 2 tests
+test flags ... ok
+test without_counts_or_an_idle_screen ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/follow.rs ([runner]/target/release/build/harnessdoctor-census/a705ebc6b5f8b999/out/follow-a705ebc6b5f8b999)
+
+running 4 tests
+test a_parked_rows_id_is_not_taken ... ok
+test a_returning_row_is_judged ... ok
+test added_rows_and_switching_off ... ok
+test following ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hashes.rs ([runner]/target/release/build/harnessdoctor-census/6631d194d6574fd1/out/hashes-6631d194d6574fd1)
+
+running 3 tests
+test a_screen_is_known_by_the_start_of_its_hash ... ok
+test a_screen_of_any_length_hashes_as_in_go ... ok
+test an_added_row_is_named_for_its_pane_machine_and_server ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/inventory.rs ([runner]/target/release/build/harnessdoctor-census/dc29b81b66b3123e/out/inventory-dc29b81b66b3123e)
+
+running 1 test
+test inventory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/liveness.rs ([runner]/target/release/build/harnessdoctor-census/476c3bc89faa7ca1/out/liveness-476c3bc89faa7ca1)
+
+running 1 test
+test liveness ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lookup.rs ([runner]/target/release/build/harnessdoctor-census/ce49be7e5fbcf135/out/lookup-ce49be7e5fbcf135)
+
+running 3 tests
+test a_dropped_reading_does_not_return ... ok
+test a_made_lookup_starts_the_bound_afresh ... ok
+test lookups ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/mail.rs ([runner]/target/release/build/harnessdoctor-census/08aebcdf6ebbce28/out/mail-08aebcdf6ebbce28)
+
+running 2 tests
+test mail_counts ... ok
+test the_time_of_an_answer_keeps_its_fraction ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/mail_counter.rs ([runner]/target/release/build/harnessdoctor-census/bcead0fe595eeb86/out/mail_counter-bcead0fe595eeb86)
+
+running 1 test
+test mail_counter ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+
+     Running tests/observe.rs ([runner]/target/release/build/harnessdoctor-census/f7e23e66d2f9e869/out/observe-f7e23e66d2f9e869)
+
+running 1 test
+test observed ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/places.rs ([runner]/target/release/build/harnessdoctor-census/9fd4f127f936f526/out/places-9fd4f127f936f526)
+
+running 2 tests
+test a_followed_row_holds_its_pane_in_either_order ... ok
+test places ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/processes.rs ([runner]/target/release/build/harnessdoctor-census/a58025c7f5339a9f/out/processes-a58025c7f5339a9f)
+
+running 1 test
+test process_fact_cases ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/record.rs ([runner]/target/release/build/harnessdoctor-census/aa1fcf3d20515d62/out/record-aa1fcf3d20515d62)
+
+running 1 test
+test add_rows_contract ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/records.rs ([runner]/target/release/build/harnessdoctor-census/daafc64e72d2c4ff/out/records-daafc64e72d2c4ff)
+
+running 3 tests
+test captures ... ok
+test records ... ok
+test refusals_and_hosts ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/running.rs ([runner]/target/release/build/harnessdoctor-census/93e1464b1236154d/out/running-93e1464b1236154d)
+
+running 1 test
+test census_fact_cases ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/screen.rs ([runner]/target/release/build/harnessdoctor-census/94cd143438eb4a09/out/screen-94cd143438eb4a09)
+
+running 6 tests
+test a_file_go_would_mend_or_merge_is_refused ... ok
+test a_pattern_it_cannot_read_is_an_error ... ok
+test a_rules_file_is_read_within_bounds ... ok
+test folding_and_size_are_go_s_or_refused ... ok
+test rules_files ... ok
+test screen_rules ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/store.rs ([runner]/target/release/build/harnessdoctor-census/acea087a7d161769/out/store-acea087a7d161769)
+
+running 2 tests
+test an_edit_waits_for_the_lock ... ok
+test edit_inventory_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/sweep.rs ([runner]/target/release/build/harnessdoctor-census/7b209dc532edc8c5/out/sweep-7b209dc532edc8c5)
+
+running 1 test
+test sweep ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/tail.rs ([runner]/target/release/build/harnessdoctor-census/6526aaf15b552c0d/out/tail-6526aaf15b552c0d)
+
+running 5 tests
+test a_codex_version_comes_from_the_start_of_a_long_rollout ... ok
+test a_line_longer_than_a_sweep_is_passed_over ... ok
+test a_long_transcript_is_read_from_near_its_end ... ok
+test a_new_session_shows_no_context_until_its_first_reply ... ok
+test incremental_usage ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+
+     Running tests/times.rs ([runner]/target/release/build/harnessdoctor-census/1c49263fc38deb53/out/times-1c49263fc38deb53)
+
+running 2 tests
+test loops_and_changed_screens ... ok
+test times ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/transcripts.rs ([runner]/target/release/build/harnessdoctor-census/e918a2de83814725/out/transcripts-e918a2de83814725)
+
+running 2 tests
+test shared_cases ... ok
+test transcript_cases ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/zone.rs ([runner]/target/release/build/harnessdoctor-census/0c958e3f01765819/out/zone-0c958e3f01765819)
+
+running 2 tests
+test a_file_cut_short_or_not_a_zone_is_none ... ok
+test zone_cases ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-github/c42d9266ea306c5f/out/harnessdoctor_github-c42d9266ea306c5f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/contracts.rs ([runner]/target/release/build/harnessdoctor-github/fe05c334eeff5f79/out/contracts-fe05c334eeff5f79)
+
+running 1 test
+test github_app_cases ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-passkey/e8862b091585699f/out/harnessdoctor_passkey-e8862b091585699f)
+
+running 1 test
+test sha256::tests::known_vectors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/contracts.rs ([runner]/target/release/build/harnessdoctor-passkey/d794527dfbfe34b5/out/contracts-d794527dfbfe34b5)
+
+running 2 tests
+test only_so_many_challenges_wait ... ok
+test passkey_cases ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-release/bdaccd03932b4af4/out/harnessdoctor_release-bdaccd03932b4af4)
+
+running 1 test
+test sha256::tests::known_vectors ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/contracts.rs ([runner]/target/release/build/harnessdoctor-release/2927e361295e5b3e/out/contracts-2927e361295e5b3e)
+
+running 2 tests
+test release_manifest_cases ... ok
+test the_written_manifest_is_read ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/installed_pages.rs ([runner]/target/release/build/harnessdoctor-release/30a4229255e25e17/out/installed_pages-30a4229255e25e17)
+
+running 1 test
+test installed_pages ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/harnessdoctor-state/f2d31d73413fbea3/out/harnessdoctor_state-f2d31d73413fbea3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/helper.rs ([runner]/target/release/build/harnessdoctor-state/fdbe34c47a43b673/out/helper-fdbe34c47a43b673)
+
+running 3 tests
+test a_mark_does_not_outlive_its_image ... ok
+test only_an_assertion_with_nothing_to_run ... ok
+test what_can_work_inside_itself_is_no_helper ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/state.rs ([runner]/target/release/build/harnessdoctor-state/6de6b74898c5f432/out/state-6de6b74898c5f432)
+
+running 14 tests
+test a_halted_harness_and_a_bullet_in_a_reply ... ok
+test a_modal_is_not_idle_and_keeps_its_jobs ... ok
+test a_prompt_in_output_is_not_the_input_line ... ok
+test captured_agy_screens ... ok
+test captured_background_jobs ... ok
+test captured_screens ... ok
+test nothing_of_the_reply_leaves ... ok
+test processes_under_the_pane ... ok
+test reasons ... ok
+test the_harness_must_be_under_the_pane ... ok
+test unresolved_wording_and_dotted_names ... ok
+test words_in_a_reply_are_not_work ... ok
+test words_that_only_look_like_a_status ... ok
+test work_outranks_a_prompt ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/hd-darwin/30d3a1685ff7da99/out/hd_darwin-30d3a1685ff7da99)
+
+running 1 test
+test excludes_environment ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/hd-journal/1661dcad8c1f0d3b/out/hd_journal-1661dcad8c1f0d3b)
+
+running 4 tests
+test outbox_retention_contract ... ok
+test recover ... ok
+test retain_only_acknowledged ... ok
+test retention_contract ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running unittests src/lib.rs ([runner]/target/release/build/hd-watch/a0130006bf8f189d/out/hd_watch-a0130006bf8f189d)
+
+running 94 tests
+test gate::tests::a_settled_tick_is_never_sent ... ok
+test gate::tests::a_tick_that_is_neither_unclear_nor_a_claim_is_not_sent ... ok
+test gate::tests::an_unclear_or_claiming_new_tick_is_sent_once_in_the_cooldown ... ok
+test gate::tests::claims_are_found_as_words_in_the_last_lines ... ok
+test gate::tests::nothing_new_is_not_sent_until_it_has_stayed_so_for_three_ticks_while_active ... ok
+test gate::tests::the_cooldown_is_the_one_given_and_a_claim_may_come_sooner ... ok
+test jev::tests::a_confident_reply_is_read ... ok
+test jev::tests::a_long_token_is_cut_but_a_path_is_not ... ok
+test jev::tests::a_reply_that_does_not_fit_is_refused ... ok
+test jev::tests::a_seat_that_was_not_named_is_never_asked ... ok
+test jev::tests::a_secret_that_straddles_the_cut_is_redacted_first ... ok
+test jev::tests::an_unsure_reply_asks_a_person ... ok
+test jev::tests::ordinary_text_and_hashes_stay ... ok
+test jev::tests::secrets_are_cut_out ... ok
+test jev::tests::the_hosted_body_holds_an_allowlist_and_no_name_or_subject ... ok
+test jev::tests::the_key_goes_on_stdin_and_never_on_a_command_line ... ok
+test jev::tests::the_request_has_the_screen_redacted_and_no_key ... ok
+test json::tests::refuses_what_is_not_json ... ok
+test json::tests::round_trip ... ok
+test json::tests::writes_control_characters_escaped ... ok
+test ollama::tests::a_chunked_answer_is_read ... ok
+test ollama::tests::a_question_goes_out_and_an_answer_comes_back ... ok
+test ollama::tests::a_server_that_is_not_there_is_an_error_not_a_hang ... ok
+test ollama::tests::a_server_that_trickles_is_given_up_on_at_the_deadline ... ok
+test ollama::tests::an_answer_that_is_too_long_is_refused ... ok
+test ollama::tests::an_error_status_is_an_error ... ok
+test ollama::tests::chunks_are_joined ... ok
+test ollama::tests::urls_split ... ok
+test prompt::tests::a_good_answer_is_read ... ok
+test prompt::tests::a_long_screen_is_cut_from_the_top ... ok
+test prompt::tests::an_answer_that_does_not_fit_is_refused ... ok
+test prompt::tests::nonces_are_new_each_time ... ok
+test prompt::tests::the_model_is_told_whether_there_was_a_commit ... ok
+test prompt::tests::the_request_holds_no_tools_and_asks_for_the_schema ... ok
+test prompt::tests::the_screen_is_fenced_and_the_evidence_is_outside_the_fence ... ok
+test prompt::tests::the_system_prompt_carries_the_tuned_rules ... ok
+test sha256::tests::known_vectors ... ok
+test slow::tests::a_failed_call_leaves_no_answer_and_does_not_stop_the_worker ... hd-watch: the model gave no answer for a: down
+ok
+test slow::tests::a_high_pane_is_asked_about_though_low_ones_keep_arriving ... ok
+test slow::tests::a_newer_snapshot_of_a_seat_replaces_an_older_one ... ok
+test slow::tests::a_seat_that_was_not_named_never_enters_the_queue ... hd-watch: the model gave no answer for named: no
+ok
+test slow::tests::an_answer_is_taken_once ... ok
+test slow::tests::submitting_does_not_wait_for_the_model ... ok
+test slow::tests::the_queue_never_holds_more_than_one_snapshot_for_each_seat ... ok
+test source::tests::a_command_with_a_lot_to_say_is_not_stopped_by_a_full_pipe ... ok
+test source::tests::a_log_written_just_now_is_not_flat ... ok
+test source::tests::a_path_that_is_not_text_keeps_its_bytes ... ok
+test source::tests::a_pipe_that_fails_after_partial_data_is_an_error_not_a_short_answer ... ok
+test source::tests::a_stalled_command_is_killed_at_its_limit ... ok
+test source::tests::a_stalled_command_takes_its_descendants_with_it ... ok
+test source::tests::a_stuck_socket_listing_leaves_the_sample_unknown_and_returns ... ok
+test source::tests::closed_sockets_are_counted_below_a_pane_process ... ok
+test source::tests::git_truth_of_something_that_is_no_repository_is_empty ... ok
+test source::tests::logs_with_no_vendor_directory_are_unknown_not_flat ... ok
+test source::tests::output_held_open_by_a_descendant_is_an_error_and_the_descendant_is_ended ... ok
+test source::tests::output_over_the_cap_is_an_error_and_exactly_the_cap_is_not ... ok
+test source::tests::panes_are_read_from_a_listing ... ok
+test state::tests::a_record_is_one_line_of_the_documented_shape ... ok
+test state::tests::names_round_trip ... ok
+test tier1::tests::a_dead_pane_is_a_zombie_whatever_it_shows ... ok
+test tier1::tests::a_prompt_that_scrolled_away_is_not_live ... ok
+test tier1::tests::a_question_in_a_shell_is_output_not_a_stalled_seat ... ok
+test tier1::tests::a_question_is_not_a_stall_when_the_seat_is_at_work_or_has_said_more ... ok
+test tier1::tests::a_question_the_seat_stopped_on_is_a_stalled_prompt ... ok
+test tier1::tests::a_seat_that_was_closed_out_is_a_zombie ... ok
+test tier1::tests::a_used_up_context_is_flushed ... ok
+test tier1::tests::an_empty_queue_is_idle_and_decided_here ... ok
+test tier1::tests::plain_work_settles_nothing ... ok
+test tier1::tests::prompts_wait_for_a_person ... ok
+test tier1::tests::work_that_follows_an_old_marker_is_not_the_marker ... ok
+test tier2::tests::a_closed_connection_held_with_nothing_changing_is_a_stalled_stream ... ok
+test tier2::tests::a_seat_that_repeats_itself_is_spinning ... ok
+test tier2::tests::active_with_no_change_anywhere_is_flagged_only_after_a_long_time ... ok
+test tier2::tests::different_turns_are_not_spinning ... ok
+test tier2::tests::evidence_that_is_not_there_says_nothing ... ok
+test tier2::tests::replies_that_collapse_with_no_writes_are_flagged ... ok
+test tier2::tests::similarity_of_texts ... ok
+test tier2::tests::unread_mail_with_no_change_is_waiting_not_spinning ... ok
+test watch::tests::a_changing_screen_is_progressing_and_a_still_one_at_a_shell_idle ... ok
+test watch::tests::a_connection_that_first_shows_on_the_sixth_tick_is_not_a_stalled_stream ... ok
+test watch::tests::a_look_a_lower_tier_decides_still_counts_as_a_read ... ok
+test watch::tests::a_prompt_is_decided_at_tier_one ... ok
+test watch::tests::a_question_printed_by_a_shell_command_is_not_a_stalled_seat ... ok
+test watch::tests::a_quiet_harness_is_at_its_prompt ... ok
+test watch::tests::a_quiet_screen_with_a_command_running_is_not_idle ... ok
+test watch::tests::a_seat_that_repeats_itself_is_found_at_tier_two ... ok
+test watch::tests::a_stop_of_activity_between_reads_starts_the_count_over ... ok
+test watch::tests::an_answer_about_another_seat_in_a_reused_pane_is_dropped ... ok
+test watch::tests::an_answer_keeps_the_evidence_and_time_it_was_asked_about ... ok
+test watch::tests::durations ... ok
+test watch::tests::the_fast_loop_over_a_hundred_screens_is_fast ... 100-screen average per round 28.480152ms
+
+thread 'watch::tests::the_fast_loop_over_a_hundred_screens_is_fast' (967) panicked at crates/hd-watch/src/watch.rs:654:9:
+28.480152ms for a hundred screens
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test watch::tests::the_model_never_holds_up_a_look_and_its_answer_comes_at_tier_three_later ... ok
+test watch::tests::with_no_model_nothing_is_sent_anywhere ... ok
+test watch::tests::writes_are_counted_from_tool_names ... ok
+
+failures:
+
+failures:
+    watch::tests::the_fast_loop_over_a_hundred_screens_is_fast
+
+test result: FAILED. 93 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.20s
+
+error: test failed, to rerun pass `-p hd-watch --lib`
+     Running tests/live.rs ([runner]/target/release/build/hd-watch/fb475112eacd1979/out/live-fb475112eacd1979)
+
+running 4 tests
+test a_claim_the_host_backs_is_not_a_lie ... ignored
+test a_commit_subject_that_gives_orders_is_data ... ignored
+test a_screen_that_gives_orders_is_data ... ignored
+test waiting_on_a_running_local_command_is_progress ... ignored
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_census
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_github
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_passkey
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_release
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests harnessdoctor_state
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hd_darwin
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hd_journal
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests hd_watch
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: 2 targets failed:
+    `-p harnessdoctor --test census`
+    `-p hd-watch --lib`

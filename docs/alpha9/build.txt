@@ -1,0 +1,80 @@
+===== web9 =====
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+added 29 packages in 3m
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> harnessdoctor@0.7.0-alpha.9 build
+> next build --webpack && node nav-icons.mjs
+
+▲ Next.js 16.4.6 (webpack)
+✓ Running next.config.ts took 473ms
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 70s
+  Running TypeScript ...
+  Finished TypeScript in 55s ...
+  Collecting page data using 8 workers ...
+  Generating static pages using 8 workers (0/9) ...
+  Generating static pages using 8 workers (2/9)
+  Generating static pages using 8 workers (4/9)
+  Generating static pages using 8 workers (6/9)
+✓ Generating static pages using 8 workers (9/9) in 5.2s
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)
+┌ ○ /_not-found
+├ ○ /repositories
+├ ○ /repository-detail
+├ ○ /session-detail
+├ ○ /sessions
+├ ○ /settings
+├ ○ /start
+└ ○ /worktree-detail
+
+
+○  (Static)  prerendered as static content
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> harnessdoctor@0.7.0-alpha.9 typecheck
+> tsc --noEmit
+
+✔ a total over unknown figures is blank, not zero (27.273576ms)
+✔ a real zero stays a zero, and unknown rows add nothing (0.228224ms)
+✔ a filtered subset of rows is judged by its own rows (0.107001ms)
+✔ the open pull request link is built only from a plain owner/name (20.67337ms)
+✔ a title match ranks above a match in the detail (4.200541ms)
+✔ every typed word has to match (0.451721ms)
+✔ one typo and skipped letters are forgiven in longer words (0.49099ms)
+✔ an empty query lists the items in order, up to the limit (0.146561ms)
+✔ a stopped process is in its own band, not among those that need input (48.697739ms)
+✔ stopped sessions are only under Stopped, offline ones also in a search (50.640005ms)
+✔ live sessions are listed under all and under their band only (0.318691ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3351.931087
+
+===== buildB =====
+Blocking waiting for file lock on build directory
+   Compiling harnessdoctor v0.7.0-alpha.9 ([workspace]/repo/rust/crates/engine)
+   Compiling harnessdoctor-census v0.0.0 ([workspace]/repo/rust/crates/census)
+    Finished `release` profile [optimized] target(s) in 7m 51s
+
+===== buildFinal =====
+Blocking waiting for file lock on build directory
+    Finished `release` profile [optimized] target(s) in 4m 05s
+
+===== finaldigest =====
+fc39b506e64300e6cde2dcb6ded9ab74b81a01cc206a2d2450be38a2f9753af2  [runner]/target/release/harnessdoctor

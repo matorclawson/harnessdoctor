@@ -1,0 +1,14 @@
+[workspace]
+members=["dostoevsky-core","dostoevsky-format"]
+resolver="2"
+[workspace.package]
+version="0.0.0-f051"
+edition="2021"
+rust-version="1.97"
+license="MIT"
+repository="https://github.com/rodriveracom/dostoevsky"
+keywords=[]
+categories=[]
+[workspace.lints.rust]
+[workspace.dependencies]
+dostoevsky-format={path="dostoevsky-format"}

@@ -47,3 +47,42 @@ h1{font:700 clamp(28px,2.6vw,36px)/1.1 var(--font-display);letter-spacing:-.025e
 .shortcuts kbd{font-size:12px}
 /* On a phone the top bar is one row: the two buttons keep their icons only, and the tabs do not wrap. */
 @media(max-width:580px){.palettetrigger span,.themetoggle span{display:none}.palettetrigger,.themetoggle{width:36px;justify-content:center;padding:0}.top{gap:8px;padding:6px 15px}.tabs{flex-wrap:nowrap;overflow-x:auto;gap:2px;padding:2px}.tabs button,.tabs a{white-space:nowrap;padding:5px 7px}}
+
+/* Board instruments reuse the state colours of the harness strips. */
+.readouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));border:1.5px solid var(--edge);margin:16px 0 20px;background:var(--edge);gap:1px}
+.readouts button{border:0;background:var(--surface);display:flex;flex-direction:column;align-items:flex-start;padding:12px 16px;gap:5px;position:relative}
+/* The session tiles can number five to seven, so the last row fills. The repository filter keeps its grid. */
+.readouts:not(.repo-scopes){display:flex;flex-wrap:wrap}
+.readouts:not(.repo-scopes) button{flex:1 1 125px}
+.readouts strong{font:700 34px/1 var(--font-display);font-variant-numeric:tabular-nums;letter-spacing:-.045em}
+.readouts span{font:500 12px var(--body);display:flex;gap:7px;align-items:center}
+.readouts i{width:9px;height:9px;background:var(--zeo-ink-3)}
+.readouts [data-kind=all] i{background:var(--accent)}
+.readouts [data-kind=attention] i{background:var(--attfg)}
+.readouts [data-kind=working] i{background:var(--workfg)}
+.readouts [data-kind=unknown] i{background:var(--zeo-info-ink)}
+.readouts [data-kind=offline] i{background:none;border:1px solid currentColor}
+.readouts button:hover,.event-log li a:hover{background:var(--chosen)}
+.readouts button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+.readouts button[aria-pressed=true] i{box-shadow:0 0 0 1px currentColor}
+.event-button,.event-log button,.reset-all{display:inline-flex;align-items:center;gap:7px;background:var(--surface);border:1.5px solid var(--edge);box-shadow:var(--lift);padding:6px 10px;font:500 12px var(--font-mono);border-radius:3px}
+.event-button b{font-weight:500;background:var(--ink);color:var(--surface);padding:1px 5px}
+.event-log{margin:auto;width:min(560px,94vw);max-height:80dvh;padding:20px;color:var(--ink);background:var(--surface);border:2px solid var(--edge);box-shadow:var(--lift)}
+.event-log::backdrop{background:var(--zeo-scrim)}
+.event-log header,.event-info{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.event-info{margin-top:12px;font:12px var(--font-mono)}
+.event-log p,.event-log small{font-size:12px;color:var(--muted)}
+.event-log ol{padding:0;list-style:none}
+.event-log li a{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;padding:12px 0;overflow-wrap:anywhere;border-top:1px solid var(--edge)}
+.event-log li small:last-child{grid-column:2}
+.event-log time{font:12px var(--font-mono)}
+.fleet-controls{display:flex;flex-wrap:wrap;gap:10px}
+.fleet-controls .quick-find{flex:1 1 260px;display:flex;gap:8px;align-items:center;background:var(--surface);border:1.5px solid var(--edge);box-shadow:var(--lift);padding:0 10px;min-height:34px}
+.quick-find input[type=search]{min-width:0;flex:1;border:0;box-shadow:none;background:transparent;color:var(--ink);font:14px var(--body);padding:4px 0}
+.quick-find kbd{font:12px var(--font-mono);color:var(--muted)}
+.quick-find:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:650px){.readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.readouts button{padding:9px 10px}.readouts:not(.repo-scopes) button{flex-basis:40%}.readouts strong{font-size:27px}.event-button{padding:5px;font-size:12px}.quick-find kbd{display:none}.fleet-controls .quick-find{flex-basis:100%;min-width:0}.event-log{padding:14px}}
+.repo-scopes{box-shadow:var(--lift);grid-template-columns:repeat(4,minmax(0,1fr))}
+.repo-scopes small{font:12px var(--font-mono);color:inherit}
+.repo-scopes button:disabled{cursor:default;background:var(--sheet);color:var(--muted)}
+@media(max-width:800px){.repo-scopes{grid-template-columns:repeat(2,minmax(0,1fr))}}

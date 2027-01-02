@@ -1,0 +1,22 @@
+===== kernel =====
+Finished `release` profile [optimized] target(s) in 1.83s
+     Running unittests src/main.rs ([runner]/target/release/build/harnessdoctor/b0c4d1b8b114059d/out/harnessdoctor-b0c4d1b8b114059d)
+
+running 1 test
+test evidence::diag_live_socket ... FAILED
+
+failures:
+
+---- evidence::diag_live_socket stdout ----
+
+thread 'evidence::diag_live_socket' (4017) panicked at crates/engine/src/evidence.rs:153:26:
+requires SOCK_DIAG
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    evidence::diag_live_socket
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 39 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p harnessdoctor --bin harnessdoctor`

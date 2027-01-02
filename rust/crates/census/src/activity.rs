@@ -1,6 +1,6 @@
 //! "What it is doing": the line a session shows of its latest reply or tool
 //! call. Port of the cleaning and reading half of `activity.go`; what the line
-//! may be sent for, and to whom, is the server's and stays in Go for now.
+//! may be sent for, and to whom, is handled by the Rust relay.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};

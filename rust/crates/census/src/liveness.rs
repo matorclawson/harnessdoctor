@@ -286,8 +286,10 @@ impl Judgement {
                 "pane.missing" | "pane.dead" if blind => is("unknown", "processes.unavailable"),
                 "pane.ambiguous" => is("unknown", "pane.ambiguous"),
                 _ if headless => ran_headless(),
-                "pane.missing" if listening => is("no-runner", "runner.absent"),
-                rule => is("gone", rule),
+                rule => {
+                    let (state, rule) = absent(rule, listening);
+                    is(state, rule)
+                }
             };
         }
         let pane = self.pane_of(row);
@@ -378,4 +380,12 @@ pub fn judge(rows: &[Entry], sweep: &Sweep, at: i64) -> BTreeMap<String, Judged>
             (e.row.id.clone(), judged)
         })
         .collect()
+}
+
+pub fn absent(place: &str, listening: bool) -> (&str, &str) {
+    match place {
+        "pane.missing" if listening => ("no-runner", "runner.absent"),
+        "pane.ambiguous" => ("unknown", "pane.ambiguous"),
+        _ => ("gone", place),
+    }
 }
