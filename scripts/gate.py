@@ -39,7 +39,7 @@ with (base/'host.lock').open('a') as lease:
  if not mac:check('cargo','test','--locked','--release','-p','harnessdoctor','--bin','harnessdoctor','diag_live_socket','--','--ignored',cwd=root/'rust')
  check(sys.executable,'scripts/contracts.py','--require-mapping')
  for name in ['live','relay','scale']:check('node','tests/'+name+'.mjs')
- for name in ['operator_cli','tls','withdraw','browser','owner','live_ui','crash_replay','oidc_flow','alerts','pairing','import_go','cutover']:check(sys.executable,'tests/'+name+'.py')
+ for name in ['operator_cli','tls','withdraw','browser','owner','live_ui','crash_replay','oidc_flow','alerts','pairing','import_go','cutover','release_key']:check(sys.executable,'tests/'+name+'.py')
  check(sys.executable,'tests/multisession.py','--fixture','--rounds','6')
  check(sys.executable,'tests/multisession.py','--fixture','--standalone','--rounds','6')
  check(sys.executable,'tests/multisession.py','--fixture','--collector-history','--slow-batch','--rounds','3')
