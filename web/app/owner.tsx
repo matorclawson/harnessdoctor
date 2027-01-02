@@ -4,6 +4,8 @@ import {useEffect,useState,type FormEvent} from 'react';
 import {Activity,ShieldCheck,Monitor,KeyRound} from 'lucide-react';
 
 type Access={pairing:boolean,oidc:boolean,owner:boolean,user:string,devices:{id:string,at:number,revoked:boolean,reader:boolean,next:number}[],sessions:number,scanning:boolean,version:string};
+// Once sign-out starts, its own redirect wins over the live feed's sign-in redirect.
+export let signingOut=false;
 async function change(action:string,data:object){
  const r=await fetch('/api/owner/'+action,{method:'POST',headers:{'Content-Type':'application/json','X-HD-Action':'1'},body:JSON.stringify(data)});
  if(!r.ok)throw Error(r.status===429?'Too many attempts. Try again later.':await r.text()||'Request failed');return r;
@@ -54,10 +56,10 @@ function Updates({access}:{access:Access}){
  <button disabled>Activate verified release</button> <button disabled>Roll back</button></section></>
 }
 export function Management({devices,health}:{devices:boolean,health:PageData['health']}){
- const [v,set]=useState<Access>(),[error,fail]=useState('');
+ const [v,set]=useState<Access>(),[error,fail]=useState(''),[leaving,setLeaving]=useState(false);
  const refresh=()=>fetch('/api/owner',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Sign in to continue');return r.json()}).then(set).catch(e=>fail(e.message));
  useEffect(()=>{void refresh();const t=setInterval(refresh,10000);return()=>clearInterval(t)},[]);
- const perform=async(action:string,id='')=>{try{await change(action,{id});if(action==='logout'||action==='logout-all')location.replace('/login');else void refresh()}catch(e){fail((e as Error).message)}};
+ const perform=async(action:string,id='')=>{const out=action==='logout'||action==='logout-all';if(out){if(signingOut)return;signingOut=true;setLeaving(true)}try{await change(action,{id});if(out)location.replace('/login');else void refresh()}catch(e){if(out){signingOut=false;setLeaving(false)}fail((e as Error).message)}};
  if(!v)return <p role="status">{error||'Reading monitor settings…'}</p>;
  const tab=location.pathname.split('/')[2]||'about';
  return <div className="management"><h1>{devices?'Devices':'Settings'}</h1>
@@ -68,7 +70,7 @@ export function Management({devices,health}:{devices:boolean,health:PageData['he
  {!d.revoked&&v.owner&&<button onClick={()=>{if(confirm('Revoke '+d.id+' and remove its live data?'))void perform('revoke',d.id)}}>Revoke</button>}</div>)}
  {!v.devices.length&&<p>No devices have been configured.</p>}</section>
  {v.pairing?<PairDevice/>: <section className="panel setting"><h2><KeyRound size={17}/> Connect a host</h2><p>Generate the collector key on its own host. Add only the printed public key to the receiver’s collectors list, then restart the receiver.</p><code>harnessdoctor keygen --key "$SERVICE_STATE/collector.key"</code><p>Keep the private key on that host. See the signed collector instructions in README.md for the tunnel and server key.</p></section>}</>:
- tab==='security'?<>{v.pairing&&<Sharing/>}<section className="panel setting"><h2><ShieldCheck size={17}/> Owner access</h2>{v.owner?<><p>Signed in as {v.user} · {v.sessions} active browser sessions</p><div className="device-row"><button onClick={()=>perform('logout')}>Sign out</button><button onClick={()=>perform('logout-all')}>Sign out everywhere</button></div></>:<p>Local monitor. To require owner sign-in, start the server with <code>--owner "$SERVICE_STATE/owner.json"</code>.</p>}</section>{v.owner&&!v.oidc&&<section className="panel setting"><h2>Change password</h2><Credentials action="password"/></section>}</>:
+ tab==='security'?<>{v.pairing&&<Sharing/>}<section className="panel setting"><h2><ShieldCheck size={17}/> Owner access</h2>{v.owner?<><p>Signed in as {v.user} · {v.sessions} active browser sessions</p><div className="device-row"><button disabled={leaving} onClick={()=>perform('logout')}>Sign out</button><button disabled={leaving} onClick={()=>perform('logout-all')}>Sign out everywhere</button></div></>:<p>Local monitor. To require owner sign-in, start the server with <code>--owner "$SERVICE_STATE/owner.json"</code>.</p>}</section>{v.owner&&!v.oidc&&<section className="panel setting"><h2>Change password</h2><Credentials action="password"/></section>}</>:
  tab==='general'?<section className="panel setting"><h2>Repository scanning</h2><p>Scanning is {v.scanning?'on':'off'} on this monitor. Change it on the machine that owns the checkouts.</p><code>harnessdoctor repositories {v.scanning?'off':'on'}</code><p>Check a working tree manually from inside it with <code>harnessdoctor repositories check</code>.</p></section>:
  tab==='updates'?<Updates access={v}/>:  <section className="panel setting"><h2>About</h2><p>Version {health.version||v.version}{health.collectorVersion && <> · Newest collector {health.collectorVersion}</>} · Rust telemetry engine · {health.demo?'Demo sessions':'Host observation'}</p>
  <p>Release checksum <code style={{overflowWrap:'anywhere'}}>{health.release||'not recorded'}</code></p>
